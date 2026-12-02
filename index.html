@@ -10882,7 +10882,8 @@ F.setSolid=function(fn,row){ isSW=fn; isS=fn?((x,y)=>fn(x+OX,y+OY)):null; if(row
 // ---------------------------------------------------------------- simulation
 function impact(c,b,amt){ // a stream lands on resting water: foam + a splash hook
   const s=Math.min(1.3,amt/(C*2.2)); if(s<.12) return; const gx=c%GW, x=gx*C+sx[c], Y=Math.round(lev(b)); if(Y<0||Y>=H) return;
-  const i=Y*W+x; for(let k=-3;k<=3;k++){ const xx=x+k; if(xx<0||xx>=W) continue; const j=i+k; foam[j]=Math.min(1.3,foam[j]+s*.5*(1-Math.abs(k)/4)); if(Y+1<H) foam[j+W]=Math.min(1.3,foam[j+W]+s*.3*(1-Math.abs(k)/4)); }
+  const i=Y*W+x; for(let k=-4;k<=4;k++){ const xx=x+k; if(xx<0||xx>=W) continue; const j=i+k, f=1-Math.abs(k)/5;   // a stream lands on many pixels at once: as much foam as the old per-pixel impacts
+    foam[j]=Math.min(1.3,foam[j]+s*.9*f); if(Y+1<H) foam[j+W]=Math.min(1.3,foam[j+W]+s*.55*f); if(Y+2<H) foam[j+2*W]=Math.min(1.3,foam[j+2*W]+s*.25*f); }
   foamC[(Y>>CSH)*CW+(x>>CSH)]=1;
   if(F.onSplash&&s>.25&&(frame+x)%12===0) F.onSplash(x+OX,Y+OY,Math.min(1,s));
   const WL=root.WaterLook; if(WL&&WL.on&&WL.rainHit&&hitN<24){ hitN++; try{ WL.rainHit(x+OX,Y+OY,.6+s); }catch(_){} } }
