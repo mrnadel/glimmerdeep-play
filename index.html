@@ -4370,7 +4370,7 @@ function generateRuin(spec, rnd) {
     { id: 'lantern', name: 'Lantern', needs: { glass: 2, stick: 1, glimmer: 2 }, gives: { item: 'lantern', count: 1 }, station: 'workbench', cat: 'light' },
   ];
   const CATS = [['all', 'All'], ['ok', 'Can make'], ['build', 'Build'], ['furn', 'Furniture'], ['light', 'Light'], ['tool', 'Tools'], ['mat', 'Materials']];
-  const STN = { workbench: 'Workbench', furnace: 'Furnace' };
+  const STN = { workbench: 'Workbench', furnace: 'Furnace', campfire: 'Campfire' };
 
   // ---------------- world pixels: prop rows in the game's ART char format ----------------
   // game ART: o a b c d ruin stone · k w x y planks · g G gold, h H metal (brick mat) · f warm glass. Extra here: p P blue glass.
@@ -48608,7 +48608,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 (function () {
   'use strict';
   const CD = window.CraftDock = { off: false, near: null };
-  const STN = { workbench: 'Workbench', furnace: 'Furnace' };
+  const STN = { workbench: 'Workbench', furnace: 'Furnace', campfire: 'Campfire' };
   let el = null, open = false, sig = '', pollT = 0, userCol = null, autoCol = false, stations = new Set(), tab = 'all', canOnly = true;
   try { const v = localStorage.getItem('gd_cdock'); if (v === '0' || v === '1') userCol = v === '1'; } catch (_) {}
   try { tab = localStorage.getItem('gd_cdock_tab') || 'all'; canOnly = localStorage.getItem('gd_cdock_can') !== '0'; } catch (_) {}
@@ -48643,6 +48643,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
       hand: spr(['..o.o...', '.oyoyo..', '.oyoyoo.', 'ooyyyyyo', 'oyyyyyyo', '.oyyyyo.', '..oyyyo.', '...ooo..'], { o, y: '#e8b88a' }),
       workbench: spr(['........', 'oooooooo', 'o333333o', 'oooooooo', '.o2..2o.', '.o2..2o.', '.o1..1o.', '.oo..oo.'], { o, 1: '#4a2e1a', 2: '#7a5030', 3: '#d6a466' }),
       furnace: spr(['oooooooo', 'o444444o', 'o4oooo4o', 'o4oZFo4o', 'o3oFfo3o', 'o3oooo3o', 'o333333o', 'oooooooo'], { o, 3: '#615a6e', 4: '#9a95b0', Z: '#ffb640', F: '#ec6a22', f: '#a8321c' }),
+      campfire: spr(['...ZZ...', '..ZFZ...', '..ZFfZ..', '.ZFffZ..', 'o.ZFfZ.o', 'ooWWWWoo', 'oWWooWWo', 'oooooooo'], { o, W: '#7a5030', Z: '#ffb640', F: '#ec6a22', f: '#fff0a0' }),
       check: spr(['.......o', '......oy', 'o....oyo', 'yo..oyo.', 'oyooyo..', '.oyyo...', '..oo....', '........'], { o, y: '#9be27a' }),
       star: spr(['...oo...', '...yy...', 'ooyyyyoo', '.oyyyyo.', '..yyyy..', '.oyooyo.', '.yo..oy.', '........'], { o, y: '#ffd47e' }),
       hammer: spr(['.oooooo.', 'oHHHHHHo', 'oHHHHHHo', '.oooWoo.', '....oWo.', '....oWo.', '....oWo.', '.....oo.'], { o, H: '#a9b2c0', W: '#a87442' }),
@@ -70411,6 +70412,204 @@ function imFrame(){
 }
 window.__imv={IMV, pass:()=>IMV.st.pass, move:()=>!imMoveBlock(), world:()=>!imWorldBlock()};
 // @@INVMOVE end
+// @@NATURAL begin
+// Natural interactions (docs/natural.md, tools/patch_naturalE*.py). Runs inside the game IIFE, before
+// `// ---------- update ----------`. E on the world's plants: pick fruit off trees (the trees-loop fruit, regrows),
+// berries off bushes (regrow), mushrooms and glowcaps (single use), a flower (regrows), herbs off ferns, fibre off reeds,
+// an apple from a Hearthwood fruit basket; near a glow spore the prompt names the bash key; ground birds can be shooed.
+// It is the LOWEST E priority: events, the camp, beds, villagers, doors and chests always win (installed at runtime,
+// outermost, around vlPrompt / vlInteract). Picked state is the SaveSys part 'natural' (regrow day per key, in TL.day).
+// Food, a 'campfire' crafting station (a lit campfire, or a furnace / fireplace) and recipes live here too.
+const NAT={p:{},fset:new Set(),mask:null,inst:false,cd:0,tick:0,hlD:null,hlDirty:true,last:null,stat:{picks:0,regrow:0}};
+const NAT_DAYS={fruit:.8,berries:2,flower:3,herb:2,reed:2,basket:1};   // in-game days until it is back (-1: never)
+// Foliage kinds -> what picking gives. mode 'bare' keeps the plant (bush loses its berries), 'hide' removes it.
+const NAT_PLANT={
+  bush:{it:'berries',n:[1,2],say:'Pick berries',mode:'bare',days:NAT_DAYS.berries,acc:1},
+  frostberry:{it:'berries',n:[1,1],say:'Pick berries',mode:'bare',days:NAT_DAYS.berries,acc:1},
+  mushroom:{it:'mushroom',n:[1,1],say:'Pick mushroom',mode:'hide',days:-1},
+  toadstool:{it:'mushroom',n:[1,1],say:'Pick mushroom',mode:'hide',days:-1},
+  glowcap:{it:'glowcap',n:[1,1],say:'Pick glowcap',mode:'hide',days:-1},
+  daisy:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  tulip:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  bell:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  bulb:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  foxglove:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  dflower:{it:'wildflower',n:[1,1],say:'Pick flower',mode:'hide',days:NAT_DAYS.flower,slow:1},
+  fern:{it:'herb',n:[1,1],also:'fibre',say:'Gather herbs',mode:'hide',days:NAT_DAYS.herb,slow:1},
+  cattail:{it:'fibre',n:[2,2],say:'Cut reeds',mode:'hide',days:NAT_DAYS.reed,slow:1},
+  reed:{it:'fibre',n:[1,2],say:'Cut reeds',mode:'hide',days:NAT_DAYS.reed,slow:1},
+};
+// Hearthwood decor sprites (hlPlace): picked bushes show bare, picked flowers / mushrooms are gone, baskets stay
+const NAT_HL={
+  bush:{it:'berries',n:[2,2],say:'Pick berries',spr:'nat_bush',days:NAT_DAYS.berries},
+  shrooms:{it:'mushroom',n:[2,2],say:'Pick mushrooms',spr:'nat_none',days:-1},
+  flowers:{it:'wildflower',n:[1,1],say:'Pick flower',spr:'nat_none',days:NAT_DAYS.flower,slow:1},
+  basket:{it:'apple',n:[1,1],say:'Take an apple',spr:null,days:NAT_DAYS.basket},
+};
+const NAT_FRUIT_SAY={apple:'Pick apple',acorn:'Gather acorn',pinecone:'Pick pinecone'};
+
+// ---------------------------------------------------------------- items + recipes
+function natItems(){ if(typeof Items==='undefined'||!Items.register||Items.def('berries')) return;
+  const eat=(n,pitch)=>function(G,st,inp){ if(inp.pressed&&G.heal(n)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch:pitch||1.2}); } };
+  Items.register({id:'berries',name:'Wild berries',type:'consumable',kind:'food',stack:99,color:'#e0364c',desc:'Sweet and a little tart, off a wild bush. Click to eat: heals 1 heart. Three cook into two jars of jam.',onUse:eat(1,1.35)});
+  Items.register({id:'mushroom',name:'Wild mushroom',type:'consumable',kind:'food',stack:99,color:'#c87a44',desc:'A brown forest cap. Click to eat: heals 1 heart. With a herb it cooks into stew.',onUse:eat(1,.95)});
+  Items.register({id:'glowcap',name:'Glowcap',type:'material',kind:'herb',stack:99,color:'#5ee6d8',desc:'A softly glowing cap. Not for eating: it brightens tonics and torches.'});
+  Items.register({id:'wildflower',name:'Wildflower',type:'material',kind:'plant',stack:99,color:'#ffd24a',desc:'A fresh-picked bloom. Two make a flower pot at the workbench.'});
+  Items.register({id:'herb',name:'Wild herbs',type:'material',kind:'herb',stack:99,color:'#5cb040',desc:'Fragrant fern tips. Three brew a Glimmer Tonic; one flavours a stew.'});
+  Items.register({id:'fibre',name:'Plant fibre',type:'material',kind:'plant',stack:99,color:'#dcc060',desc:'Tough stalks for twisting. Three make a rope; five weave cloth at the workbench.'});
+  Items.register({id:'baked_apple',name:'Baked apple',type:'consumable',kind:'food',stack:20,color:'#c86a2a',desc:'Soft, hot and sticky with its own syrup. Click to eat: heals 2 hearts.',onUse:eat(2,1.1)});
+  Items.register({id:'jam',name:'Berry jam',type:'consumable',kind:'food',stack:20,color:'#b02848',desc:'A little jar of wild-berry jam. Click to eat: heals 2 hearts.',onUse:eat(2,1.25)});
+  if(typeof IconArt!=='undefined'&&IconArt.add){ const A=(id,fn)=>{ try{ IconArt.add(id,fn); }catch(_){} };
+    A('berries',G=>{ G.ramp('berry',['#5a0c1e','#a81e30','#e8424a','#ffb0a8']); G.seg(8,2,8,5,1,'wood'); G.ell(10.6,3,2.4,1.2,'leaf');
+      for(const [x,y,r] of [[5.4,8.6,2.6],[10.4,8.4,2.6],[7.8,12,2.7],[8,6.6,2.2]]) G.disc(x,y,r,'berry'); G.px(5,7,'#ffffff'); G.px(10,7,'berry:3'); G.px(7,11,'berry:3'); });
+    A('mushroom',G=>{ G.ramp('cap',['#4e240c','#8a4a1a','#c87a44','#f0b070']); G.rect(6,8,9,13,'cream'); G.px(6,13,'cream:1'); G.ell(7.6,6.4,6.4,3.4,'cap'); G.rect(1,8,14,9,null); G.rect(2,7,13,7,'cap:1');
+      G.px(5,4,'cap:3'); G.px(10,5,'cream:3'); G.px(4,6,'cream:3'); });
+    A('glowcap',G=>{ G.ramp('gcap',['#0e4a4a','#1f8a84','#5ee6d8','#d8fff8']); G.rect(7,8,8,14,'cream'); G.ell(7.6,6.6,5.6,4,'gcap'); G.rect(1,9,14,11,null); G.rect(3,8,12,8,'gcap:1');
+      G.px(5,5,'#ffffff'); G.px(10,6,'gcap:3'); G.px(12,3,'gcap:3'); G.px(2,4,'gcap:2'); });
+    A('wildflower',G=>{ G.ramp('pet',['#a86a10','#e0a020','#ffd24a','#fff3a6']); G.seg(8,8,7,14.6,1,'leaf'); G.ell(10.4,12,2.2,1.1,'leaf');
+      for(let k=0;k<5;k++){ const a=k*1.2566-1.57; G.disc(7.6+Math.cos(a)*3,6+Math.sin(a)*3,1.9,'pet'); } G.disc(7.6,6,1.4,'clay'); G.px(7,5,'clay:3'); });
+    A('herb',G=>{ G.seg(4,14,11,3,1,'leaf:1'); for(const [x,y,s] of [[5.6,11,-1],[7,8.6,1],[8.4,6.6,-1],[9.8,4.6,1],[7.6,11.6,1],[9.2,9,-1]]) G.ell(x+s*1.6,y,2.2,1.1,s>0?'green':'emerald');
+      G.px(11,3,'green:3'); G.px(5,10,'green:3'); });
+    A('fibre',G=>{ for(let k=0;k<5;k++) G.seg(3+k*2.2,14,5+k*1.4,2,1,k%2?'straw':'straw:1'); G.rect(3,9,12,10,'rope:1'); G.px(4,9,'rope:3'); G.px(8,2,'straw:3'); });
+    A('baked_apple',G=>{ G.ramp('bak',['#4e1a0c','#94401a','#c86a2a','#f0a860']); G.disc(7.6,9.6,5.4,'bak'); G.px(7,4,null); G.px(8,4,null); G.seg(8,4.8,8.6,2.6,1,'wood');
+      G.seg(4,11,11,11,1,'honey:2'); G.px(5,7,'bak:3'); G.px(6,1,'cream:3'); G.px(10,0,'cream:2'); G.px(11,2,'cream:3'); });
+    A('jam',G=>{ G.ramp('jamj',['#4a0c1e','#8a1a34','#c8304a','#ff8aa0']); G.rect(3,6,12,14,'glass'); G.rect(4,8,11,13,'jamj'); G.rect(3,3,12,5,'cloth'); G.rect(2,5,13,5,'cloth:1');
+      G.px(4,8,'jamj:3'); G.px(5,9,'#ffffff'); G.rect(5,10,10,11,'cream:3'); }); }
+  if(typeof Crafting!=='undefined'&&Crafting.RECIPES){ const R=Crafting.RECIPES, add=r=>{ const i=R.findIndex(q=>q.id===r.id); if(i>=0) R[i]=r; else R.push(r); };
+    add({id:'nat_baked_apple',name:'Baked apple',needs:{apple:1},gives:{item:'baked_apple',count:1},station:'campfire',cat:'mat'});
+    add({id:'nat_jam',name:'Berry jam',needs:{berries:3},gives:{item:'jam',count:2},station:'campfire',cat:'mat'});
+    add({id:'nat_stew',name:'Mushroom stew',needs:{mushroom:1,herb:1},gives:{item:'stew',count:1},station:'campfire',cat:'mat'});
+    add({id:'nat_tonic_herb',name:'Herbal tonic',needs:{herb:3},gives:{item:'tonic',count:1},station:null,cat:'mat'});
+    add({id:'nat_tonic_glowcap',name:'Glowcap tonic',needs:{glowcap:1,herb:1},gives:{item:'tonic',count:1},station:null,cat:'mat'});
+    add({id:'nat_torch_glowcap',name:'Glowcap torches',needs:{glowcap:1,stick:1},gives:{item:'torch',count:3},station:null,cat:'light'});
+    add({id:'nat_rope',name:'Fibre rope',needs:{fibre:3},gives:{item:'rope',count:1},station:null,cat:'build'});
+    add({id:'nat_cloth',name:'Woven cloth',needs:{fibre:5},gives:{item:'cloth',count:1},station:'workbench',cat:'mat'});
+    add({id:'nat_flowerpot',name:'Flower pot',needs:{wildflower:2,dirt:2},gives:{item:'plant_flower',count:1},station:'workbench',cat:'furn'}); }
+}
+natItems();
+
+// ---------------------------------------------------------------- targets
+const natPX=()=>player.x+player.w/2, natFY=()=>player.y+player.h;
+const natRoll=(a,b)=>a+((Math.random()*(b-a+1))|0);
+function natHere(){ return !(typeof CAMP!=='undefined'&&CAMP.sit)&&player.onGround&&!(typeof openChestId!=='undefined'&&openChestId); }
+// the fruit tlFruitPaint painted last (index k): the same search, so the apple that vanishes is the one that pops
+function natFruitAt(tr,k){ const e=typeof treeLeafC!=='undefined'?treeLeafC.get(tr):null; if(!e||!e.comps) return null;
+  const comps=e.comps.filter(c=>c.amp&&!c.back&&c.w>5&&c.h>5); if(!comps.length) return null;
+  const cp=comps[(tlH(tr.seed,k*13+1)*comps.length)|0], A=cp._tlA;
+  if(A) for(let t=0;t<14;t++){ const x=1+((tlH(tr.seed+k,t*7+3)*(cp.w-3))|0), y=1+((tlH(tr.seed-k,t*5+9)*(cp.h-4))|0);
+    if(!(A[y*cp.w+x]&&A[y*cp.w+x+1]&&A[(y+1)*cp.w+x]&&A[(y+1)*cp.w+x+1]&&A[(y-1)*cp.w+x]&&A[(y+2)*cp.w+x])) continue;
+    return {x:cp.x+x+1+(cp.ov||0),y:cp.y+y+1,cp,e}; }
+  return {x:cp.x+cp.w/2,y:cp.y+cp.h/2,cp,e}; }
+function natTrees(px,fy,out){ if(typeof trees==='undefined'||typeof tlFruitKind!=='function') return;
+  for(const tr of trees){ if(tr.bb||!tr.alive||tr.felled||tr.giant) continue; const dx=Math.abs(px-tr.x); if(dx>40) continue; if(Math.abs(fy-tr.y)>10) continue;
+    const fk=tlFruitKind(tr); if(!fk) continue; tlFruitInit(tr); if(!(tr.fruit>0)) continue;
+    const half=tr.box?Math.max(6,(tr.box[2]-tr.box[0])/2-3):Math.max(6,tr.h*.3); if(dx>half) continue;
+    out.push({k:'tree',tr,fk,d:dx*.5,say:NAT_FRUIT_SAY[fk]||'Pick fruit'}); } }
+function natPlants(px,fy,out,slow){ if(typeof Foliage==='undefined'||!Foliage.layers) return; const Ls=Foliage.layers();
+  for(const L of Ls) for(let i=natLo(L,px-14);i<L.length;i++){ const p=L[i]; if(p.dx>px+14) break; const D=NAT_PLANT[p.kind]; if(!D||p.hang||p._nat||p.g<.95) continue;
+    if(D.slow&&!slow) continue; if(D.acc&&(p.pal[5]>>>0)===(p.pal[0]>>>0)) continue;
+    const dx=Math.abs(p.dx-px); if(dx>(p.T.hw||3)+3) continue; if(Math.abs(fy-p.y)>3) continue;
+    out.push({k:'plant',p,D,d:dx+(D.slow?4:0),say:D.say}); } }
+function natLo(arr,x){ let a=0,b=arr.length; while(a<b){ const m=(a+b)>>1; if(arr[m].dx<x) a=m+1; else b=m; } return a; }
+function natHearth(px,fy,out,slow){ if(typeof HLG==='undefined'||!HLG||!HLG.D||typeof hlOn!=='function'||!hlOn()) return;
+  for(const d of HLG.D){ if(d.lily||d.rim) continue; const D=NAT_HL[d.k0||d.k]; if(!D||d.k0||NAT.p['h'+d.k+':'+d.x]!==undefined) continue; if(D.slow&&!slow) continue;
+    const dx=Math.abs(d.x-px); if(dx>7) continue; const gy=surf[clamp(d.x,0,W-1)]; if(Math.abs(gy-d.y0)>3||Math.abs(fy-gy)>4) continue;
+    out.push({k:'hl',hd:d,D,d:dx+(D.slow?4:0),say:D.say}); } }
+function natSpore(px,py,out){ if(typeof FF==='undefined'||!FF.spores||typeof Keys==='undefined'||!Keys.has||!Keys.has('bash')) return;
+  for(const s of FF.spores){ if(s.t>0) continue; const d=Math.hypot(s.x-px,s.y-py); if(d<(FF.bashR||30)) out.push({k:'spore',s,d:d+6,say:'Bash off the spore (hold)',key:Keys.label('bash')}); } }
+function natBirds(px,fy,out){ if(typeof Critters==='undefined'||!Array.isArray(Critters.list)) return; let n=0, bx=0;
+  for(const e of Critters.list){ if(e.type!=='bird'||e.state==='fly') continue; if(Math.abs(e.x-px)<22&&Math.abs(e.y-fy)<10){ n++; bx=e.x; } }
+  if(n) out.push({k:'birds',x:bx,d:Math.abs(bx-px)+8,say:n>1?'Shoo the birds':'Shoo the bird'}); }
+function natFind(){ if(!natHere()) return null; const px=natPX(), fy=natFY(), slow=Math.abs(player.vx||0)<34, out=[];
+  natTrees(px,fy,out); natPlants(px,fy,out,slow); natHearth(px,fy,out,slow); natSpore(px,player.y+player.h/2,out); natBirds(px,fy,out);
+  if(!out.length) return null; let b=out[0]; for(const o of out) if(o.d<b.d) b=o; b.dx=b.k==='tree'?b.d*2:b.k==='spore'||b.k==='birds'?99:b.d-(b.D&&b.D.slow?4:0); return b; }
+
+// ---------------------------------------------------------------- juice
+function natPop(id,n,x,y){ if(typeof Items==='undefined'||!Items.def(id)) return; if(typeof itDrop!=='function'||typeof pickups==='undefined'){ tlGive(id,n,x,y); return; }
+  itDrop({id,n},x,y); let q=null, bd=1e9; for(const p of pickups){ if(p.dead||!p.st||p.st.id!==id) continue; const d=Math.hypot(p.x-x,p.y-y); if(d<bd){ bd=d; q=p; } }
+  if(q){ q.mag=Math.max(q.mag||46,160); q.delay=.16; q.vy=-55-Math.random()*25; q.vx=(natPX()>x?1:-1)*(14+Math.random()*16); q.pop=.25; } }
+function natLeaves(x,y,n,cols){ if(typeof parts==='undefined') return; for(let k=0;k<n;k++) parts.push({x:x+(Math.random()-.5)*6,y:y+(Math.random()-.5)*4,vx:(Math.random()-.5)*26,vy:-6-Math.random()*16,
+  life:1+Math.random()*1.2,max:2.2,c:cols[(Math.random()*cols.length)|0],leaf:true,glow:false}); }
+const natCss=v=>typeof v==='number'?tlCss(v>>>0):v;
+function natPickTree(t){ const tr=t.tr; tlFruitInit(tr); if(!(tr.fruit>0)) return false; const at=natFruitAt(tr,tr.fruit-1);
+  const x=at?at.x:tr.x, y=at?at.y:tr.y-tr.h*.7; tr.fruit--; tr.fruitDay=Math.max(tr.fruitDay||0,TL.day);
+  if(at&&at.e) for(const cp of at.e.comps){ if(!cp.amp) continue; if(cp.ov===undefined){ cp.ov=0; cp.vv=0; cp.oy=0; cp.vy=0; cp.cd=0; } const k=cp===at.cp?1:.35; cp.vv+=(Math.random()<.5?-1:1)*(5+Math.random()*4)*k*(.5+cp.amp*.45); cp.vy-=2*k; }
+  natLeaves(x,y,4,[natCss(at&&at.cp.col||'#4ea23a'),'#5fb84a','#2f6a2a']); snd('rustle',.5,x,y,{pitch:1.15});
+  if(typeof VFX!=='undefined') VFX.emit('sparkle',x,y,{power:.5});
+  natPop(t.fk,1,x,y); rig.dip=.08; return true; }
+function natPickPlant(t){ const p=t.p, D=t.D, x=p.dx, y=p.dy-Math.max(2,(p.T.h||6)*.55); const key=p.key;
+  NAT.p['f'+key]=D.days<0?-1:TL.day+D.days*(.85+Math.random()*.3); NAT.fset.add(key);
+  const cols=D.mode==='bare'?[natCss(p.pal[5]),natCss(p.pal[7]),natCss(p.pal[3])]:[natCss(p.pal[3]),natCss(p.pal[4]),natCss(p.pal[5]!==p.pal[0]?p.pal[5]:p.pal[2])];
+  natMark(p); if(typeof Foliage!=='undefined'&&Foliage.impulse) Foliage.impulse(x,p.dy,10,.5);
+  natLeaves(x,y,D.mode==='bare'?3:5,cols); snd('rustle',.45,x,y,{pitch:1.35});
+  natPop(D.it,natRoll(D.n[0],D.n[1]),x,y); if(D.also&&Math.random()<.5) natPop(D.also,1,x+1,y); rig.dip=.12; return true; }
+function natPickHearth(t){ const d=t.hd, D=t.D, key='h'+d.k+':'+d.x, gy=surf[clamp(d.x,0,W-1)];
+  NAT.p[key]=D.days<0?-1:TL.day+D.days*(.85+Math.random()*.3); NAT.hlDirty=true; natHearthApply();
+  const cols=d.k==='bush'||d.k0==='bush'?['#e0485a','#9e2436','#4e8238']:D.it==='mushroom'?['#d06a2a','#f09a50','#ead2a8']:D.it==='apple'?['#c8302a','#e0582e','#8a5a2c']:['#f6c834','#ffe070','#3e6a2c'];
+  natLeaves(d.x,gy-4,4,cols); snd('rustle',.45,d.x,gy-4,{pitch:1.3}); natPop(D.it,natRoll(D.n[0],D.n[1]),d.x,gy-4); rig.dip=.12; return true; }
+function natAct(t){ NAT.cd=.28; NAT.stat.picks++;
+  if(t.k==='tree') return natPickTree(t);
+  if(t.k==='plant') return natPickPlant(t);
+  if(t.k==='hl') return natPickHearth(t);
+  if(t.k==='spore'){ if(typeof HUD2!=='undefined') HUD2.toast('Hold '+t.key+' by the spore, aim, let go to launch'); if(FF.ring) FF.ring.push({x:t.s.x,y:t.s.y,t:0,r:10,c:'#c8f4ff'}); return true; }
+  if(t.k==='birds'){ if(typeof Critters!=='undefined'&&Critters.disturb) Critters.disturb(t.x,natFY()-2,40); snd('whoosh',.3,t.x,natFY()-4,{pitch:1.3}); rig.dip=.06; return true; }
+  return false; }
+
+// ---------------------------------------------------------------- picked state on the plants and decor
+function natBare(pal){ const b=pal.slice(); b[5]=pal[2]; b[6]=pal[1]; b[7]=pal[3]; return b; }
+function natMark(p){ const D=NAT_PLANT[p.kind]; if(!D||p._nat) return; p._nat=1;
+  if(D.mode==='bare'){ p._natPal=p.pal; p.pal=natBare(p.pal); }
+  else { p._natGr=p.gr; p.g=0; p.gr=0; if(p.T&&(p.T.glow||p.T.bulb)){ p._natT=p.T; p.T=Object.assign({},p.T,{glow:0,bulb:null}); } } }
+function natUnmark(p){ if(!p._nat) return; p._nat=0;
+  if(p._natPal){ p.pal=p._natPal; p._natPal=null; }
+  if(p._natGr!==undefined){ p.gr=p._natGr||.25; p._natGr=undefined; p.g=Math.min(p.g,.05); }   // grows back in from nothing (Foliage animates p.g)
+  if(p._natT){ p.T=p._natT; p._natT=null; } }
+function natPlantsApply(){ if(typeof Foliage==='undefined'||!Foliage.layers||typeof camX==='undefined') return; const x0=camX-70, x1=camX+VW+70, F=NAT.fset;
+  for(const L of Foliage.layers()) for(let i=natLo(L,x0);i<L.length;i++){ const p=L[i]; if(p.dx>x1) break;
+    if(p._nat){ if(!F.has(p.key)) natUnmark(p); } else if(F.size&&F.has(p.key)&&NAT_PLANT[p.kind]) natMark(p); } }
+let NAT_SPR=null;
+function natHearthSpr(){ if(NAT_SPR||typeof HearthLook==='undefined'||!HearthLook.spr) return; const SP=HearthLook.spr, C={}, none=document.createElement('canvas'); none.width=1; none.height=1;
+  const ber=new Set(['108,58,168','154,102,216','158,36,54','224,72,90']);
+  SP.nat_none=()=>none;
+  SP.nat_bush=v=>{ const k=v%3; if(C[k]) return C[k]; const src=SP.bush(v), c=document.createElement('canvas'); c.width=src.width; c.height=src.height; const g=c.getContext('2d'); g.drawImage(src,0,0);
+    try{ const im=g.getImageData(0,0,c.width,c.height), d=im.data; for(let i=0;i<d.length;i+=4){ if(!d[i+3]) continue; if(ber.has(d[i]+','+d[i+1]+','+d[i+2])){ const top=(i/4/c.width|0)<3; d[i]=top?78:53; d[i+1]=top?130:96; d[i+2]=top?56:46; } } g.putImageData(im,0,0); }catch(_){}
+    return (C[k]=c); }; NAT_SPR=true; }
+function natHearthApply(){ if(typeof HLG==='undefined'||!HLG||!HLG.D) return; natHearthSpr(); if(!NAT_SPR) return;
+  for(const d of HLG.D){ const k=d.k0||d.k, D=NAT_HL[k]; if(!D||!D.spr) continue; const on=NAT.p['h'+k+':'+d.x]!==undefined;
+    if(on&&!d.k0){ d.k0=k; d.k=D.spr; } else if(!on&&d.k0){ d.k=d.k0; d.k0=undefined; } }
+  NAT.hlD=HLG.D; NAT.hlDirty=false; }
+function natRebuild(){ NAT.fset=new Set(); for(const k in NAT.p) if(k[0]==='f') NAT.fset.add(+k.slice(1)); NAT.hlDirty=true; }
+function natRegrow(){ let ch=false; for(const k in NAT.p){ const d=NAT.p[k]; if(d>=0&&TL.day>=d){ delete NAT.p[k]; ch=true; NAT.stat.regrow++; } }
+  if(ch) natRebuild(); const ks=Object.keys(NAT.p); if(ks.length>4000){ for(const k of ks.slice(0,ks.length-4000)) delete NAT.p[k]; natRebuild(); } }
+
+// ---------------------------------------------------------------- E chain (lowest priority) + the cooking station
+function natPrompt(){ const t=natFind(); NAT.last=t; if(!t) return null; const K=t.key||(typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E'); return K+' '+t.say; }
+function natInteract(){ if(NAT.cd>0) return true; const t=natFind(); if(!t) return false; return natAct(t); }
+function natYield(){ return (typeof openChestId!=='undefined'&&openChestId)||(typeof nearChest==='function'&&nearChest())||(typeof cbNearBed==='function'&&cbNearBed()); }
+// a door wins while it is as close as the plant (+6 px); a plant much closer than the door's reach wins over it
+function natBeatsDoor(v){ if(!v||typeof drPrompt!=='function'||typeof drNearest!=='function'||v!==drPrompt()) return false; const e=drNearest(); if(!e) return false;
+  const t=natFind(); if(!t) return false; const dd=Math.abs((typeof drC==='function'?drC(e):e.x+e.w/2)-natPX()); return t.dx+6<dd; }
+function natInstall(){ if(NAT.inst) return; NAT.inst=true;
+  if(typeof vlPrompt==='function'){ const _p=vlPrompt; NAT.vp0=_p; vlPrompt=function(){ const v=_p(); try{ if(v&&!natBeatsDoor(v)) return v; if(natYield()) return null; return natPrompt(); }catch(e){ console.error('natural prompt',e); return v||null; } }; }
+  if(typeof vlInteract==='function'){ const _i=vlInteract; vlInteract=function(){ try{ if(!natYield()&&natBeatsDoor(NAT.vp0())) return natInteract(); }catch(e){ console.error('natural door',e); }
+      if(_i()) return true; if(natYield()) return false; try{ return natInteract(); }catch(e){ console.error('natural interact',e); return false; } }; }
+  if(typeof nearStations==='function'){ const _ns=nearStations; nearStations=function(){ const r=_ns(); if(!r.includes('campfire')){ let ok=r.includes('furnace');
+      if(!ok&&typeof campNearFire==='function'){ try{ ok=!!campNearFire(36,true); }catch(_){} } if(ok) r.push('campfire'); } return r; }; } }
+function natUpdate(dt){
+  if(!NAT.inst) natInstall();
+  if(NAT.mask!==mask){ if(NAT.mask){ NAT.p={}; natRebuild(); } NAT.mask=mask; }
+  if(NAT.cd>0) NAT.cd-=dt;
+  natPlantsApply();
+  if(NAT.hlDirty||(typeof HLG!=='undefined'&&HLG&&HLG.D!==NAT.hlD)) natHearthApply();
+  NAT.tick-=dt; if(NAT.tick<=0){ NAT.tick=1; natRegrow(); }
+}
+if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('natural',{order:66,v:1,defaults:{p:{}},
+  save:()=>({v:1,p:Object.assign({},NAT.p)}),
+  load(d){ NAT.p={}; const P=d&&d.p&&typeof d.p==='object'?d.p:{}; for(const k in P){ const v=+P[k]; if(isFinite(v)) NAT.p[k]=v; } NAT.mask=mask; natRebuild(); },
+  reset(){ NAT.p={}; NAT.mask=mask; natRebuild(); } });
+window.__nat=()=>({picked:Object.keys(NAT.p).length,fset:NAT.fset.size,day:+TL.day.toFixed(3),target:NAT.last?{k:NAT.last.k,say:NAT.last.say}:null,stat:NAT.stat,inst:NAT.inst});
+window.__natFind=()=>{ const t=natFind(); return t?{k:t.k,say:t.say,d:+t.d.toFixed(1),x:t.tr?t.tr.x:t.p?t.p.dx:t.hd?t.hd.x:t.x}:null; };
+// @@NATURAL end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
@@ -70452,7 +70651,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   else if(pal.star>.6&&Math.random()<dt*.08) shoot={x:Math.random()*W*.7,y:Math.random()*H*.2,vx:180+Math.random()*80,vy:50+Math.random()*30,life:.7};
   for(const f of flies){ f.p+=dt; f.vx+=(Math.sin(f.p*1.3)*12-f.vx)*dt; f.vy+=(Math.cos(f.p*.9)*8-f.vy)*dt; f.x+=f.vx*dt; f.y+=f.vy*dt;
     const sx=clamp(f.x|0,0,W-1); if(f.y>surf[sx]-4) f.vy-=40*dt; if(f.y<surf[sx]-45) f.vy+=30*dt; if(f.x<camX) f.x+=VW; if(f.x>=camX+VW) f.x-=VW; }
-  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); updateBushes(dt); checkStructures(dt); updateBodies(dt); vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
+  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); if(typeof natUpdate==='function') natUpdate(dt); updateBushes(dt); checkStructures(dt); updateBodies(dt); vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
   shake=Math.max(0,shake-dt*25);
 }
 
