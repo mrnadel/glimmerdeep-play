@@ -3396,6 +3396,15 @@ const CSS = `
 .h2 .pz .box.wide{width:calc(var(--u)*316);max-width:calc(100vw - var(--u)*8)} /* @@RENV-006 controls grid fits */
 .h2 .pz .box{background-clip:padding-box}
 .h2 .pz .box.fr-panel{border-image-source:var(--panelSolid)}
+/* @@PZMENU grouped pause menu (patch_pausemenu.py) */
+.h2 .pz .pzi{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--u)*3);margin-top:calc(var(--u)*3)}
+.h2 .pz .pzi button{width:calc(var(--u)*20);height:calc(var(--u)*20);padding:0;flex:none}
+.h2 .pz .pzi button svg{width:calc(var(--u)*10);height:calc(var(--u)*10);display:block;shape-rendering:crispEdges}
+.h2 .pz .pzi button.on::before,.h2 .pz .pzm button.on::before{content:none}
+.h2 .pz .box.pzg{position:relative;padding-bottom:calc(var(--u)*12)}
+.h2 .pz .pzc{position:absolute;left:0;right:0;bottom:calc(var(--u)*2);text-align:center;color:${P.muted};height:calc(var(--u)*8);line-height:calc(var(--u)*8);white-space:nowrap;overflow:hidden;pointer-events:none}
+.h2 .pz .pzm{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*3)}
+.h2 .pz .pzm button{white-space:nowrap;overflow:hidden}
 @keyframes h2hit{0%,33%,66%{filter:brightness(3) saturate(0)}16%,50%,83%{filter:none;transform:translateY(var(--u))}100%{filter:none}}
 @keyframes h2beat{0%,60%{transform:none}20%{transform:scale(1.25)}}
 @keyframes h2pop{0%{transform:scale(1)}40%{transform:scale(1.3)}100%{transform:scale(1)}}
@@ -3414,7 +3423,7 @@ const CSS = `
 `;
 
 // ---------- state ----------
-let root=null, el={}, K=2, statsPrev={}, toolsKey='', hotKey='', lblTimer=0, promptText=undefined, paused=false, pzSel=0, pzPage='main', soundOn=true;
+let root=null, el={}, K=2, statsPrev={}, toolsKey='', hotKey='', lblTimer=0, promptText=undefined, paused=false, pzSel=0, pzPage='main', soundOn=true, pzCol=0, pzFrom=0; /* @@PZMENU state */
 HUD2.config = { toastLife:2600, maxToasts:5, hpPerHeart:null, controls:null };
 HUD2.onAction = null; // fn(action) — 'resume' | 'controls' | 'sound' | 'newworld' | ...
 
@@ -3643,7 +3652,7 @@ function dropToast(t){ if(t.classList.contains('out')) return; clearTimeout(t._t
 function pzItems(){ const base=pzItems0(); return typeof HUD2.config.pauseItems==='function'?HUD2.config.pauseItems(base,soundOn):base; }
 function pzItems0(){ return [['resume','Resume',window.Keys&&Keys.label?Keys.label('pause'):'Esc'],['controls','Controls',''],['settings','Settings','F10'],...(window.Outfit?[['outfit','Wardrobe',window.Keys&&Keys.label?Keys.label('wardrobe'):'O']]:[]),['sound','Sound',soundOn?'On':'Off'],['newworld','New world',window.Keys&&Keys.label?Keys.label('newWorld'):'R']]; } /* @@A11Y keys */
 function renderPause(){
-  const b=el.pzBox; b.innerHTML=''; b.classList.toggle('wide',pzPage==='controls');
+  const b=el.pzBox; b.innerHTML=''; b.classList.toggle('wide',pzPage==='controls'); b.classList.remove('pzg');
   if(pzPage==='controls'){
     b.insertAdjacentHTML('beforeend','<h2>Controls</h2>');
     const g=document.createElement('div'); g.className='keys fr-thin';
@@ -3652,9 +3661,58 @@ function renderPause(){
     const bt=btn('back','Back','Esc',true); b.appendChild(bt); pzSel=0; return;
   }
   const pg=HUD2.config.pages&&HUD2.config.pages[pzPage];
-  if(pg){ b.insertAdjacentHTML('beforeend','<h2>'+esc(pg.title)+'</h2>'+(pg.sub?'<div class="sub">'+esc(pg.sub())+'</div>':'')); pg.items().forEach(([a,l,s],i)=>b.appendChild(btn(a,l,s,i===pzSel))); return; }
+  if(pg){ b.insertAdjacentHTML('beforeend','<h2>'+esc(pg.title)+'</h2>'+(pg.sub?'<div class="sub">'+esc(pg.sub())+'</div>':'')); pzPageItems(pzPage,pg.items()).forEach(([a,l,s],i)=>b.appendChild(btn(a,l,s,i===pzSel))); return; }
   b.insertAdjacentHTML('beforeend','<h2>Paused</h2><div class="sub">the deep can wait</div>');
-  pzItems().forEach(([a,l,s],i)=>b.appendChild(btn(a,l,s,i===pzSel)));
+  pzLayout(b);
+}
+// @@PZMENU the main page in groups (docs/ui.md "J. Pause menu"): big buttons, a row of icon tiles, folded entries
+const PZ_PRI=['resume','settings','mainmenu'];
+const PZ_ICO=['journal','outfit','page:saves','sv_save','controls','feedback','page:events','sound'];
+const PZ_NAME={outfit:'Wardrobe','page:saves':'Saves','sv_save':'Save game','page:events':'Events log'};
+const PZ_PIX={
+  journal:['..#######.','.#+.....#.','.#+.###.#.','.#+.....#.','.#+.##..#.','.#+.....#.','.#+.....#.','.#+######.','.#+.......','..#######.'],
+  outfit:['..##..##..','####++####','##########','#.######.#','..######..','..######..','..######..','..######..','..######..','..........'],
+  saves:['#########.','#+.....+##','#+.....+##','#+++++++##','##########','##......##','##.####.##','##......##','##.####.##','##########'],
+  controls:['..........','..######..','.########.','##.####.##','#...##.#.#','##.####.##','##########','###....###','.##....##.','..........'],
+  feedback:['.########.','##########','####..####','####..####','####..####','##########','####..####','.########.','..##......','..#.......'],
+  events:['.#######..','.#.....##.','.#.###..#.','.#......#.','.#.####.#.','.#......#.','.#.####.#.','.#......#.','.########.','..........'],
+  sound:['....#.....','...##..#..','..###...#.','#####.#..#','#####..#.#','#####..#.#','#####.#..#','..###...#.','...##..#..','....#.....'],
+  soundoff:['....#.....','...##.....','..###.....','#####.#..#','#####..##.','#####..##.','#####.#..#','..###.....','...##.....','....#.....'],
+};
+function pzIcon(a){ const k=a==='sound'?(soundOn?'sound':'soundoff'):a==='page:saves'||a==='sv_save'?'saves':a==='page:events'?'events':a, g=PZ_PIX[k]; if(!g) return '';
+  let r=''; g.forEach((row,y)=>{ for(let x=0;x<row.length;){ const c=row[x]; if(c!=='#'&&c!=='+'){ x++; continue; } let n=1; while(row[x+n]===c) n++; r+=`<rect x="${x}" y="${y}" width="${n}" height="1"${c==='+'?' opacity=".5"':''}/>`; x+=n; } });
+  return `<svg viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">${r}</svg>`; }
+function pzSort(items){
+  const has=a=>items.some(q=>q[0]===a), J=window.Onramp&&Onramp.journal, jTab=has('journal')&&J&&typeof J.hasTab==='function'&&J.hasTab('events');
+  const pri=[],ico=[],more=[],fold=[];
+  for(const it of items){ const a=it[0];
+    if(PZ_PRI.includes(a)) pri.push(it);
+    else if(has('page:saves')&&(a==='sv_save'||a==='page:confirmnew'||a==='newworld')) fold.push(it);
+    else if(a==='page:events'&&jTab) fold.push(it);
+    else if(PZ_ICO.includes(a)) ico.push(it);
+    else more.push(it); }
+  const o=L=>(x,y)=>L.indexOf(x[0])-L.indexOf(y[0]); pri.sort(o(PZ_PRI)); ico.sort(o(PZ_ICO));
+  return {pri,ico,more,fold};
+}
+// Save now goes on top of the Saves page, New world (its confirm page) at the bottom
+function pzPageItems(pg,items){ if(pg!=='saves') return items; const f=pzSort(pzItems()).fold, L=items.slice(), bi=L.findIndex(q=>q[0]==='back');
+  const nw=f.find(q=>q[0]==='page:confirmnew'||q[0]==='newworld'); if(nw) L.splice(bi<0?L.length:bi,0,[nw[0],'New world',nw[2]]);
+  const sv=f.find(q=>q[0]==='sv_save'); if(sv) L.unshift(['sv_save','Save now',sv[2]]);
+  return L; }
+function pzLayout(b){
+  const g=pzSort(pzItems()); let i=0; b.classList.toggle('pzg',g.ico.length>0);
+  for(const [a,l,s] of g.pri) b.appendChild(btn(a,l,s,i++===pzSel));
+  if(g.ico.length){ const row=document.createElement('div'); row.className='pzi';
+    for(const [a,l,s] of g.ico){
+      const nm=a==='sound'?(soundOn?'Sound on':'Sound off'):(PZ_NAME[a]||l), key=a==='sound'?(window.Keys&&Keys.has&&Keys.has('mute')?Keys.label('mute'):'M'):s;
+      const tip=nm+(key?' · '+key:''), bt=btn(a,nm,'',i++===pzSel), svg=pzIcon(a);
+      bt.dataset.r='i'; bt.dataset.tip=tip; bt.title=tip; bt.setAttribute('aria-label',tip); if(svg) bt.innerHTML=svg; else bt.textContent=nm.slice(0,1);
+      row.appendChild(bt); }
+    b.appendChild(row); b.insertAdjacentHTML('beforeend','<div class="pzc"></div>'); }
+  if(g.more.length){ const m=document.createElement('div'); m.className='pzm';
+    for(const [a,l,s] of g.more){ const bt=btn(a,l,s,i++===pzSel); bt.dataset.r='m'; bt.title=l+(s?' · '+s:''); m.appendChild(bt); }
+    b.appendChild(m); }
+  markSel();
 }
 function btn(a,l,s,on){
   const bt=document.createElement('button'); bt.className=on?'fr-btnOn on':'fr-btn'; bt.dataset.a=a; bt.innerHTML=`${esc(l)}${s?` <small>${esc(s)}</small>`:''}`;
@@ -3662,20 +3720,24 @@ function btn(a,l,s,on){
   bt.addEventListener('click',e=>{ e.stopPropagation(); act(a); });
   return bt;
 }
-function markSel(){ [...el.pzBox.querySelectorAll('button')].forEach((b,i)=>{ const on=i===pzSel; b.classList.toggle('on',on); b.classList.toggle('fr-btnOn',on); b.classList.toggle('fr-btn',!on); }); }
+function markSel(){ const all=[...el.pzBox.querySelectorAll('button')]; all.forEach((b,i)=>{ const on=i===pzSel; b.classList.toggle('on',on); b.classList.toggle('fr-btnOn',on); b.classList.toggle('fr-btn',!on); });
+  const c=el.pzBox.querySelector('.pzc'), s=all[pzSel]; if(c) c.textContent=s&&s.dataset.r==='i'?s.dataset.tip:''; if(s&&s.dataset.r&&s.parentNode) pzCol=[...s.parentNode.children].indexOf(s); } /* @@PZMENU caption */
 function act(a){
-  if(a.startsWith('page:')){ pzPage=a.slice(5); pzSel=0; renderPause(); return; }
-  if(a==='controls'){ pzPage='controls'; renderPause(); return; }
-  if(a==='back'){ pzPage='main'; pzSel=1; renderPause(); return; }
+  if(a.startsWith('page:')){ if(pzPage==='main') pzFrom=pzSel; pzPage=a.slice(5); pzSel=0; renderPause(); return; }
+  if(a==='controls'){ if(pzPage==='main') pzFrom=pzSel; pzPage='controls'; renderPause(); return; }
+  if(a==='back'){ pzPage='main'; pzSel=pzFrom; renderPause(); return; } /* @@PZMENU back */
   if(a==='sound'){ soundOn=!soundOn; renderPause(); }
   if(typeof HUD2.onAction==='function') HUD2.onAction(a, a==='sound'?soundOn:undefined);
   window.dispatchEvent(new CustomEvent('hud2',{detail:{action:a,sound:soundOn}}));
 }
 function pzKey(e){
   if(!paused) return;
-  const n=el.pzBox.querySelectorAll('button').length;
-  if(e.code==='ArrowDown'||e.code==='KeyS'){ pzSel=(pzSel+1)%n; markSel(); e.preventDefault(); e.stopPropagation(); }
-  else if(e.code==='ArrowUp'||e.code==='KeyW'){ pzSel=(pzSel+n-1)%n; markSel(); e.preventDefault(); e.stopPropagation(); }
+  const all=[...el.pzBox.querySelectorAll('button')], n=all.length; if(!n) return; /* @@PZMENU rows: up/down between rows, left/right in a row */
+  const rows=[]; let lr=null; for(const q of all){ const r=q.dataset.r||'p'; if(r==='p'||r!==lr) rows.push([]); rows[rows.length-1].push(q); lr=r; }
+  const cur=all[pzSel]||all[0], ri=Math.max(0,rows.findIndex(R=>R.includes(cur))), go=q=>{ pzSel=all.indexOf(q); markSel(); e.preventDefault(); e.stopPropagation(); };
+  const dn=e.code==='ArrowDown'||e.code==='KeyS', up=e.code==='ArrowUp'||e.code==='KeyW', lf=e.code==='ArrowLeft'||e.code==='KeyA', rt=e.code==='ArrowRight'||e.code==='KeyD';
+  if(dn||up){ const R=rows[(ri+(dn?1:rows.length-1))%rows.length]; go(R[R.length>1?Math.min(pzCol,R.length-1):0]); }
+  else if((lf||rt)&&rows[ri].length>1){ const R=rows[ri]; go(R[(R.indexOf(cur)+(rt?1:R.length-1))%R.length]); }
   else if(e.code==='Enter'||e.code==='Space'){ const b=el.pzBox.querySelectorAll('button')[pzSel]; if(b) act(b.dataset.a); e.preventDefault(); e.stopPropagation(); }
   else if(e.code==='Escape'&&pzPage!=='main'){ act('back'); e.preventDefault(); e.stopPropagation(); }
 }
@@ -46771,6 +46833,8 @@ body.ub-map .t2t .tb[title="Map"]{opacity:.95}
       r: ['............', '.ooo....ooo.', 'oRRRo..oRRRo', 'oRWRRooRRRRo', 'oRRRRRRRRRRo', 'oRRRRRRRRRRo', '.oRRRRRRRRo.', '..oRRRRRRo..', '...oRRRRo...', '....oRRo....', '.....oo.....', '............'] },
     relic: { p: { o: '#2a1a08', Y: '#e8c050', y: '#b88a2a', Z: '#fff0a0' },
       r: ['............', '............', '..oooooooo..', '.oYYYYYYYYo.', 'oYYYYYYYYYYo', 'oooooZZooooo', 'oyyyyZZyyyyo', 'oyyyyyyyyyyo', 'oyyyyyyyyyyo', 'oYYYYYYYYYYo', 'oooooooooooo', '............'] },
+    scroll: { p: { o: '#2a1a08', p: '#e8d8b0', P: '#b89c6a', l: '#7a5a3a' },   /* @@PZMENU Events tab */
+      r: ['............', '.oooooooooo.', 'oPPPPPPPPPPo', '.oppppppppo.', '.opllllllpo.', '.oppppppppo.', '.opllllpppo.', '.oppppppppo.', '.opllllllpo.', 'oPPPPPPPPPPo', '.oooooooooo.', '............'] },
     star: { p: { o: '#2a1a08', Y: '#ffd47e', Z: '#fff4d0' },
       r: ['............', '.....oo.....', '.....oYo....', '....oYYo....', 'ooooYZZYoooo', '.oYYZZZZYYo.', '..oYYZZYYo..', '...oYYYYo...', '..oYYooYYo..', '..oYo..oYo..', '..oo....oo..', '............'] },
   };
@@ -46805,7 +46869,9 @@ body.ub-map .t2t .tb[title="Map"]{opacity:.95}
 .h2 .jrn .jh b{font-weight:400;color:${gold};font-size:calc(var(--u)*12);line-height:calc(var(--u)*12);flex:1}
 .h2 .jrn .jh small{color:${dim}}
 .h2 .jrn button{appearance:none;background:none;margin:0;padding:0 calc(var(--u)*4);height:calc(var(--u)*14);font:inherit;color:${txt};cursor:pointer;display:flex;align-items:center;gap:calc(var(--u)*2)}
-.h2 .jrn .jt{display:flex;gap:calc(var(--u)*3)}
+.h2 .jrn .jt{display:flex;flex-wrap:wrap;gap:calc(var(--u)*3)}
+.h2 .jrn .jb.ev4{width:calc(var(--u)*290)}
+.h2 .jrn .row .ev{height:calc(var(--u)*14);flex:none}
 .h2 .jrn .jt button img{width:calc(var(--u)*10);height:calc(var(--u)*10);image-rendering:pixelated}
 .h2 .jrn .jy{height:calc(var(--u)*168);max-height:calc(100vh - var(--u)*90);overflow-y:auto;overflow-x:hidden;display:grid;align-content:start;gap:calc(var(--u)*4);padding-right:calc(var(--u)*2);scrollbar-width:thin;scrollbar-color:#6a4a2a transparent}
 /* qatools UI-020: on touch keep the Journal between the top button row and the hotbar; the list scrolls */
@@ -46847,14 +46913,19 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
     const st = document.createElement('style'); st.id = 'onramp-style'; st.textContent = css(); document.head.appendChild(st);
     const el = document.createElement('div'); el.className = 'jrn';
     el.innerHTML = `<div class="jb fr-panel tx"><div class="jh"><b>Journal</b><small></small><button class="fr-btn" data-x="1">Esc</button></div>
-      <div class="jt"><button data-t="goals"><img alt="">Goals</button><button data-t="places"><img alt="">Places</button><button data-t="beasts"><img alt="">Creatures</button></div><div class="jy"></div></div>`;
+      <div class="jt"><button data-t="goals"><img alt="">Goals</button><button data-t="places"><img alt="">Places</button><button data-t="beasts"><img alt="">Creatures</button>${evPg() ? '<button data-t="events"><img alt="">Events</button>' : ''}</div><div class="jy"></div></div>`;
+    if (evPg()) el.querySelector('.jb').classList.add('ev4');
     h2.appendChild(el); J.el = el; J.body = el.querySelector('.jy'); J.cnt = el.querySelector('.jh small');
-    const ti = { goals: 'pickaxe_copper', places: '#star', beasts: 'delver_claw' };
+    const ti = { goals: 'pickaxe_copper', places: '#star', beasts: 'delver_claw', events: '#scroll' };
+    J.body.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-ev]'); if (!b) return; e.stopPropagation();
+      root.dispatchEvent(new CustomEvent('hud2', { detail: { action: b.dataset.ev } })); snd('ui_click', .4, 1.2); setTimeout(render, 0); });
     el.querySelectorAll('.jt button').forEach(b => { const im = b.querySelector('img'); im.src = icon(ti[b.dataset.t]); b.addEventListener('click', e => { e.stopPropagation(); J.tab = b.dataset.t; render(); snd('ui_click', .4, 1.2); }); });
     el.addEventListener('click', e => { if (e.target === el || (e.target.closest && e.target.closest('[data-x]'))) close(); });
     el.addEventListener('pointerdown', e => e.stopPropagation()); el.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
     return true;
   }
+  // the world-events log (events_engine's pause page 'events') shows as the Journal's Events tab (patch_pausemenu.py)
+  function evPg() { const H = root.HUD2; return H && H.config && H.config.pages && H.config.pages.events || null; }
   function snd(n, v, p) { try { if (root.Audio2) root.Audio2.play(n, { vol: v, pitch: p }); } catch (e) { } }
   const rw = r => !r ? '' : r === 'heart' ? '<span class="rw">+1 &#9829;</span>' : '<span class="rw">' + r.map(([id, n]) => `<img src="${icon(id)}" alt="">${n}`).join(' ') + '</span>';
   function render() {
@@ -46877,6 +46948,12 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
       J.cnt.textContent = d.places.length ? d.places.length + ' found' : '';
       h += `<div class="js"><span>Layers</span></div><div class="tray lay">` + d.layers.map(L => `<span class="${L.seen ? 'on' : ''}" style="--c:${L.col}"><i></i>${L.seen ? esc(L.name) : '?'}</span>`).join('') + '</div>';
       h += `<div class="js"><span>Landmarks</span></div><div class="tray">` + (d.places.length ? d.places.map(p => `<div class="row"><img class="ic" src="${icon(p.icon)}" alt=""><span class="t">${esc(p.name)}</span></div>`).join('') : '<div class="none">Nothing yet</div>') + '</div>';
+    } else if (J.tab === 'events' && evPg()) {
+      const pg = evPg(); let L = []; try { L = (pg.items() || []).filter(q => q[0] !== 'back'); } catch (e) { }
+      J.cnt.textContent = '';
+      h += `<div class="js"><span>Events</span><i>${L.length && pg.sub ? esc(pg.sub()) : ''}</i></div><div class="tray">` + (L.length ? L.map(([a, l, s]) => a === 'ev_log'
+        ? `<div class="row"><span class="t">${esc(l)}</span><span class="rw">${esc(s)}</span></div>`
+        : `<div class="row"><span class="t">${esc(s)}</span><button class="fr-btn ev" data-ev="${esc(a)}">${esc(l)}</button></div>`).join('') : `<div class="none">${esc(pg.sub ? pg.sub() : 'Nothing yet')}</div>`) + '</div>';
     } else {
       const seen = d.beasts.filter(b => b.seen).length;
       J.cnt.textContent = seen + '/' + d.beasts.length + ' seen';
@@ -46889,7 +46966,7 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
   function open(fn) { if (!init()) return false; if (fn) J.fn = fn; J.open = true; J.el.classList.add('on'); render(); snd('whoosh', .35, 1.1); return true; }
   function close() { if (!J.el || !J.open) return; J.open = false; J.el.classList.remove('on'); snd('tick', .3, 1); }
   J.render = render;
-  root.Onramp = { SIDE, ALL_DONE, ICONS, icon, journal: { open, close, isOpen: () => J.open, refresh: render, get tab() { return J.tab; }, set tab(t) { J.tab = t; render(); } } };
+  root.Onramp = { SIDE, ALL_DONE, ICONS, icon, journal: { open, close, isOpen: () => J.open, refresh: render, hasTab: t => t === 'events' ? !!evPg() : ['goals', 'places', 'beasts'].includes(t), get tab() { return J.tab; }, set tab(t) { J.tab = t; render(); } } };
 })(typeof window !== 'undefined' ? window : globalThis);
 /* @@ONRAMP-UI end */
 </script>
