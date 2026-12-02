@@ -17180,7 +17180,8 @@ SaveSys.auto=(LIVE&&!/[?&]silent=1(&|$)/.test(LOC.search||''))||/[?&]save=1(&|$)
 const DB=LIVE?'glimmerdeep':'glimmerdeep:'+LOC.pathname, STORE='saves';
 // @@CAMPAIGN profiles (docs/campaign.md): '' = the Open World (the old keys), c1..c3 = story slots, each with its own records, hint and journal
 const PROF=(()=>{ try{ const p=localStorage.getItem(DB+'.profile')||''; return /^c[1-3]$/.test(p)?p:''; }catch(e){ return ''; } })();
-const KEY=PROF||'auto', PREV=KEY+'.prev', BACKUP=PROF?PROF+'.backup':'backup', GOOD=KEY+'.good'; SaveSys.profile=PROF;
+const CMPCH=(()=>{ try{ const c=+localStorage.getItem(DB+'.'+PROF+'.ch')||1; return PROF&&c>1&&c<=5?c:1; }catch(e){ return 1; } })(); /* @@CAMPAIGN each island its own save: cN, cN.ch2.. */
+const KEY=PROF?(CMPCH>1?PROF+'.ch'+CMPCH:PROF):'auto', PREV=KEY+'.prev', BACKUP=PROF?KEY+'.backup':'backup', GOOD=KEY+'.good'; SaveSys.profile=PROF; SaveSys.chapter=CMPCH;
 // renamed ids: REMAP.items['old_id']='new_id' (inventory, chests, gear), REMAP.mats[oldId]=newId (world mask)
 SaveSys.REMAP={items:{},mats:{}};
 // player data that survives when the world cannot load (a part can also register with keep:true)
@@ -17337,6 +17338,10 @@ SaveSys.register=function(name,def){ if(!name||!def||typeof def.save!=='function
   return SaveSys; };
 SaveSys.parts=()=>PARTS.map(p=>p.name);
 SaveSys.orphanNames=()=>Object.keys(orphans);
+// @@CAMPAIGN what you carry between islands (each island is its own save): carry(names) gathers those parts of this world,
+// uncarry(o) loads them into the world now open
+SaveSys.carry=names=>{ const o={}; for(const p of PARTS) if(names.includes(p.name)) try{ o[p.name]={v:p.v,d:p.save()}; }catch(e){ console.warn('[save] carry',p.name,e); } return o; };
+SaveSys.uncarry=o=>{ if(!o) return 0; let n=0; for(const p of PARTS){ const c=o[p.name]; if(c&&loadPart(p,c.d,{carry:1},{[p.name]:c.v})) n++; } return n; };
 SaveSys.bind=function(h){ host=h; };
 SaveSys.dims=null;            // [W,H] the game's setup() uses instead of the screen size while a save is applied
 SaveSys.ready=false;
@@ -17411,7 +17416,7 @@ SaveSys.save=function(reason){ if(!host) return Promise.resolve(null);
 // to a localStorage journal first (synchronous, kept through unload); the IndexedDB put starts too and removes the
 // journal once it commits (a hidden tab that lives on). The next start loads the journal when it is newer than the
 // stored save, and stores it. Skipped when the same state (time of day aside) was saved under 1.5 s ago.
-const JK=LSK(PROF?PROF+'.quick':'quick'); /* @@CAMPAIGN */ let jAt=0;
+const JK=LSK(PROF?KEY+'.quick':'quick'); /* @@CAMPAIGN */ let jAt=0;
 function jRead(){ try{ const s=localStorage.getItem(JK); if(!s) return null; const o=JSON.parse(s); o.file=unb64(o.file).buffer; return o; }catch(e){ return null; } }
 function jDrop(at){ if(at&&jAt!==at) return; jAt=0; try{ localStorage.removeItem(JK); }catch(e){} }
 SaveSys.quickSave=function(reason){ if(!host||!SaveSys.ready||!SaveSys.auto||SaveSys.loading) return false;
@@ -17430,7 +17435,7 @@ SaveSys.quickSave=function(reason){ if(!host||!SaveSys.ready||!SaveSys.auto||Sav
 
 // tiny localStorage hint (size, seed, settings): the first setup() at start generates the saved world's seed
 // right away, so loading the autosave does not generate a second world
-const HINT=DB+(PROF?'.'+PROF:'')+'.save.hint'; /* @@CAMPAIGN */
+const HINT=DB+(PROF?'.'+KEY:'')+'.save.hint'; /* @@CAMPAIGN */
 function writeHint(st){ try{ const w=st.parts.world; if(w) localStorage.setItem(HINT,JSON.stringify({W:w.W,H:w.H,seed:w.seed,TG:w.TG})); }catch(e){} }
 SaveSys.preboot=function(){ if(!host||!host.preboot||!SaveSys.auto) return; try{ const h=JSON.parse(localStorage.getItem(HINT)||'null'); if(h&&h.W>0&&h.H>0&&h.seed) host.preboot(h); }catch(e){} };
 
@@ -21504,6 +21509,12 @@ window.DESERT_HOUSES = [
       [0, { yaw: -.3, y: 1.2, lean: .95, head: -.85, aN: 1.95, eN: .2, aF: -.5, eF: .4, abN: .2, abF: .2, hN: -.35, kN: .45, fN: -.9, hF: .15, kF: .25, fF: -.9 }],
       [.25, { yaw: -.3, y: 1.0, lean: .92, head: -.82, aN: 1.2, eN: .15, aF: .5, eF: .5, abN: .3, abF: .2, hN: -.05, kN: .25, fN: -.9, hF: -.25, kF: .5, fF: -.9 }],
     ] },
+    // (swimdive) head-first dive: upright and streamlined (the game turns the whole sprite), arms straight overhead, toes
+    // pointed, a small flutter kick
+    dive: { loop: true, gait: true, legsOnly: true, keys: [
+      [0, { yaw: -.3, y: .3, lean: .04, head: .05, aN: 3.0, eN: .05, aF: 2.9, eF: .08, abN: .15, abF: .15, hN: .28, kN: .15, fN: -1.05, hF: -.22, kF: .12, fF: -1.05, torch: 0 }],
+      [.25, { yaw: -.3, y: .3, lean: .04, head: .05, aN: 3.0, eN: .05, aF: 2.9, eF: .08, abN: .15, abF: .15, hN: .02, kN: .32, fN: -1.0, hF: .02, kF: .18, fF: -1.0, torch: 0 }],
+    ] },
     mantleHang: { pose: { yaw: -.6, y: .9, lean: .05, head: .1, aN: 2.6, eN: .15, aF: 2.6, eF: .15, abN: .6, abF: .6, al: 1.4, hN: .15, kN: .45, fN: -.5, hF: -.1, kF: .3, fF: -.5, sq: 1.04 } },
     mantlePush: { pose: { yaw: -.2, y: -.2, lean: .4, head: -.15, aN: .55, eN: .15, aF: .8, eF: .2, hN: 1.1, kN: 1.5, fN: 0, hF: -.2, kF: .6, fF: -.5, sq: .99 } },
     crouch: { loop: true, dur: 2.2, keys: [
@@ -21621,6 +21632,7 @@ window.DESERT_HOUSES = [
       else if (T && T.mode === 'rope') want = 'rope';
       else if ((T && T.mode === 'climb') || s.climb) want = 'climb';
       else if (T && T.mode === 'swim') want = 'swim';
+      else if (T && T.mode === 'dive') want = 'dive';
       else if (s.crouch > .05) want = 'crouch';
       else if (s.jet) want = 'jet';
       else if (s.glide) want = 'glide';
@@ -21639,6 +21651,7 @@ window.DESERT_HOUSES = [
         case 'climb': p = T && T.shuffle ? anim('climbShuffle', qph(T.ph, 12)) : T && T.moving === false ? anim('climbHang', 0) : anim(T && T.vine ? 'vine' : 'climb', qph(T && T.ph != null ? T.ph : C.ph.climb, 12)); if (T && T.wall) p.yaw = -2.05; break;
         case 'rope': p = T.moving ? anim('rope', qph(T.ph, 12)) : anim('ropeHang', 0); break;
         case 'swim': p = anim('swim', qph(T.ph, 12)); p.y += Math.sin(C.t * 3) * .3; break;
+        case 'dive': p = anim('dive', qph(T.ph, 12)); break;
         case 'mantle': { const hang = anim('mantleHang', 0), push = anim('mantlePush', 0);
           p = T.k < 0 ? hang : T.k <= 1 ? mixPose(hang, push, EASE.io(T.k)) : mixPose(push, solveIK(full({ y: -.4, lean: .15, ik: 1, aN: .3, aF: .1 })), clamp(T.k - 1, 0, 1)); break; }
         case 'jet': p = anim('jet', 0); p.y += Math.sin(C.t * 9) * .3; p.hN += Math.sin(C.t * 7) * .12; p.hF += Math.sin(C.t * 7 + 1) * .12; break;
@@ -39726,7 +39739,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   const FADE_IN = .18, FADE_OUT = .4;
   const CLUSTER = 70, PER_CLUSTER = 2, MAXFULL = 5;   // world px, full lines per crowd, full lines on screen
   const AMB_GAP = 1.6, AMB_SELF = 5;     // s between any two ambient lines, s between one speaker's ambient lines
-  const cfg = { scale: 'normal', chatter: true };
+  const cfg = { scale: 'normal', chatter: true, plate: true };
+  // feedback 20261202-192959: bare outlined text over the 5x-zoomed world read smaller than the same-size UI text on its
+  // dark plates, so a line sits on a dark plate like the HUD's (same text size; Settings > Gameplay > Speech backing)
+  const PLATE = '#1e1418', PLATE_A = 205, PLATE_EDGE = '#6a4129', PAD_X = 3, PAD_Y = 2;
   let clock = 0, view = null, root = null, fontOK = false, met = null, settingsDone = false;
   const items = new Map();               // key -> item
   const last = new Map();                // key -> clock of its last line (name tag on the first line of a talk)
@@ -39737,9 +39753,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   function settingsInit() {
     if (settingsDone) return; const S = window.Settings; if (!S || !S.addOption) return; settingsDone = true;
     S.addOption('gameplay', 'speechSize', 'normal', ['choice', 'Speech text size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']], 'Size of the lines people say above their heads and of the talk panel text.']);
+    S.addOption('gameplay', 'speechPlate', true, ['choice', 'Speech backing', [[true, 'Plate'], [false, 'Outline only']], 'A dark plate behind the lines people say, like the rest of the UI text. Outline only floats bare text.']);
     S.addOption('gameplay', 'chatter', true, ['choice', 'Ambient chatter', [[true, 'On'], [false, 'Off']], 'Villagers and event crowds calling out on their own. Off keeps only lines meant for you.']);
-    const rd = () => { const s = S.v('gameplay.speechSize'), c = S.v('gameplay.chatter'); if (s && s !== cfg.scale) { cfg.scale = s; rebake(); } cfg.chatter = c !== false; };
-    rd(); if (S.onChange) S.onChange(p => { if (p === 'gameplay.speechSize' || p === 'gameplay.chatter') rd(); });
+    const rd = () => { const s = S.v('gameplay.speechSize'), c = S.v('gameplay.chatter'), pl = S.v('gameplay.speechPlate') !== false; if (s && s !== cfg.scale) { cfg.scale = s; rebake(); } if (pl !== cfg.plate) { cfg.plate = pl; rebake(); } cfg.chatter = c !== false; };
+    rd(); if (S.onChange) S.onChange(p => { if (p === 'gameplay.speechSize' || p === 'gameplay.chatter' || p === 'gameplay.speechPlate') rd(); });
   }
   SP.cfg = cfg;
 
@@ -39785,9 +39802,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   /** rows of [text, color] -> outlined pixel canvas */
   function bakeRows(rows) {
     const M = metrics(), tmp = cv(4, 4).getContext('2d'); tmp.font = FONT;
-    const ws = rows.map(r => Math.ceil(tmp.measureText(r[0]).width)), W = Math.max(1, ...ws) + 4, RH = M.h + 2, Hh = rows.length * RH + 3;
+    const pl = cfg.plate, px = pl ? PAD_X : 0, py = pl ? PAD_Y : 0;
+    const ws = rows.map(r => Math.ceil(tmp.measureText(r[0]).width)), W = Math.max(1, ...ws) + 4 + 2 * px, RH = M.h + 2, Hh = rows.length * RH + 3 + 2 * py;
     const c = cv(W, Hh), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic';
-    rows.forEach((r, i) => { const x = 2 + Math.floor((W - 4 - ws[i]) / 2), y = 2 + M.asc + i * RH, head = r[2] ? r[0].slice(0, -r[2].length) : r[0];
+    rows.forEach((r, i) => { const x = 2 + px + Math.floor((W - 4 - 2 * px - ws[i]) / 2), y = 2 + py + M.asc + i * RH, head = r[2] ? r[0].slice(0, -r[2].length) : r[0];
       g.fillStyle = r[1]; g.fillText(head, x, y); if (r[2]) { g.fillStyle = r[3]; g.fillText(r[2], x + Math.ceil(tmp.measureText(head).width), y); } });
     const id = g.getImageData(0, 0, W, Hh), d = id.data, n = W * Hh, on = new Uint8Array(n);
     for (let i = 0; i < n; i++) { if (d[i * 4 + 3] > 110) { on[i] = 1; d[i * 4 + 3] = 255; } else d[i * 4 + 3] = 0; }
@@ -39797,6 +39815,15 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
       for (let dy = -1; dy <= 1 && !ring; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < Hh && on[Y * W + X]) { ring = 1; break; } }
       if (!ring && y >= 2 && x >= 1 && on[(y - 2) * W + x - 1]) drop = true;    // a soft drop shadow under the outline
       if (ring || drop) { d[i * 4] = o[0]; d[i * 4 + 1] = o[1]; d[i * 4 + 2] = o[2]; d[i * 4 + 3] = ring ? 255 : 110; }
+    }
+    if (pl) {   // dark plate with a 1 px brown edge and cut corners, under the outlined text
+      const f = [parseInt(PLATE.slice(1, 3), 16), parseInt(PLATE.slice(3, 5), 16), parseInt(PLATE.slice(5, 7), 16)], e = [parseInt(PLATE_EDGE.slice(1, 3), 16), parseInt(PLATE_EDGE.slice(3, 5), 16), parseInt(PLATE_EDGE.slice(5, 7), 16)];
+      for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, ex = x === 0 || x === W - 1, ey = y === 0 || y === Hh - 1; if (ex && ey) continue;
+        if (ex || ey) { d[i * 4] = e[0]; d[i * 4 + 1] = e[1]; d[i * 4 + 2] = e[2]; d[i * 4 + 3] = 235; continue; }
+        if (on[i] || d[i * 4 + 3] === 255) continue;
+        d[i * 4] = f[0]; d[i * 4 + 1] = f[1]; d[i * 4 + 2] = f[2]; d[i * 4 + 3] = PLATE_A;
+      }
     }
     g.putImageData(id, 0, 0); return { c, w: W, h: Hh, id };   // perf7: id kept, setArt puts it directly
   }
@@ -42166,10 +42193,10 @@ const BAY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
 // ---------------------------------------------------------------- styles
 // 0 clear lake / forest, 1 bog, 2 snow, 3 desert oasis, 4 underground pool
 const ST=[
-  {n:'clear', shal:[62,160,178], mid:[30,92,124], deep:[12,32,56],  a0:.36,a1:.96,dA:30,fmax:.42, rim:[176,240,244],rim2:[112,206,222], caus:1,   causD:22, refl:.85, wave:1,   spd:1,   damp:.982, mist:[220,232,238]},
+  {n:'clear', shal:[62,160,178], mid:[30,92,124], deep:[12,32,56],  a0:.36,a1:.96,dA:30,fmax:.42, rim:[176,240,244],rim2:[112,206,222], caus:1,   causD:40, refl:.85, wave:1,   spd:1,   damp:.982, mist:[220,232,238]},
   {n:'bog',   shal:[96,112,62], mid:[66,76,44],  deep:[34,38,24],   a0:.66,a1:.985,dA:11,fmax:.62, rim:[150,168,104],rim2:[112,128,78], caus:0,   causD:0,  refl:.4, wave:.45, spd:.5,  damp:.95,  mist:[196,206,176]},
-  {n:'snow',  shal:[104,160,200],mid:[46,90,148],deep:[16,30,68],   a0:.40,a1:.96,dA:30,fmax:.44, rim:[218,240,255],rim2:[150,196,232], caus:.65, causD:14, refl:.7, wave:.8,  spd:.85, damp:.98,  mist:[226,236,246]},
-  {n:'oasis', shal:[64,222,206],mid:[22,168,182],deep:[10,86,124],   a0:.16,a1:.86,dA:50,fmax:.34, rim:[200,255,244],rim2:[120,236,226], caus:1.3, causD:32, refl:.6, wave:.9,  spd:1,   damp:.982, mist:[236,240,230]},
+  {n:'snow',  shal:[104,160,200],mid:[46,90,148],deep:[16,30,68],   a0:.40,a1:.96,dA:30,fmax:.44, rim:[218,240,255],rim2:[150,196,232], caus:.65, causD:24, refl:.7, wave:.8,  spd:.85, damp:.98,  mist:[226,236,246]},
+  {n:'oasis', shal:[64,222,206],mid:[22,168,182],deep:[10,86,124],   a0:.16,a1:.86,dA:50,fmax:.34, rim:[200,255,244],rim2:[120,236,226], caus:1.3, causD:56, refl:.6, wave:.9,  spd:1,   damp:.982, mist:[236,240,230]},
   {n:'cave',  shal:[34,78,98],  mid:[18,44,66],  deep:[6,14,28],     a0:.55,a1:.975,dA:16,fmax:.50, rim:[120,170,190],rim2:[70,120,146],  caus:0,   causD:0,  refl:.7,  wave:.25, spd:.6,  damp:.975, mist:[170,190,200]},
 ];
 const NS=ST.length, ND=64, NB=NS*NS*17;   // LUTs: every style pair x 17 mix steps (biome borders blend smoothly), built on first use
@@ -42179,9 +42206,10 @@ const LNEW=[];   // gpuwater: LUT rows built since the last GPU upload
 function lutBase(sa,sb,f){ if(sa===sb||f<=0){ sb=sa; f=0; } const id=(sa*NS+sb)*17+f; if(!LOK[id]){ LOK[id]=1; LNEW.push(id);
     const A=ST[sa], B=ST[sb], u=f/16, m=(p,q)=>p+(q-p)*u, mc=(p,q)=>[m(p[0],q[0]),m(p[1],q[1]),m(p[2],q[2])];
     const shal=mc(A.shal,B.shal), mid=mc(A.mid,B.mid), deep=mc(A.deep,B.deep), a0=m(A.a0,B.a0), a1=m(A.a1,B.a1), dA=m(A.dA,B.dA), fmax=m(A.fmax,B.fmax);
-    for(let d=0;d<ND;d++){ const e=Math.pow(Math.min(1,d/dA),.8); let a,b,v; if(e<.35){ a=shal; b=mid; v=e/.35; } else { a=mid; b=deep; v=(e-.35)/.65; }
+    for(let d=0;d<ND;d++){ const D=d<=32?d:32+(d-32)*6, e=Math.pow(Math.min(1,D/dA),.8), ab=D>40?Math.min(1,(D-40)/178):0, sA=ab*ab*(3-2*ab); /* (deepsea) rows past 32 are 6 px each; sA = the abyss */ let a,b,v; if(e<.35){ a=shal; b=mid; v=e/.35; } else { a=mid; b=deep; v=(e-.35)/.65; }
       let r=a[0]+(b[0]-a[0])*v, g=a[1]+(b[1]-a[1])*v, bl=a[2]+(b[2]-a[2])*v; if(d===1){ r*=.72; g*=.76; bl*=.82; }   // a darker line right under the bright rim: the crisp cut
-      const AA=Math.min(.995,a0+(a1-a0)*e), aF=Math.min(AA,fmax*(.55+.45*e)), aB=1-(1-AA)/(1-aF), k=id*ND+d;
+      if(sA>0){ r*=1-.62*sA; g*=1-.58*sA; bl*=1-.46*sA; }   // (deepsea) deeper and darker
+      const AA=Math.min(.995,a0+(a1-a0)*e+.04*sA), aF=Math.min(AA,fmax*(.55+.45*e)), aB=1-(1-AA)/(1-aF), k=id*ND+d;
       LBR[k]=clamp(r,0,255); LBG[k]=clamp(g,0,255); LBB[k]=clamp(bl,0,255); LBA[k]=Math.round(clamp(aB,0,1)*256); LFR[k]=pk(r,g,bl,Math.round(aF*255)); } }
   return id*ND; }
 const LB0=ST.map((_,i)=>lutBase(i,i,0));
@@ -42198,6 +42226,8 @@ function causFrame(f){ // Voronoi edges of drifting points on a torus: thin brig
   for(let y=0;y<CT;y++) for(let x=0;x<CT;x++){ let d1=1e9,d2=1e9;
     for(let k=0;k<pts.length;k++){ let dx=x-pts[k][0], dy=y-pts[k][1]; dx-=Math.round(dx/CT)*CT; dy-=Math.round(dy/CT)*CT; const d=dx*dx+dy*dy; if(d<d1){ d2=d1; d1=d; } else if(d<d2) d2=d; }
     const e=Math.sqrt(d2)-Math.sqrt(d1); CAt[o+y*CT+x]=e<.85?2:e<1.9?1:0; } }
+// (caustics) sun patches: slow bright bands drifting along the water, 0.7 .. 1.75x on the column light (caustics + rays)
+function cauB(wx,T){ const v=Math.sin(wx*.011+T*.23)+.7*Math.sin(wx*.027-T*.31+2)+.5*Math.sin(T*.05+wx*.002); const u=v<.55?0:v>1.7?1:(v-.55)/1.15; return .7+1.05*u*u*(3-2*u); }
 function causStep(){ if(CA) return; causFrame(caK++); if(caK>=CTF) CA=CAt; } // one frame per draw until ready (~0.3 ms each)
 const NZ=new Uint8Array(CT*CT); { const G=new Float32Array(64); let s=777; for(let k=0;k<64;k++){ s=(s*1103515245+12345)&0x7fffffff; G[k]=s/0x7fffffff; }
   for(let y=0;y<CT;y++) for(let x=0;x<CT;x++){ const fx=x/8, fy=y/8, ix=fx|0, iy=fy|0, u=fx-ix, v=fy-iy, su=u*u*(3-2*u), sv=v*v*(3-2*v), g=(a,b)=>G[(b&7)*8+(a&7)];
@@ -42282,7 +42312,7 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
           const k=fallK(wx,wy,T,lA||rA); blend(out,i,C_FALL[0]+(C_FOAM[0]-C_FALL[0])*k,C_FALL[1]+(C_FOAM[1]-C_FALL[1])*k,C_FALL[2]+(C_FOAM[2]-C_FALL[2])*k,a); continue; }
         // style: biome mix dithered at borders; deep below the ground surface = underground pool
         const cs=colS[x]; let s=((cs>>8)&31)>8?((cs>>4)&15):(cs&15), LB=colL[x]; if(y>colSurf[x]+20){ s=4; LB=LB0[4]; }
-        if(colK[x]<0) colK[x]=(lightFn?Math.min(1,lightFn(wx,wy)):1)*(s===4?.5:sunF);
+        if(colK[x]<0) colK[x]=(lightFn?Math.min(1,lightFn(wx,wy)):1)*(s===4?.5:sunF*cauB(wx,T));   // (caustics) sun patches
         const S=ST[s], d=dep[i];
         const airAbove=y>0&&!sol[i-W]&&(!w[i-W]||fl[i-W]);
         if(airAbove){ // ---------------- free surface
@@ -42356,7 +42386,7 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
         const sk=skipTo[x];
         if(sk>y){ continue; }                                   // trough: shown as air (bg already there)
         if(sk===y){ const rc=rimCol[x]; out[i]=bg[i]; blend(out,i,rc&255,(rc>>8)&255,(rc>>16)&255,(rc>>>24)/255); F32[fr+x]=rc; continue; } // lowered rim
-        let db=d; if(d>2){ db=(d+(NZ[(((wy>>1)&63)<<6)|((wx>>1)&63)]-128)*.022+BAY[(x&3)|((y&3)<<2)]/16*2-1)|0; if(db<3) db=3; } if(db>ND-1) db=ND-1; // waterfix: murk fades smoothly (dithered, wavy iso-lines), no flat bands
+        let db=d; if(d>2){ db=(d+(NZ[(((wy>>1)&63)<<6)|((wx>>1)&63)]-128)*.022+BAY[(x&3)|((y&3)<<2)]/16*2-1)|0; if(db<3) db=3; } if(db>32) db=32+((db-32)/6|0); if(db>ND-1) db=ND-1; // (deepsea) px -> LUT row // waterfix: murk fades smoothly (dithered, wavy iso-lines), no flat bands
         const kk=LB+db; let cr=LBR[kk], cg=LBG[kk], cb=LBB[kk]; const a=LBA[kk];
         let src=bg[i];
         if(a<250){ const off=sn(wy*.55+T*2.1+wx*.04)>.62?1:(sn(wy*.47-T*1.7-wx*.05+640)>.72?-1:0); if(off&&!sol[i+off]) src=bg[i+off]; }
@@ -42378,7 +42408,8 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
         // caustics on the back wall, the bed and the walls of shallow sunlit water
         if(CA&&S.caus>0&&d<=S.causD&&colK[x]>.12){ const fall=(1-d/(S.causD+1))*colK[x]*S.caus;
           const c=CA[cOff+((wy&63)<<6)+((wx+drift)&63)]; if(c){ const k=c*15*fall; r+=k*.9; g+=k; b+=k*.85; }
-          if(sol[i+W]){ const c2=CA[cOff+(((wy+1)&63)<<6)+((wx+drift)&63)]; if(c2) addPx(out,i+W,c2*30*fall,1,1,.8); }
+          if(sol[i+W]){ const c2=CA[cOff+(((wy+1)&63)<<6)+((wx+drift)&63)]; if(c2) addPx(out,i+W,c2*30*fall,1,1,.8);
+            for(let k=2;k<=3&&y+k<H;k++){ if(!sol[i+k*W]) break; const ck2=CA[cOff+(((wy+k)&63)<<6)+((wx+drift)&63)]; if(ck2) addPx(out,i+k*W,ck2*(k===2?17:9)*fall,1,1,.8); } }   // (caustics) soak into the bed
           if(x>0&&sol[i-1]){ const c3=CA[cOff+((wy&63)<<6)+((wx-1+drift)&63)]; if(c3) addPx(out,i-1,c3*15*fall,.95,1,.8); }
           if(x<W-1&&sol[i+1]){ const c4=CA[cOff+((wy&63)<<6)+((wx+1+drift)&63)]; if(c4) addPx(out,i+1,c4*15*fall,.95,1,.8); } }
         if(d>10&&sol[i+W]){ const m=1-Math.min(.55,(d-10)/45); mulPx(out,i+W,m); if(y+2<H&&sol[i+2*W]) mulPx(out,i+2*W,(1+m)/2); } // dark bed in deep water
@@ -42450,7 +42481,7 @@ void sty(int x,int y,out int s,out int lb,out float ck){ vec4 c=C0(x); s=int(c.w
   if(y>int(c.z)+20){ s=4; lb=uLB4*64; ck=c.y*.5; } else ck=c.y*uSunF; }
 bool trough(int x,int y){ vec4 c=C1(x); return c.y>0.&&float(y)>=c.x&&float(y)<c.x+c.y; }
 bool surfP(int x,int y){ return y>0&&!Sb(x,y-1)&&(!Wb(x,y-1)||Fb(x,y-1)); }
-int dB(int x,int y,int wx,int wy,int d){ int db=d; if(d>2){ db=int(float(d)+(NZ(wx>>1,wy>>1)-128.)*.022+BAYV[(x&3)|((y&3)<<2)]/16.*2.-1.); if(db<3) db=3; } return min(db,63); }
+int dB(int x,int y,int wx,int wy,int d){ int db=d; if(d>2){ db=int(float(d)+(NZ(wx>>1,wy>>1)-128.)*.022+BAYV[(x&3)|((y&3)<<2)]/16.*2.-1.); if(db<3) db=3; } if(db>32) db=32+(db-32)/6; return min(db,63); }
 int sedK(int x,int y,int wx,int d){ if(d<=2) return 0; int kf=Sb(x,y+1)?1:(Wb(x,y+1)&&Sb(x,y+2))?2:0; return kf>0&&kf<=relH(wx)?kf:0; }
 vec4 ovAt(ivec2 q){ ivec2 b=q-uOr.xy; if(b.x<uOb.x||b.y<uOb.y||b.x>uOb.z||b.y>uOb.w) return vec4(0.); vec4 v=texelFetch(uOv,b,0); return vec4(v.rgb*v.a,v.a); }
 void main(){
@@ -42482,6 +42513,8 @@ void main(){
       if(Wb(x,y-1)&&!Fb(x,y-1)){ int s,lb; float ck; sty(x,y-1,s,lb,ck); vec4 S=uSt[s]; int d1=De(x,y-1);
         if(S.x>0.&&float(d1)<=S.y&&ck>.12){ float c2=CA(wy,wx+uDr); add+=c2*30.*(1.-float(d1)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); }
         if(d1>10) mul*=1.-min(.55,float(d1-10)/45.); }
+      for(int k=2;k<=3;k++){ if(!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=uSt[s]; int dk=De(x,y-k);   // (caustics) soak into the bed
+          if(S.x>0.&&float(dk)<=S.y&&ck>.12){ float ck2=CA(wy,wx+uDr); add+=ck2*(k==2?17.:9.)*(1.-float(dk)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); } break; } }
       if(Sb(x,y-1)&&Wb(x,y-2)&&!Fb(x,y-2)){ int d2=De(x,y-2); if(d2>10) mul*=(2.-min(.55,float(d2-10)/45.))*.5; }
       for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x+k,y);
         if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c3=CA(wy,wx+uDr); add+=c3*15.*(1.-float(d)/(S.y+1.))*ck*S.x*vec3(.95,1.,.8); } } }
@@ -42602,13 +42635,13 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
     const X0=Math.max(0,x0-64), X1=Math.min(W-1,x1+64), Y0=Math.max(0,y0-32), Y1=Math.min(H-1,y1+32);
     SG.v=J.ver===undefined?-2:J.ver; SG.tv=tv; SG.w=J.w; SG.x0=X0; SG.x1=X1; SG.y0=Y0; SG.y1=Y1; SG.up=false; DC.v=-1; WL.gpuStats.pre++;
     SLn=0; colTop.fill(-1,X0,X1+1); const cx0=X0>>4, cx1=X1>>4;
-    // depth is only used up to 63 rows: start 64 rows above the box; water above that start row counts as deep
-    const YS=Math.max(0,Y0-64); if(!F8||F8.length!==w.length) F8=new Uint8Array(w.length);
+    // depth is used up to ~218 rows (deepsea): start 224 rows above the box; water above that start row counts as deep
+    const YS=Math.max(0,Y0-224); if(!F8||F8.length!==w.length) F8=new Uint8Array(w.length);
     for(let y=YS;y<=Y1;y++){ const crow=(y>>4)*CW;
       for(let cx=cx0;cx<=cx1;cx++){ if(!hasW[crow+cx]) continue; const xa=Math.max(X0,cx<<4), xb=Math.min(X1,(cx<<4)+15);
         for(let x=xa,i=y*W+xa;x<=xb;x++,i++){ if(!w[i]){ dep[i]=0; fl[i]=0; F8[i]=0; continue; }
           const f=(st[i]===2&&(vy[i]>1.6||y>=H-1||!w[i+W]||(x>0&&!w[i-1]&&!sol[i-1])||(x<W-1&&!w[i+1]&&!sol[i+1])))?1:0; fl[i]=f; const fo=foam[i]; F8[i]=fo<=0?0:fo>=1.41?255:fo*180+.5;
-          dep[i]=(y>0&&w[i-W]&&!fl[i-W])?(y===YS?64:Math.min(60000,dep[i-W]+1)):0;
+          dep[i]=(y>0&&w[i-W]&&!fl[i-W])?(y===YS?224:Math.min(60000,dep[i-W]+1)):0;
           if(y<Y0) continue; if(colTop[x]<0) colTop[x]=y;
           if(!f&&y>0&&!sol[i-W]&&(!w[i-W]||fl[i-W])){ if(SLn>=SL.length){ const a=new Int32Array(SL.length*2); a.set(SL); SL=a; } SL[SLn++]=i; } } } } }
   // ---- water box inside the frame rect, per-column data
@@ -42622,7 +42655,7 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
   for(let x=x0;x<=x1;x++){ const wx=x+OX; let cc=colC[x]; if(cc<0) cc=colC[x]=host?host.col(wx):0; colS[x]=cc; colL[x]=lutBase(cc&15,(cc>>4)&15,(cc>>8)&31); colSurf[x]=host?host.surf(wx)-OY:-9999;
     const s=((cc>>8)&31)>8?((cc>>4)&15):(cc&15), ct=colTop[x]; let lum=1; if(ct>=0&&lightFn) lum=Math.min(1,lightFn(wx,Math.max(ct,y0)+OY)); colKG[x]=lum;
     colK[x]=lum*(ct>colSurf[x]+20?.5:sunF); skipTo[x]=-1; iceTop[x]=-1;
-    const o=(x-x0)*4; CF[o]=colL[x]/ND; CF[o+1]=lum; CF[o+2]=colSurf[x]; CF[o+3]=s; const o2=fwc*4+o; CF[o2]=0; CF[o2+1]=0; CF[o2+2]=0; CF[o2+3]=0; }
+    const o=(x-x0)*4; CF[o]=colL[x]/ND; CF[o+1]=lum*cauB(wx,T); CF[o+2]=colSurf[x]; CF[o+3]=s; const o2=fwc*4+o; CF[o2]=0; CF[o2+1]=0; CF[o2+2]=0; CF[o2+3]=0; }
   // ---- overlay buffers (front F32, glow G32): rect-local, clear what was written last frame
   fw=fwc; fh=y1-y0+1; fx0=x0; fy0=y0;
   if(!FC){ FC=document.createElement('canvas'); FX=FC.getContext('2d'); GC=document.createElement('canvas'); GX=GC.getContext('2d'); }
@@ -47783,6 +47816,10 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 //   Campaign.fade(on,ms)                       black fade (Promise)
 //   Campaign.voyage({from,to})                 the sailing cutscene (Promise)
 //   Campaign.ship(parts, opts) -> canvas       the ship in art px (parts: {hull,fit,mast,rudder,sail} truthy = built)
+//   Campaign.chapter                           the island this page runs (1..5); each island is its own save in the slot
+//   Campaign.visited(p)                        the islands a slot has reached, e.g. [1,2]
+//   Campaign.travel(ch)                        save, move the slot to island ch, reload (arrival scene on a new island)
+//   Campaign.atlas({cur,visited,all,onPick})   the island map: the chain from above, pick an island (Promise)
 (function () {
   'use strict';
   const D = document, R = D.documentElement, LOC = location;
@@ -47797,18 +47834,24 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   const okProf = p => /^c[1-3]$/.test(p || '') ? p : '';
   const PROFILE = okProf(Q.get('story') ? 'c' + Q.get('story') : lsGet(PK));
   if (Q.get('story')) lsSet(PK, PROFILE || null);   // ?story=1 (tests): open that slot
-  const hintKey = p => DB + (p ? '.' + p : '') + '.save.hint';
+  // the island a story slot is on: <db>.<slot>.ch (absent = 1). Island 1 keeps the old keys ('c1'), island n uses 'c1.chN'
+  // (the same rule tools/save.js reads before it picks its keys)
+  const chOf = p => { const c = +lsGet(DB + '.' + p + '.ch') || 1; return p && c > 1 && c <= 5 ? c : 1; };
+  const keyOf = p => p ? p + (chOf(p) > 1 ? '.ch' + chOf(p) : '') : '';
+  const hintKey = p => DB + (p ? '.' + keyOf(p) : '') + '.save.hint';
   const hadSave = p => !!lsGet(hintKey(p));
 
   const C = { profile: PROFILE, story: !!PROFILE, DB, host: null, ready: false, hadSave: hadSave(PROFILE) };
   C.slots = () => { try { return JSON.parse(lsGet(SK) || '{}') || {}; } catch (e) { return {}; } };
   C.setSlot = (p, meta) => { if (meta && p && p === C.gone) return; const s = C.slots(); if (meta) s[p] = Object.assign(s[p] || {}, meta); else delete s[p]; lsSet(SK, JSON.stringify(s)); };
   C.attach = h => { C.host = h; };
+  C.chapter = PROFILE ? chOf(PROFILE) : 1;
+  C.visited = p => { p = p || PROFILE; try { const a = JSON.parse(lsGet(DB + '.' + p + '.isles') || '[1]'); return Array.isArray(a) && a.length ? a.map(n => n | 0) : [1]; } catch (e) { return [1]; } };
 
   // ------------------------------------------------------------------ chapters (data; Chapter 1 is built)
   C.CHAPTERS = [
     { n: 1, id: 'hearthwood', name: 'Hearthwood Isle', world: { w: 6, h: 2, seed: 0x4ea27f1, biome: 'forest' } },
-    { n: 2, id: 'mossfall', name: 'Mossfall Isle', soon: true },
+    { n: 2, id: 'mossfall', name: 'Mossfall Isle', world: { w: 8, h: 3, seed: 0x6d055fa1, biome: 'swamp' } },
     { n: 3, id: 'frostpine', name: 'Frostpine Reach', soon: true },
     { n: 4, id: 'emberwake', name: 'Emberwake', soon: true },
     { n: 5, id: 'glimmerdeep', name: 'The Glimmerdeep', soon: true },
@@ -47839,13 +47882,15 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   // remove a story slot's saves (IndexedDB records, hint, journal); never the open world
   C.wipe = function (p) {
     p = okProf(p); if (!p) return Promise.resolve(false);
-    for (const k of [hintKey(p), DB + '.save.' + p + '.quick', DB + '.save.' + p, DB + '.save.' + p + '.prev', DB + '.save.' + p + '.good']) lsSet(k, null);
+    const ks = [p, p + '.ch2', p + '.ch3', p + '.ch4', p + '.ch5'];   // every island's records
+    for (const k of ks) for (const q of [DB + '.' + k + '.save.hint', DB + '.save.' + k + '.quick']) lsSet(q, null);
+    for (const k of [DB + '.save.' + p, DB + '.save.' + p + '.prev', DB + '.save.' + p + '.good', DB + '.' + p + '.ch', DB + '.' + p + '.isles', DB + '.' + p + '.carry']) lsSet(k, null);
     return new Promise(res => {
       try {
         if (!window.indexedDB) return res(true); const r = indexedDB.open(DB, 1);
         r.onupgradeneeded = () => { try { r.result.createObjectStore('saves'); } catch (e) {} };
         r.onsuccess = () => { try { const db = r.result, tx = db.transaction('saves', 'readwrite'), os = tx.objectStore('saves');
-          for (const k of [p, p + '.prev', p + '.good', p + '.backup']) os.delete(k); tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = tx.onabort = () => { db.close(); res(false); }; } catch (e) { res(false); } };
+          for (const k of ks) for (const x of ['', '.prev', '.good', '.backup']) os.delete(k + x); tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = tx.onabort = () => { db.close(); res(false); }; } catch (e) { res(false); } };
         r.onerror = () => res(false);
       } catch (e) { res(false); }
     });
@@ -47987,7 +48032,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
       el('div', 'mh', L, 'STORY'); const S = C.slots();
       for (const p of ['c1', 'c2', 'c3']) {
         const s = S[p], row = el('div', 'row', L), cur = p === C.profile;
-        if (s) { const pt = playtime(C.meta(p).play); btn(row, 'slot:' + p, (cur ? '» ' : '') + (s.name || C.CHAPTERS[0].name), (s.ch > 1 ? 'Ch ' + s.ch + ' · ' : '') + (s.done ? 'set sail' : (s.parts | 0) + '/5 parts') + (pt ? ' · ' + pt : '') + (s.at ? ' · ' + ago(s.at) : ''));
+        if (s) { const pt = playtime(C.meta(p).play); btn(row, 'slot:' + p, (cur ? '» ' : '') + (s.name || C.CHAPTERS[0].name), (s.ch > 1 ? 'Chapter ' + s.ch : s.done ? 'set sail' : (s.parts | 0) + '/5 parts') + (pt ? ' · ' + pt : '') + (s.at ? ' · ' + ago(s.at) : ''));
           sbtn(row, 'del:' + p, M.armed === p ? 'Sure?' : 'Delete', M.armed === p ? 'arm' : ''); }
         else btn(row, 'new:' + p, 'New story', 'slot ' + p.slice(1));
       }
@@ -48230,6 +48275,137 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (cv) { cv.style.transition = 'opacity .8s'; cv.style.opacity = '0'; await wait(800); cv.remove(); C._voyCanvas = null; }
     R.classList.remove('gd-cine');
   };
+  // ------------------------------------------------------------------ islands: travel between them (one world per page)
+  // save this island, point the slot at island ch, reload. A new island plays its arrival (gd_cmp_arrive = the island
+  // you came from); a visited one just loads its save.
+  C.travel = async function (ch) {
+    ch = ch | 0; const T = C.CHAPTERS[ch - 1], p = C.profile; if (!C.story || !T || T.soon) return false;
+    const from = chOf(p);
+    try { if (C.host && C.host.carry) lsSet(DB + '.' + p + '.carry', JSON.stringify(C.host.carry())); } catch (e) { console.warn('[campaign] carry', e); }   // your pack goes with you
+    try { if (C.host && C.host.save) await Promise.race([C.host.save(), wait(4000)]); } catch (e) {}
+    lsSet(DB + '.' + p + '.ch', ch > 1 ? String(ch) : null);
+    const v = C.visited(p); if (!v.includes(ch)) { v.push(ch); lsSet(DB + '.' + p + '.isles', JSON.stringify(v)); }
+    C.setSlot(p, { ch, name: T.name, at: Date.now() });
+    ssSet('gd_menu_done', '1'); if (from !== ch) ssSet('gd_cmp_arrive', String(from));
+    if (C.host && C.host.noAutosave) C.host.noAutosave();   // saved above; the unload save would go to the old island's key
+    LOC.reload(); return true;
+  };
+
+  // ------------------------------------------------------------------ the island map: the Lantern Isles from above (320x180 art px)
+  // o.cur: the island you are on; o.visited: islands reached; o.all: every built island can be picked (debug);
+  // o.onPick(n): called with a picked island. Resolves when it closes (Esc, the x, a click on the dark, or a pick).
+  const ISLES = [
+    { n: 1, x: 66, y: 120, r: 21, s: 1.3, kind: 'forest', land: ['#5d9a44', '#457c36', '#7fb854'] },
+    { n: 2, x: 128, y: 78, r: 27, s: 2.9, kind: 'swamp', land: ['#55805a', '#3d6146', '#76a06a'] },
+    { n: 3, x: 204, y: 46, r: 29, s: 4.1, kind: 'snow', land: ['#dfe9ee', '#aebfca', '#ffffff'] },
+    { n: 4, x: 258, y: 112, r: 30, s: 5.7, kind: 'ember', land: ['#6e4c3a', '#4c3226', '#8e6448'] },
+    { n: 5, x: 176, y: 146, r: 26, s: 7.3, kind: 'deep', land: ['#2f7484', '#215866', '#5fc6d6'] },
+  ];
+  const AW = 320, AH = 180, SQ = 1.25;   // SQ: islands are seen at a slant (squashed vertically)
+  const isleRad = (I, a) => I.r * (1 + .16 * Math.sin(3 * a + I.s) + .09 * Math.sin(5 * a + 2 * I.s) + .05 * Math.sin(9 * a + 3 * I.s));
+  const hsh = (x, y, k) => { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(k | 0, 2246822519); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  // one island baked into its own canvas, centred (lit = charted, else a faint silhouette)
+  function bakeIsle(I, lit) {
+    const R = Math.ceil(I.r * 1.5) + 6, S = R * 2, c = D.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+    const px = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+    const geo = (x, y) => { const dx = x - R + .5, dy = (y - R + .5) * SQ; return [dx, dy, Math.hypot(dx, dy), isleRad(I, Math.atan2(dy, dx))]; };
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const [dx, dy, d, rr] = geo(x, y);
+      if (!lit) { if (d < rr) px(x, y, 'rgba(10,26,38,.55)'); else if (d < rr + 1) px(x, y, 'rgba(160,200,220,.18)'); continue; }
+      if (I.kind === 'deep') {   // a drowned ring: a reef around a glowing lagoon
+        if (d < rr * .22) px(x, y, '#8ef0ff'); else if (d < rr * .55) px(x, y, '#3aa6b8'); else if (d < rr * .7) px(x, y, '#7fd6cf'); else if (d < rr) px(x, y, 'rgba(46,120,140,.55)'); else if (d < rr + 3) px(x, y, 'rgba(120,200,210,.18)');
+        continue; }
+      if (d < rr - 2.5) { const lt = dx + dy < -I.r * .45, dk = dx + dy > I.r * .55; px(x, y, lt ? I.land[2] : dk ? I.land[1] : I.land[0]); }
+      else if (d < rr) px(x, y, I.kind === 'snow' ? '#c8d6de' : I.kind === 'ember' ? '#3a2a26' : '#e6d29a');
+      else if (d < rr + 3) px(x, y, 'rgba(150,215,220,.32)');
+      else if (d < rr + 5 && hsh(x, y, I.n) < .25) px(x, y, 'rgba(220,240,245,.25)');
+    }
+    if (!lit) return c;
+    const inside = (x, y, m) => { const q = geo(x, y); return q[2] < q[3] - m; };
+    const tree = (x, y, a, b) => { px(x, y - 1, a); px(x, y, a); px(x + 1, y, a); px(x, y + 1, b); px(x + 1, y + 1, b); };
+    if (I.kind === 'forest') {
+      for (let k = 0; k < 70; k++) { const x = (hsh(k, 1, 7) * S) | 0, y = (hsh(k, 2, 7) * S) | 0; if (inside(x, y, 4) && !(x > R - 3 && x < R + 6 && y > R && y < R + 9)) tree(x, y, '#2f5a2a', '#24451f'); }
+      for (const [x, y] of [[R - 1, R + 2], [R + 3, R + 3], [R + 1, R + 6]]) { px(x, y, '#b0473a'); px(x + 1, y, '#c85a44'); px(x, y + 1, '#d8c8a0'); px(x + 1, y + 1, '#d8c8a0'); }   // the village
+      const sx = R + Math.round(isleRad(I, 0)) - 3; for (let k = 0; k < 5; k++) px(sx + k, R + 1, '#8a5a32');   // the pier
+    } else if (I.kind === 'swamp') {
+      for (let k = 0; k < 9; k++) { const x = (hsh(k, 3, 9) * S) | 0, y = (hsh(k, 4, 9) * S) | 0, w = 2 + ((hsh(k, 5, 9) * 4) | 0); if (!inside(x, y, 6)) continue; g.fillStyle = '#2f5a5a'; g.fillRect(x, y, w, 2); g.fillStyle = '#4c8a84'; g.fillRect(x, y, w, 1); }
+      for (let k = 0; k < 55; k++) { const x = (hsh(k, 1, 9) * S) | 0, y = (hsh(k, 2, 9) * S) | 0; if (inside(x, y, 4)) tree(x, y, '#30533a', '#253f2c'); }
+      const lx = R + 9, ly = R - 6; for (let k = 0; k < 9; k++) { const x = lx + Math.round(k * .35); px(x, ly + 8 - k, k % 3 === 0 ? '#c23a2e' : '#e8e0cc'); px(x + 1, ly + 8 - k, '#b8ae98'); } px(lx + 3, ly - 2, '#ffe070');   // the Drowned Lighthouse, leaning
+      const sx = R - Math.round(isleRad(I, Math.PI)) - 2; for (let k = 0; k < 5; k++) px(sx + k, R + 1, '#8a5a32');   // the west pier
+    } else if (I.kind === 'snow') {
+      for (let k = 0; k < 50; k++) { const x = (hsh(k, 1, 11) * S) | 0, y = (hsh(k, 2, 11) * S) | 0; if (inside(x, y, 4)) tree(x, y, '#3c5a54', '#2c4440'); }
+      const cx = R - 4, cy = R - 4; for (let k = 0; k < 7; k++) { px(cx, cy + k, '#9fc8e8'); px(cx + 1, cy + k, '#cfe6f6'); } px(cx, cy - 1, '#ffffff');   // the ice choir's spire
+    } else if (I.kind === 'ember') {
+      for (let k = 0; k < 30; k++) { const x = (hsh(k, 1, 13) * S) | 0, y = (hsh(k, 2, 13) * S) | 0; if (inside(x, y, 5) && Math.hypot(x - R, y - R) > 9) tree(x, y, '#5a6a32', '#46522a'); }
+      for (let y = -8; y <= 8; y++) for (let x = -8; x <= 8; x++) { const d = Math.hypot(x, y * 1.2); if (d < 8) px(R + x, R + y, d < 3 ? '#ff8a3a' : d < 4.5 ? '#2a1a16' : x + y < 0 ? '#8a6a5a' : '#5a4036'); }
+      for (let k = 0; k < 7; k++) px(R + 3 + k, R + 3 + (k >> 1), '#ff6a2a');   // a lava run
+    }
+    return c;
+  }
+  let atl = null;
+  C.atlas = function (o) {
+    o = o || {}; if (atl) return atl.p;
+    const cur = o.cur | 0, vis = o.visited || [cur], all = !!o.all, far = Math.max(cur, ...vis);
+    const built = n => { const T = C.CHAPTERS[n - 1]; return !!(T && !T.soon); };
+    const charted = n => all || vis.includes(n) || n <= far + 1;   // the next island shows on the chart
+    const pickable = n => built(n) && n !== cur && (all || vis.includes(n) || n === far + 1);
+    const ov = el('div', '', D.body); ov.id = 'gdAtlas';
+    const st = el('style', '', ov); st.textContent = '#gdAtlas{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(7,6,12,.8);font-family:\'Silkscreen\',\'Courier New\',monospace;color:#f6ecd8;opacity:0;transition:opacity .35s}'
+      + '#gdAtlas.on{opacity:1}#gdAtlas .at{font-size:22px;letter-spacing:3px;color:#ffd47e;text-shadow:0 2px 0 #1e1418}#gdAtlas .as{font-size:13px;color:#e8dcc4;letter-spacing:1px;min-height:18px}'
+      + '#gdAtlas canvas{image-rendering:pixelated;border:3px solid #1e1418;box-shadow:0 0 0 3px #e8b250,0 0 0 6px #1e1418,0 10px 40px rgba(0,0,0,.6)}'
+      + '#gdAtlas .ax{position:absolute;top:14px;right:18px;font:inherit;font-size:18px;color:#f6ecd8;background:none;border:0;cursor:pointer}#gdAtlas .ax:hover{color:#ffd47e}';
+    el('div', 'at', ov, 'The Lantern Isles'); const cv = el('canvas', '', ov); cv.width = AW; cv.height = AH;
+    const HINT = all ? 'Debug: every built island · click one to sail there' : 'Click an island to sail there';
+    const info = el('div', 'as', ov, HINT); const xb = el('button', 'ax', ov, 'x'); xb.title = 'Close (Esc)';
+    const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+    const fit = () => { const k = Math.max(1, Math.floor(Math.min((innerWidth - 40) / AW, (innerHeight - 150) / AH))); cv.style.width = AW * k + 'px'; cv.style.height = AH * k + 'px'; };
+    fit(); addEventListener('resize', fit);
+    const art = ISLES.map(I => ({ I, c: bakeIsle(I, charted(I.n)) }));
+    // the sea, baked once: deep bands, long swells, a compass rose
+    const sea = D.createElement('canvas'); sea.width = AW; sea.height = AH; { const s = sea.getContext('2d');
+      for (let y = 0; y < AH; y++) { const u = y / AH; s.fillStyle = 'rgb(' + Math.round(34 - 10 * u) + ',' + Math.round(84 - 22 * u) + ',' + Math.round(108 - 20 * u) + ')'; s.fillRect(0, y, AW, 1); }
+      s.fillStyle = 'rgba(255,255,255,.05)'; for (let y = 6; y < AH; y += 9) for (let x = (y * 7) % 23; x < AW; x += 23) s.fillRect(x, y, 6, 1);
+      const cx = 22, cy = 152; s.fillStyle = 'rgba(232,178,80,.55)'; for (let k = -9; k <= 9; k++) { s.fillRect(cx + k, cy, 1, 1); s.fillRect(cx, cy + k, 1, 1); } s.fillStyle = '#ffd47e'; s.fillRect(cx - 1, cy - 12, 3, 3); }
+    let hov = 0, raf = 0, done = null; const t0 = performance.now(), p = new Promise(r => { done = r; });
+    function route() {   // dotted sea lanes between the islands in order, gold where you have sailed
+      for (let k = 0; k < ISLES.length - 1; k++) { const A = ISLES[k], B = ISLES[k + 1], gone = vis.includes(A.n) && vis.includes(B.n);
+        const mx = (A.x + B.x) / 2 + (B.y - A.y) * .18, my = (A.y + B.y) / 2 - (B.x - A.x) * .18;
+        g.fillStyle = gone ? '#ffd47e' : 'rgba(220,235,240,.3)';
+        for (let i = 0; i <= 44; i++) { if (i % 3 === 2) continue; const u = i / 44, x = (1 - u) * (1 - u) * A.x + 2 * u * (1 - u) * mx + u * u * B.x, y = (1 - u) * (1 - u) * A.y + 2 * u * (1 - u) * my + u * u * B.y;
+          if (Math.hypot(x - A.x, (y - A.y) * SQ) < A.r + 4 || Math.hypot(x - B.x, (y - B.y) * SQ) < B.r + 4) continue; g.fillRect(Math.round(x), Math.round(y), 1, 1); } } }
+    function draw() {
+      const T = (performance.now() - t0) / 1000; g.drawImage(sea, 0, 0);
+      g.fillStyle = 'rgba(255,255,255,.12)'; for (let k = 0; k < 26; k++) { const x = (k * 53 + T * 6) % (AW + 20) - 10, y = (k * 37) % AH; g.fillRect(Math.round(x), y, 3 + (k % 3), 1); }
+      route();
+      for (const { I, c } of art) { const h = c.width >> 1; g.drawImage(c, I.x - h, I.y - h); const lit = charted(I.n);
+        if (lit && I.kind === 'deep') { g.fillStyle = 'rgba(170,250,255,' + (.3 + .25 * Math.sin(T * 2)).toFixed(2) + ')'; g.fillRect(I.x - 1, I.y - 1, 3, 3); }
+        if (lit && I.kind === 'ember' && Math.sin(T * 3) > .6) { g.fillStyle = '#ffd06a'; g.fillRect(I.x, I.y - 1, 1, 1); }
+        if (lit && I.kind === 'swamp' && (T % 2) < 1) { g.fillStyle = 'rgba(255,224,112,.65)'; g.fillRect(I.x + 11, I.y - 9, 3, 3); }
+        if (I.n === hov) { const pul = 2 + Math.round(Math.sin(T * 5)); g.fillStyle = pickable(I.n) ? '#ffd47e' : 'rgba(246,236,216,.55)';
+          for (let a = 0; a < 6.283; a += .04) { const rr = isleRad(I, a) + 3 + pul; g.fillRect(Math.round(I.x + Math.cos(a) * rr), Math.round(I.y + Math.sin(a) * rr / SQ), 1, 1); } } }
+      // the ship, moored at the island you are on
+      const H = ISLES[cur - 1]; if (H) { const x = Math.round(H.x + isleRad(H, .4) + 3), y = Math.round(H.y + 5 + Math.sin(T * 2) * .6);
+        g.fillStyle = '#1e1418'; g.fillRect(x - 1, y + 2, 10, 3); g.fillStyle = '#8a5a32'; g.fillRect(x, y + 2, 8, 2); g.fillStyle = '#1e1418'; g.fillRect(x + 3, y - 6, 1, 8); g.fillStyle = '#f3e6c4'; g.fillRect(x + 4, y - 5, 3, 5); g.fillStyle = '#ffd47e'; g.fillRect(x + 1, y + 1, 1, 1); }
+      raf = requestAnimationFrame(draw);
+    }
+    const at = e => { const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * AW, y = (e.clientY - b.top) / b.height * AH;
+      for (const I of ISLES) { const dy = (y - I.y) * SQ, dx = x - I.x; if (Math.hypot(dx, dy) < isleRad(I, Math.atan2(dy, dx)) + 6) return I.n; } return 0; };
+    const say = n => { if (!n) { info.textContent = HINT; return; } const T = C.CHAPTERS[n - 1];
+      info.textContent = (charted(n) ? T.name : 'Uncharted waters') + ' · ' + (n === cur ? 'you are here' : !built(n) ? 'not built yet' : pickable(n) ? 'click to sail there' : 'not reached yet'); };
+    cv.addEventListener('pointermove', e => { const n = at(e); if (n !== hov) { hov = n; say(n); cv.style.cursor = n && pickable(n) ? 'pointer' : 'default'; if (n) play('ui_click', { vol: .12, pitch: 1.5 }); } });
+    cv.addEventListener('pointerleave', () => { hov = 0; say(0); });
+    cv.addEventListener('click', e => { e.stopPropagation(); const n = at(e); if (n && pickable(n)) { play('crystal', { vol: .4, pitch: 1.1 }); close(n); } });
+    ov.addEventListener('click', e => { if (e.target === ov) close(0); });
+    xb.addEventListener('click', () => close(0));
+    const kd = e => { if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(0); } };
+    addEventListener('keydown', kd, true);
+    function close(n) { if (!atl) return; atl = null; cancelAnimationFrame(raf); removeEventListener('keydown', kd, true); removeEventListener('resize', fit);
+      ov.classList.remove('on'); setTimeout(() => ov.remove(), 350); if (n && o.onPick) o.onPick(n); done(n); }
+    atl = { p, close }; requestAnimationFrame(() => ov.classList.add('on')); play('whoosh', { vol: .25, pitch: 1.2 }); draw();
+    return p;
+  };
+  C.atlasOpen = () => !!atl;
+  C.takeCarry = () => { const k = DB + '.' + PROFILE + '.carry', v = lsGet(k); lsSet(k, null); try { return v ? JSON.parse(v) : null; } catch (e) { return null; } };
   C.cine = on => R.classList.toggle('gd-cine', !!on);
 
   window.Campaign = C;
@@ -57147,6 +57323,7 @@ function r3dUpdate(dt){
     if(m==='climb'){ const mv=typeof trvClimbing==='function'?trvClimbing():Math.abs(p.vy)>2; trv={mode:'climb',ph:typeof trvClimbPh==='function'?trvClimbPh():TRV.climbP/8,vine:!!TRV.vine,wall:!!(TRV.vine&&TRV.vine.side),moving:mv,shuffle:!!(mv&&TRV.vine&&time-(TRV.vine.shufT||-9)<.12)}; }
     else if(m==='rope') trv={mode:'rope',ph:typeof trvClimbPh==='function'?trvClimbPh():TRV.climbP/8,moving:typeof trvClimbing==='function'?trvClimbing():Math.abs(p.vy)>2};
     else if(m==='mantle'&&TRV.mant){ const M=TRV.mant; trv={mode:'mantle',k:M.t<M.hang?-1:M.t<M.hang+M.rise?(M.t-M.hang)/M.rise:1+(M.t-M.hang-M.rise)/Math.max(.01,M.slide)}; }
+    else if(TRV.dive>.5&&!p.onGround) trv={mode:'dive',ph:TRV.swimP*1.2/8}; // (swimdive) streamlined; the canvas is turned by trv's mvfDrawRig
     else if(TRV.swim>.35&&!p.onGround) trv={mode:'swim',ph:TRV.swimP*1.2/8}; }
   if(!trv&&typeof mvfR3D==='function') trv=mvfR3D(); R3D.trv=trv;
   const s={vx:p.vx,vy:p.vy,ground:p.onGround,face:p.face,crouch:p.hfCrA||0,climb:!!(p.climbing||p.onLadder||p.climb),climbV:p.vy,
@@ -58402,7 +58579,7 @@ window.__tlSplit=(x,y)=>{ tlSplit(x,y,mask[y*W+x],Items.make('axe_worn'),null); 
 // it is reached through clbTry / clbPhys / clbMove / clbDraw / clbArm, each guarded with typeof.
 // State uses `var` so an early call is harmless.
 var TRV={mode:null,lad:null,rope:null,vine:null,ropes:[],hook:null,cd:0,climbP:0,climbS:0,swimP:0,swim:0,head:false,breath:1,drownT:1.5,wasSub:0,
-  bubbles:[],mant:null,key:'',lean:0,stepT:0,reelT:0,ropeT:0,placeCd:0,queue:[],hudA:0,stats:{}};
+  bubbles:[],mant:null,key:'',lean:0,dive:0,diving:false,diveT:0,stepT:0,reelT:0,ropeT:0,placeCd:0,queue:[],hudA:0,stats:{}};
 var TRV_LAD=61;                       // ladder material: pass-through wood, its top rung is a one-way platform
 var TRV_SEG=12, TRV_ROPE_MAX=140, TRV_RANGE=170, TRV_BREATH=20, TRV_CLIMB=54, TRV_RCLIMB=42, TRV_SWIM=36;
 // (climbfix) climbing feel: easing rates (1/s) toward the climb speed, the fast slide down (S held), the double-tap boost,
@@ -58498,7 +58675,7 @@ function trvDetach(){ if(TRV.mode==='climb'||TRV.mode==='rope'||TRV.mode==='mant
 
 // ---- after gravity (and the gear): climbing, swimming, grapple pull, ledge grab --------------------------------------
 function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
-  if(typeof DBG!=='undefined'&&DBG.fly){ TRV.swim=0; return; }
+  if(typeof DBG!=='undefined'&&DBG.fly){ TRV.swim=0; TRV.dive=0; TRV.diving=false; return; }
   if(trvJet()&&TRV.mode){ trvDetach(); if(TRV.hook&&TRV.hook.st==='latch') TRV.hook.st='back'; }
   // ---- water ----
   const cx=p.x+p.w/2, wat=typeof Fluids!=='undefined'&&Fluids.count();
@@ -58512,6 +58689,7 @@ function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   if(TRV.breath<=0){ TRV.drownT-=dt; if(TRV.drownT<=0){ TRV.drownT=1.5; const h=fluidHost(); if(h.hurt(1)){ TRV.stats.drown=(TRV.stats.drown||0)+1; for(let k=0;k<6;k++) trvBubble(cx+(Math.random()-.5)*4,p.y+4,1); trvSnd('bubble',.6); } } } else TRV.drownT=1.5;
   TRV.hudA+=((TRV.breath<.999?1:0)-TRV.hudA)*Math.min(1,dt*(TRV.breath<.999?8:2));
   if((TRV.mode==='climb'||TRV.mode==='rope')&&!p.onGround) trvDetach();   // the jetpack's fly key launched us off
+  trvDiveTick(dt); // (swimdive)
   const m=TRV.mode; if(m) TRV.wasSwim=false;
   if(m==='climb'||m==='rope'){ trvClimbPhys(dt,ax); return; }
   if(m==='mantle'){ p.vx=0; p.vy=0; return; }
@@ -58710,6 +58888,25 @@ function trvPull(dt,ax){ const p=player, k=TRV.hook; if(!k||k.st!=='latch'){ TRV
   if(!near){ const prog=(k.lastD||d)-d; k.lastD=d; k.stuck=prog<.15?(k.stuck||0)+dt:0; if(k.stuck>.35){ p.vx*=.5; p.vy=Math.min(p.vy,0); } }
   TRV.reelT-=dt; if(!near&&TRV.reelT<=0){ TRV.reelT=.075; trvSnd('grapple_reel',.32,{pitch:.9+Math.min(.5,(260-d)/500)}); } }
 
+// ---- (swimdive) head-first dive ------------------------------------------------------------------------------------
+// S while swimming: TRV.diving. At the surface it starts with a little hop (and a splash), so the swimmer pikes and goes in
+// head first. TRV.dive = how far the body is turned (rad, + = head toward the facing side; PI = head straight down): it
+// follows the stroke direction (100..160 degrees) while diving and eases back to 0 when S is let go or the feet land.
+function trvDiveTick(dt){ const p=player, dn=trvDn()&&!trvUp()&&!Keys.is('jump');
+  if(dn&&TRV.swim>.35&&!TRV.mode&&!p.onGround){ if(!TRV.diving){ TRV.diving=true; TRV.diveT=0; TRV.stats.dive=(TRV.stats.dive||0)+1;
+      if(!TRV.head&&!(TRV.wj>0)&&TRV.svy>-30){ TRV.svy=-72*Math.sqrt(trvK()); trvSplash(.45,true); } } }
+  else if(!dn||TRV.mode||p.onGround||(TRV.swim<.05&&TRV.diveT>.8)) TRV.diving=false;
+  TRV.diveT+=dt; let tg=0;
+  if(TRV.diving&&!p.onGround){ const fx=p.vx*(p.face||1); tg=clamp(Math.atan2(Math.max(0,fx)*.5+6,-p.vy),1.75,2.8); }
+  TRV.dive+=(tg-TRV.dive)*Math.min(1,dt*(tg?11:7)); if(TRV.dive<.03) TRV.dive=0;
+  if(TRV.diving&&TRV.head&&Math.random()<dt*6) trvBubble(p.x+p.w/2-(p.face||1)*2,p.y+p.h-3,1); }
+// the rig canvas turned about the body centre (both renderers), in 15 degree steps so the pixels stay steady between steps
+if(typeof mvfDrawRig==='function'){ const o=mvfDrawRig; mvfDrawRig=function(x,y){ const a=TRV.dive; if(!(a>.2)) return o(x,y);
+  const Q=Math.PI/12, q=Math.round(a/Q)*Q, hh=Math.round(player.h/2), ss=nctx.imageSmoothingEnabled;
+  nctx.save(); nctx.imageSmoothingEnabled=false; nctx.translate(x,y-hh); nctx.rotate(q*(player.face||1)); nctx.drawImage(rigC,-RCX,-RCY+hh); nctx.restore(); nctx.imageSmoothingEnabled=ss; }; }
+// the drawn turn (signed, screen rad; 0 = upright) and its pivot in rig px, for code that reads rig32 (the x-ray rim)
+function trvDiveQ(){ const a=TRV.dive; if(!(a>.2)) return 0; const Q=Math.PI/12; return Math.round(a/Q)*Q*(player.face||1); }
+
 // ---- splash + bubbles ---------------------------------------------------------------------------------------------
 function trvSurfaceY(x){ const p=player; for(let y=Math.floor(p.y-4);y<=Math.floor(p.y+p.h+2);y++) if(Fluids.at(Math.floor(x),y)) return y; return Math.floor(p.y+p.h); }
 function trvSplash(pw,out){ const p=player, x=p.x+p.w/2, y=trvSurfaceY(x);
@@ -58760,6 +58957,7 @@ function trvFrame(CF){ const F=CHAR_FRAMES, m=TRV.mode, p=player; if(!F) return 
     const k=moving?Math.floor(trvClimbPh()*4)%4:1; TRV.clLegs=k===1||k===3; return k===2?(J[1]||J[0]):J[0]; }
   if(m==='mantle'){ const M=TRV.mant; return M&&M.t<M.hang?(F.jump[1]||F.jump[0]):F.idle[0]; }
   if(m==='grapple'){ const k=TRV.hook; return k&&k.taut?F.jump[0]:F.fall[0]; }
+  if(TRV.dive>.5&&!m&&!p.onGround) return F.jump[0]||CF; // (swimdive) streamlined, hands up
   if(TRV.swim>.35&&!p.onGround){ const w=F.run||F.walk; return w[Math.floor(TRV.swimP*1.2)%w.length]; }
   return CF; }
 function trvArm(digging){ const m=TRV.mode, p=player; if(digging) return null;
@@ -58767,6 +58965,7 @@ function trvArm(digging){ const m=TRV.mode, p=player; if(digging) return null;
   if(m==='climb'||m==='rope'){ const mv=trvClimbing(), s=mv?Math.sin(trvClimbPh()*Math.PI*2):0, amp=TRV.vine?.62:.5; return [2.62+amp*s,2.62+amp*s]; }
   if(m==='mantle'){ const M=TRV.mant; if(!M) return null; const u=clamp((M.t-M.hang)/M.rise,0,1); const a=3.0-(3.0-.55)*u; return [a,a]; }
   if(m==='grapple'&&TRV.hook&&rig.sh){ const k=TRV.hook, a=Math.atan2((k.x-rig.sh.x)*p.face,k.y-rig.sh.y); return [a,a]; }
+  if(TRV.dive>.5&&!m&&!p.onGround) return [3.05,3.05]; // (swimdive) arms overhead
   if(TRV.swim>.35&&!p.onGround){ const a=1.7+1.25*Math.sin(TRV.swimP*Math.PI/4); return [a,a]; }
   return null; }
 // swimming lean: head and torso rows shifted forward 1-2 px (pixel exact, cached per frame)
@@ -58790,11 +58989,11 @@ function trvBackF(F){ if(!F||!F.rows) return F; let m=trvBackCache.get(F); if(m)
       else if(ch==='o'&&c>0&&c<src.length-1&&(TRV_FACE.has(src[c-1])||src[c-1]==='R')&&(TRV_FACE.has(src[c+1])||src[c+1]==='R')) row[c]='r'; } }
   m=Object.assign({},F,{rows:rows.map(r=>r.join(''))}); trvBackCache.set(F,m); return m; }
 function trvBackView(){ return (TRV.mode==='climb'||TRV.mode==='rope')&&!(TRV.vine&&TRV.vine.side); }
-function trvLean(F){ if(TRV.mode==='climb'||TRV.mode==='rope'){ const L=TRV.clLegs?trvClimbLegs(F):F; return trvBackView()?trvBackF(L):L; } const k=(TRV.swim>.35&&!player.onGround&&!TRV.mode)?TRV.lean|0:0; if(!k||!F||!F.rows||!F.sh) return F; let m=trvLeanCache.get(F); if(!m){ m={}; trvLeanCache.set(F,m); } if(m[k]) return m[k];
+function trvLean(F){ if(TRV.mode==='climb'||TRV.mode==='rope'){ const L=TRV.clLegs?trvClimbLegs(F):F; return trvBackView()?trvBackF(L):L; } const k=(TRV.swim>.35&&!player.onGround&&!TRV.mode&&!(TRV.dive>.5))?TRV.lean|0:0; if(!k||!F||!F.rows||!F.sh) return F; let m=trvLeanCache.get(F); if(!m){ m={}; trvLeanCache.set(F,m); } if(m[k]) return m[k];
   const rows=F.rows, fy=F.fy, P=3, NW=rows[0].length+2*P, n=rows.length, g=[]; for(let r=0;r<n;r++) g.push(new Array(NW).fill('.'));
   for(let r=0;r<n;r++){ const off=r<=fy-12?k:r<=fy-5?Math.ceil(k/2):0, row=rows[r]; for(let c=0;c<row.length;c++){ const ch=row[c]; if(ch==='.') continue; const cc=c+P+off; if(cc>=0&&cc<NW) g[r][cc]=ch; } }
   const so=Math.ceil(k/2); return (m[k]=Object.assign({},F,{rows:g.map(a=>a.join('')),fx:F.fx+P,sh:[F.sh[0]+P+so,F.sh[1]],bh:[F.bh[0]+P+so,F.bh[1]]})); }
-function trvShoulder(){ if(TRV.swim>.35&&!player.onGround&&!TRV.mode&&TRV.lean&&rig.shL) rig.shL.x+=Math.ceil(TRV.lean/2); }
+function trvShoulder(){ if(TRV.swim>.35&&!player.onGround&&!TRV.mode&&TRV.lean&&rig.shL&&!(TRV.dive>.5)) rig.shL.x+=Math.ceil(TRV.lean/2); }
 
 // ---- items: rope, grappling hook, climbable ladder ------------------------------------------------------------------
 function trvItems(){ if(typeof Items==='undefined'||trvItems.done) return; trvItems.done=true;
@@ -58880,7 +59079,7 @@ function trvSaveInit(){ if(!window.SaveSys||!SaveSys.register||trvSaveInit.done)
 trvItems(); trvSaveInit();
 
 // ---- probes -----------------------------------------------------------------------------------------------------------
-window.__trv=()=>({mode:TRV.mode,vine:!!TRV.vine,swim:+TRV.swim.toFixed(2),head:TRV.head,breath:+TRV.breath.toFixed(3),ropes:TRV.ropes.length,hook:TRV.hook&&{st:TRV.hook.st,x:Math.round(TRV.hook.x),y:Math.round(TRV.hook.y)},cd:TRV.cd,
+window.__trv=()=>({dive:+TRV.dive.toFixed(2),diving:TRV.diving,mode:TRV.mode,vine:!!TRV.vine,swim:+TRV.swim.toFixed(2),head:TRV.head,breath:+TRV.breath.toFixed(3),ropes:TRV.ropes.length,hook:TRV.hook&&{st:TRV.hook.st,x:Math.round(TRV.hook.x),y:Math.round(TRV.hook.y)},cd:TRV.cd,
   p:{x:+player.x.toFixed(1),y:+player.y.toFixed(1),vx:+player.vx.toFixed(1),vy:+player.vy.toFixed(1),g:player.onGround,h:player.h,crouch:!!player.crouch,hp:player.hp},stats:TRV.stats});
 window.__trvHouses=()=>trees.filter(t=>t.bb&&!t.ruin).map(t=>{ const R=trvReach(t); return {bb:t.bb,floors:R.floors.length,unreach:R.floors.filter(f=>!f.reach).map(f=>[f.x0,f.x1,f.f]),fix:t.trvFix||null}; });
 window.__trvFixAll=()=>trvGen();
@@ -58961,6 +59160,7 @@ window.__trvPose=(kind,frames)=>{ const p=player; paused=false; for(const c of T
   else if(kind==='rope'||kind==='ropeHang'){ block(x0+40,x0+100,g-100,g-90); const r={ax:x0+70,x:x0+70,y:g-89,max:TRV_ROPE_MAX,a:0,av:0}; r.len=trvRopeLen(r); TRV.ropes.push(r); put(x0+67,g); trvSim(1,{KeyW:true}); trvSim(frames||(kind==='rope'?40:30),kind==='rope'?{KeyW:true}:{}); }
   else if(kind==='swim'){ block(x0+10,x0+14,g-50,g-1); block(x0+146,x0+150,g-50,g-1); for(let y=g-44;y<g;y++) for(let x=x0+15;x<x0+146;x++) Fluids.add(x,y,0); put(x0+60,g-30); trvSim(frames||70,{KeyD:true}); }
   else if(kind==='dive'){ block(x0+10,x0+14,g-60,g-1); block(x0+146,x0+150,g-60,g-1); for(let y=g-56;y<g;y++) for(let x=x0+15;x<x0+146;x++) Fluids.add(x,y,0); put(x0+60,g-20); TRV.breath=1; trvSim(frames||220,{KeyD:true,KeyS:true}); }
+  else if(kind==='surfdive'){ block(x0+10,x0+14,g-60,g-1); block(x0+146,x0+150,g-60,g-1); for(let y=g-56;y<g;y++) for(let x=x0+15;x<x0+146;x++) Fluids.add(x,y,0); put(x0+40,g-50); TRV.breath=1; trvSim(120,{}); trvSim(frames||20,{KeyD:true,KeyS:true}); }
   else if(kind==='mantle'){ block(x0+90,x0+150,g-38,g-1); put(x0+76,g); trvSim(3,{KeyD:true}); trvSim(1,{KeyD:true,Space:true,press:'Space'}); trvSim(60,{KeyD:true,Space:true},()=>TRV.mode==='mantle'&&TRV.mant&&TRV.mant.t>(frames||0)/60); }
   else if(kind==='ladderGhost'||kind==='ropeGhost'||kind==='hold'){ const id=kind==='ladderGhost'?'ladder':kind==='ropeGhost'?'rope':'grapple'; Inventory.add(id,3);
     for(let i=0;i<9;i++){ const q=Inventory.get(i); if(q&&q.id===id){ itemsSelect(i); break; } }
@@ -68281,22 +68481,25 @@ function vbaQA(add,o,stats){ const sol=(x,y,R)=>R[mask[y*W+x]]===1, RU=new Uint8
 // @@CAMPAIGN begin
 // ---- Campaign glue (docs/campaign.md): inside the game script, before `// ---------- update ----------`.
 // Story slots run Chapter 1, Hearthwood Isle: a hand-shaped forest island (sea at both ends), a small village, Wren's
-// slipway, five ship parts, the dusk launch and the voyage. Open World (no story profile) is untouched: every hook
-// below returns at once when Campaign.story is false.
+// slipway, five ship parts, the dusk launch and the sail away. Chapter 2, Mossfall Isle: a bigger, deeper swamp island
+// (cmpShape2 / cmpBuild2). Each island is its own save in the slot (Campaign.travel). Open World (no story profile) is
+// untouched: every hook below returns at once when Campaign.story is false.
 var CMP={on:false,ch:1,L:null,flags:{},parts:{},got:{},launched:0,ready:false,loaded:false,hold:false,cam:null,cine:false,menuT:0,
   spirit:null,lastObj:'',t:0,skip:0,smoke:[],bugs:[],gen:null};
 const CMP_PARTS=['hull','fit','mast','rudder','sail'];
+const CMP_CARRY=['inventory','gear','outfit','gearlook'];   // the save parts that sail with you from island to island
 function cmpOn(){ return typeof Campaign!=='undefined'&&!!Campaign.story; }
 function cmpCalm(){ return CMP.on&&CMP.ch===1; }
 function cmpHold(){ return CMP.hold; }
 // ---- setup(): a fresh story world gets the island's parameters (a load brings its own TG)
-function cmpTG(){ if(!cmpOn()) return; CMP.on=true; if(window.SaveSys&&SaveSys.dims) return;
+function cmpTG(){ if(!cmpOn()) return; CMP.on=true; CMP.ch=Math.max(1,Campaign.chapter|0||1); if(window.SaveSys&&SaveSys.dims) return;
+  if(CMP.ch===2) return cmpTG2();
   const w=Campaign.CHAPTERS[0].world;
   const qa=CMP.gen&&CMP.gen.tpl&&TG.lock&&TG.seed&&TG.seed!==CMP.gen.seed;   // __regenSeed(s) (genqa) asks for another island in this page
   Object.assign(TG,{worldW:w.w,worldH:w.h,seed:qa?TG.seed:cmpSeed(),lock:true,liveNow:false,keepPlayer:false,onlyBiome:w.biome,biomes:true,lfFreq:0,ruins:false,houses:true,houseCount:1,caves:.2,caveSize:.58,mobMax:0,trees:5}); }   /* @@HEARTHISLE fewer, smaller caves */
 // ---- generate(): the island's ground line. West sea | beach | meadow + Glowbug Hollow | village | Lookout Hill | Wren's
 // workshop + slipway | beach | east sea. Positions in px, so they hold for any view size.
-function cmpShape(base){ if(!CMP.on) return; if(cmpTpl()) return cmpShapeT(); /* @@HEARTHISLE template island */
+function cmpShape(base){ if(!CMP.on) return; if(CMP.ch===2) return cmpShape2(base); if(cmpTpl()) return cmpShapeT(); /* @@HEARTHISLE template island */
   const sea=Math.max(40,Math.round(W*.07)), slope=Math.round(Math.max(22,VW*.1)), seaY=Math.round(base+VH*.03), bed=seaY+Math.round(VH*.2);
   const L={W,H,base,seaY,bed};
   L.beachL=sea+slope; L.wake=sea+Math.round(slope*.9); L.cave=L.beachL+Math.round(VW*.12);
@@ -68318,10 +68521,10 @@ function cmpShape(base){ if(!CMP.on) return; if(cmpTpl()) return cmpShapeT(); /*
   CMP.gen=L; CMP.L=L;
   if(BIO.pools){ BIO.pools.push({x0:0,x1:L.beachL,lvl:seaY,k:0,cmp:1}); BIO.pools.push({x0:L.beachR,x1:W-1,lvl:seaY,k:0,cmp:1}); } }
 // the village: two homes west of the square, Wren's workshop by the slipway
-function cmpVillage(){ if(!CMP.on||!CMP.gen||typeof HV==='undefined') return; const L=CMP.gen; if(L.tpl) return cmpVillageT(L);
+function cmpVillage(){ if(!CMP.on||!CMP.gen||typeof HV==='undefined') return; const L=CMP.gen; if(L.ch===2) return; if(L.tpl) return cmpVillageT(L);
   HV.resv=[{a:L.vilA,b:L.vilB,n:2,bio:'forest',placed:0},{a:L.shopA,b:L.shopB,n:1,bio:'forest',placed:0}]; HV.want=3; HV.done=true; HV.stats={want:3,sizes:[2,1],why:{campaign:1}}; }
 // after the trees are chosen: the Old Mastpine, Glowbug Hollow, the root pocket, the pier, sand on the beaches
-function cmpBuild(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; if(L.tpl) return cmpBuildT(L);
+function cmpBuild(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; if(L.ch===2) return cmpBuild2(L); if(L.tpl) return cmpBuildT(L);
   trees=trees.filter(t=>t.bb||(!t.giant&&Math.abs(t.x-L.cave)>16&&Math.abs(t.x-L.cradle)>44&&Math.abs(t.x-L.hill0-20)>10&&Math.abs(t.x-L.hillTop)>18&&t.x>L.beachL+4&&t.x<L.beachR-4));
   // the Old Mastpine: the tallest pine, on the hilltop
   { const x=L.hillTop; let st=null, seed=WSEED^0x6d617374; for(let k=0;k<60&&!st;k++){ seed=(Math.imul(seed,1103515245)+12345)|0; const r=typeof Biomes!=='undefined'&&Biomes.tree?Biomes.tree(x,seed,false):null; if(r&&r.style&&r.style.kind==='pine') st=r.style; }
@@ -68355,7 +68558,7 @@ function cmpBuild(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; if(L.tpl) re
   // lantern posts (drawn and lit by the glue)
   L.lamps=[L.vilA-14,L.vilB+12,Math.round(W*.5)-26,L.shopA-14,L.cradle-34,L.pier1-2];
 }
-function cmpFinish(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; L.spirit.gy=surf[L.spirit.x];
+function cmpFinish(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; if(L.ch===2||L.tpl) cmpSeaFloor(L); if(L.ch===2) return; L.spirit.gy=surf[L.spirit.x];
   // @@HEARTHISLE the Hollow stays walkable: whatever later generators stamped into its ramp and chamber (a landform face
   // box was seen in the trench) is cleared again; the footbridge stays
   if(L.tpl&&CMP.hAir){ const chb=(chests||[]).map(c=>[c.x-1,c.y-1,c.x+(c.w||8),c.y+(c.h||8)]), inCh=(x,y)=>chb.some(b=>x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3]);   // @@HEARTHISLE a cache chest that landed in the Hollow stays
@@ -68421,8 +68624,9 @@ function cmpTidy(L){ const N=W*H, seen=new Uint8Array(N), SO=new Uint8Array(N), 
 // pieces, calm. Varies per seed (the story slot's own seed): zone widths, terrain inside each zone's bounds, the lake,
 // the houses (2-4 from the cozy set), hero trees, the Hollow's shape, Moss's and the rudder's spots, villager names,
 // the weather flavour. A world is a template world when W===CMP_TPL.W (3016 is never VW*6, so an older story save,
-// made at 6 screens, always takes the legacy path above).
-const CMP_TPL={W:3016,H:840,under:236,
+// made at 6 screens, always takes the legacy path above). W 3536 (2026-12-02): the east sea is ~4x longer, so the ship
+// sails away over open water; stories made before keep W 3016 and their saved terrain.
+const CMP_TPL={W:3536,H:840,under:236,
   zones:[
     {id:'seaW',w:[64,84]},
     {id:'beachW',w:[56,74]},
@@ -68432,21 +68636,21 @@ const CMP_TPL={W:3016,H:840,under:236,
     {id:'hill',w:[540,760],flex:.4,h:[44,84],peak:[.38,.62],shoulder:[0,.55],rough:.28},
     {id:'shop',w:[262,290]},
     {id:'beachE',w:[56,74]},
-    {id:'seaE',w:[118,140],pier:[78,98]}],
+    {id:'seaE',w:[600,660],pier:[78,98]}],
   moss:['footW','footE','tree'],
   flavour:['clear','clear','mist','breeze','drizzle','bloom'],
   names:{bramble:['Bramble','Hazel','Juniper','Poppy','Marigold'],tilly:['Tilly','Clover','Sorrel','Bryony','Linnet'],
     hob:['Old Hob','Old Rook','Grandpa Ash','Old Tansy'],fern:['Fern','Rowan','Pippa','Alder'],pip:['Pip','Wick','Teasel','Burdock']},
   cozy:['house_001','house_002','house_003','house_005','forest_houses_001_0','forest_houses_001_1','forest_houses_001_2','proc_cottage','proc_twostorey']};
-function cmpTpl(){ return CMP.on&&W===CMP_TPL.W; }
+function cmpTpl(){ return CMP.on&&CMP.ch===1&&(W===CMP_TPL.W||W===3016); }
 // the story's seed: ?cseed=N (tests), else the slot's own seed (a new story draws one), else the old fixed seed
 function cmpSeed(){ let s=0; try{ const q=new URLSearchParams(location.search).get('cseed'); if(q) s=(+q)|0; }catch(e){}
   if(!s) try{ const m=Campaign.slots()[Campaign.profile]; if(m&&m.seed) s=m.seed|0; }catch(e){}
   return s||Campaign.CHAPTERS[0].world.seed; }
 // setup(): a fresh story world gets the template's size (a load keeps its saved size)
-function cmpDims(){ if(!CMP.on||(window.SaveSys&&SaveSys.dims)) return; W=CMP_TPL.W; H=Math.max(CMP_TPL.H,Math.round(VH*2.4)+CMP_TPL.under); }
+function cmpDims(){ if(!CMP.on||(window.SaveSys&&SaveSys.dims)) return; if(CMP.ch===2){ W=CMP_C2.W; H=Math.max(CMP_C2.H,Math.round(VH*2.6)+CMP_C2.under); return; } W=CMP_TPL.W; H=Math.max(CMP_TPL.H,Math.round(VH*2.4)+CMP_TPL.under); }
 // generate(): the surface base line sits `under` px above the bottom whatever the view size (HEAD feeds the backdrop too)
-function cmpHead(){ if(!cmpTpl()) return; HEAD=Math.max(8,Math.round(H-CMP_TPL.under-VH*TG.level)); }
+function cmpHead(){ if(CMP.on&&CMP.ch===2){ HEAD=Math.max(8,Math.round(H-CMP_C2.under-VH*TG.level)); return; } if(!cmpTpl()) return; HEAD=Math.max(8,Math.round(H-CMP_TPL.under-VH*TG.level)); }
 // zone widths: each drawn inside its bounds, the slack shared by the flex zones so the zones fill W exactly
 function cmpLayout(seed){ const T=CMP_TPL, r=hvRng((seed|0)^0x48455254), R=a=>a[0]+(a[1]-a[0])*r(), I=a=>Math.round(R(a)), Z=[]; let sum=0;
   for(const d of T.zones){ const z={id:d.id,d}; if(d.houses){ z.n=d.houses[0]+Math.min(d.houses[1]-d.houses[0],Math.floor(r()*(d.houses[1]-d.houses[0]+1))); z.pad=I(d.pad); z.sq=I(d.square);
@@ -68455,6 +68659,10 @@ function cmpLayout(seed){ const T=CMP_TPL, r=hvRng((seed|0)^0x48455254), R=a=>a[
   for(const z of fl){ const dz=Math.round(slack*z.d.flex/fs); z.w=Math.max(Math.round(z.d.w[0]*.8),z.w+dz); }
   sum=Z.reduce((a,z)=>a+z.w,0); Z.find(z=>z.id==='meadow').w+=W-sum;   // rounding: the meadow takes the last px
   let x=0; const by={}; for(const z of Z){ z.a=x; z.b=x+z.w; x=z.b; by[z.id]=z; } return {Z:by,r,R,I}; }
+// (deepsea) the sea bed below x: L.bed at the shore and under the pier / ship (L.deep.w0 .. L.deep.e0 is the shelf), then
+// deeper and deeper out to the world's edge, down to L.deep.max (a little rubble noise, more of it the deeper it gets)
+function cmpSeaBed(L,x){ const D=L.deep; if(!D) return L.bed; const west=x<L.beachL, sh=west?D.w0:D.e0, len=west?sh:W-1-sh;
+  const t=len>0?clamp((west?sh-x:x-sh)/len,0,1):0, s=Math.pow(t,1.15); return Math.round(L.bed+(D.max-L.bed)*s+(noise(x*.025,91)-.5)*10*s); }
 function cmpShapeT(){ const T=CMP_TPL, {Z,r,R,I}=cmpLayout(WSEED), B=H-T.under;
   const seaY=B+6, bed=seaY+44, L={W,H,base:B,seaY,bed,tpl:1,seed:WSEED,zones:{}};
   for(const k in Z) L.zones[k]=[Z[k].a,Z[k].b];
@@ -68488,10 +68696,11 @@ function cmpShapeT(){ const T=CMP_TPL, {Z,r,R,I}=cmpLayout(WSEED), B=H-T.under;
       h=6+hH*Math.max(s,t*.55); k=Hi.d.rough; }
     else { h=4; k=.03; }
     tgt[x]=h; keep[x]=k; }
+  L.deep={w0:sea-10,e0:L.pier1+24,max:Math.min(H-40,seaY+190)};   // (deepsea) ~190 px deep at the east edge
   const bl=new Float32Array(W); for(let x=0;x<W;x++){ let a=0,n=0; for(let d=-20;d<=20;d+=2){ const q=clamp(x+d,L.beachL,L.beachR-1); a+=tgt[q]; n++; } bl[x]=a/n; }
   const sm=new Float32Array(W), b0=HEAD+VH*TG.level;
   for(let x=0;x<W;x++){ let h, k=keep[x];
-    if(x<sea||x>L.seaR){ h=-(bed-B); k=0; }
+    if(x<sea||x>L.seaR){ h=-(cmpSeaBed(L,x)-B); k=0; }
     else if(x<L.beachL){ const u=(x-sea)/slopeL; h=-(bed-B)+(bed-B+bl[L.beachL])*(u*u*(3-2*u)); k=0; }
     else if(x>=L.beachR){ const u=(L.seaR-x)/slopeR; h=-(bed-B)+(bed-B+bl[L.beachR-1])*(u*u*(3-2*u)); k=0; }
     else h=bl[x];
@@ -68501,7 +68710,38 @@ function cmpShapeT(){ const T=CMP_TPL, {Z,r,R,I}=cmpLayout(WSEED), B=H-T.under;
   { const y0=surf[lx0]; for(let x=lx0;x<=lx1;x++) surf[x]=y0; }
   CMP.gen=L; CMP.L=L;
   if(BIO.pools){ BIO.pools.push({x0:0,x1:L.beachL,lvl:seaY,k:0,cmp:1}); BIO.pools.push({x0:L.beachR,x1:W-1,lvl:seaY,k:0,cmp:1}); } }
-function cmpSpawnX(x){ return cmpTpl()&&CMP.gen&&CMP.gen.square?CMP.gen.square:x; }
+// ---- Chapter 2, Mossfall Isle: a bigger, deeper swamp island. West sea (you sail in from Hearthwood) | beach + the west
+// pier with the ship | the bog (generated swamp terrain, mostly kept) | beach | east sea. Fixed px size like the template.
+const CMP_C2={W:4000,H:1040,under:440,seaW:[300,340],beach:[64,80],seaE:[150,180],pier:[84,100]};
+function cmpTG2(){ const w=Campaign.CHAPTERS[1].world;
+  try{ for(const k in TG_DEF){ const v=TG_DEF[k]; if(k!=='seed'&&k!=='worldW'&&k!=='worldH'&&(v===null||typeof v!=='object')) TG[k]=v; } }catch(e){}
+  Object.assign(TG,{worldW:w.w,worldH:w.h,seed:((cmpSeed()^w.seed)|0)||w.seed,lock:true,liveNow:false,keepPlayer:false,onlyBiome:w.biome,biomes:true,houses:false,houseCount:0}); }
+function cmpShape2(base){ const T=CMP_C2, r=hvRng((WSEED|0)^0x4d4f5353), I=a=>Math.round(a[0]+(a[1]-a[0])*r()), B=H-T.under;
+  const seaY=B+6, bed=seaY+56, L={W,H,base:B,seaY,bed,ch:2,seed:WSEED};
+  const sea=I(T.seaW), sl=I(T.beach), sr=I(T.beach), seaE=I(T.seaE);
+  L.beachL=sea+sl; L.seaR=W-seaE; L.beachR=L.seaR-sr; L.pier1=L.beachL+10; L.pier0=sea-I(T.pier); L.shipX=L.pier0-58; L.spawn=L.beachL+34;
+  L.deep={w0:L.shipX-40,e0:L.seaR+12,max:Math.min(H-60,seaY+260)};   // (deepsea) the ship's water stays as it was
+  const b0=HEAD+VH*TG.level, sm=new Float32Array(W), land=x=>10+(noise(x*.004,(WSEED>>>3)&255)-.5)*26;
+  for(let x=0;x<W;x++){ let h, k=0;
+    if(x<sea||x>L.seaR) h=-(cmpSeaBed(L,x)-B);
+    else if(x<L.beachL){ const u=(x-sea)/sl; h=-(bed-B)+(bed-B+land(L.beachL))*(u*u*(3-2*u)); }
+    else if(x>=L.beachR){ const u=(L.seaR-x)/sr; h=-(bed-B)+(bed-B+land(L.beachR))*(u*u*(3-2*u)); }
+    else { h=land(x); k=.75*Math.min(1,(x-L.beachL-40)/160,(L.beachR-x)/160); if(k<0) k=0; }
+    sm[x]=B-h+(surf[x]-b0)*k; }
+  for(let x=0;x<W;x++){ let a=0,n=0; for(let d=-3;d<=3;d++){ const q=x+d; if(q<0||q>=W) continue; a+=sm[q]; n++; } surf[x]=Math.round(clamp(a/n,60,H-12)); }
+  CMP.gen=L; CMP.L=L;
+  if(BIO.pools){ BIO.pools.push({x0:0,x1:L.beachL,lvl:seaY,k:0,cmp:1}); BIO.pools.push({x0:L.beachR,x1:W-1,lvl:seaY,k:0,cmp:1}); } }
+function cmpBuild2(L){ CMP.pick=null;
+  trees=trees.filter(t=>t.bb||(t.x>L.beachL+50&&t.x<L.beachR-8));   // the landing stays open
+  for(const x of [0,1,W-2,W-1]) for(let y=L.seaY-1;y<H-3;y++){ const i=y*W+x; if(!mask[i]){ mask[i]=STONE; treeCol[i]=0; } }
+  const sand=(a,b)=>{ for(let x=Math.max(0,a);x<=Math.min(W-1,b);x++){ const s=surf[x]; for(let y=s;y<s+5&&y<H;y++){ const i=y*W+x; if(mask[i]===DIRT||mask[i]===STONE) mask[i]=SAND; } } };
+  sand(0,L.beachL+14); sand(L.beachR-14,W-1);
+  cmpSeaFloor(L); L.deck=L.seaY-4; cmpPier(L,false); L.lamps=[L.pier0+4,L.pier1-4]; }
+// under the seas: solid rock below the sea bed (no caves glowing under the open water); run after the caves and again at
+// the end of generate(), only fills air, so the pier's posts and anything built stay
+function cmpSeaFloor(L){ if(!L||L.beachL==null) return; for(const [a,b] of [[2,L.beachL-1],[L.beachR+1,W-3]]) for(let x=a;x<=b;x++){ const s0=Math.max(1,surf[x]+1);
+    for(let y=s0;y<H-3;y++){ const i=y*W+x; if(!mask[i]){ mask[i]=STONE; treeCol[i]=0; } } } }
+function cmpSpawnX(x){ if(CMP.on&&CMP.gen&&CMP.gen.ch===2) return CMP.gen.spawn; return cmpTpl()&&CMP.gen&&CMP.gen.square?CMP.gen.square:x; }
 function cmpVillageT(L){ HV.resv=[{a:L.vilA,b:L.vilB,n:L.nHouses,bio:'forest',placed:0},{a:L.shopA,b:L.shopB,n:1,bio:'forest',placed:0},
     // n:0 spans hold no house: they keep generated cave mouths, sinkholes and pools (hvResv) off the lake, the Hollow, the
     // square, Lookout Hill's feet (Moss) and its top (the Mastpine). Mouths elsewhere get a footbridge (cmpFinish).
@@ -68576,7 +68816,7 @@ function cmpBuildT(L){ CMP.pick=null; const r=hvRng(WSEED^0x6b756c6c);
     for(let yy=y-12;yy<=y+12;yy++) for(let xx=x-12;xx<=x+12;xx++){ const d=Math.hypot(xx-x,(yy-y)*1.1), i=yy*W+xx; if(yy<=surf[xx]) continue; if(d<4.2) mask[i]=0; else if(d<7.2) mask[i]=LOG; else if(d<12&&!mask[i]) mask[i]=DIRT; } }
   for(const x of [0,1,W-2,W-1]) for(let y=L.seaY-1;y<H-3;y++){ const i=y*W+x; if(!mask[i]){ mask[i]=STONE; treeCol[i]=0; } }
   const sand=(a,b)=>{ for(let x=Math.max(0,a);x<=Math.min(W-1,b);x++){ const s=surf[x]; for(let y=s;y<s+5&&y<H;y++){ const i=y*W+x; if(mask[i]===DIRT||mask[i]===STONE) mask[i]=SAND; } } };
-  sand(0,L.beachL+8); sand(L.cradle-40,W-1);
+  sand(0,L.beachL+8); sand(L.cradle-40,W-1); cmpSeaFloor(L);
   { L.deck=L.seaY-4; cmpPier(L,false); }   // pierfix: one-way Timber platform deck on walk-through Timber beam posts
   L.lamps=[L.vilA-14,L.vilB+12,L.square+22,K.x1+14,L.shopA-14,L.cradle-34,L.pier1-2].filter(x=>!(x>K.x0-2&&x<K.x1+2));
   CMP.surfT=surf.slice();   // the walk line as built: cmpFinish bridges any pit a later generator opens in it
@@ -68634,7 +68874,8 @@ function cmpDelivered(){ return CMP_PARTS.filter(p=>CMP.parts[p]).length; }
 function cmpMossWhere(){ const m=CMP.L&&CMP.L.moss; return m==='tree'?'under the big trees by the lake':m==='footE'?'at the east foot of Lookout Hill':'at the foot of Lookout Hill'; }
 function cmpMossTip(){ const m=CMP.L&&CMP.L.moss; return m==='tree'?'Soft chimes under the roots of a big meadow tree':m==='footE'?'Soft chimes under the roots, east foot of Lookout Hill':'Soft chimes under the roots, foot of Lookout Hill'; }
 function cmpObjective(){
-  if(CMP.launched) return {id:'done',text:'Chapter 2 is on its way',tip:'The ship waits at the pier',icon:'~ship',fin:1};
+  if(CMP.ch===2) return {id:'c2',text:'Explore Mossfall Isle',tip:'A lighthouse leans somewhere in the bog · the ship waits at the west pier',icon:'~ship',fin:1};
+  if(CMP.launched) return {id:'done',text:'Sail on to Mossfall Isle',tip:'E at the ship: take the helm',icon:'~ship',fin:1};
   if(!CMP.flags.wren) return {id:'wren',text:'Find Wren at the slipway',tip:'East, past Lookout Hill',icon:'~ship'};
   const rdy=CMP_PARTS.filter(cmpReady); if(rdy.length) return {id:'bring:'+rdy.join(','),text:'Bring the '+Campaign.PARTS.find(q=>q.id===rdy[0]).name.toLowerCase()+' to Wren',tip:'Talk to Wren, or E at the ship',icon:'~ship'};
   for(const p of CMP_PARTS){ if(CMP.parts[p]) continue;
@@ -68647,7 +68888,7 @@ function cmpObjective(){
     if(p==='rudder') return {id:'rudder',text:'Find the old rudder',tip:'Down in Glowbug Hollow, '+(CMP.L&&CMP.L.tpl?'east':'west')+' of the village',icon:'~rudder'};
     if(p==='sail') return {id:'sail',text:'Free the stuck forest spirit',tip:cmpMossTip(),icon:'~moss'}; }
   if(!CMP.launched) return {id:'launch',text:'Launch the ship',tip:'Talk to Wren, or E at the ship',icon:'~ship'};
-  return {id:'done',text:'Chapter 2 is on its way',tip:'The ship waits at the pier',icon:'~ship',fin:1}; }
+  return {id:'done',text:'Sail on to Mossfall Isle',tip:'E at the ship: take the helm',icon:'~ship',fin:1}; }
 // tiny icons (12x12 art, scaled by the pill's img)
 const CMP_IC={};
 function cmpIcon(k){ if(CMP_IC[k]) return CMP_IC[k]; const c=document.createElement('canvas'); c.width=c.height=16; const g=c.getContext('2d'); g.imageSmoothingEnabled=false;
@@ -68662,7 +68903,7 @@ function cmpPillHook(){ if(!CMP.on||typeof Depth==='undefined'||!Depth.ui||Depth
     if(o.icon[0]==='~'&&Depth.ui.q&&L.icon!==ic){ L.icon=ic; Depth.ui.q.img.src=cmpIcon(o.icon.slice(1)); }
     const s2=Object.assign({},s,{gi:Math.min(4,cmpDelivered()),total:5,prog:o.prog|0,goal:{id:o.fin?'done':'cmp:'+o.id,text:o.text,tip:o.tip,icon:ic,need:o.need}});
     r0.call(this,s2); const q=Depth.ui.q; if(!q) return; const sp=q.gl.querySelector('.gk span'); if(sp&&sp.textContent!=='Ship') sp.textContent='Ship';
-    if(q.gk){ const t=o.fin?'set sail':cmpDelivered()+'/5'+(o.need?' · '+Math.min(o.prog|0,o.need)+'/'+o.need:''); if(q.gk.textContent!==t) q.gk.textContent=t; } }; }
+    if(q.gk){ const t=CMP.ch>1?'Ch '+CMP.ch:o.fin?'set sail':cmpDelivered()+'/5'+(o.need?' · '+Math.min(o.prog|0,o.need)+'/'+o.need:''); if(q.gk.textContent!==t) q.gk.textContent=t; } }; }
 
 // ---- villagers: names, a line or two each, Wren takes the parts
 const CMP_NAMES={wren:{name:'Wren',prof:'tinkerer'},bramble:{name:'Bramble',prof:'baker'},tilly:{name:'Tilly',prof:'woodcutter'},hob:{name:'Old Hob',prof:'miner'},fern:{name:'Fern',prof:'farmer'},pip:{name:'Pip',prof:'settler'}};
@@ -68670,7 +68911,7 @@ const CMP_ROLES=['bramble','tilly','fern','pip'];   // the village homes west to
 function cmpRole(v){ const L=CMP.L; if(!L||!v.rec||!v.rec.home) return null; const hx=+String(v.rec.home).split(',')[0];
   if(hx>=L.shopA-20&&hx<=L.shopB+20) return 'wren'; if(v.rec.guest) return 'hob'; const vs=(typeof VL!=='undefined'?VL.list:[]).filter(q=>!q.rec.guest&&q.rec.home).map(q=>+String(q.rec.home).split(',')[0]).filter(x=>!(x>=L.shopA-20&&x<=L.shopB+20)).sort((a,b)=>a-b);
   return CMP_ROLES[clamp(vs.indexOf(hx),0,CMP_ROLES.length-1)]; }
-function cmpVillagers(){ if(typeof VL==='undefined') return; for(const v of VL.list){ if(v.rec.cmpR) continue; const r=cmpRole(v); if(!r) continue; const N=CMP_NAMES[r]; v.rec.cmpR=r; v.rec.name=(CMP.L&&CMP.L.names&&CMP.L.names[r])||N.name; if(Villagers.PROFS[N.prof]){ v.rec.prof=N.prof; if(CMP.L&&CMP.L.tpl&&Villagers.look) try{ v.rec.look=Villagers.look(v.rec.lseed||v.rec.seed,N.prof); }catch(e){} } }
+function cmpVillagers(){ if(typeof VL==='undefined'||CMP.ch!==1) return; for(const v of VL.list){ if(v.rec.cmpR) continue; const r=cmpRole(v); if(!r) continue; const N=CMP_NAMES[r]; v.rec.cmpR=r; v.rec.name=(CMP.L&&CMP.L.names&&CMP.L.names[r])||N.name; if(Villagers.PROFS[N.prof]){ v.rec.prof=N.prof; if(CMP.L&&CMP.L.tpl&&Villagers.look) try{ v.rec.look=Villagers.look(v.rec.lseed||v.rec.seed,N.prof); }catch(e){} } }
   // the miller lives with Tilly: one guest, once
   if(!CMP.flags.hob&&VL.list.length){ const t=VL.list.find(v=>v.rec.cmpR==='tilly'), home=t&&trees.find(q=>q.bb&&!q.ruin&&(q.bb[0]+','+q.bb[3])===t.rec.home);
     if(home&&typeof vlSpawnFor==='function'){ try{ const v=vlSpawnFor(home,1); if(v){ v.x=t.x+8; v.y=t.y; } CMP.flags.hob=1; }catch(e){ console.warn('[campaign] hob',e); } } } }
@@ -68681,7 +68922,7 @@ const CMP_LINES={
   fern:[['The lake mist comes in at dawn. Best time for a walk.','Apples are ripe. Take one.'],['The geese always know the way. So will you.'],['Write to us. Somehow.']],
   pip:[['I fish the lake. The lake mostly wins.','Big trees, big shade. Sit a while.'],['Is that a mast going by? Ha!'],['Fair winds, friend.']],
 };
-function cmpLine(v){ const r=v.rec.cmpR; if(!r) return null; if(r==='wren') return cmpWren(v);
+function cmpLine(v){ const r=v.rec.cmpR; if(!r||CMP.ch!==1) return null; if(r==='wren') return cmpWren(v);
   const stage=CMP.launched?2:cmpDelivered()>=2?1:0, P=CMP_LINES[r]; if(!P) return null; const L=P[Math.min(stage,P.length-1)]; v.rec.cmpK=((v.rec.cmpK|0)+1); return L[v.rec.cmpK%L.length]; }
 function cmpWren(v){ const got=cmpDeliver();
   if(!CMP.flags.wren){ CMP.flags.wren=1; CMP.obj=null; cmpToast('Ship blueprint · 5 parts','~ship'); return 'A ship? I\'ve drawn her a hundred times. Help me build her?'; }
@@ -68708,6 +68949,7 @@ function cmpSlot(){ try{ Campaign.setSlot(Campaign.profile,{ch:CMP.ch,parts:cmpD
 
 // ---- world objects: the ship, lanterns, the ribbon, the rudder, Moss, glowbugs, chimney smoke
 function cmpShipPos(){ const L=CMP.L; if(!L) return null; if(CMP.anim) return CMP.anim.p;
+  if(L.ch===2) return {x:L.shipX,y:L.seaY-38+Math.round(Math.sin(time*1.4)*.8),float:1};
   if(CMP.launched) return {x:L.moor-30,y:L.seaY-38+Math.round(Math.sin(time*1.4)*.8),float:1};
   return {x:L.cradle-30,y:surf[L.cradle]-50,float:0}; }
 function cmpNearShip(){ const p=cmpShipPos(); if(!p) return false; const px=player.x+player.w/2, py=player.y+player.h; return Math.abs(px-(p.x+30))<46&&py>p.y+10&&py<p.y+80; }
@@ -68718,7 +68960,7 @@ function cmpDraw(){ const L=CMP.L; if(!CMP.on||!L) return; const g=nctx, T=time,
   if(sp&&inV(sp.x+30,sp.y+30,80)){
     if(!CMP.launched&&!CMP.anim){ const gy=surf[L.cradle]; g.fillStyle='#4a3020'; for(const dx of [12,30,48]){ g.fillRect(sp.x+dx-1,sp.y+44,3,gy-sp.y-44); } g.fillStyle='#6e4426'; g.fillRect(sp.x+6,gy-2,50,2); g.fillRect(sp.x+8,sp.y+47,46,1); }
     const sc=Campaign.ship(Object.assign({},CMP.parts),{furled:!CMP.launched&&!CMP.anim,lamp:CMP.launched||CMP.anim?1:0});
-    g.drawImage(sc,Math.round(sp.x),Math.round(sp.y));
+    if(CMP.anim&&CMP.anim.flip){ g.save(); g.translate(Math.round(sp.x)+60,Math.round(sp.y)); g.scale(-1,1); g.drawImage(sc,0,0); g.restore(); } else g.drawImage(sc,Math.round(sp.x),Math.round(sp.y));
     if(sp.float){ const wy=L.seaY; g.fillStyle='rgba(40,90,120,.45)'; g.fillRect(Math.round(sp.x)+1,wy,58,Math.max(0,Math.round(sp.y)+48-wy)); g.fillStyle='rgba(220,240,255,.5)'; for(let k=0;k<6;k++) g.fillRect(Math.round(sp.x)+2+k*10+Math.round(Math.sin(T*2+k)*2),wy,4,1); } }
   // lantern posts
   for(const x of L.lamps||[]){ if(!inV(x,surf[x],20)) continue; const gy=x>=L.pier0&&x<=L.pier1?L.deck:surf[x]; g.fillStyle='#2a1c14'; g.fillRect(x,gy-12,1,12); g.fillRect(x-1,gy-13,3,1); g.fillStyle='#1e1418'; g.fillRect(x-2,gy-17,4,5); g.fillStyle=daylight01()<.55?'#ffd47e':'#b89a60'; g.fillRect(x-1,gy-16,2,3); }
@@ -68750,17 +68992,20 @@ function cmpPrompt(){ if(!CMP.on||!CMP.ready||CMP.cine) return null; const K=typ
   if(cmpRudderNear()) return K+' Take the old rudder';
   { const B=CMP.L&&CMP.L.bridge, px=player.x+player.w/2; if(B&&px>B.x0+3&&px<B.x1-3&&player.onGround&&!CMP.got.rudder&&!CMP.parts.rudder&&Math.abs(player.y+player.h-surf[clamp(Math.round(px),0,W-1)])<3){ const D=typeof Keys!=='undefined'&&Keys.label?Keys.label('down'):'S'; return D+' Climb down into Glowbug Hollow'; } }
   if(cmpDbgBuild()) return K+' Debug: finish and launch the ship';
+  if(CMP.launched&&!CMP.anim&&cmpNearShip()&&!cmpVlNear()) return K+' Take the helm';
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())) return K+(cmpDelivered()>=5&&!CMP.launched?' Launch the ship':CMP_PARTS.some(cmpReady)?' Hand over parts':' Look at the ship');
   return null; }
 function cmpInteract(){ if(!CMP.on||!CMP.ready||CMP.cine) return false;
   if(cmpRudderNear()){ CMP.got.rudder=1; CMP.obj=null; cmpSnd('pickup',{vol:.8}); cmpSnd('crystal',{vol:.5,pitch:.9}); cmpToast('The old rudder · bring it to Wren','~rudder'); cmpSay(null,'Got it!'); return true; }
-  if(cmpDbgBuild()){ for(const p of CMP_PARTS){ CMP.parts[p]=1; CMP.got[p]=1; } CMP.flags.wren=1; CMP.obj=null; cmpToast('Debug: ship finished · 5/5','~ship'); cmpSlot(); cmpLaunch(); return true; }   // debug menu open: E at the ship builds it and launches
+  if(cmpDbgBuild()){ for(const p of CMP_PARTS){ CMP.parts[p]=1; CMP.got[p]=1; } CMP.flags.wren=1; CMP.obj=null; cmpToast('Debug: ship finished · 5/5','~ship'); cmpSlot(); cmpLaunch(); return true; }
+  if(CMP.launched&&!CMP.anim&&cmpNearShip()&&!cmpVlNear()){ cmpHelm(); return true; }
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())){ if(cmpDelivered()>=5&&!CMP.launched){ cmpLaunch(); return true; }
     if(!CMP.flags.wren){ CMP.flags.wren=1; CMP.obj=null; cmpToast('Ship blueprint · 5 parts','~ship'); }
     const got=cmpDeliver(); if(!got.length) cmpToast(cmpDelivered()+'/5 parts · '+cmpObjective().text); return true; }
   return false; }
 // debug (` menu open): E at the unlaunched ship finishes every part and launches straight away
-function cmpDbgBuild(){ return typeof DBG!=='undefined'&&DBG.open&&!CMP.launched&&cmpNearShip(); }
+function cmpDbg(){ return typeof DBG!=='undefined'&&!!DBG.open; }
+function cmpDbgBuild(){ return cmpDbg()&&CMP.ch===1&&!CMP.launched&&cmpNearShip(); }
 // a villager right beside you gets the E, unless the ship has something to do (parts to hand over, the launch)
 function cmpShipAct(){ return (cmpDelivered()>=5&&!CMP.launched)||CMP_PARTS.some(cmpReady); }
 function cmpVlNear(){ try{ return typeof vlNear==='function'&&!!vlNear(); }catch(e){ return false; } }
@@ -68771,7 +69016,7 @@ function cmpLaunchAsk(){ CMP.flags.ask=1; }
 function cmpTick(){ if(!CMP.on) return; const L=CMP.L; if(!L) return;
   if(typeof Mobs!=='undefined'&&Mobs.cfg&&cmpCalm()){ Mobs.cfg.max=0; Mobs.cfg.peaceful=true; Mobs.cfg.harmless=true; }
   if(cmpCalm()&&typeof weather!=='undefined'){ if(weather.target>.35) weather.target=.35; if(weather.storm) weather.storm=0; }
-  if(!CMP.ready) return;
+  if(!CMP.ready||CMP.ch!==1) return;
   cmpVillagers();
   // the Old Mastpine
   if(!CMP.got.mast&&!CMP.parts.mast&&L.mastX!=null&&trees.length){ const t=trees.find(q=>!q.bb&&Math.abs(q.x-L.mastX)<=2);
@@ -68793,12 +69038,18 @@ function cmpFrame(dt){ if(!CMP.on||!CMP.L) return; const L=CMP.L, S=CMP.spirit; 
   else if(S&&S.st==='follow'){ S.t+=dt; const tx=player.x+3-player.face*8, ty=player.y-6; S.x+=(tx-S.x)*Math.min(1,dt*2.2); S.y+=(ty-S.y)*Math.min(1,dt*2.2); if(S.t>4.5){ S.st='fly'; S.t=0; } }
   else if(S&&S.st==='fly'){ S.t+=dt; const sp=cmpShipPos(), tx=sp?sp.x+31:L.cradle, ty=sp?sp.y+14:surf[L.cradle]-30; const dx=tx-S.x, dy=ty-S.y, d=Math.hypot(dx,dy); const v=Math.min(d,dt*46);
     if(d<3){ S.st='home'; CMP.got.sail=1; CMP.obj=null; cmpSnd('crystal',{vol:.6,pitch:1.3}); cmpToast('Moss spun wisp-silk for the sail','~moss'); } else { S.x+=dx/d*v; S.y+=dy/d*v-Math.sin(S.t*4)*dt*6; } }
-  if(CMP.anim){ const A=CMP.anim; A.t+=dt; const u=Math.min(1,A.t/A.dur), e=u<.5?2*u*u:1-2*(1-u)*(1-u); A.p={x:A.x0+(A.x1-A.x0)*e,y:A.y0+(A.y1-A.y0)*e+(u>.45&&u<.75?Math.sin((u-.45)/.3*Math.PI)*2:0),float:u>.55?1:0};
+  if(CMP.anim&&CMP.anim.sail){ const A=CMP.anim; A.t+=dt; const u=Math.min(1,A.t/A.dur), e=A.arrive?1-(1-u)*(1-u):u<.25?2*u*u:.125+(u-.25)*7/6;
+    A.p={x:A.x0+(A.x1-A.x0)*e,y:A.y0+Math.round(Math.sin(CMP.t*1.4)*.8),float:1}; if(u>=1) A.done=1; }
+  else if(CMP.anim){ const A=CMP.anim; A.t+=dt; const u=Math.min(1,A.t/A.dur), e=u<.5?2*u*u:1-2*(1-u)*(1-u); A.p={x:A.x0+(A.x1-A.x0)*e,y:A.y0+(A.y1-A.y0)*e+(u>.45&&u<.75?Math.sin((u-.45)/.3*Math.PI)*2:0),float:u>.55?1:0};
     if(u>.55&&!A.splash){ A.splash=1; cmpSnd('splash',{vol:.8}); if(typeof itSparkle==='function') itSparkle(A.p.x+40,L.seaY,24,['#e8f8ff','#bfe6ff','#ffffff'],50); } if(u>=1) A.done=1; }
   if(CMP.hold&&CMP.cam){ const c=CMP.cam; c.t+=dt||1/60; }
-  if(CMP.cine){ for(const k in keys) keys[k]=false; lmb=false; player.vx=0; } }
+  if(CMP.cine||CMP.helm){ for(const k in keys) keys[k]=false; lmb=false; player.vx=0; }
+  if(CMP.ride){ cmpRidePlace(); cmpRideCam(); } }
+// the player stands on the deck of the sailing ship (after update(), before the draw), the camera follows the ship
+function cmpRidePlace(){ const p=cmpShipPos(); if(!p) return; const fl=CMP.anim&&CMP.anim.flip; player.x=clamp(Math.round(fl?p.x+60-20-player.w:p.x+20),2,W-player.w-2); player.y=Math.round(p.y)+33-player.h; player.vx=0; player.vy=0; player.face=fl?-1:1; }
+function cmpRideCam(){ const p=cmpShipPos(), L=CMP.L; if(!p||!L) return; if(!CMP.cam) CMP.cam={x:0,y:0,t:0}; CMP.camLock=true; CMP.cam.x=p.x+30-VW*.5; CMP.cam.y=L.seaY-VH*.62; }
 // glowbugs in the hollow and smoke spots (after the world is ready)
-function cmpScene(){ const L=CMP.L; if(!L) return; CMP.bugs=[];
+function cmpScene(){ const L=CMP.L; if(!L) return; CMP.bugs=[]; CMP.smoke=[]; if(CMP.ch!==1) return;
   if(L.hollow) for(let k=0;k<9;k++) CMP.bugs.push({x:L.hollow.x-12+((k*37)%26),y:L.hollow.y-8+((k*17)%14),r:3+(k%3)*2,f:.4+(k%4)*.15,p:k*1.7});
   CMP.smoke=[]; for(const t of trees){ if(!t.bb||t.ruin||t.alive===false) continue; const [a,b,y0]=t.bb; if(a<L.vilA-30||b>L.shopB+30||(a>L.vilB+10&&b<L.shopA-10)) continue;
     let best=null; for(let x=a+3;x<=b-3;x++){ let y=Math.max(0,y0-2); while(y<t.bb[3]&&!mask[y*W+x]) y++; if(!best||y<best.y-1||(Math.abs(y-best.y)<=1&&Math.abs(x-(a+b)/2)>Math.abs(best.x-(a+b)/2))) best={x,y}; }
@@ -68817,18 +69068,41 @@ async function cmpLaunch(){ if(CMP.cine) return; const L=CMP.L; CMP.cine=true; C
     const p0=cmpShipPos(); CMP.anim={t:0,dur:4.2,x0:p0.x,y0:p0.y,x1:L.moor-30,y1:L.seaY-38,p:p0};
     await cmpWait(2600); for(const v of vl){ v.waveT=3.5; } cmpSay(vl.find(v=>v.rec.cmpR==='tilly'),'Fair winds!');
     await cmpWait(2400); CMP.anim=null; CMP.launched=1; CMP.obj=null; cmpSlot();
-    await Campaign.fade(true,1100); CMP.camLock=false; CMP.cam=null;
-    try{ if(typeof SaveSys!=='undefined'&&SaveSys.auto) SaveSys.save('manual'); }catch(e){}
-    if(typeof Audio2!=='undefined'&&Audio2.suspend) try{ Audio2.suspend(); }catch(e){}
-    const voy=Campaign.voyage({}); await cmpWait(60); Campaign.fade(false,300); await voy;
-    await Campaign.horizon({kicker:'CHAPTER 2',title:Campaign.CHAPTERS[1].name,sub:'coming soon'});
-    if(typeof Audio2!=='undefined'&&Audio2.resume) try{ Audio2.resume(); }catch(e){}
-    tod=.80; const px=L.pier0+18; player.x=px; player.y=L.deck-player.h-1; player.vx=player.vy=0; updateCamera(0,true);
-    await Campaign.fade(false,1200);
-    cmpToast('Hearthwood is yours to roam · the ship waits at the pier');
+    for(const v of vl) v.waveT=6; cmpSay(w,'Fair winds, friend!');
+    await cmpSailAway(1);   // board, sail east over the open sea, fade out
+    await cmpLeave(2);
   }catch(e){ console.warn('[campaign] launch',e); }
   finally{ CMP.cine=false; CMP.camLock=false; CMP.cam=null; Campaign.cine(false); } }
 const cmpWait=ms=>new Promise(r=>setTimeout(r,ms));
+// board (a short blink), then the ship sails off the island's edge (dir 1 east, -1 west) with you on deck; ends black
+async function cmpSailAway(dir){ const L=CMP.L, sp=cmpShipPos(); if(!L||!sp) return;
+  await Campaign.fade(true,450); CMP.anim={t:0,dur:1e9,x0:sp.x,y0:L.seaY-38,x1:sp.x,y1:0,p:{x:sp.x,y:L.seaY-38,float:1},sail:1,flip:dir<0};
+  CMP.ride=1; cmpRidePlace(); cmpRideCam(); updateCamera(0,true); await Campaign.fade(false,450); cmpSnd('whoosh',{vol:.3,pitch:.7});
+  const x1=dir>0?W-62:2, dur=Math.max(3.5,Math.abs(x1-sp.x)/72); Object.assign(CMP.anim,{t:0,dur,x1});
+  await cmpWait(Math.max(0,dur-1.2)*1000); await Campaign.fade(true,1200); }
+// after a sail: back on the pier (where this island's save keeps you), then the other island (save + reload)
+async function cmpLeave(ch){ const L=CMP.L; CMP.ride=0; CMP.anim=null; CMP.camLock=false; CMP.cam=null;
+  if(L&&L.deck!=null){ const px=L.ch===2?L.pier0+6:L.pier0+18; player.x=px; player.y=L.deck-player.h-1; player.vx=player.vy=0; }
+  if(!(await Campaign.travel(ch))){ await Campaign.fade(false,600); } }
+// the helm (E at the moored ship) and Debug > Map: the island map; debug picks any built island and goes at once
+function cmpHelm(dbg){ if(typeof Campaign==='undefined'||!Campaign.atlas) return; if(!CMP.on){ cmpToast('The island map works in a story slot'); return; }
+  if(CMP.cine||CMP.helm) return; const all=dbg||cmpDbg(); CMP.helm=true;
+  Campaign.atlas({cur:CMP.ch,visited:Campaign.visited(),all,onPick:n=>cmpSail(n,all)}).then(n=>{ if(!n) CMP.helm=false; }); }
+async function cmpSail(n,fast){ if(n===CMP.ch||CMP.cine){ CMP.helm=false; return; } CMP.cine=true; CMP.helm=false; Campaign.cine(true);
+  try{ if(fast||!CMP.launched){ await Campaign.fade(true,400); await cmpLeave(n); return; }
+    await cmpSailAway(CMP.L&&CMP.L.ch===2?-1:1); await cmpLeave(n); }
+  catch(e){ console.warn('[campaign] sail',e); CMP.cine=false; CMP.ride=0; CMP.anim=null; CMP.camLock=false; CMP.cam=null; Campaign.cine(false); } }
+// a new island: the ship sails in from the west with you on deck and ties up at the pier
+async function cmpArrive(){ const L=CMP.L; if(!L||L.ch!==2) return; CMP.cine=true; Campaign.cine(true);
+  try{ await Campaign.fade(true,1); tod=.30; const y=L.seaY-38, x0=4;
+    CMP.anim={t:0,dur:1e9,x0,y0:y,x1:x0,y1:0,p:{x:x0,y,float:1},sail:1,arrive:1}; CMP.ride=1; cmpRidePlace(); cmpRideCam(); updateCamera(0,true);
+    await Campaign.card({kicker:'CHAPTER '+CMP.ch,title:Campaign.CHAPTERS[CMP.ch-1].name,ms:2400,black:true});
+    const dur=Math.max(4,(L.shipX-x0)/60); Object.assign(CMP.anim,{t:0,dur,x1:L.shipX}); await Campaign.fade(false,1000);
+    await cmpWait(Math.max(0,dur-1)*1000+300);
+    CMP.ride=0; CMP.anim=null; CMP.camLock=false; CMP.cam=null; player.x=L.pier0+6; player.y=L.deck-player.h-1; player.vx=player.vy=0; player.face=1; updateCamera(0,true);
+    cmpSay(null,'Mossfall... it smells of rain and moss.'); try{ if(typeof SaveSys!=='undefined'&&SaveSys.auto) SaveSys.save('manual'); }catch(e){}
+  }catch(e){ console.warn('[campaign] arrive',e); }
+  finally{ CMP.cine=false; CMP.ride=0; CMP.camLock=false; CMP.cam=null; Campaign.cine(false); } }
 
 // ---- the intro of a fresh story: black, waves, the card, Tilly on the beach
 async function cmpIntro(){ const L=CMP.L; if(!L) return; CMP.cine=true; Campaign.cine(true);
@@ -68872,21 +69146,25 @@ function cmpPauseHook(){ if(typeof HUD2==='undefined'||!HUD2.config) return; con
 addEventListener('hud2',e=>{ if(e.detail&&e.detail.action==='mainmenu'){ setPaused(false); try{ if(typeof SaveSys!=='undefined'&&SaveSys.auto) SaveSys.save('manual'); }catch(_){} cmpOpenMenu(); } });
 function cmpOpenMenu(sub){ if(typeof Campaign==='undefined') return; Campaign.menu.show(sub||'main'); }
 // the game's own keys stay quiet during the intro and the launch
-addEventListener('keydown',e=>{ if(CMP.cine&&!e.repeat){ e.stopImmediatePropagation(); e.preventDefault(); } },true);
+addEventListener('keydown',e=>{ if(CMP.helm&&e.code==='Escape') return; if((CMP.cine||CMP.helm)&&!e.repeat){ e.stopImmediatePropagation(); e.preventDefault(); } },true);
 
 // ---- boot: the host for Campaign, the menu hold, the intro
 if(typeof Campaign!=='undefined'){
   Campaign.attach({ save:()=>typeof SaveSys!=='undefined'&&SaveSys.auto?SaveSys.save('manual'):Promise.resolve(), noAutosave:()=>{ if(typeof SaveSys!=='undefined') SaveSys.auto=false; },
-    newWorld:()=>{ setPaused(false); setup(); }, resume:()=>{ setPaused(false); }, menu:on=>cmpMenu(on) });
+    newWorld:()=>{ setPaused(false); setup(); },
+    carry:()=>typeof SaveSys!=='undefined'&&SaveSys.carry?SaveSys.carry(CMP_CARRY):{}, resume:()=>{ setPaused(false); }, menu:on=>cmpMenu(on) });
   if(Campaign.story) document.documentElement.classList.add('gd-story');
 }
 CMP.iv=setInterval(()=>{ try{
   cmpWrap(); cmpCamHook(); cmpPauseHook(); cmpPillHook(); if(!CMP.hold&&typeof Campaign!=='undefined'&&Campaign.menu.isOpen()&&typeof surf!=='undefined'&&surf) cmpMenu(true);
   if(!CMP.ready&&typeof SaveSys!=='undefined'&&SaveSys.ready&&!SaveSys.loading&&!(window.GDL&&GDL.active)&&typeof mask!=='undefined'&&mask){
     CMP.ready=true; if(typeof Campaign!=='undefined') Campaign._ready(); if(CMP.hold) cmpMenu(true);
-    if(CMP.on){ if(!CMP.L||CMP.L.W!==W) CMP.L=CMP.gen; cmpScene(); if(typeof Mobs!=='undefined'&&Mobs.clear) Mobs.clear(); cmpSlot();
+    if(CMP.on){ try{ const cy=Campaign.takeCarry&&Campaign.takeCarry(); if(cy&&SaveSys.uncarry) SaveSys.uncarry(cy); }catch(e){ cmpErr(e); }   // the pack you sailed with
+      if(!CMP.L||CMP.L.W!==W) CMP.L=CMP.gen; if(CMP.ch>1){ CMP.launched=1; for(const p of CMP_PARTS) CMP.parts[p]=1; } cmpScene(); if(typeof Mobs!=='undefined'&&Mobs.clear) Mobs.clear(); cmpSlot();
       let intro=false; try{ intro=sessionStorage.getItem('gd_cmp_intro')==='1'; sessionStorage.removeItem('gd_cmp_intro'); }catch(_){}
-      if(intro&&!CMP.loaded) cmpIntro(); cmpFlavour(); } }
+      let arr=null; try{ arr=sessionStorage.getItem('gd_cmp_arrive'); sessionStorage.removeItem('gd_cmp_arrive'); }catch(_){}
+      if(intro&&!CMP.loaded) cmpIntro(); else if(arr&&!CMP.loaded&&CMP.ch>1) cmpArrive(); cmpFlavour(); } }
+  if(!CMP.dbgMap&&window.Debug&&Debug.add){ CMP.dbgMap=1; try{ Debug.add('Map',{id:'cmpAtlas',type:'button',label:'Island map (story: jump between islands)',onClick:()=>cmpHelm(true)}); }catch(e){} }
   if(CMP.on&&CMP.ready){ cmpTick(); CMP.objT=(CMP.objT||0)+1; if(CMP.objT%4===0) CMP.obj=null; }
 }catch(e){ cmpErr(e); } },250);
 // a new world in this page (resize keeps it; a story slot never makes another): forget the scene
@@ -71283,7 +71561,9 @@ function xrayFol(CX,CY){
 }
 // entity alpha inside rect -> XRA (w x h)
 function xrRaster(e,r0,r1,w,h){ XRA.fill(0,0,w*h);
-  if(e.k==='player'){ for(let y=0;y<h;y++){ const ry=r1+y-e.oy; if(ry<0||ry>=RIGH) continue; for(let x=0;x<w;x++){ const rx=r0+x-e.ox; if(rx>=0&&rx<RIGW&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
+  if(e.k==='player'){ const dq=typeof trvDiveQ==='function'?trvDiveQ():0; /* (swimdive) the sprite is drawn turned about the body centre: sample it the same way */
+    if(dq){ const cs=Math.cos(dq), sn=Math.sin(dq), px=RCX, py=RCY-Math.round(player.h/2); for(let y=0;y<h;y++){ const dy=r1+y-e.oy-py+.5; for(let x=0;x<w;x++){ const dx=r0+x-e.ox-px+.5, rx=Math.floor(px+dx*cs+dy*sn), ry=Math.floor(py-dx*sn+dy*cs); if(rx>=0&&ry>=0&&rx<RIGW&&ry<RIGH&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
+    for(let y=0;y<h;y++){ const ry=r1+y-e.oy; if(ry<0||ry>=RIGH) continue; for(let x=0;x<w;x++){ const rx=r0+x-e.ox; if(rx>=0&&rx<RIGW&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
   const r2=r0+w, r3=r1+h;
   for(const [m,sx,sy,sw,sh,dx,dy,fl] of XRST){ if(dx>=r2||dy>=r3||dx+sw<=r0||dy+sh<=r1) continue;
     for(let y=0;y<sh;y++){ const vy=dy+y; if(vy<r1||vy>=r3) continue; const ro=(sy+y)*m.w, ko=(vy-r1)*w;
