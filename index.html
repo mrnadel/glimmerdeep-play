@@ -10910,6 +10910,11 @@ let solDirty,flag,inP,rowChunks,rowN,foamC,gOK;              // per chunk
 let cnt=0,nonEmpty=0,frame=0,lastMs=0,Pn=0,WVER=0,OX=0,OY=0,isS=null,isSW=null,rr=0,parts=[];
 let MAIN=null, GEON=0, RASN=0, rowS=null; const ROWB=new Uint8Array(CS);                                               // main component per open mask (C*C bits)
 const LVW={w:1};
+// flow speed (feedback 20261202-172256 "fills up areas too fast, like it's sped up"): every flow rate is scaled by K =
+// F.speed * (dt*60) per step, so water moves at the same speed per SECOND at any frame rate (the per-frame fallback
+// below ~75 fps used to step it once per rendered frame) and ~3x slower than the first LOD tuning. ?waterspeed=1 = old.
+F.speed=(()=>{ try{ const q=new URLSearchParams(location.search).get('waterspeed'); if(q!==null&&+q>0) return +q; }catch(_){} return 0.3; })();
+let K=1, KF=1;   // this step's rate factor, and the same capped at 1 for the levelling fractions (never overshoot)
 
 function mainTable(){ if(MAIN) return; const n=1<<CC; MAIN=new Uint16Array(n); const comp=new Int8Array(CC), q=new Int8Array(CC);
   for(let o=1;o<n;o++){ comp.fill(-1); let best=0,bestN=0,bestB=-1,nc=0;
@@ -10928,7 +10933,7 @@ F.init=function(width,height){ WVER++; mainTable();
   pr=new Uint8Array(NG); prl=new Uint8Array(NG); pd=new Uint8Array(NG); pdx=new Uint8Array(NG); bot=new Uint8Array(NG); sx=new Uint8Array(NG).fill(C>>1); fal=new Uint8Array(NG); strm=new Uint8Array(NG);
   rdn=new Uint8Array(NG); rdl=new Int32Array(NG); rdN=0; rsY=new Float32Array(NG); rsL=new Float32Array(NG); rsR=new Float32Array(NG); rsS=new Int16Array(NG).fill(-1); cnt=0; nonEmpty=0; parts=[]; pA=false; pSeed=0;
   if(!pq){ pq=new Int32Array(P_CAP*4); }
-  pvis=new Uint32Array(NG); pStamp=1; };
+  pvis=new Uint32Array(NG); pDist=new Int32Array(NG); pCut=new Float32Array(P_CAP*4+2); pStamp=1; };
 
 // ---------------------------------------------------------------- geometry
 const chunkOfCell=c=>{ const gy=(c/GW)|0, gx=c-gy*GW; return ((gy*C)>>CSH)*CW+((gx*C)>>CSH); };
@@ -11015,7 +11020,7 @@ function cell(c,ltr){
   let bud=Math.min(m0[c],mc); const gy=(c/GW)|0, gx=c-gy*GW;
   // fall through the bottom port
   if(pd[c]&&bud>MINF){ const b=c+GW, room=cap[b]-m[b];
-    if(room>MINF){ const hadW=m[b]>EPS&&!strm[b]&&!fal[b]; const a=Math.min(bud,room,pd[c]*VF); mv(c,b,a); bud-=a; fal[c]=1; if(!(hadW&&supported(b))) fal[b]=1; if(!fal[b]||m[b]<cap[b]*.6) sx[b]=Math.min(C-1,pdx[c]+(sx[c]>pdx[c]&&pd[c]>1?1:0));
+    if(room>MINF){ const hadW=m[b]>EPS&&!strm[b]&&!fal[b]; const a=Math.min(bud,room,pd[c]*VF*K); mv(c,b,a); bud-=a; fal[c]=1; if(!(hadW&&supported(b))) fal[b]=1; if(!fal[b]||m[b]<cap[b]*.6) sx[b]=Math.min(C-1,pdx[c]+(sx[c]>pdx[c]&&pd[c]>1?1:0));
       if(hadW&&supported(b)) impact(c,b,a); } }
   if(bud<=MINF||!supported(c)) return;
   // spread sideways (supported cells only): even the surface with a neighbour, or spill over a ledge
@@ -11024,18 +11029,24 @@ function cell(c,ltr){
     if(right){ if(gx>=GW-1) continue; n=c+1; port=pr[c]; plo=prl[c]; } else { if(gx<=0) continue; n=c-1; port=pr[n]; plo=prl[n]; }
     if(!port) continue; const pY=y0+plo+1; if(Yc>=pY-1e-4) continue;   // surface below the opening
     let a;
-    if(!supported(n)){ a=Math.min(bud,port*SPD,(pY-Yc)*wc*.55,cap[n]-m[n]); if(a>MINF){ mv(c,n,a); bud-=a; sx[n]=right?0:C-1; Yc=lev(c); } continue; }
+    if(!supported(n)){ a=Math.min(bud,port*SPD*K,(pY-Yc)*wc*.55*KF,cap[n]-m[n]); if(a>MINF){ mv(c,n,a); bud-=a; sx[n]=right?0:C-1; Yc=lev(c); } continue; }
     const Yn=lev(n), wn=LVW.w; if(Yn<=Yc+.04) continue;
-    a=Math.min(bud,port*SPD,(Math.min(Yn,pY)-Yc)*Math.min(wc,wn)*.42,cap[n]-m[n]);
+    a=Math.min(bud,port*SPD*K,(Math.min(Yn,pY)-Yc)*Math.min(wc,wn)*.42*KF,cap[n]-m[n]);
     if(a>MINF){ mv(c,n,a); bud-=a; Yc=lev(c); } } }
 
 // ---- pressure: connected water moves mass from its highest free surface to its lowest open cell; settled bodies get
 // one exact level (then nothing changes and their chunks sleep)
 let pA=false, pSeed=0, pq=null, pqh=0, pqt=0, pvis=null, pStamp=1, tN=0, lN=0, bodyFall=0;
+// bottleneck: pDist = BFS depth from the body's seed, pCut[d] = total port width (px) between depth d and d+1. Every BFS
+// layer is a cut, so water moved by pressure between depths da..db passes the narrowest of those layers: a 1-px crack or a
+// small hole under a lake now leaks at a rate ~ its width * sqrt(head), a removed dam wall still pours wide.
+let pDist=null, pCut=null, pMaxD=0; const PQ=1.6;
 const tI=new Int32Array(P_CAP), lI=new Int32Array(P_CAP), tK=new Float64Array(P_CAP), lK=new Float64Array(P_CAP);
-function pushNb(n){ if(pvis[n]===pStamp) return; const mn=m[n];
-  if(mn>EPS){ if(strm[n]){ bodyFall=1; return; } pvis[n]=pStamp; if(pqt<pq.length) pq[pqt++]=n; return; }
-  pvis[n]=pStamp; if(cap[n]&&supported(n)&&lN<P_CAP) lI[lN++]=n; }
+function pushNb(n,c,port){ const d=pDist[c];
+  if(pvis[n]===pStamp){ if(pDist[n]===d+1) pCut[d]+=port; return; } const mn=m[n];
+  if(mn>EPS){ if(strm[n]){ bodyFall=1; return; } pvis[n]=pStamp; pDist[n]=d+1; pCut[d]+=port; if(d+1>pMaxD) pMaxD=d+1; if(pqt<pq.length) pq[pqt++]=n; return; }
+  pvis[n]=pStamp; pDist[n]=d+1; pCut[d]+=port; if(d+1>pMaxD) pMaxD=d+1; if(cap[n]&&supported(n)&&lN<P_CAP) lI[lN++]=n; }
+function cutMin(da,db){ let lo=da<db?da:db, hi=da<db?db:da, r=1e9; for(let d=lo;d<hi;d++) if(pCut[d]<r) r=pCut[d]; return r; }
 function pressureStep(budget){
   while(budget>0){
     if(!pA){ let found=-1;
@@ -11043,24 +11054,25 @@ function pressureStep(budget){
         const gx0=(k%CW)*CPC, gy0=((k/CW)|0)*CPC; for(let gy=gy0;gy<gy0+CPC&&gy<GH&&found<0;gy++) for(let gx=gx0;gx<gx0+CPC&&gx<GW;gx++){ const c=gy*GW+gx; if(m[c]>EPS&&!strm[c]&&pvis[c]!==pStamp){ found=c; break; } }
         if(found>=0){ pSeed--; break; } if(budget<=0) return; }
       if(found<0){ pSeed=0; pStamp++; if(pStamp>4e9){ pvis.fill(0); pStamp=1; } return; }
-      pqh=0; pqt=0; pq[pqt++]=found; pvis[found]=pStamp; tN=0; lN=0; bodyFall=0; pA=true; }
+      pqh=0; pqt=0; pq[pqt++]=found; pvis[found]=pStamp; pDist[found]=0; pCut.fill(0,0,pMaxD+2); pMaxD=0; tN=0; lN=0; bodyFall=0; pA=true; }
     while(pqh<pqt&&budget>0){ const c=pq[pqh++]; budget--; const gy=(c/GW)|0, gx=c-gy*GW;
       const full=m[c]>=cap[c]-EPS, up=gy>0?c-GW:-1, upOpen=up>=0&&pd[up]>0;
       if(!full||(upOpen&&m[up]<=EPS)){ if(tN<P_CAP) tI[tN++]=c; }
       if(!full&&supported(c)&&lN<P_CAP) lI[lN++]=c;
       if(fal[c]) bodyFall=1;
-      if(gx<GW-1&&pr[c]) pushNb(c+1); if(gx>0&&pr[c-1]) pushNb(c-1); if(gy<GH-1&&pd[c]) pushNb(c+GW); if(upOpen) pushNb(up); }
+      if(gx<GW-1&&pr[c]) pushNb(c+1,c,pr[c]); if(gx>0&&pr[c-1]) pushNb(c-1,c,pr[c-1]); if(gy<GH-1&&pd[c]) pushNb(c+GW,c,pd[c]); if(upOpen) pushNb(up,c,pd[up]); }
     if(pqh<pqt) return;
     pA=false; if(!tN||!lN) continue;
     // keys: surface y of the tops (smallest = highest) and of the open cells (largest = lowest)
     let minT=1e9, maxT=-1e9; for(let k=0;k<tN;k++){ const c=tI[k], Y=lev(c); tK[k]=Y; if(m[c]<cap[c]-EPS){ if(Y<minT) minT=Y; if(Y>maxT) maxT=Y; } }
     for(let k=0;k<lN;k++) lK[k]=lev(lI[k]);
-    let moves=0, vol=0;
-    for(;moves<P_MOVES&&vol<P_VOL;){ let ti=-1, li=-1, bt=1e9, bl=-1e9;
+    let moves=0, vol=0; let PV=P_VOL*K;
+    for(;moves<P_MOVES&&vol<PV;){ let ti=-1, li=-1, bt=1e9, bl=-1e9;
       for(let k=0;k<tN;k++) if(tK[k]<bt&&m[tI[k]]>EPS){ bt=tK[k]; ti=k; }
       for(let k=0;k<lN;k++) if(lK[k]>bl&&m[lI[k]]<cap[lI[k]]-EPS){ bl=lK[k]; li=k; }
       if(ti<0||li<0||bl-bt<PTH) break; const a=tI[ti], b=lI[li]; if(a===b) break;
-      lev(a); const wa=LVW.w; lev(b); const wb=LVW.w; const amt=Math.min(m[a],cap[b]-m[b],(bl-bt)*Math.min(wa,wb)*.45,CC,P_VOL-vol);
+      if(!moves) PV=Math.min(PV,cutMin(pDist[a],pDist[b])*PQ*Math.sqrt(bl-bt)*K);   // the body's flow this step: its narrowest layer
+      lev(a); const wa=LVW.w; lev(b); const wb=LVW.w; const amt=Math.min(m[a],cap[b]-m[b],(bl-bt)*Math.min(wa,wb)*.45*KF,CC*K,PV-vol);
       if(amt<=MINF) break; mv(a,b,amt); vol+=amt; tK[ti]=lev(a); lK[li]=lev(b); for(let k=0;k<tN;k++) if(tI[k]===b) tK[k]=lK[li]; for(let k=0;k<lN;k++) if(lI[k]===a) lK[k]=tK[ti]; moves++; }
     if(!moves&&!bodyFall&&maxT-minT>.02&&maxT-minT<FLATR) flatten(minT,maxT);
   }
@@ -11074,6 +11086,7 @@ function flatten(){ // one exact level for the partial surface cells of a quiet 
 const PROF={gc:0,cells:0,strm:0,press:0,foam:0,flush:0}; F.prof=PROF;
 F.step=function(isSolid,dt){
   if(!N) return; if(isSolid!==isSW) F.setSolid(isSolid,null);
+  K=F.speed*(dt>0?Math.min(2,Math.max(.25,dt*60)):1); KF=Math.min(1,K);
   const t0=performance.now(); frame++; hitN=0; let tp=t0; GCMS=0; const lap=k=>{ const t=performance.now(); PROF[k]=t-tp; tp=t; };
   // slow re-check of one chunk with water per frame: only a real terrain change wakes it
   for(let k=0;k<2;k++){ rr=(rr+1)%NC; if(hasW[rr]&&gOK[rr]&&!flag[rr]){ if(geomChunk(rr)) flag[rr]=1; } }
