@@ -48050,6 +48050,12 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     const want = userCol != null ? userCol : false;
     P.classList.toggle('col', want); el.x.textContent = want ? 'Craft' : '<';
     autoCol = false;
+    if (!want && window.InvPoe && InvPoe.on && InvPoe.on() && InvPoe.colW()) {   // @@INVPOE the dock sits left of the right-hand column
+      const room = innerWidth - InvPoe.colW() - 8; P.style.removeProperty('--cd-cols'); el.g.style.maxHeight = '';
+      if (P.getBoundingClientRect().width > room) { P.style.setProperty('--cd-cols', '3');
+        if (P.getBoundingClientRect().width > room) { P.style.removeProperty('--cd-cols'); P.classList.add('col'); el.x.textContent = 'Craft'; autoCol = true; } }
+      return;
+    }
     if (!want) {
       let w = 0; for (const c of wrap.children) if (c.offsetParent !== null && c.classList.contains('pnl')) w += c.getBoundingClientRect().width;
       const gap = parseFloat(getComputedStyle(wrap).columnGap) || 0, n = [...wrap.children].filter(c => c.offsetParent !== null && c.classList.contains('pnl')).length;
@@ -48479,6 +48485,260 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   if (document.readyState === 'complete') setTimeout(boot, 0); else addEventListener('load', () => setTimeout(boot, 0));
 })();
 /* @@FEEDBACK end */
+</script>
+<script>
+/* @@INVPOE begin */
+// InvPoe: the inventory as one tall panel docked to the RIGHT of the screen (Path of Exile 2 style; docs/ui.md "L. PoE
+// inventory"). Top: the equipment paper doll (the character in the middle, Head above, Feet below, Body + Back on the
+// left, the two Charms on the right). Bottom: the pack, the hotbar row and the trash. A chest or a trader opens on the
+// LEFT edge (stash style) while the inventory stays on the right; the craft dock docks against the column's left side.
+// Plain script, its own <script> block. It moves no DOM: CSS places the existing panels (.cp, pack, .gp, .cdock) and a
+// small layout pass measures the column width, the pack height and the doll size. Nothing runs while the inventory is
+// closed (observers + resize only).
+//   InvPoe.off = true + InvPoe.apply()  back to the old centred row       InvPoe.on()  InvPoe.colW()  InvPoe.lay()
+(function (root) {
+  'use strict';
+  const IP = root.InvPoe = { off: false, stats: { lays: 0 } };
+  const H = document.documentElement;
+  const U = () => (root.HUD2 && HUD2.u) || parseFloat(getComputedStyle(H).getPropertyValue('--u')) || 2;
+  const touch = () => !!(root.Touch && Touch.on) || H.classList.contains('touch') || /[?&]touch=1/.test(location.search);
+  IP.on = () => !IP.off && H.classList.contains('ipoe');
+
+  // ------------------------------------------------------------------ pixel art (walnut + brass, a darker ornate frame)
+  function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+  const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mix = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const hs = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + (s | 0) * 1442695041) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
+  function ring(g, s, i, top, left, bottom, right) { R(g, i, i, s - 2 * i, 1, top); R(g, i, s - 1 - i, s - 2 * i, 1, bottom); R(g, i, i + 1, 1, s - 2 * i - 2, left); R(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, right); }
+  function theme() {
+    const T = root.UIDesign && UIDesign.THEMES && UIDesign.THEMES[UIDesign.theme || 'a'];
+    return T || { out: '#1a1012', wood: '#3a2418', woodLo: '#26160f', trim: ['#7a4a1c', '#c98e36', '#ffe7a0'], body: ['#3b271b', '#36231a', '#412b1e'], tray: ['#1f1512', '#251a15', '#19100d'], trayLip: '#4e3424', trayShadow: '#0f0907' };
+  }
+  // ornate frame (24 px, slice 8): outline, dark wood, a double brass trim, filigree corners with an amber stud
+  function frame(T) {
+    const s = 24, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim, dk = mix(T.woodLo, '#000000', .35);
+    ring(g, s, 0, T.out, T.out, T.out, T.out);
+    ring(g, s, 1, T.wood, T.wood, T.woodLo, T.woodLo);
+    ring(g, s, 2, th, th, tl, tl);
+    ring(g, s, 3, tm, tm, tl, tl);
+    ring(g, s, 4, dk, dk, T.woodLo, T.woodLo);
+    ring(g, s, 5, T.wood, T.wood, T.woodLo, T.wood);
+    ring(g, s, 6, mix(tm, T.woodLo, .45), mix(tm, T.woodLo, .45), mix(tl, T.woodLo, .55), mix(tl, T.woodLo, .55));
+    ring(g, s, 7, T.out, T.out, mix(T.out, T.body[0], .5), mix(T.out, T.body[0], .5));
+    for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1);
+    // corner filigree: a brass L with a curl and a 3x3 amber stud
+    const corner = (fx, fy) => {
+      const P = (x, y, col) => R(g, fx ? s - 1 - x : x, fy ? s - 1 - y : y, 1, 1, col);
+      for (let k = 1; k < 8; k++) { P(k, 1, T.out); P(1, k, T.out); }
+      for (let k = 2; k < 7; k++) { P(k, 2, th); P(2, k, th); P(k, 3, tm); P(3, k, tm); }
+      P(6, 4, tm); P(4, 6, tm); P(7, 4, tl); P(4, 7, tl); P(6, 5, tl); P(5, 6, tl);
+      P(3, 3, T.out); P(4, 3, '#ffcf6a'); P(3, 4, '#ffcf6a'); P(4, 4, '#ff9a3a'); P(5, 4, '#b8561c'); P(4, 5, '#b8561c'); P(5, 5, '#7a2a10');
+    };
+    corner(0, 0); corner(1, 0); corner(0, 1); corner(1, 1);
+    return c.toDataURL();
+  }
+  // the column body: dark walnut with a faint vertical grain
+  function body(T) {
+    const w = 32, h = 32, c = cv(w, h), g = c.getContext('2d'), b0 = mix(T.body[0], '#000000', .28), b1 = mix(T.body[1], '#000000', .36), b2 = mix(T.body[2], '#000000', .2);
+    R(g, 0, 0, w, h, b0);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const r = hs(x, y >> 3, 3) * .7 + hs(x, y, 5) * .3; if (r < .14) R(g, x, y, 1, 1, b1); else if (r > .91) R(g, x, y, 1, 1, b2); }
+    return c.toDataURL();
+  }
+  // the divider between gear and pack (64 x 7): brass rule with a centre diamond (slice 31 left/right keeps the middle)
+  function divider(T) {   // the centre ornament of the gear | pack divider: a 13x7 brass diamond with an amber stud
+    const w = 13, h = 7, c = cv(w, h), g = c.getContext('2d'), [tl, tm, th] = T.trim;
+    const rows = ['....###....', '..##hmm##..', '##hmmammmt##', '..##mtt##..', '....###....'];
+    rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const ch = r[x]; const col = ch === '#' ? T.out : ch === 'h' ? th : ch === 'm' ? tm : ch === 't' ? tl : ch === 'a' ? '#ff9a3a' : null; if (col) R(g, x + Math.round((w - r.length) / 2), y + 1, 1, 1, col); } });
+    return c.toDataURL();
+  }
+
+  // ------------------------------------------------------------------ CSS
+  function css() {
+    if (document.getElementById('invpoe-style')) return;
+    const T = theme(), F = frame(T), B = body(T), D = divider(T), out = T.out, [tl, tm, th] = T.trim;
+    const S = 'html.ipoe body';
+    const frameCSS = `border-style:solid;border-width:calc(var(--u)*8);border-image:url(${F}) 8 / calc(var(--u)*8) stretch;image-rendering:pixelated;background:url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${mix(T.body[0], '#000000', .28)};background-clip:padding-box;box-sizing:border-box`;
+    const bare = 'border:0!important;border-image:none!important;background:none!important;box-shadow:none!important;backdrop-filter:none!important';
+    const st = document.createElement('style'); st.id = 'invpoe-style';
+    st.textContent = `
+/* ---- the stage: panels are placed by hand, the world stays visible on the left ---- */
+${S} .gdinv .wrap{display:block!important;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ipz:2}
+${S} .gdinv .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
+/* the right-hand column: one ornate frame behind the gear and the pack */
+${S} .gdinv .wrap::before{content:'';position:absolute;right:0;top:0;bottom:0;width:var(--ipw);${frameCSS};
+  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);pointer-events:auto}
+${S} .gdinv .wrap > .pnl.gp,${S} .gdinv .wrap > .pnl.ipk{position:absolute!important;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
+/* top: the paper doll, it takes what the pack leaves */
+${S} .gdinv .wrap > .pnl.gp{display:flex!important;flex-direction:column;align-items:center;top:0;bottom:var(--ipph);order:0;
+  padding:calc(var(--u)*14) calc(var(--u)*12) calc(var(--u)*4)!important;align-self:auto}
+${S} .gdinv .gp .hd{align-self:stretch;flex:none}
+${S} .gdinv .gp .gdoll{display:grid!important;flex:none;margin:auto 0;grid-template-columns:auto auto auto;grid-template-rows:auto auto auto auto;
+  grid-template-areas:". hd ." "bo pv ch" "ba pv ch" ". ft .";column-gap:calc(var(--u)*6);row-gap:calc(var(--u)*3);align-items:center;justify-items:center;
+  padding:calc(var(--u)*5) calc(var(--u)*7)!important;
+  background:radial-gradient(ellipse 34% 40% at 50% 50%,rgba(255,196,120,.13),transparent 75%),url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${T.tray[0]}!important}
+${S} .gdinv .gp .gcol{display:contents}
+${S} .gdinv .gp .s[data-inv="gear"][data-i="0"]{grid-area:hd}
+${S} .gdinv .gp .s[data-inv="gear"][data-i="1"]{grid-area:bo;align-self:end}
+${S} .gdinv .gp .s[data-inv="gear"][data-i="3"]{grid-area:ba;align-self:start}
+${S} .gdinv .gp .s[data-inv="gear"][data-i="2"]{grid-area:ft}
+${S} .gdinv .gp .gch{grid-area:ch;align-self:center}
+${S} .gdinv .wrap.ipoe-flat .gp .gdoll{grid-template-columns:auto auto auto auto;grid-template-rows:auto auto;grid-template-areas:"hd bo pv ch" "ft ba pv ch";margin:auto 0}
+${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="0"]{align-self:end}
+${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="2"]{align-self:start}
+${S} .gdinv .gp .gpv{grid-area:pv;width:calc(var(--u)*(26 * var(--ipz) + 8))!important;height:calc(var(--u)*(32 * var(--ipz) + 10))!important;align-self:stretch}
+${S} .gdinv .gp .gpv canvas{width:calc(var(--u)*26 * var(--ipz))!important;height:calc(var(--u)*32 * var(--ipz))!important}
+${S} .gdinv .gp .gft{flex:0 1 auto;align-self:stretch;min-height:0;overflow-y:auto;scrollbar-width:thin;margin-top:calc(var(--u)*4)}
+${S} .gdinv .gp .gft:empty{display:none}
+/* bottom: the pack, the hotbar and the trash; a brass divider carries its title tab */
+${S} .gdinv .wrap > .pnl.ipk{display:flex;flex-direction:column;align-items:center;bottom:0;top:auto;padding:calc(var(--u)*12) calc(var(--u)*12) calc(var(--u)*11)!important}
+${S} .gdinv .wrap > .pnl.ipk::before{content:'';display:block!important;position:absolute;left:calc(var(--u)*8);right:calc(var(--u)*8);top:calc(var(--u)*-1);height:calc(var(--u)*7);border:0;pointer-events:none;image-rendering:pixelated;
+  background:url(${D}) center / calc(var(--u)*13) calc(var(--u)*7) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*2) / 100% var(--u) no-repeat,linear-gradient(${th},${th}) 0 calc(var(--u)*3) / 100% var(--u) no-repeat,linear-gradient(${tl},${tl}) 0 calc(var(--u)*4) / 100% var(--u) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*5) / 100% var(--u) no-repeat}
+${S} .gdinv .ipk .hd{align-self:stretch}
+${S} .gdinv .ipk .foot{align-self:stretch}
+/* the craft dock docks against the column's left side, full height */
+${S} .gdinv .wrap > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:0;max-height:none;margin:0;align-self:stretch;${frameCSS};padding:calc(var(--u)*12) calc(var(--u)*6) calc(var(--u)*6);
+  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.4)}
+${S} .gdinv .wrap > .pnl.cdock.col{bottom:auto;align-self:start}
+${S} .gdinv .cdock .cd-g{max-height:none!important;flex:1 1 auto;align-content:start}
+html.ipoe.ipoe-t2 body .t2t{left:var(--ipt2x)!important;right:auto!important;transform:none!important;margin-left:0!important}
+html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cp,html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cdock{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
+html.ipoe.ipoe-t2low body .vltr > .pnl{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
+/* tooltips at the right edge: the rarity line wraps under the name instead of running past the box */
+html.ipoe body .tpx .hb{flex-wrap:wrap}
+/* a chest: the stash on the LEFT edge, full height; the dock stays hidden as before */
+${S} .gdinv .wrap > .pnl.cp{position:absolute;left:0;top:0;bottom:0;margin:0;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*12) calc(var(--u)*8);
+  box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);display:flex;flex-direction:column;align-items:center}
+${S} .gdinv .wrap > .pnl.cp[hidden]{display:none}
+${S} .gdinv .cp .hd{align-self:stretch;gap:calc(var(--u)*6)}
+${S} .gdinv .cp .ipnote{margin-top:calc(var(--u)*5);color:var(--t-dim,#9a8470);text-align:center;max-width:calc(var(--slot)*4 + var(--u)*8)}
+/* a trader: the offers on the LEFT edge, the inventory on the right */
+html.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
+html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none;justify-content:flex-start;align-items:stretch}
+html.ipoe body .vltr{justify-content:flex-start;align-items:stretch}
+html.ipoe body .vltr > .pnl{pointer-events:auto;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*10) calc(var(--u)*8)!important;overflow-y:auto;scrollbar-width:thin;
+  box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important;display:flex;flex-direction:column;justify-content:flex-start}
+html.ipoe body .vltr > .pnl .ofs{flex:none}
+/* motion: the column slides in from the right, the stash/trader from the left, in whole steps (uimotion's um-open) */
+@keyframes ipoeR{0%{transform:translateX(100%)}25%{transform:translateX(56%)}50%{transform:translateX(24%)}75%{transform:translateX(6%)}100%{transform:none}}
+@keyframes ipoeL{0%{transform:translateX(-100%)}25%{transform:translateX(-56%)}50%{transform:translateX(-24%)}75%{transform:translateX(-6%)}100%{transform:none}}
+@keyframes ipoeRo{0%{transform:none}50%{transform:translateX(40%)}100%{transform:translateX(100%)}}
+${S} .gdinv.um-open .wrap::before,${S} .gdinv.um-open .wrap > .pnl.gp,${S} .gdinv.um-open .wrap > .pnl.ipk{animation:ipoeR .16s steps(1,end) both}
+${S} .gdinv.um-open .wrap > .pnl.cdock{animation:ipoeR .2s steps(1,end) both}
+${S} .gdinv.um-open .wrap > .pnl.cp{animation:ipoeL .16s steps(1,end) both}
+${S} .gdinv:not(.open).um-close .wrap::before,${S} .gdinv:not(.open).um-close .wrap > .pnl.gp,${S} .gdinv:not(.open).um-close .wrap > .pnl.ipk,${S} .gdinv:not(.open).um-close .wrap > .pnl.cdock{animation:ipoeRo .1s steps(1,end) both}
+${S} .gdinv.um-open .wrap > .pnl.gp::after,${S} .gdinv.um-open .wrap > .pnl.ipk::after{display:none}
+html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
+@media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
+`;
+    document.head.appendChild(st);
+  }
+
+  // ------------------------------------------------------------------ layout pass (on open, resize, pack size changes)
+  let wrapEl = null, pk = null, ro = null;
+  function parts() {
+    const w = document.querySelector('.gdinv .wrap'); if (!w) return false;
+    wrapEl = w;
+    if (!pk || !pk.isConnected) {
+      pk = [...w.children].find(c => c.classList.contains('pnl') && !c.classList.contains('cp') && !c.classList.contains('gp') && !c.classList.contains('cdock')) || null;
+      if (pk) { pk.classList.add('ipk'); if (root.ResizeObserver) { if (ro) ro.disconnect(); ro = new ResizeObserver(() => { if (open()) lay(); }); ro.observe(pk); } }
+    }
+    const cp = w.querySelector('.cp');
+    if (cp && !cp.querySelector('.ipnote')) { const n = document.createElement('div'); n.className = 'ipnote'; n.textContent = touch() ? 'Tap a stack, then a slot' : 'Shift+click: to the pack'; cp.appendChild(n); }
+    return !!pk;
+  }
+  const open = () => { const r = document.querySelector('.gdinv'); return !!(r && r.classList.contains('open')); };
+  let laying = false;
+  function lay() {
+    if (laying || !IP.on() || !parts()) return; laying = true;
+    try {
+      IP.stats.lays++;
+      const u = U(), W = innerWidth, Hh = innerHeight;
+      const pg = pk.querySelector('.grid'), hr = pk.querySelector('.hrow');
+      let need = 0;
+      if (pg) need = Math.max(need, pg.offsetWidth);
+      if (hr) { let w = 0; const g = parseFloat(getComputedStyle(hr).columnGap) || 0, kids = [...hr.children].filter(c => c.offsetParent !== null); for (const c of kids) w += c.offsetWidth; need = Math.max(need, w + g * Math.max(0, kids.length - 1)); }
+      need += 24 * u + 4;                                   // the frame (8u) + the padding (4u) on both sides
+      const share = (touch() || W < 1000) ? .42 : .33;
+      const ipw = Math.round(Math.min(W - 8, Math.max(need, W * share)));
+      wrapEl.style.setProperty('--ipw', ipw + 'px');
+      const ph = pk.offsetHeight; wrapEl.style.setProperty('--ipph', ph + 'px');
+      // the doll: the character at 3x when the space above the pack allows it, else 2x (whole multiples stay crisp);
+      // a short screen (phone) lays the slots flat beside the character (Head/Feet | Body/Back | character | Charms)
+      const gp = wrapEl.querySelector('.gp'); let z = 2, flat = false;
+      if (gp) {
+        const hd = gp.querySelector('.hd'), avail = (Hh - ph) / u - 14 - ((hd ? hd.offsetHeight : 14 * u) / u - 6) - 4 - 2;
+        if (avail >= 169) z = 3; else if (avail >= 137) z = 2; else if (avail >= 84) { z = 2; flat = true; } else { z = 1; flat = true; }
+      }
+      wrapEl.classList.toggle('ipoe-flat', flat);
+      wrapEl.style.setProperty('--ipz', z);
+      IP.z = z; IP.w = ipw; IP.ph = ph; IP.flat = flat;
+      t2(ipw);
+    } finally { laying = false; }
+  }
+  // touch: the top button bar (.t2t, centred) would sit on the dock / the gear title; while the inventory is open it
+  // moves into the free strip of world between the left panel (chest / trader) and the dock or the column
+  function t2(ipw) {
+    const bar = document.querySelector('.t2t');
+    if (!bar || !bar.offsetWidth || !open()) { H.classList.remove('ipoe-t2'); return; }
+    let L = 0, Rr = innerWidth - ipw;
+    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden && cp.offsetParent) L = Math.max(L, cp.offsetLeft + cp.offsetWidth);
+    const tp = document.querySelector('.vltr.open > .pnl'); if (tp) L = Math.max(L, tp.offsetLeft + tp.offsetWidth);
+    const dk = wrapEl.querySelector('.cdock'); if (dk && dk.offsetParent && getComputedStyle(dk).display !== 'none') Rr = Math.min(Rr, dk.offsetLeft);
+    const bw = bar.offsetWidth, x = Math.round(Math.max(4, Math.min(Rr - bw - 4, L + (Rr - L - bw) / 2)));
+    H.style.setProperty('--ipt2x', x + 'px'); H.classList.add('ipoe-t2');
+    // no room in the strip: the bar sits top-left and the left-hand panels (chest, trader, dock) start below it
+    const low = Rr - L < bw + 8; H.classList.toggle('ipoe-t2low', low);
+    if (low) H.style.setProperty('--ipt2b', Math.ceil(bar.offsetTop + bar.offsetHeight + 4) + 'px');
+  }
+  IP.lay = lay;
+  IP.colW = () => (IP.on() && IP.w) || 0;
+
+  // ------------------------------------------------------------------ traders: the offers left, the inventory right
+  let tradeInv = false;
+  function wrapTrade() {
+    const V = root.Villagers; if (!V || !V.trade || V.trade._ipoe) return !!(V && V.trade && V.trade._ipoe);
+    const o = V.trade.open, c = V.trade.close;
+    V.trade.open = function () {
+      const r = o.apply(this, arguments);
+      if (IP.on() && root.Inventory && !IP.noTradeInv) {
+        H.classList.add('ipoe-trade');
+        if (!Inventory.isOpen()) { tradeInv = true; Inventory.toggle(); }
+      }
+      return r;
+    };
+    V.trade.close = function () {
+      const was = V.trade.isOpen(), r = c.apply(this, arguments);
+      if (was) { H.classList.remove('ipoe-trade'); if (tradeInv && root.Inventory && Inventory.isOpen()) Inventory.close(); tradeInv = false; }
+      return r;
+    };
+    V.trade._ipoe = true; return true;
+  }
+  function onInvClass() {
+    if (open()) { requestAnimationFrame(lay); lay(); }
+    else { H.classList.remove('ipoe-t2'); H.classList.remove('ipoe-t2low'); }
+    if (!open() && H.classList.contains('ipoe-trade') && root.Villagers && Villagers.trade.isOpen()) Villagers.trade.close();   // Esc / I closed the inventory: the trade goes too
+  }
+
+  IP.apply = function () {
+    H.classList.toggle('ipoe', !IP.off);
+    if (IP.off) H.classList.remove('ipoe-trade');
+    if (root.CraftDock && CraftDock.render && open()) { try { CraftDock.collapse(undefined); } catch (_) {} }
+    lay();
+  };
+  function boot(n) {
+    const r = document.querySelector('.gdinv');
+    if (!r || !(root.HUD2 && HUD2.palette) || !document.getElementById('uidesign-style')) { if (n < 120) setTimeout(() => boot(n + 1), 300); return; }
+    css(); IP.apply();
+    new MutationObserver(onInvClass).observe(r, { attributes: true, attributeFilter: ['class'] });
+    const cp = r.querySelector('.cp'); if (cp) new MutationObserver(() => { if (open()) lay(); }).observe(cp, { attributes: true, attributeFilter: ['hidden'] });
+    (function wt(k) { if (!wrapTrade() && k < 60) setTimeout(() => wt(k + 1), 500); })(0);
+    addEventListener('resize', () => { if (open()) lay(); });
+    IP.ready = true;
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot(0)); else setTimeout(() => boot(0), 0);
+})(window);
+/* @@INVPOE end */
 </script>
 <script>
 (() => {
