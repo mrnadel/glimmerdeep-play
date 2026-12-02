@@ -15184,7 +15184,12 @@ const CSS=`
 .stg .caps .fr-key.bad span{color:#c0301e}
 .stg .caps .fr-key.wait{animation:h2blink .5s steps(2) infinite}
 .stg .caps .fr-key.wait span{color:#9c6428}
-.stg .hint{min-height:calc(var(--u)*25);padding:calc(var(--u)*3) calc(var(--u)*5);color:#c4ae90;line-height:calc(var(--u)*10);font-size:calc(var(--u)*8)}
+.stg .hint{display:none}   /* @@STGTIP the description is a tooltip on the row (.stg .tip): the panel never resizes */
+.stg .box{position:relative}
+.stg .tip{position:absolute;z-index:3;display:none;box-sizing:border-box;pointer-events:none;padding:calc(var(--u)*3) calc(var(--u)*5);color:#c4ae90;line-height:calc(var(--u)*10);font-size:calc(var(--u)*8);background:#140d0b;border:var(--u) solid #9c6428;box-shadow:0 0 0 var(--u) #1e1418,0 calc(var(--u)*3) 0 rgba(10,6,8,.45)}
+.stg .tip.on{display:block}
+.stg .tip em{font-style:normal;color:#ff7a62}
+.stg .tip b{font-weight:400;color:#f6ecd8}
 .stg .hint em{font-style:normal;color:#ff7a62}
 .stg .hint b{font-weight:400;color:#f6ecd8}
 .stg .foot{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*6)}
@@ -15203,9 +15208,10 @@ const ui={open:false,root:null,box:null,tab:'audio',sel:0,rows:[],listen:null,fr
     const layer=document.createElement('div'); layer.className='h2 stg-host'; layer.style.zIndex='60'; document.body.appendChild(layer); this.layer=layer; this.syncVars();
     window.addEventListener('resize',()=>this.syncVars());
     const r=document.createElement('div'); r.className='stg'; r.style.display='none';
-    r.innerHTML=`<div class="box fr-panel tx"><h2>Settings</h2><div class="tabs"></div><div class="list fr-thin"></div><div class="hint"></div><div class="foot"></div></div>`;
+    r.innerHTML=`<div class="box fr-panel tx"><h2>Settings</h2><div class="tabs"></div><div class="list fr-thin"></div><div class="hint"></div><div class="foot"></div><div class="tip" role="tooltip"></div></div>`;
     layer.appendChild(r); this.root=r; this.box=r.querySelector('.box');
-    this.els={tabs:r.querySelector('.tabs'),list:r.querySelector('.list'),hint:r.querySelector('.hint'),foot:r.querySelector('.foot')};
+    this.els={tabs:r.querySelector('.tabs'),list:r.querySelector('.list'),hint:r.querySelector('.hint'),foot:r.querySelector('.foot'),tip:r.querySelector('.tip')};
+    const tipOff=()=>this.els.tip.classList.remove('on'); this.els.list.addEventListener('pointerleave',tipOff); this.els.list.addEventListener('scroll',tipOff,{passive:true});   // @@STGTIP
     r.addEventListener('pointerdown',e=>{ if(e.target===r) this.close(); });
     r.addEventListener('contextmenu',e=>e.preventDefault());
     r.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
@@ -15282,13 +15288,19 @@ const ui={open:false,root:null,box:null,tab:'audio',sel:0,rows:[],listen:null,fr
     this.conflictCount=nconf;
   },
   select(R,hover){ const i=this.rows.indexOf(R); if(i<0) return; this.sel=i; this.mark(!hover); },
-  mark(scroll){ this.rows.forEach((R,i)=>R.row.classList.toggle('sel',i===this.sel)); const R=this.rows[this.sel]; if(!R) { this.els.hint.innerHTML=''; return; }
+  mark(scroll){ this.rows.forEach((R,i)=>R.row.classList.toggle('sel',i===this.sel)); const R=this.rows[this.sel]; if(!R) { this.els.hint.innerHTML=''; if(this.els.tip) this.els.tip.classList.remove('on'); return; }
     if(scroll) R.row.scrollIntoView({block:'nearest'});
     let h=R.hint?R.hint():typeof R.spec[4]==='function'?R.spec[4]():R.spec[4]||'';
     if(this.tab==='controls'&&!R.hint) h='';
     if(this.tab==='controls'&&this.conflictCount&&!/Conflict/.test(h)) h=`<em>${this.conflictCount} key${this.conflictCount>1?'s are':' is'} bound twice</em> (red). `+h;
     if(R.path&&/^audio\.(master|music|ambience|sfx)$/.test(R.path)&&!(window.Audio2&&Audio2.setVolume)) h='<em>This build of Audio2 has no per-bus volume.</em>';
-    this.els.hint.innerHTML=h; },
+    this.els.hint.innerHTML=h; this.tipAt(R,h); },
+  // @@STGTIP the description as a tooltip under the row (above it when there is no room below), list-wide, over the rows
+  tipAt(R,h){ const tp=this.els.tip; if(!tp) return; if(!h){ tp.classList.remove('on'); tp.innerHTML=''; return; }
+    const u=parseFloat(getComputedStyle(this.box).getPropertyValue('--u'))||2, bx=this.box.getBoundingClientRect(), rr=R.row.getBoundingClientRect(), lr=this.els.list.getBoundingClientRect();
+    if(rr.bottom<lr.top||rr.top>lr.bottom){ tp.classList.remove('on'); return; }
+    tp.innerHTML=h; tp.style.left=Math.round(lr.left-bx.left+u*6)+'px'; tp.style.width=Math.round(lr.width-u*12)+'px'; tp.classList.add('on');
+    const th=tp.offsetHeight; let y=rr.bottom-bx.top+u; if(rr.bottom+u+th>bx.bottom-u*2) y=rr.top-bx.top-th-u; tp.style.top=Math.round(Math.max(0,y))+'px'; },
   refresh(){ if(!this.open) return; if(this.tab==='controls'){ const st=this.els.list.scrollTop; this.render(); this.els.list.scrollTop=st; } else { for(const R of this.rows) R.upd(); this.mark(false); } },
   setTab(id){ if(this.tab===id) return; this.tab=id; this.sel=0; this.listen=null; this.render(); this.els.list.scrollTop=0; play('ui_click'); },
   startListen(action,i){ this.listen={action,i}; this.refresh(); },
@@ -47790,7 +47802,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 
   const C = { profile: PROFILE, story: !!PROFILE, DB, host: null, ready: false, hadSave: hadSave(PROFILE) };
   C.slots = () => { try { return JSON.parse(lsGet(SK) || '{}') || {}; } catch (e) { return {}; } };
-  C.setSlot = (p, meta) => { const s = C.slots(); if (meta) s[p] = Object.assign(s[p] || {}, meta); else delete s[p]; lsSet(SK, JSON.stringify(s)); };
+  C.setSlot = (p, meta) => { if (meta && p && p === C.gone) return; const s = C.slots(); if (meta) s[p] = Object.assign(s[p] || {}, meta); else delete s[p]; lsSet(SK, JSON.stringify(s)); };
   C.attach = h => { C.host = h; };
 
   // ------------------------------------------------------------------ chapters (data; Chapter 1 is built)
@@ -47813,10 +47825,11 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   C.go = async function (p, o) {
     o = o || {}; p = okProf(p);
     ssSet('gd_menu_done', '1');
-    if (p === C.profile && !o.fresh) { C.menu.hide(); return; }
+    if (p === C.profile && !o.fresh && !C.gone) { C.menu.hide(); return; }
     if (p === C.profile && o.fresh && !p) { C.menu.hide(); if (C.host && C.host.newWorld) C.host.newWorld(); return; }
     C.menu.busy(o.fresh ? 'Setting out' : 'Opening');
-    try { if (C.host && C.host.save) await Promise.race([C.host.save(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
+    const dead = !!C.gone; if (o.fresh && p === C.gone) C.gone = null;   // the open story was deleted: nothing to save; a new story may reuse its slot
+    try { if (C.host && C.host.save && !dead) await Promise.race([C.host.save(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
     if (o.fresh && p) { await C.wipe(p); ssSet('gd_cmp_intro', '1'); C.setSlot(p, { ch: 1, parts: 0, at: Date.now(), name: C.CHAPTERS[0].name, done: 0, seed: 1 + ((Math.random() * 2147483000) | 0) }); }   // @@HEARTHISLE every new story draws its own island seed
     lsSet(PK, p || null);
     if (C.host && C.host.noAutosave) C.host.noAutosave();   // the unload save goes to the old profile; nothing newer to write
@@ -48019,7 +48032,9 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (a.startsWith('slot:')) return C.go(a.slice(5));
     if (a.startsWith('new:')) return C.go(a.slice(4), { fresh: true });
     if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; return render(); } M.armed = null;
-      C.wipe(p).then(() => { C.setSlot(p, null); lsSet(DB + '.meta.' + p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); LOC.reload(); } else render(); }); return; }
+      C.wipe(p).then(() => { C.setSlot(p, null); lsSet(DB + '.meta.' + p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); C.gone = p; C.hadSave = false; }
+        render(); });   // no reload: the deleted world stays loaded but unsaved behind the menu until another one opens
+      return; }
   }
   M.key = e => {
     if (!M.open) return;
@@ -48054,7 +48069,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
       g.drawImage(src, sx, sy, sw, sh, 0, 0, w, h); const px = g.getImageData(0, 0, w, h).data; let lum = 0; for (let i = 0; i < px.length; i += 64) lum += px[i] + px[i + 1] + px[i + 2];
       if (lum / (px.length / 64) < 24) return null;   // a black frame (not drawn yet): keep the old one
       return c.toDataURL('image/jpeg', .72); } catch (e) { return null; } }
-  function flush(thumb) { if (!C.ready) return; const m = C.meta(); m.play = (m.play || 0) + Math.round(playAcc); playAcc = 0; m.at = Date.now(); if (thumb && lastThumb) m.thumb = lastThumb; lsSet(MK(C.profile), JSON.stringify(m)); }
+  function flush(thumb) { if (!C.ready || C.gone) return; const m = C.meta(); m.play = (m.play || 0) + Math.round(playAcc); playAcc = 0; m.at = Date.now(); if (thumb && lastThumb) m.thumb = lastThumb; lsSet(MK(C.profile), JSON.stringify(m)); }
   C.flushMeta = flush;
   setInterval(() => { const now = Date.now(), dt = lastTick ? (now - lastTick) / 1000 : 0; lastTick = now;
     if (!C.ready || M.open || D.hidden || R.classList.contains('gd-cine') || D.querySelector('.h2 .pz.on')) return;
@@ -49398,27 +49413,29 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     const T = root.UIDesign && UIDesign.THEMES && UIDesign.THEMES[UIDesign.theme || 'a'];
     return T || { out: '#1a1012', wood: '#3a2418', woodLo: '#26160f', trim: ['#7a4a1c', '#c98e36', '#ffe7a0'], body: ['#3b271b', '#36231a', '#412b1e'], tray: ['#1f1512', '#251a15', '#19100d'], trayLip: '#4e3424', trayShadow: '#0f0907' };
   }
-  // ornate frame (24 px, slice 8): outline, dark wood, a double brass trim, filigree corners with an amber stud
+  // the frame (16 px, slice 6; look pass, feedback 20261202-172550): one chunky rim instead of the old double trim and
+  // filigree: outline, a 2 px wood rim lit on top, one brass line, a dark inner edge; small brass studs in the corners
   function frame(T) {
-    const s = 24, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim, dk = mix(T.woodLo, '#000000', .35);
+    const s = 16, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim, lit = mix(T.wood, '#ffffff', .1);
     ring(g, s, 0, T.out, T.out, T.out, T.out);
-    ring(g, s, 1, T.wood, T.wood, T.woodLo, T.woodLo);
-    ring(g, s, 2, th, th, tl, tl);
-    ring(g, s, 3, tm, tm, tl, tl);
-    ring(g, s, 4, dk, dk, T.woodLo, T.woodLo);
-    ring(g, s, 5, T.wood, T.wood, T.woodLo, T.wood);
-    ring(g, s, 6, mix(tm, T.woodLo, .45), mix(tm, T.woodLo, .45), mix(tl, T.woodLo, .55), mix(tl, T.woodLo, .55));
-    ring(g, s, 7, T.out, T.out, mix(T.out, T.body[0], .5), mix(T.out, T.body[0], .5));
+    ring(g, s, 1, lit, lit, T.woodLo, T.woodLo);
+    ring(g, s, 2, T.wood, T.wood, T.woodLo, T.woodLo);
+    ring(g, s, 3, th, tm, tl, tl);
+    ring(g, s, 4, T.woodLo, T.woodLo, T.wood, T.wood);
+    ring(g, s, 5, T.out, T.out, mix(T.out, T.body[0], .5), mix(T.out, T.body[0], .5));
     for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1);
-    // corner filigree: a brass L with a curl and a 3x3 amber stud
-    const corner = (fx, fy) => {
-      const P = (x, y, col) => R(g, fx ? s - 1 - x : x, fy ? s - 1 - y : y, 1, 1, col);
-      for (let k = 1; k < 8; k++) { P(k, 1, T.out); P(1, k, T.out); }
-      for (let k = 2; k < 7; k++) { P(k, 2, th); P(2, k, th); P(k, 3, tm); P(3, k, tm); }
-      P(6, 4, tm); P(4, 6, tm); P(7, 4, tl); P(4, 7, tl); P(6, 5, tl); P(5, 6, tl);
-      P(3, 3, T.out); P(4, 3, '#ffcf6a'); P(3, 4, '#ffcf6a'); P(4, 4, '#ff9a3a'); P(5, 4, '#b8561c'); P(4, 5, '#b8561c'); P(5, 5, '#7a2a10');
-    };
-    corner(0, 0); corner(1, 0); corner(0, 1); corner(1, 1);
+    for (const [x, y] of [[1, 1], [s - 3, 1], [1, s - 3], [s - 3, s - 3]]) { R(g, x, y, 2, 2, tm); R(g, x, y, 1, 1, th); R(g, x + 1, y + 1, 1, 1, tl); }
+    return c.toDataURL();
+  }
+  // a bevelled slot (12 px, slice 3 + fill): no outline (the tray's 1 px grid lines sit between slots), a dark upper-left
+  // inner edge and a lit lower-right lip so it reads sunk in, and a floor: the lower third of the well is darker.
+  // rc = a rarity colour for the lip.
+  function slotImg(T, rc, base) {
+    const s = 12, c = cv(s, s), g = c.getContext('2d'), f = base || (rc ? mix(T.well || '#140d0b', rc, .1) : mix(T.well || '#140d0b', T.tray[0], .6));
+    const sh = T.wellShadow || '#0a0605', lip = rc ? mix(rc, '#000000', .1) : mix(T.wellLip || '#3e2a1e', T.trim[0], .35), top = rc ? mix(rc, '#ffffff', .25) : sh;
+    R(g, 0, 0, s, s, f); R(g, 0, 8, s, 4, mix(f, '#000000', .3));
+    ring(g, s, 0, top, top, lip, lip);
+    ring(g, s, 1, mix(sh, f, .35), mix(sh, f, .35), mix(lip, f, .55), mix(lip, f, .55));
     return c.toDataURL();
   }
   // the column body: dark walnut with a faint vertical grain
@@ -49439,9 +49456,10 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   // ------------------------------------------------------------------ CSS
   function css() {
     if (document.getElementById('invpoe-style')) return;
-    const T = theme(), F = frame(T), B = body(T), D = divider(T), out = T.out, [tl, tm, th] = T.trim;
+    const T = theme(), F = frame(T), B = body(T), D = divider(T), out = T.out, [tl, tm, th] = T.trim, SL = slotImg(T), ST = slotImg(T, '', '#2e1210');
+    const RC = n => (root.Items && Items.RARITY && Items.RARITY[n] && Items.RARITY[n].col) || ['#e4dccc', '#8fdc6a', '#6ab4ff', '#c690ff', '#ffc850'][n];
     const S = 'html.ipoe body';
-    const frameCSS = `border-style:solid;border-width:calc(var(--u)*8);border-image:url(${F}) 8 / calc(var(--u)*8) stretch;image-rendering:pixelated;background:url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${mix(T.body[0], '#000000', .28)};background-clip:padding-box;box-sizing:border-box`;
+    const frameCSS = `border-style:solid;border-width:calc(var(--u)*6);border-image:url(${F}) 6 / calc(var(--u)*6) stretch;image-rendering:pixelated;background:url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${mix(T.body[0], '#000000', .28)};background-clip:padding-box;box-sizing:border-box`;
     const bare = 'border:0!important;border-image:none!important;background:none!important;box-shadow:none!important;backdrop-filter:none!important';
     const st = document.createElement('style'); st.id = 'invpoe-style';
     st.textContent = `
@@ -49551,6 +49569,26 @@ ${S} .gdinv .ipk .hd .s.trash .n{font-size:var(--fs,10px)}
 ${S} .gdinv .ipk .sep{display:none}
 ${S} .gdinv .wrap.ipoe-g .ipk .hrow{margin-top:calc(var(--u)*4);padding-top:calc(var(--u)*4);border-top:var(--u) solid ${mix(tl, T.woodLo, .3)};box-shadow:inset 0 var(--u) 0 ${T.out}}
 ${S} .gdinv .ipk > .foot{display:none}
+/* look pass (same feedback, "like the examples"): bevelled slots in one sunken tray with thin grid lines, a tight doll */
+${S} .gdinv .s,${S} .gdinv .s.hot{border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important;background:none!important}
+${[1, 2, 3, 4].map(n => S + ' .gdinv .wrap .s[data-r="' + n + '"]{border-image-source:url(' + slotImg(T, RC(n)) + ')!important}').join(' ')}
+${S} .gdinv .s.trash{border-image-source:url(${ST})!important}
+${S} .gdinv .ipk > .grid,${S} .gdinv .wrap.ipoe-g .ipk .hrow{gap:var(--u)!important;padding:var(--u)!important;background:${out}!important;
+  box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out},inset 0 var(--u) 0 #000!important}
+${S} .gdinv .wrap.ipoe-g .ipk .hrow{border-top:0;margin-top:calc(var(--u)*6);padding-top:var(--u)!important}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .gdoll{grid-template-columns:auto auto auto;grid-template-rows:auto auto auto;grid-template-areas:"hd pv ba" "bo pv c1" "ft pv c2";
+  gap:var(--u)!important;padding:var(--u)!important;background:${out}!important;align-self:center!important;
+  box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out}!important}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="0"]{grid-area:hd}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="1"]{grid-area:bo;align-self:center}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="2"]{grid-area:ft}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="3"]{grid-area:ba;align-self:center}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .gch{display:contents}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .gch::before{display:none}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="4"]{grid-area:c1}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="5"]{grid-area:c2}
+${S} .gdinv .wrap:not(.ipoe-flat) .gp .gpv{align-self:stretch;height:auto!important;display:flex;align-items:center;justify-content:center;
+  border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important;background:radial-gradient(ellipse 50% 45% at 50% 55%,rgba(255,196,120,.14),transparent 75%)!important}
 @media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
@@ -49613,7 +49651,7 @@ ${S} .gdinv .ipk > .foot{display:none}
       // The pack and the hotbar share one 9-column grid; the trash sits under hotbar slot 9.
       // Each one is measured for real (the column's natural height must fit the screen, its width a share of it).
       const C = [];
-      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of [9]) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [2])) C.push({ ik, c, flat, z });
+      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of [9]) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [3, 2])) C.push({ ik, c, flat, z });
       const share = c => (T || W < 1000) ? .46 : c === 6 ? .29 : c === 7 ? .38 : .44;
       let pick = null, m = null;
       const apply = q => {
@@ -49629,7 +49667,8 @@ ${S} .gdinv .ipk > .foot{display:none}
         return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
       };
       wrapEl.classList.add('ipoe-m');   // measure the doll at its natural width (the tray stretches to the column)
-      for (const q of C) { m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
+      for (const q of C) { if (q.z === 3 && 3 * (16 * q.ik / d + 6 * u) < 96 * u) continue;   // 3x only when three slots stand as tall as the character
+        m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
       wrapEl.classList.remove('ipoe-m');
       const ipw = Math.round(Math.min(W - 8, m.ipw));
@@ -68710,14 +68749,18 @@ function cmpLights(Lt){ const L=CMP.L; if(!CMP.on||!L) return; const night=1-day
 function cmpPrompt(){ if(!CMP.on||!CMP.ready||CMP.cine) return null; const K=typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E';
   if(cmpRudderNear()) return K+' Take the old rudder';
   { const B=CMP.L&&CMP.L.bridge, px=player.x+player.w/2; if(B&&px>B.x0+3&&px<B.x1-3&&player.onGround&&!CMP.got.rudder&&!CMP.parts.rudder&&Math.abs(player.y+player.h-surf[clamp(Math.round(px),0,W-1)])<3){ const D=typeof Keys!=='undefined'&&Keys.label?Keys.label('down'):'S'; return D+' Climb down into Glowbug Hollow'; } }
+  if(cmpDbgBuild()) return K+' Debug: finish and launch the ship';
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())) return K+(cmpDelivered()>=5&&!CMP.launched?' Launch the ship':CMP_PARTS.some(cmpReady)?' Hand over parts':' Look at the ship');
   return null; }
 function cmpInteract(){ if(!CMP.on||!CMP.ready||CMP.cine) return false;
   if(cmpRudderNear()){ CMP.got.rudder=1; CMP.obj=null; cmpSnd('pickup',{vol:.8}); cmpSnd('crystal',{vol:.5,pitch:.9}); cmpToast('The old rudder · bring it to Wren','~rudder'); cmpSay(null,'Got it!'); return true; }
+  if(cmpDbgBuild()){ for(const p of CMP_PARTS){ CMP.parts[p]=1; CMP.got[p]=1; } CMP.flags.wren=1; CMP.obj=null; cmpToast('Debug: ship finished · 5/5','~ship'); cmpSlot(); cmpLaunch(); return true; }   // debug menu open: E at the ship builds it and launches
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())){ if(cmpDelivered()>=5&&!CMP.launched){ cmpLaunch(); return true; }
     if(!CMP.flags.wren){ CMP.flags.wren=1; CMP.obj=null; cmpToast('Ship blueprint · 5 parts','~ship'); }
     const got=cmpDeliver(); if(!got.length) cmpToast(cmpDelivered()+'/5 parts · '+cmpObjective().text); return true; }
   return false; }
+// debug (` menu open): E at the unlaunched ship finishes every part and launches straight away
+function cmpDbgBuild(){ return typeof DBG!=='undefined'&&DBG.open&&!CMP.launched&&cmpNearShip(); }
 // a villager right beside you gets the E, unless the ship has something to do (parts to hand over, the launch)
 function cmpShipAct(){ return (cmpDelivered()>=5&&!CMP.launched)||CMP_PARTS.some(cmpReady); }
 function cmpVlNear(){ try{ return typeof vlNear==='function'&&!!vlNear(); }catch(e){ return false; } }
