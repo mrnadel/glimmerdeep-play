@@ -1871,6 +1871,22 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     bump(dest === player ? 'player' : 'chest', touched);
     changed('move');
   }
+  // @@DBLWEAR double-click (touch: double-tap) a gear item: wear it from the pack, the hotbar row or a chest (the worn
+  // one goes into the slot it came from); a worn item goes into the pack. -> true when the slot was a gear action.
+  function wearAt(name, i) {
+    const G = API.gear; if (!G || held || !open) return false;
+    const arr = inv(name), s = arr && arr[i]; if (!s) return false;
+    if (name === 'gear') { const t = []; if (stackInto(player, ORDER_ALL, s, t)) { shake(name, i); return true; } arr[i] = null; bump('player', t); changed('unequip'); return true; }
+    if (name !== 'player' && name !== 'chest') return false;
+    const k = G.slotFor(s); if (k < 0 || !G.accepts(k, s)) return false;
+    const old = G.slots[k] || null;
+    if (s.n > 1) {   // a stack: wear one, the old piece goes to the pack (refused when it does not fit)
+      if (old) { const t = []; if (stackInto(player, ORDER_ALL, old, t)) { shake(name, i); return true; } bump('player', t); }
+      G.slots[k] = Object.assign(clone(s), { n: 1 }); s.n--;
+    } else { G.slots[k] = s; arr[i] = old; }
+    bump('gear', [k]); bump(name, [i]); changed('equip'); return true;
+  }
+  let lastTap = null, lastPtr = '';
   // ---------------- trash + drop ----------------
   const snd = (n, o) => { try { if (root.Audio2) root.Audio2.play(n, o); } catch (_) {} };
   function trashFlash() { const t = el.trash; if (!t) return; t.classList.remove('gone'); void t.offsetWidth; t.classList.add('gone'); }
@@ -2084,6 +2100,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       R.addEventListener(t, e => { e.stopPropagation(); if (t === 'contextmenu' || t === 'wheel') e.preventDefault(); }, { passive: false });
     }
     R.addEventListener('pointerdown', onDown);
+    R.addEventListener('dblclick', e => { if (lastPtr === 'touch') return; const s = e.target.closest && e.target.closest('.s'); if (s && wearAt(s.dataset.inv, +s.dataset.i)) { e.preventDefault(); drag = null; } }); // @@DBLWEAR
     R.addEventListener('pointerover', e => { const s = e.target.closest && e.target.closest('.s'); hover = s ? s : null; updateTip(e); });
     R.addEventListener('pointerout', e => { if (!e.relatedTarget || !R.contains(e.relatedTarget)) { hover = null; updateTip(e); } });
     addEventListener('pointermove', onMove, true);
@@ -2119,7 +2136,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   }
   function onDown(e) {
     if (!open) return;
-    px = e.clientX; py = e.clientY;
+    px = e.clientX; py = e.clientY; lastPtr = e.pointerType || '';
     const hit = e.target.closest && e.target.closest('.s');
     if (!hit) { if (e.target.closest('.pnl')) return; if (held) { if (dropHeld(e.button === 2, e.clientX, e.clientY)) changed('throw'); else { returnHeld(); changed('return'); } } return; }
     const name = hit.dataset.inv, i = +hit.dataset.i, arr = inv(name);
@@ -2142,6 +2159,10 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       drag = null;
     }
     changed('pick');
+    if (e.pointerType === 'touch' && !e.shiftKey) {   // @@DBLWEAR double-tap: the 2nd tap put the stack back, then wear it
+      const now = performance.now();
+      if (lastTap && lastTap.name === name && lastTap.i === i && now - lastTap.t < 450 && !held) { lastTap = null; wearAt(name, i); } else lastTap = { name, i, t: now };
+    }
   }
   function onMove(e) {
     px = e.clientX; py = e.clientY;
@@ -2326,6 +2347,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     setSelected(i) { if (i === sel) return; sel = i; if (open) render(); },
     refresh() { render(); },
     heldItem: () => held,
+    wear: (name, i) => wearAt(name || 'player', i),   // @@DBLWEAR
     trashed: () => clone(trashArr[0]),
     trash(name, i) { return trashSlot(name || 'player', i); },
     dropSlot(name, i, one, x, y) { return dropSlot(name || 'player', i, one, x, y); },
@@ -19299,7 +19321,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
       if (close) { e.preventDefault(); e.stopImmediatePropagation(); V.trade.close(); return; }
       const m = /^Digit([1-9])$/.exec(e.code);
       if (m) { e.preventDefault(); e.stopImmediatePropagation(); const b = tr.el.querySelector(`.go[data-i="${+m[1] - 1}"]`); if (b) doTrade(+m[1] - 1, b); return; }
-      if (!/^(F\d+|Backquote)$/.test(e.code)) { e.stopImmediatePropagation(); }
+      if (!/^(F\d+|Backquote)$/.test(e.code) && !(root.__imvKey && root.__imvKey(e))) { e.stopImmediatePropagation(); } // @@INVMOVE Move keys reach the game
     }, true);
   }
   function canDo(o, i) {
@@ -24862,12 +24884,13 @@ html.t2rot body{position:fixed;margin:0;left:0;top:0;width:var(--t2lw);height:va
   const anyOpen = () => {
     const g = G(), st = g && g.st ? g.st() : null;
     if (st && (st.paused || st.map)) return true;
-    try { if (window.Inventory && Inventory.isOpen && Inventory.isOpen()) return true; } catch (_) {}
+    const play = (() => { try { return !!(window.__imvOn && __imvOn()); } catch (_) { return false; } })(); // @@INVMOVE the controls stay while the inventory is open
+    try { if (!play && window.Inventory && Inventory.isOpen && Inventory.isOpen()) return true; } catch (_) {}
     try { if (window.Crafting && Crafting.isOpen && Crafting.isOpen()) return true; } catch (_) {}
     try { if (window.Settings && Settings.isOpen && Settings.isOpen()) return true; } catch (_) {}
     try { if (window.Outfit && Outfit.isOpen && Outfit.isOpen()) return true; } catch (_) {}
     // mobileperf: the DOM query cost ~0.6 ms a frame (more on a phone); a panel shows up within 6 frames
-    if (++aoQ.n >= 6 || aoQ.v === null) { aoQ.n = 0; aoQ.v = !!document.querySelector('.vltr.open,.crb.on,.h2 .jrn.on'); } /* qatools: the Journal is a panel too */
+    if (++aoQ.n >= 6 || aoQ.v === null) { aoQ.n = 0; aoQ.v = !!document.querySelector(play ? 'html:not(.ipoe-trade) .vltr.open,.crb.on,.h2 .jrn.on' : '.vltr.open,.crb.on,.h2 .jrn.on'); } /* qatools: the Journal is a panel too */
     return aoQ.v;
   };
   const aoQ = { n: 0, v: null };
@@ -44155,7 +44178,9 @@ function getChunk(d,ci,sl){
   return c;
 }
 let colBudget=0, lastTod=-1;
-function layerY(d,v){ return Math.round(VH*BASE[d]-(v.camY-v.ref)*PV[d])-TOP[d]; }
+// camsmooth_2: positions snap to SNP px per art px: 1 (art canvas) or S*dpr when the layers are drawn at screen scale
+let SNP=1; const SN=x=>Math.round(x*SNP)/SNP;
+function layerY(d,v){ return SN(VH*BASE[d]-(v.camY-v.ref)*PV[d])-TOP[d]; }
 const BW=[0,0,0];
 function bioOf(d,v){ const r=v.bio?v.bio(v.camX+VW/2+(d-3)*VW*.1):null; if(!r){ BW[0]=BW[1]=0; BW[2]=0; } else { BW[0]=r[0]; BW[1]=r[1]; BW[2]=Math.round(r[2]*BQ)/BQ; } return BW; }
 function prep(v){
@@ -44170,7 +44195,7 @@ const ART=[]; let artReq=false;
 function loadArt(){ if(artReq) return; artReq=true; try{ fetch('assets/backdrops/manifest.json').then(r=>r.ok?r.json():null).then(m=>{ if(!m||!m.layers) return;
   for(const id in m.layers){ const sl=ids.indexOf(id); if(sl<0) continue; for(const k in m.layers[id]){ const img=new Image(); img.onload=()=>{ (ART[sl]||(ART[sl]=[]))[+k]=img; }; img.src='assets/backdrops/'+m.layers[id][k]; } } }).catch(()=>{}); }catch(e){} }
 function artStrip(g,d,v,img,Sd){ const sc2=R, w=img.width*sc2, h=img.height*sc2, ul=v.camX*F[d], yb=layerY(d,v)+TOP[d], y0=yb-h, s=Sd||1;
-  for(let x=-(ul%w);x<VW;x+=w) g.drawImage(img,Math.round(x*s),Math.round(y0*s),Math.ceil(w*s),Math.ceil(h*s)); }
+  for(let x=-(ul%w);x<VW;x+=w) g.drawImage(img,Sd?Math.round(x*s):SN(x),Sd?Math.round(y0*s):SN(y0),Math.ceil(w*s),Math.ceil(h*s)); }
 // Biome cross-fade (perf): a blended copy of each chunk, A*(1-w)+B*w, is cached per (slot pair, blend step of 1/16,
 // colour versions of both chunks), so a layer near a biome border draws like any other layer; it is re-blended only when
 // the blend crosses a step or a palette step recolours a source chunk (budgeted, the previous blend is shown meanwhile).
@@ -44202,7 +44227,7 @@ function strip(g,d,v,sl,Sd,time,sl2,q){ if(sl2==null&&ART[sl]&&ART[sl][d]){ artS
   for(let ci=c0;ci<=c1;ci++){ if(ci<0||ci*CW>=LW[d]) continue; const c=sl2==null?getChunk(d,ci,sl):blendChunk(d,ci,sl,sl2,q); cs.push(ci,c); if(c.y1>H) H=c.y1; } blendForce=false; colForce=colHold=false;
   if(!H) H=HC[d]; STRIPH=H;
   for(let k=0;k<cs.length;k+=2){ const ci=cs[k], c=cs[k+1], x=ci*CW-ul;
-    if(!Sd){ const X=Math.round(x), a=Math.max(0,-X), b=Math.min(CW,VW-X); if(b>a) g.drawImage(c.cv,a,c.y0,b-a,H-c.y0,X+a,y0+c.y0,b-a,H-c.y0); continue; }
+    if(!Sd){ const X=SN(x), a=Math.max(0,Math.floor(-X)), b=Math.min(CW,Math.ceil(VW-X)); if(b>a) g.drawImage(c.cv,a,c.y0,b-a,H-c.y0,X+a,y0+c.y0,b-a,H-c.y0); continue; }
     // nearest layer at screen resolution: the canopy band in 3 slices with a slow sway, the body unshifted
     const sw=Math.round(TOP[d]*.72), rows=[0,Math.round(sw*.35),Math.round(sw*.7),sw];
     const a=Math.max(0,Math.floor(-x)-2), b=Math.min(CW,Math.ceil(VW-x)+2); if(b<=a) continue;
@@ -44240,7 +44265,7 @@ function slotW(d,v,sl){ const b=bioOf(d,v); return (b[0]===sl?1-(b[0]===b[1]?0:b
 function drawFalls(g,d,v){ if(!streakC) fxSprites(); const ul=v.camX*F[d], y0=layerY(d,v), t=v.time;
   for(const f of falls){ if(f.d!==d) continue; const x=f.u-ul; if(x<-20||x>VW+20) continue; const wt=slotW(d,v,f.sl); if(wt<.05) continue;
     const ya=y0+f.y0, h=f.y1-f.y0; if(ya>VH||ya+h<0) continue;
-    if(!f.ice){ const X=Math.round(x), off=(t*26*R)%32; g.globalAlpha=.55*wt;   // scrolling streaks cut to the fall by source rects (no clip)
+    if(!f.ice){ const X=SN(x), off=(t*26*R)%32; g.globalAlpha=.55*wt;   // scrolling streaks cut to the fall by source rects (no clip)
       for(let yy=ya-32+off;yy<ya+h;yy+=32){ const a=Math.max(yy,ya), b=Math.min(yy+32,ya+h); if(b>a) g.drawImage(streakC,0,a-yy,8,b-a,X,a,f.w,b-a); }
       const ph=(t*.5)%1, r=(4+5*ph)*R*Math.max(1,f.w/(3*R)); g.globalAlpha=.3*wt*(1-ph); g.drawImage(tinted(bloomC||(sprites(),bloomC),[235,245,255]),X+f.w/2-r,ya+h-r*.6-ph*4*R,r*2,r*1.4); g.globalAlpha=1; } }
 }
@@ -44263,7 +44288,7 @@ function mistBanks(g,d,v){ const b=bioOf(d,v), fc=mix(FILLC[d][b[0]],FILLC[d][b[
   const dens=Math.min(1,(d===1?.62:.5)+.25*v.fog)*(desert>.5?.55:1);
   const o=mistSprite(d,body,lip), yb=layerY(d,v)+TOP[d]-Math.round(MISTH[d]*R)-o.top, ul=v.camX*F[d]*1.04+v.time*(1+d*.6)*R;
   let x=-(((ul%MW)+MW)%MW); g.save(); g.globalAlpha=dens;
-  for(;x<VW;x+=MW){ const X=Math.round(x), a=Math.max(0,-X), b=Math.min(MW,VW-X); if(b>a) g.drawImage(o.cv,a,0,b-a,o.H,X+a,yb,b-a,o.H); }
+  for(;x<VW;x+=MW){ const X=SN(x), a=Math.max(0,Math.floor(-X)), b=Math.min(MW,Math.ceil(VW-X)); if(b>a) g.drawImage(o.cv,a,0,b-a,o.H,X+a,yb,b-a,o.H); }
   const y1=yb+o.H, yn=layerY(d+1,v)+TOP[d+1]+Math.ceil(2*R); if(yn>y1){ g.fillStyle=css(body); g.fillRect(0,y1,VW,yn-y1); }
   g.restore(); }
 let heatC=null;
@@ -44273,7 +44298,7 @@ function heat(g,v){ const wt=slotW(1,v,4); if(wt<.05) return; const s=sunState(v
       if(on) for(let y=0;y<heatC.height;y++) if(Math.abs(y+.5-yc)<.8*R) u[y*MW+xx]=0xffffffff; } x.putImageData(im,0,0); }
   const img=tinted(heatC,mix(v.P.bot,[255,236,200],.5)); g.save(); g.globalCompositeOperation='screen';
   for(let k=0;k<3;k++){ const y=layerY(k<2?0:1,v)+TOP[k<2?0:1]-Math.round((k===0?10:k===1?3:6)*R), ul=v.camX*F[k<2?0:1]+v.time*(3+k)*R+k*170, wob=Math.round(Math.sin(v.time*2.3+k)*R);
-    g.globalAlpha=a*(k===1?1:.7); let x=-(((ul%MW)+MW)%MW); for(;x<VW;x+=MW) g.drawImage(img,Math.round(x),y+wob); }
+    g.globalAlpha=a*(k===1?1:.7); let x=-(((ul%MW)+MW)%MW); for(;x<VW;x+=MW) g.drawImage(img,SN(x),y+wob); }
   g.restore(); }
 function aurora(g,v){ const night=lum(v.P.top)<.16; if(!night) return; const wt=slotW(3,v,2); if(wt<.05) return; if(!ribbonC) fxSprites();
   const t=v.time, img=tinted(ribbonC,[120,255,190]); g.save(); g.globalCompositeOperation='screen';
@@ -44318,9 +44343,9 @@ function skyBanks(g,v){ const s=sunState(v.tod), P=v.P, night=lum(P.top)<.16, wa
     let under=night?sc(body,.9):warm>.05?mix(sc(P.cs,.95),sunC,.25+.55*warm):sc(mix(P.cs,P.top,.15),.94);
     if(warm>.05){ body=mix(body,mix(P.top,[120,80,140],.3),.25*warm); lit=mix(lit,sunC,.25*warm); }
     const cols=[body,midC,lit,under,rim].map(c=>mix(night?mix(c,body,.45):c,hz,.22+far*.25+v.rain*.3));   // backdrop4: at night the banks are soft shapes, little inner contrast
-    const o=cbSprite(b,cols), ul=Math.round(v.camX*(b?.016:.01)+v.time*(b?.9:.5)*R), y=Math.round(VH*(b?.2:.31)-o.H-(v.camY-v.ref)*(b?.02:.03));
+    const o=cbSprite(b,cols), ul=SN(v.camX*(b?.016:.01)+v.time*(b?.9:.5)*R), y=SN(VH*(b?.2:.31)-o.H-(v.camY-v.ref)*(b?.02:.03));
     g.globalAlpha=(1-v.rain*.6)*(night?.55:1); const BW=o.W; let x=-(((ul%BW)+BW)%BW);   // backdrop4: night .75 -> .55
-    for(;x<VW;x+=BW){ const X=Math.round(x), a=Math.max(0,-X), bb=Math.min(BW,VW-X); if(bb>a) g.drawImage(o.cv,a,0,bb-a,o.H,X+a,y,bb-a,o.H); } }
+    for(;x<VW;x+=BW){ const X=SN(x), a=Math.max(0,Math.floor(-X)), bb=Math.min(BW,Math.ceil(VW-X)); if(bb>a) g.drawImage(o.cv,a,0,bb-a,o.H,X+a,y,bb-a,o.H); } }
   g.globalAlpha=1; }
 let milkC=null;
 function milky(g,v){ const a=v.P.star*(1-v.rain)*(1-v.fog*.7); if(a<.05) return;
@@ -44340,12 +44365,13 @@ function skyRays(g,v){ const s=sunState(v.tod); if(!s||!s.sun) return; const war
 // pixel, the camera height or the palette / time-of-day step changes (perf: one drawImage per frame otherwise)
 let skyC=null, skyX=null, skyKey='';
 function skyLayer(g,v){ if(!skyC||skyC.width!==VW||skyC.height!==VH){ skyC=document.createElement('canvas'); skyC.width=VW; skyC.height=VH; skyX=skyC.getContext('2d'); skyKey=''; }
-  const key=[Math.round(v.camX*.01+v.time*.5*R),Math.round(v.camX*.016+v.time*.9*R),Math.round((v.camY-v.ref)*.02),(v.tod*200)|0,(v.rain*10)|0,(v.fog*8)|0,(v.P.star*8)|0,Math.round(v.camX*.004)].join(',');
+  const key=[SNP>1?0:Math.round(v.camX*.01+v.time*.5*R),SNP>1?0:Math.round(v.camX*.016+v.time*.9*R),Math.round((v.camY-v.ref)*.02),(v.tod*200)|0,(v.rain*10)|0,(v.fog*8)|0,(v.P.star*8)|0,Math.round(v.camX*.004)].join(',');
   if(key!==skyKey){ skyKey=key; skyX.setTransform(1,0,0,1,0,0); skyX.globalAlpha=1; skyX.globalCompositeOperation='source-over'; skyX.clearRect(0,0,VW,VH);
-    skyX.imageSmoothingEnabled=true; milky(skyX,v); bloom(skyX,v); skyRays(skyX,v); skyX.imageSmoothingEnabled=false; skyBanks(skyX,v); st.sky++; }
-  const yb=Math.min(VH,Math.max(1,layerY(0,v)+TOP[0]+2)); g.drawImage(skyC,0,0,VW,yb,0,0,VW,yb); }
+    skyX.imageSmoothingEnabled=true; milky(skyX,v); bloom(skyX,v); skyRays(skyX,v); skyX.imageSmoothingEnabled=false; if(SNP<=1){ const s0=SNP; SNP=1; skyBanks(skyX,v); SNP=s0; } st.sky++; }
+  const yb=Math.min(VH,Math.max(1,layerY(0,v)+TOP[0]+2)); g.drawImage(skyC,0,0,VW,yb,0,0,VW,yb);
+  if(SNP>1){ g.save(); g.beginPath(); g.rect(0,0,VW,yb); g.clip(); skyBanks(g,v); g.restore(); } } // camsmooth_2: the banks live, at screen px
 const PT={prep:0,lay:0,fall:0,mist:0,fx:0}; let pt0=0; const tk=k=>{ const n=performance.now(); PT[k]+=n-pt0; pt0=n; };
-function render(g,v){ const t0=performance.now(); pt0=t0; prep(v); tk('prep');
+function render(g,v){ const t0=performance.now(); pt0=t0; SNP=v.snap>1?v.snap:1; prep(v); tk('prep');
   const LITE=!!(self.BD_LITE&&self.BD_LITE()); // mobperf_3: phone tiers: no aurora, mist banks, heat haze or shafts, one far hill layer fewer
   if(!LITE){ g.save(); g.imageSmoothingEnabled=true; aurora(g,v); g.restore(); } g.imageSmoothingEnabled=false; skyLayer(g,v); tk('fx');
   for(let d=0;d<NL-1;d++){ if(LITE&&d===1&&NL>4) continue; drawLayer(g,d,v,0,v.time); tk('lay'); if(d>=2){ drawFalls(g,d,v); tk('fall'); }
@@ -44353,7 +44379,7 @@ function render(g,v){ const t0=performance.now(); pt0=t0; prep(v); tk('prep');
     if(d>=1&&d<=2){ mistBanks(g,d,v); tk('mist'); }
     if(d===1){ heat(g,v); tk('fx'); }
     if(d===3){ g.save(); g.imageSmoothingEnabled=true; shafts(g,v,bioOf(3,v)); g.restore(); tk('fx'); } }
-  const dt=performance.now()-t0; st.ms+=dt; st.far+=dt; }
+  SNP=1; const dt=performance.now()-t0; st.ms+=dt; st.far+=dt; }
 
 
 // ---------------------------------------------------------------- ambient: birds, chimney smoke, sun bloom, light shafts
@@ -44429,15 +44455,15 @@ function shafts(g,v,b){ // god rays between the mid layers in the forest biomes 
   const s=sunState(v.tod); if(!s||!s.sun) return; const fw=b[0]===4||b[0]===2?0:1, wt=(b[1]===4||b[1]===2)?fw*(1-b[2]):fw;
   const a0=wt*sstep(.1,.45,s.e)*(1-v.rain)*(1-v.fog*.5)*.16; if(a0<.01) return; if(!beamC) sprites();
   const ul=v.camX*F[3], cell=VW*.45, i0=Math.floor((ul-VW*.3)/cell), sk0=(s.x/VW-.5)*-.9, skew=Math.abs(sk0)<.25?(sk0<0?-.25:.25):sk0, y0=layerY(3,v)+TOP[3]*.2-VH*.62, H=VH*.85;
-  g.save(); g.globalCompositeOperation='screen'; const img=tinted(beamC,mix(GLOWC,[255,246,220],.5));
+  const BM=g.getTransform(); g.save(); g.globalCompositeOperation='screen'; const img=tinted(beamC,mix(GLOWC,[255,246,220],.5));
   for(let i=i0;i<i0+5;i++){ if(h1(i,991)<.35) continue; const u=(i+h1(i,992))*cell, w=(18+26*h1(i,993))*R, pul=.6+.4*Math.sin(v.time*.23+i*1.7);
-    g.globalAlpha=a0*pul; g.setTransform(1,0,skew,1,u-ul-skew*y0,0); g.drawImage(img,0,y0,w,H); }
+    g.globalAlpha=a0*pul; g.setTransform(BM); g.transform(1,0,skew,1,u-ul-skew*y0,0); /*camsmooth_2: on top of the caller's scale*/ g.drawImage(img,0,y0,w,H); }
   g.restore();
 }
-function drawNear(g,Sd,v){ const t0=performance.now();
+function drawNear(g,Sd,v){ const t0=performance.now(); SNP=v.snap>1?v.snap:1;
   birds(g,Sd,v); smoke(g,Sd,v);
   g.imageSmoothingEnabled=false; drawLayer(g,NL-1,v,Sd,v.time);
-  const dt=performance.now()-t0; st.ms+=dt; st.near+=dt; st.msN++; }
+  SNP=1; const dt=performance.now()-t0; st.ms+=dt; st.near+=dt; st.msN++; }
 
 // ---------------------------------------------------------------- foreground (in front of the play area): dark silhouettes + glowing motes
 // Sparse, at the screen's bottom and top edges only, parallax 1.35x the world, faded out near the player.
@@ -51589,7 +51615,7 @@ function palette(t){ let a=KEYS[0],b=KEYS[1]; for(let k=0;k<KEYS.length-1;k++) i
 window.__BD2ON=BD2.on; window.__bd2=()=>BD2.on?Backdrop2.stats():null; window.__surfAt=x=>surf[clamp(x|0,0,W-1)];
 function bd2View(){ let fog=0; try{ if(typeof Weather2!=='undefined') fog=Weather2.state().fog||0; }catch(e){}
   const cx=clamp(Math.round(camX+VW/2),0,W-1);
-  return {camX,camY,ref:HEAD+VH*TG.level-VH*.48,P:BD2.P0,tod,time,rain:weather.rain||0,fog,bio:bd2Bio,
+  return {camX:typeof csIX==='function'?csIX():camX,camY:typeof csIY==='function'?csIY():camY,snap:typeof csBdSub==='function'&&csBdSub()?S*dpr:0, /*camsmooth_2*/ ref:HEAD+VH*TG.level-VH*.48,P:BD2.P0,tod,time,rain:weather.rain||0,fog,bio:bd2Bio,
     px:player.x+player.w/2-camX,py:player.y+player.h/2-camY,depth:camY+VH/2-surf[cx]}; }
 const BD2W=[0,0,0,0,0,0], BD2R=[0,0,0];
 function bd2Bio(x){ if(!BIO.on||typeof Biomes==='undefined') return null; Biomes.weights(clamp(Math.round(x),0,W-1),BD2W); let a=0; for(let k=1;k<BD2W.length;k++) if(BD2W[k]>BD2W[a]) a=k;
@@ -51647,7 +51673,7 @@ function renderBackdrop(P){ BD2.P0=P; if(BIO.on) P=Biomes.sky(P,clamp(Math.round
     // below the ground line the backdrop is the far forest's dark base (only visible through holes)
     const fc=window.sky2Fill?sky2Fill():back32[back32.length-1];
     for(let x=0;x<VW;x++){ const wx=x+camX; if(wx<0||wx>=W) continue; const gl=typeof lfFogY==='function'?lfFogY(wx):surf[wx]; let y=gl+8-camY; if(y<0) y=0; const ye=Math.min(VH,gl+48-camY); for(let i=y*VW+x;y<ye;y++,i+=VW) back32[i]=fc; }
-    bctx.putImageData(backImg,0,0); bidSky(bctx,0); if(BD2.on) Backdrop2.render(bctx,bd2View()); bidSky(bctx,1); return; }
+    bctx.putImageData(backImg,0,0); bidSky(bctx,0); if(BD2.on&&!(typeof csBdSub==='function'&&csBdSub())) Backdrop2.render(bctx,bd2View()); bidSky(bctx,1); return; } /*camsmooth_2: else drawn at screen scale by bd2Far*/
   const lv=[], sh=VH*.62; for(let k=0;k<=10;k++) lv.push(packc(mixc(P.top,P.bot,k/10)));
   for(let y=0;y<VH;y++){ const t=Math.min(1,y/sh), row=y*VW; for(let x=0;x<VW;x++) back32[row+x]=lv[Math.min(10,Math.floor(t*10+bayer(x,y)))]; }
   bctx.putImageData(backImg,0,0);
@@ -58221,7 +58247,7 @@ if(typeof HF_KEEP!=='undefined') HF_KEEP[TRV_LAD]=1;
 if(typeof ITEM_OF!=='undefined') ITEM_OF[TRV_LAD]='ladder';
 if(typeof DPER!=='undefined') DPER.ladder=60;
 const trvK=()=>(typeof VH!=='undefined'?VH:H)/270;
-const trvUI=()=>(typeof Inventory!=='undefined'&&Inventory.isOpen())||(typeof Crafting!=='undefined'&&Crafting.isOpen());
+const trvUI=()=>imMoveBlock(); /*@@INVMOVE*/
 const trvUp=()=>Keys.is('up')&&!trvUI(), trvDn=()=>Keys.is('down')&&!trvUI(); // @@A11Y keys (Settings > Controls)
 const trvJet=()=>typeof Gear!=='undefined'&&Gear.jet&&Gear.jet.on;
 const trvSnd=(n,v,o)=>snd(n,v,player.x+player.w/2,player.y+player.h*.5,o);
@@ -64511,7 +64537,7 @@ const mvfFly=()=>typeof DBG!=='undefined'&&DBG.fly;
 const mvfSwim=()=>typeof TRV!=='undefined'&&TRV.swim>.35;
 const mvfMode=()=>typeof TRV!=='undefined'&&TRV.mode;
 const mvfDn=()=>typeof trvDn==='function'?trvDn():!!(keys.KeyS||keys.ArrowDown);
-const mvfUI=()=>(typeof Inventory!=='undefined'&&Inventory.isOpen())||(typeof Crafting!=='undefined'&&Crafting.isOpen())||(typeof Outfit!=='undefined'&&Outfit.isOpen&&Outfit.isOpen())||(typeof vlUIOpen==='function'&&vlUIOpen());
+const mvfUI=()=>imMoveBlock(); /*@@INVMOVE*/
 const mvfHasDash=()=>MVF.dashFree||(typeof Gear!=='undefined'&&Gear.has&&Gear.has('dash_boots'));
 const mvfSnd=(n,v,o)=>snd(n,v,player.x+player.w/2,player.y+player.h*.5,o);
 
@@ -69160,7 +69186,7 @@ function ffTime(dt){ FF.rawDt=dt; return FF.aim&&dt>0?dt*FF.bashTS:dt; }
 // ---- input: presses are caught on keydown (no missed taps), consumed in the update --------------------------------------
 addEventListener('keydown',e=>{ try{ if(e.repeat||!ffFast()||typeof Keys==='undefined') return; if(typeof dbgTyping==='function'&&dbgTyping(e)) return;
   if(typeof paused!=='undefined'&&paused) return;
-  if(Keys.is('roll',e.code)) FF.req.roll=.12;
+  if(Keys.is('roll',e.code)&&!(typeof imRollBlock==='function'&&imRollBlock())) FF.req.roll=.12; /*@@INVMOVE*/
   if(Keys.is('parry',e.code)&&ffParryWeapon()) FF.req.parry=.1;
   if(Keys.is('bash',e.code)){ FF.req.bash=.12; FF.held.bash=true; }
   if(Keys.is('attack',e.code)&&ffWeapon()){ FF.req.atk=.15; FF.held.atk=true; } }catch(_){} },true);
@@ -70331,11 +70357,65 @@ window.__gearLookSheet=(o)=>{ o=o||{}; if(!glOk()) return 'no gear';
   gearPre(0); p.hp=K.hp; p.hpMax=K.hpMax; GearLook.hp.applied=hpA; R3D.forced=wasF; paused=wasP; R3D.ctl&&R3D.ctl.reset&&R3D.ctl.reset();
   return err||{w:cv.width,h:cv.height}; };
 // @@GEARLOOK-GLUE end
+// @@INVMOVE begin  (tools/invmove_game.js, embedded in the game IIFE by tools/patch_invmove.py; docs/ui.md "Play with the inventory open")
+// The world keeps running while the inventory, a chest, the trader or the craft dock is open (PoE2 / Terraria style):
+//  - movement, jump, climb, roll, dash and fast-fall keep working (imMoveBlock: only the Wardrobe or a focused text
+//    field stops them; the old gates trvUI / mvfUI / update's invOpen all read it);
+//  - mouse: panels take their clicks; the open world takes them too while no stack is held on the cursor (the .gdinv
+//    root lets pointer events through, class imv-pass), so mining, attacking and using items work; with a stack held a
+//    world click drops / throws it as before (imWorldBlock is what itBusy() now returns);
+//  - keys typed into a text field (old crafting panel search, any input) never reach the game;
+//  - a chest closes by itself when the player walks more than IMV.chestR px from it, a trade more than IMV.tradeR px
+//    from the trader (who stands still while the trade is open).
+// The pause menu, settings, map, Journal and feedback panel still pause (they set `paused` / hold(), untouched here).
+// Off: ?invmove=0 or localStorage gd_invmove='0' (the old gates: no movement while a panel is open, no world clicks).
+var IMV={on:true, chestR:46, tradeR:96, st:{chestAuto:0,tradeAuto:0,pass:false}};
+(()=>{ try{ const q=new URLSearchParams(location.search).get('invmove'); if(q!==null) IMV.on=q!=='0'; else if(localStorage.getItem('gd_invmove')==='0') IMV.on=false; }catch(_){} })();
+function imInvOpen(){ return typeof Inventory!=='undefined'&&!!Inventory.isOpen&&Inventory.isOpen(); }
+function imCraftOpen(){ return typeof Crafting!=='undefined'&&!!Crafting.isOpen&&Crafting.isOpen(); }   // the old separate panel (the dock is part of the inventory)
+function imOutfitOpen(){ return typeof Outfit!=='undefined'&&!!Outfit.isOpen&&Outfit.isOpen(); }
+function imTradeOpen(){ return typeof vlUIOpen==='function'&&!!vlUIOpen(); }
+// any of the panels open (what the old movement gates tested)
+function imUIOpen(){ return imInvOpen()||imCraftOpen()||imOutfitOpen()||imTradeOpen(); }
+function imTextEl(t){ if(!t||t.nodeType!==1) return false; if(t.isContentEditable) return true; const g=t.tagName; if(g==='TEXTAREA') return true; if(g!=='INPUT') return false;
+  return /^(text|search|email|password|number|url|tel)$/.test(String(t.type||'text').toLowerCase()); }
+function imTyping(){ return imTextEl(document.activeElement); }
+// movement input is ignored
+function imMoveBlock(){ if(!IMV.on) return imUIOpen(); return imOutfitOpen()||imTyping(); }
+// world clicks / item use are ignored (itBusy)
+function imWorldBlock(){ if(!IMV.on) return imInvOpen()||imCraftOpen();
+  return (imInvOpen()&&!!(Inventory.heldItem&&Inventory.heldItem()))||imCraftOpen(); }
+// Shift is the quick-move modifier in the panels: with a panel open it rolls only while walking (a Shift+click while
+// standing at a chest used to roll the player away from it)
+function imRollBlock(){ return IMV.on&&imUIOpen()&&!(typeof Keys!=='undefined'&&(Keys.is('left')||Keys.is('right'))); }
+// a key bound to a Move action (left/right/jump/up/down/sprint/roll/dash): the trade panel lets these through
+function imMoveKey(code){ try{ if(typeof Keys==='undefined'||!Keys.actions) return false; for(const a of Keys.actions()) if(a.group==='Move'&&a.keys.indexOf(code)>=0) return true; }catch(_){} return false; }
+window.__imvKey=e=>IMV.on&&!!e&&!imTextEl(e.target)&&imMoveKey(e.code);
+window.__imvOn=()=>IMV.on;
+let imCss=false;
+function imStyle(){ if(imCss) return; imCss=true; const st=document.createElement('style'); st.id='invmove-style';
+  st.textContent='.gdinv.open.imv-pass{pointer-events:none}.gdinv.open.imv-pass .wrap>.pnl{pointer-events:auto}';
+  document.head.appendChild(st); }
+function imFrame(){
+  if(!IMV.on) return;
+  const open=imInvOpen(), root=open?document.querySelector('.gdinv'):null;
+  const pass=!!root&&!(Inventory.heldItem&&Inventory.heldItem());
+  if(pass!==IMV.st.pass){ IMV.st.pass=pass; imStyle(); const r=root||document.querySelector('.gdinv'); if(r) r.classList.toggle('imv-pass',pass); }
+  const p=player, cx=p.x+p.w/2, cy=p.y+p.h/2;
+  // the chest closes when the player walks away from it
+  if(open&&typeof openChestId!=='undefined'&&openChestId){ const c=chests.find(q=>q.id===openChestId);
+    if(c&&Math.hypot(cx-(c.x+c.w/2),cy-(c.y+c.h/2))>IMV.chestR){ IMV.st.chestAuto++; Inventory.close(); } }
+  // the trade closes when the player walks away from the trader, who waits while it is open
+  if(imTradeOpen()&&typeof VL!=='undefined'&&VL.talk){ const v=VL.talk; VL.talkT=Math.max(VL.talkT||0,1);
+    if(Math.hypot(v.x+3-cx,v.y+VL_H/2-cy)>IMV.tradeR){ IMV.st.tradeAuto++; Villagers.trade.close(); } }
+}
+window.__imv={IMV, pass:()=>IMV.st.pass, move:()=>!imMoveBlock(), world:()=>!imWorldBlock()};
+// @@INVMOVE end
 // ---------- update ----------
-function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
+function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
   cd=Math.max(0,cd-dt);
-  const invOpen=(typeof Inventory!=='undefined'&&Inventory.isOpen())||(typeof Crafting!=='undefined'&&Crafting.isOpen())||(typeof Outfit!=='undefined'&&Outfit.isOpen())||vlUIOpen();
+  const invOpen=imMoveBlock(); /*@@INVMOVE move with panels open*/
   const p=player, ax=invOpen?0:(Keys.is('right')?1:0)-(Keys.is('left')?1:0), sp=ffRun(Keys.is('sprint')?84:52)*gearMod('move');
   const onMud=p.onGround&&mudUnder(p);
   p.vx+=(ax*sp*(onMud?.55:1)-p.vx)*Math.min(1,dt*mvfAccel(ax,onMud)); if(ax) p.face=ax; if(lmb) p.face=mx<p.x+3?-1:1;
@@ -70391,7 +70471,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} tr
 //  3. With the fixed timestep (ts=1) the float camera is interpolated between ticks (ftsApply -> csIp), so 120 Hz frames
 //     scroll by fractions too.
 // Off: ?camsmooth=0 or localStorage gd_camsmooth='0' (the old integer, player-locked camera; VW/VH keep their +1 margin).
-var CSM={on:true, fx:0, fy:0, rx:0, ry:0, sx:0, sy:0, vy:0, vx:0, wx:5, g:null, gt:0, lf:0, hyst:4, settle:.5, drift:14, w:5.5, band:[.24,.64], hard:[.16,.8], ctr:.5, st:{ip:0}};
+var CSM={ly:0, lyv:0, lx:0, lxv:0, dnT:0, mT:-9, msx:0, msy:0, lookDn:.14, lookUp:.10, peek:true, peekY:.06, peekX:.05, on:true, fx:0, fy:0, rx:0, ry:0, sx:0, sy:0, vy:0, vx:0, wx:5, g:null, gt:0, lf:0, hyst:4, settle:.5, drift:14, w:5.5, band:[.24,.64], hard:[.16,.8], ctr:.5, st:{ip:0}};
 (()=>{ try{ const q=new URLSearchParams(location.search).get('camsmooth'); if(q!==null) CSM.on=q!=='0'; else if(localStorage.getItem('gd_camsmooth')==='0') CSM.on=false; }catch(_){} })();
 window.__CSM=CSM;
 function csOn(){ return CSM.on&&!CAMPIN; }
@@ -70406,11 +70486,13 @@ function csFollow(dt,tx,pcy){
     if(Math.abs(feet-CSM.lf)>.5){ CSM.gt=0; CSM.lf=feet; }
     if(Math.abs(d)>.01){ CSM.gt+=dt; if(CSM.gt>=CSM.settle){ const e=feet-CSM.g, st=CSM.drift*dt; CSM.g+=Math.abs(e)<=st?e:Math.sign(e)*st; } } else CSM.gt=0; }
   else CSM.gt=0;
+  csLook(dt); tx+=CSM.lx; /*camsmooth_3: look / peek*/
   let ty=CSM.g-hh-VH*CSM.ctr, tv=0;
   if(!p.onGround){ const sy=pcy-ty, b0=VH*CSM.band[0], b1=VH*CSM.band[1];
     if(sy<b0){ ty=pcy-b0; if(p.vy<0) tv=p.vy; } else if(sy>b1){ ty=pcy-b1; if(p.vy>0) tv=p.vy; }
     // while out of band the anchor follows, so a landing on a new height starts from where the view already is
     if(sy<b0||sy>b1) CSM.g=ty+hh+VH*CSM.ctr; }
+  ty+=CSM.ly; /*camsmooth_3*/
   const h=Math.min(dt,.05), w=CSM.w;
   // x: critically damped spring on the look-ahead target with the player's speed fed forward (no lag at a steady run,
   // no velocity step when the player starts, stops or turns: the eased look-ahead (polLook) swings the target smoothly)
@@ -70421,16 +70503,33 @@ function csFollow(dt,tx,pcy){
   const s2=pcy-cfy, h0=VH*CSM.hard[0], h1=VH*CSM.hard[1];
   if(s2<h0){ cfy=pcy-h0; if(CSM.vy>p.vy) CSM.vy=p.vy; } else if(s2>h1){ cfy=pcy-h1; if(CSM.vy<p.vy) CSM.vy=p.vy; }
 }
-function csReset(){ const p=player; CSM.g=CSM.lf=p.y+p.h; CSM.gt=0; CSM.vy=0; CSM.vx=0; }
+function csReset(){ const p=player; CSM.g=CSM.lf=p.y+p.h; CSM.gt=0; CSM.vy=0; CSM.vx=0; CSM.ly=CSM.lyv=CSM.lx=CSM.lxv=0; }
+// camsmooth_3: vertical look toward where the player is heading (digging, Down held, climbing) + a small cursor peek
+const CSFINE=(()=>{ try{ return matchMedia('(pointer:fine)').matches; }catch(_){ return true; } })();
+function csLook(dt){ const p=player, h=Math.min(dt||0,.05); if(!(h>0)) return; let t=0;
+  const dig=lmb&&typeof mnPick==='function'&&!!mnPick()&&!(typeof HUD2!=='undefined'&&HUD2.modal&&HUD2.modal()), aim=my-(p.y+p.h/2);
+  if(dig&&my>p.y+p.h-3) t=CSM.lookDn; else if(dig&&my<p.y-2) t=-CSM.lookUp;
+  const down=typeof Keys!=='undefined'&&Keys.is&&Keys.is('down'); if(down){ CSM.dnT+=h; if(CSM.dnT>.25) t=Math.max(t,CSM.lookDn); } else CSM.dnT=0;
+  const cl=typeof TRV!=='undefined'&&TRV.mode&&TRV.mode!=='swim'; if(cl){ if(p.vy>5) t=Math.max(t,CSM.lookDn*.8); else if(p.vy<-5) t=Math.min(t,-CSM.lookUp); }
+  if(smx!==CSM.msx||smy!==CSM.msy){ CSM.msx=smx; CSM.msy=smy; CSM.mT=time; }
+  let ky=0, kx=0; if(CSM.peek&&CSFINE&&time-CSM.mT<4&&!t){ ky=clamp((smy/S-VH/2)/(VH/2),-1,1)*CSM.peekY; kx=clamp((smx/S-VW/2)/(VW/2),-1,1)*CSM.peekX; }
+  const tyL=(t+ky)*VH, txL=kx*VW, w=3.6;
+  CSM.lyv+=(w*w*(tyL-CSM.ly)-2*w*CSM.lyv)*h; CSM.ly+=CSM.lyv*h; CSM.lxv+=(w*w*(txL-CSM.lx)-2*w*CSM.lxv)*h; CSM.lx+=CSM.lxv*h; }
 // end of camClamp: the float camera vbSnap was given (VBS[a].f) -> integer view + remainder
-function csClamp(){ if(!csOn()){ CSM.rx=CSM.ry=0; CSM.fx=camX; CSM.fy=camY; return; }
+function csClamp(){ csClamp0(); CSM.ix=CSM.fx; CSM.iy=CSM.fy; }
+function csClamp0(){ if(!csOn()){ CSM.rx=CSM.ry=0; CSM.fx=camX; CSM.fy=camY; return; }
   const fx=VBS[0].f, fy=VBS[1].f;
   if(fx!==null&&isFinite(fx)){ CSM.fx=fx; camX=Math.floor(fx+1e-6); CSM.rx=Math.max(0,fx-camX); } else { CSM.fx=camX; CSM.rx=0; }
   if(fy!==null&&isFinite(fy)){ CSM.fy=fy; camY=Math.floor(fy+1e-6); CSM.ry=Math.max(0,fy-camY); } else { CSM.fy=camY; CSM.ry=0; } }
 // ts: start of ftsApply (tick values), then the interpolated float camera
-function csTick(){ if(!csOn()){ CSM.rx=CSM.ry=0; return; } CSM.rx=Math.max(0,CSM.fx-camX); CSM.ry=Math.max(0,CSM.fy-camY); }
+function csTick(){ CSM.ix=CSM.fx; CSM.iy=CSM.fy; if(!csOn()){ CSM.rx=CSM.ry=0; return; } CSM.rx=Math.max(0,CSM.fx-camX); CSM.ry=Math.max(0,CSM.fy-camY); }
 function csIp(a,C,D){ const fx=C.fx+(D.fx-C.fx)*a, fy=C.fy+(D.fy-C.fy)*a, cx=Math.floor(fx+1e-6), cy=Math.floor(fy+1e-6);
-  CSM.rx=Math.max(0,fx-cx); CSM.ry=Math.max(0,fy-cy); CSM.st.ip++; return [cx,cy]; }
+  CSM.rx=Math.max(0,fx-cx); CSM.ry=Math.max(0,fy-cy); CSM.ix=fx; CSM.iy=fy; CSM.st.ip++; return [cx,cy]; }
+// camsmooth_2: the float camera rendering uses this frame (interpolated with ts) and the screen-scale far backdrop
+function csIX(){ return csOn()&&isFinite(CSM.ix)?CSM.ix:camX; } function csIY(){ return csOn()&&isFinite(CSM.iy)?CSM.iy:camY; }
+function csBdSub(){ return csOn()&&CSM.bd!==false&&BD2.on&&typeof sky2Render!=='undefined'&&!(self.BD_LITE&&self.BD_LITE()); }
+function bd2Far(g,Sd,ox,oy){ if(!csBdSub()||!BD2.P0) return; const v=bd2View(); g.save(); g.setTransform(Sd,0,0,Sd,ox,oy); g.imageSmoothingEnabled=false;
+  try{ Backdrop2.render(g,v); } finally{ g.restore(); } }
 // compose: the world layers' offset in whole device pixels (<= 0: the integer view is at or left of the float one)
 function csShift(Sd){ if(!csOn()){ CSM.sx=CSM.sy=0; return; } CSM.sx=-Math.floor(CSM.rx*Sd+1e-6); CSM.sy=-Math.floor(CSM.ry*Sd+1e-6); }
 // 2D compose (no GL2D): the shifted world layer leaves -sx / -sy px at the right / bottom; repeat its edge texels there
@@ -70597,7 +70696,7 @@ function render(){
   const Sd=S*dpr; let ox=Math.round((Math.random()-.5)*jcShk())*Sd/2, oy=Math.round((Math.random()-.5)*jcShk())*Sd/2; csShift(Sd); /*camsmooth*/
   const WT=()=>ctx.setTransform(1,0,0,1,ox-CX*Sd,oy-CY*Sd), VT=()=>ctx.setTransform(1,0,0,1,ox,oy);
   VT();
-  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/
+  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); bd2Far(ctx,Sd,ox,oy); /*camsmooth_2*/ if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/
   if(L2) ftsLightOK()&&stgLight()&&Lighting2.compute({gridRects:l6Take(),gridMove:l6Mv(),ox:LX0,oy:LY0,skyWin:lhole,skyWinVer:L2HV,holeRects:l6Holes(),room:lroom,shell:L2SHELL,mask:lmask,PASS,glass:GLASS,sky:ldSky(),day:daylight01(),lights:collectLights(pal),time,tod,rain:weather.rain,terrainVersion:lver,world:L2WORLD(),fullBright:DBG.bright,ambient:dpAmb,view:[((CX-LX0)>>1)-4,((CY-LY0)>>1)-4,((CX-LX0+VW)>>1)+4,((CY-LY0+VH)>>1)+4]}); else computeLight(pal);
   // light multiplies only the world layer; the sky keeps its own colours
   ldHaze(Sd);
@@ -70663,7 +70762,7 @@ function hlHooks(){ const S=hlState(); if(S.hooked) return; S.hooked=1;
     if(L&&tr.x>L.beachL&&tr.x<L.hill0+320&&!(tr.style&&tr.style.kind==='pine')&&HearthLook.hash(tr.seed|0,5)<(L.fruitP||.75)) return 'apple'; return r; }; } }
 function hlCam(dt,snap,c0){ const L=CMP.L; if(!hlOn()||!L||!L.tpl||!HearthLook.cfg.cam||CMP.hold||CMP.camLock) return; const p=player, px=clamp(Math.round(p.x+p.w/2),0,W-1);
   let g=0,n=0; for(let d=-.3;d<=.3;d+=.05){ const x=clamp(Math.round(px+d*VW),0,W-1); g+=Math.min(surf[x],L.seaY); n++; } g/=n;   // the ground line around the player, wide (hills ease the camera)
-  const feet=p.y+p.h, w=clamp(1-(feet-surf[px]-6)/26,0,1); if(w<=0) return;   // fades out as the player goes underground
+  const feet=p.y+p.h, w=clamp(1-(feet-g-4)/8,0,1)*(typeof CSM!=='undefined'&&CSM.ly>0?clamp(1-CSM.ly/(VH*.07),0,1):1); if(w<=0) return; /*camsmooth_3: fades ~1 tile under the wide ground line (surf[] follows a dug shaft) and while looking down*/   // fades out as the player goes underground
   let ty=g-VH*HearthLook.cfg.camK; ty=Math.min(ty,p.y-VH*.2); ty=Math.max(ty,feet-VH*.88);
   const mine=snap?ty:c0+(ty-c0)*Math.min(1,(dt||0)*3.2); cfy=cfy+(mine-cfy)*w; camClamp(); }
 // generation: a pond in the meadow east of the village (bioPool digs it, bioWater fills it); trees keep off the water
@@ -73033,6 +73132,7 @@ let paused=false;
 function setPaused(v){ paused=v; if(typeof Audio2!=='undefined'){ if(v) Audio2.suspend(); else Audio2.resume(); } if(typeof HUD2!=='undefined') HUD2.showPause(v); else document.getElementById('paused').hidden=!v; for(const k in keys) keys[k]=false; lmb=false; if(ac){ if(v) ac.suspend(); else ac.resume(); } }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&!paused) setPaused(true); });
 addEventListener('keydown',e=>{
+  if(IMV.on&&imTextEl(e.target)) return; /*@@INVMOVE typing*/
   if(Keys.is('crafting',e.code)&&typeof Crafting!=='undefined'&&!DBG.open){ e.preventDefault(); if(window.CraftDock&&!CraftDock.off) CraftDock.key(nearStations()); else Crafting.toggle(nearStations()); return; }
   if((typeof Keys!=='undefined'&&Keys.has&&Keys.has('map'))?Keys.is('map',e.code):e.code==='Tab'){ e.preventDefault(); setMap(!mapOpen); return; }
   if(mapOpen&&e.code==='Escape'){ e.preventDefault(); setMap(false); return; }
@@ -73042,7 +73142,7 @@ addEventListener('keydown',e=>{
   if(Keys.is('pause',e.code)||(paused&&e.code==='Escape')){ e.preventDefault(); setPaused(!paused); return; }
   if(!paused&&dbgKey(e.code)){ e.preventDefault(); return; }
   if(paused) return;
-  if(ITM&&itBusy()&&(Keys.is('newWorld',e.code)||Keys.is('layer',e.code)||Keys.is('rain',e.code)||Keys.is('drop',e.code))) return; /* @@UI-004 */ /* @@A11Y keys */
+  if(ITM&&itPanel()&&(Keys.is('newWorld',e.code)||Keys.is('layer',e.code)||Keys.is('rain',e.code)||Keys.is('drop',e.code))) return; /* @@UI-004 */ /* @@A11Y keys */
   startAudio();
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
   if(!keys[e.code]&&Keys.is('jump',e.code)){ jumpPressed=true; TRV.key=e.code; }
@@ -73233,7 +73333,8 @@ const itCam=()=>[typeof camX!=='undefined'?camX:0,typeof camY!=='undefined'?camY
 const itPlay=(n,o)=>{ if(typeof Audio2!=='undefined') Audio2.play(n,o); };
 const itSel=()=>ITM?Inventory.get(hsel):null;
 const itDef=st=>st?Items.def(st):null;
-const itBusy=()=>Inventory.isOpen()||(typeof Crafting!=='undefined'&&Crafting.isOpen());
+const itBusy=()=>imWorldBlock(); /*@@INVMOVE world clicks with the inventory open*/
+const itPanel=()=>Inventory.isOpen()||(typeof Crafting!=='undefined'&&Crafting.isOpen());
 function itSparkle(x,y,n,cols,sp){ for(let k=0;k<n;k++){ const a=Math.random()*Math.PI*2, v=(sp||50)*(.4+Math.random()*.8); parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-20,life:.4+Math.random()*.5,max:.9,c:cols[k%cols.length],glow:true}); } }
 // bridge handed to the item hooks (Items.use/select/wheel); everything world-side lives here
 const G={
