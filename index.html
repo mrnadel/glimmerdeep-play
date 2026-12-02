@@ -410,7 +410,7 @@ vec4 lay(vec4 c, sampler2D t, vec2 q, vec4 d, vec4 sr, ivec2 m){
   vec4 L=samp(t,(q-d.xy)/d.zw*sr.zw+sr.xy,m.y);
   if(m.x==1) return q8(vec4(L.rgb*c.rgb+L.rgb*(1.-c.a)+c.rgb*(1.-L.a), L.a+c.a-L.a*c.a));
   return q8(c+L); }
-void main(){ vec2 q=vP-uOrg; if(q.x<0.||q.y<0.||q.x>=uNr.x||q.y>=uNr.y){ o=vec4(0.); return; }
+void main(){ vec2 q=vP-uOrg; if(q.x<0.||q.y<0.){ o=vec4(0.); return; } q=min(q,uNr.xy-.5);
   vec4 n=texelFetch(uN,ivec2(floor(q*uNr.zw/uNr.xy)),0);
   vec4 c=lay(lay(n,uA,q,uAd,uAs,uAm),uB,q,uBd,uBs,uBm);
   o=q8(c*n.a); }`;
@@ -47397,8 +47397,8 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
   const mix = (a, b, t) => { const A = hx(a), B = hx(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
   const cl = (v, a, b) => v < a ? a : v > b ? b : v;
-  // 4x4 Bayer for dithered gradients
-  const BY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
+  // a colour along gradient stops [[u, '#rrggbb'], ...] (no dithering anywhere: smooth rows at art resolution)
+  const grad = (st, u) => { let i = 1; while (i < st.length - 1 && u > st[i][0]) i++; const a = st[i - 1], b = st[i]; return mix(a[1], b[1], cl((u - a[0]) / (b[0] - a[0]), 0, 1)); };
 
   // ------------------------------------------------------------------ palette (golden hour, Hearthwood)
   const P = {
@@ -47408,7 +47408,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     hill1: '#8c6c96', hill1r: '#c98f92', hill2: '#5f4f7c', hill2r: '#b07b88',
     isle: '#4c3f66', farTree: '#463c62', farTreeR: '#a06f80',
     water: ['#f0b582', '#c98478', '#7a5574', '#3c2f52', '#221d38'], glint: '#fff0c0',
-    land: '#2c2b38', landTop: '#3c3a3e', tree: '#262a34', treeR: '#e0965e', treeM: '#323848', trunk: '#20202a',
+    land: '#24232f', landTop: '#34323c', tree: '#22222e', treeR: '#8a5c56', treeT: '#3a3444', pineB: '#3a3150', pineBR: '#8e6478', pineBT: '#4a3e5c',
     wood: '#4a2e20', woodHi: '#8a5a34', woodLo: '#2a1a14',
     near: '#151418', nearHi: '#2a2a2a', grass: '#1c201e', grassTip: '#4a4a34', flower: ['#e8b250', '#d77b6a', '#f3e6c8'],
     lantern: '#ffd47e', lanternHi: '#fff6c8', firefly: '#fff0a0', leaf: ['#d9894a', '#b8a040', '#c46a3a'],
@@ -47439,11 +47439,9 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     const W = S.W, H = S.H, R = rng(0x6ea7), L = S.L = {};
     const hor = Math.round(H * .74);                              // the sea's horizon
     S.hor = hor; S.sun = { x: Math.round(W * .64), y: Math.round(H * .6) };
-    // sky (static): dithered bands + sun glow
-    { const c = mk(W, H), g = c.getContext('2d'), st = P.sky;
-      for (let y = 0; y < hor + 2; y++) { const u = y / hor; let i = 1; while (i < st.length - 1 && u > st[i][0]) i++;
-        const a = st[i - 1], b = st[i], t = cl((u - a[0]) / (b[0] - a[0]), 0, 1);
-        for (let x = 0; x < W; x++) { const k = t > BY[(y & 3) * 4 + (x & 3)] ? b[1] : a[1]; g.fillStyle = k; g.fillRect(x, y, 1, 1); } }
+    // sky (static): one colour per art row (a clean gradient, no dither) + sun glow
+    { const c = mk(W, H), g = c.getContext('2d');
+      for (let y = 0; y < hor + 2; y++) { g.fillStyle = grad(P.sky, y / hor); g.fillRect(0, y, W, 1); }
       const sx = S.sun.x, sy = S.sun.y;
       for (const [r, a] of [[46, .10], [30, .16], [18, .26]]) { const gr = g.createRadialGradient(sx, sy, 0, sx, sy, r); gr.addColorStop(0, 'rgba(255,226,162,' + a + ')'); gr.addColorStop(1, 'rgba(255,226,162,0)'); g.fillStyle = gr; g.fillRect(sx - r, sy - r, 2 * r, 2 * r); }
       g.fillStyle = P.sunHalo; for (let y = -8; y <= 8; y++) { const w = Math.round(Math.sqrt(Math.max(0, 64 - y * y))); g.fillRect(sx - w, sy + y, 2 * w + 1, 1); }
@@ -47476,8 +47474,8 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
         g.fillStyle = P.farTreeR; g.fillRect(Math.round(x + r * .3), Math.round(y - r), Math.round(r * .5), 1); }
       g.fillStyle = P.farTree; g.fillRect(0, hor - 2, end, 3); L.far = l; }
     { const l = layer(FAC.water), g = l.c.getContext('2d'), w = l.c.width, cols = P.water, rows = l.c.height - hor;
-      for (let y = 0; y < rows; y++) { const u = y / rows * (cols.length - 1), i = Math.min(cols.length - 2, Math.floor(u)), t = u - i;
-        for (let x = 0; x < w; x++) { g.fillStyle = t > BY[(y & 3) * 4 + (x & 3)] ? cols[i + 1] : cols[i]; g.fillRect(x, hor + y, 1, 1); } }
+      const st = cols.map((k, i) => [i / (cols.length - 1), k]);
+      for (let y = 0; y < rows; y++) { g.fillStyle = grad(st, y / rows); g.fillRect(0, hor + y, w, 1); }
       g.fillStyle = 'rgba(255,230,190,.35)'; g.fillRect(0, hor, w, 1); L.water = l; }
     // the pier, lantern post and the ship (ship from Campaign.ship when it exists)
     { const l = layer(FAC.ship), g = l.c.getContext('2d'), m = l.m, px0 = m + Math.round(W * .5), px1 = m + Math.round(W * .74), py = hor + Math.round((H - hor) * .28);
@@ -47486,40 +47484,39 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
       S.pier = { x0: px0 - m, x1: px1 - m, y: py }; S.post = { x: px1 - m - 3, y: py - 12 };
       g.fillStyle = P.woodLo; g.fillRect(px1 - 3, py - 11, 1, 11); g.fillRect(px1 - 5, py - 11, 4, 1);
       L.pier = l; }
-    // the mid ground: the forest hill on the left, trees rim-lit by the sun
-    { const l = layer(FAC.mid), g = l.c.getContext('2d'), w = l.c.width, m = l.m, shore = m + Math.round(W * .52);
-      const top = x => { const u = x / shore; return Math.round(H * (.6 + .16 * Math.pow(cl(u, 0, 1), 2.2)) + Math.sin(x * .09) * 2); };
-      for (let x = 0; x < shore + 8; x++) { const t = x > shore ? hor + 3 + (x - shore) : top(x); g.fillStyle = P.land; g.fillRect(x, t, 1, H + 6 - t); g.fillStyle = P.landTop; g.fillRect(x, t, 1, 1); }
-      const tree = (x, base, h, kind) => {
-        g.fillStyle = P.trunk; g.fillRect(x, base - Math.round(h * .5), 2, Math.round(h * .5) + 1);
-        if (kind === 'pine') { for (let y = 0; y < h; y++) { const ww = Math.round((y / h) * h * .28) + 1; g.fillStyle = P.tree; g.fillRect(x + 1 - ww - (y % 4 === 3 ? 1 : 0), base - h + y, 2 * ww + (y % 4 === 3 ? 2 : 0), 1); } return; }
-        const r = Math.round(h * .32), cx = x + 1, cy = base - h + r;
-        for (let k = 0; k < 4; k++) { const ox = Math.round((R() - .5) * r * 1.1), oy = Math.round((R() - .5) * r * .6), rr = Math.round(r * (.6 + R() * .4));
-          for (let dy = -rr; dy <= rr; dy++) { const ww = Math.round(Math.sqrt(rr * rr - dy * dy)); g.fillStyle = dy < -rr * .3 ? P.treeM : P.tree; g.fillRect(cx + ox - ww, cy + oy + dy, 2 * ww, 1); } } };
-      for (let i = 0; i < 16; i++) { const x = Math.round(R() * (shore - 10)), base = top(x) + 2; tree(x, base, Math.round(H * (.16 + R() * .2)), R() < .4 ? 'pine' : 'oak'); }
-      // the understory: a bumpy band of shrubs so no sky shows between the trunks
-      for (let x = 0; x < shore - 4; x++) { const f = Math.min(1, (shore - 4 - x) / 30), t = Math.round(top(x) - H * .09 * f - (Math.sin(x * .31) + Math.sin(x * .13 + 1)) * 2.2 * f); g.fillStyle = P.tree; g.fillRect(x, t, 1, top(x) + 2 - t); }
-      // tall pines break the canopy line; a few lighter leaf clumps give it texture
-      for (let i = 0; i < 9; i++) { const x = Math.round((i + .2 + R() * .6) / 9 * (shore * .92)); tree(x, top(x) - Math.round(H * .05), Math.round(H * (.22 + R() * .14)), 'pine'); }
-      for (let i = 0; i < 70; i++) { const x = Math.round(R() * shore * .95), y = Math.round(top(x) - H * (.05 + R() * .22)), r = 1 + Math.round(R() * 2), a = g.getImageData(x, y, 1, 1).data[3]; if (a < 200) continue; g.fillStyle = P.treeM; for (let dy = -r; dy <= 0; dy++) { const ww = Math.round(Math.sqrt(r * r - dy * dy)); g.fillRect(x - ww, y + dy, 2 * ww + 1, 1); } }
-      // a cottage with warm windows near the shore
-      { const cx = m + Math.round(W * .36), base = top(cx) + 1, hw = 9; g.fillStyle = '#2a2230'; g.fillRect(cx - hw, base - 10, 2 * hw, 10);
-        for (let y = 0; y < 7; y++) { g.fillStyle = y === 6 ? '#3a2a2a' : '#30242c'; g.fillRect(cx - hw - 2 + y, base - 17 + y, 2 * (hw + 2 - y), 1); }
-        g.fillStyle = P.treeR; for (let y = 0; y < 7; y++) g.fillRect(cx + hw + 1 - y, base - 11 - y, 1, 1);
-        g.fillStyle = '#ffcf70'; g.fillRect(cx - 5, base - 7, 2, 2); g.fillRect(cx + 3, base - 7, 2, 2); g.fillStyle = '#2a2230'; g.fillRect(cx + 4, base - 21, 2, 5);
+    // the mid ground: layered pine silhouettes framing the left edge (a hazy back row, a dark front row that thins out
+    // towards the cove), each row gently rim-lit by the low sun; a cottage with warm windows near the shore
+    { const l = layer(FAC.mid), g = l.c.getContext('2d'), w = l.c.width, m = l.m, shore = m + Math.round(W * .5), lw = l.c.width, lh = l.c.height;
+      const top = x => { const u = cl(x / shore, 0, 1); return Math.round(H * (.67 + .09 * u * u) + Math.sin(x * .07) * 1.2); };
+      // a tiered pine: n tiers, each widening downwards, under an envelope that widens to the base
+      const pine = (gg, x, base, h, col) => { const n = Math.max(3, Math.round(h / 10)), ch = Math.round(h * .88);
+        gg.fillStyle = col; gg.fillRect(x, base - h + ch - 1, 1, h - ch + 2);
+        for (let y = 0; y < ch; y++) { const u = y / ch, env = .6 + u * h * .2, tp = (u * n) % 1, ww = Math.round(env * (.4 + .6 * tp));
+          gg.fillRect(x - ww, base - h + y, 2 * ww + 1, 1); } };
+      const ground = (gg, col, lift) => { for (let x = 0; x < shore + 8; x++) { const t = (x > shore ? hor + 3 + (x - shore) : top(x)) - lift; gg.fillStyle = col; gg.fillRect(x, t, 1, H + 6 - t); } };
+      // back row: hazy violet pines over the whole slope, shorter towards the shore
+      { const b = mk(lw, lh), bg = b.getContext('2d');
+        for (let x = 1; x < shore - 4; x += 4 + Math.round(R() * 5)) { const u = x / shore; pine(bg, x, top(x) + 1, Math.round(H * (.1 + .22 * Math.pow(1 - u, 1.2)) * (.8 + R() * .4)), P.pineB); }
+        rim(b, P.pineBR, P.pineBT); g.drawImage(b, 0, 0); }
+      // front row: tall dark pines at the left edge, thinning out by the middle of the slope, and the land under them
+      const fr = mk(lw, lh), fg = fr.getContext('2d'), cotX = m + Math.round(W * .41), end = shore * .62;
+      ground(fg, P.land, 0); fg.fillStyle = P.landTop; for (let x = 0; x < shore + 8; x++) fg.fillRect(x, x > shore ? hor + 3 + (x - shore) : top(x), 1, 1);
+      for (let x = 0; x < end; x += 6 + Math.round(R() * 7)) { if (Math.abs(x - cotX) < 14) continue; const f = 1 - x / end;
+        pine(fg, x, top(x) + 1, Math.round(H * (.16 + .44 * Math.pow(f, 1.3)) * (.85 + R() * .3)), P.tree); }
+      // a low, even understory under the front row so no sky shows between the trunks
+      fg.fillStyle = P.tree; for (let x = 0; x < end; x++) { const t = top(x) - Math.round(3 + 2 * Math.sin(x * .45) + 2 * (1 - x / end)); fg.fillRect(x, t, 1, top(x) - t + 1); }
+      // the cottage
+      { const cx = cotX, base = top(cx) + 1, hw = 9; fg.fillStyle = '#2a2230'; fg.fillRect(cx - hw, base - 10, 2 * hw, 10);
+        for (let y = 0; y < 7; y++) { fg.fillStyle = y === 6 ? '#3a2a2a' : '#30242c'; fg.fillRect(cx - hw - 2 + y, base - 17 + y, 2 * (hw + 2 - y), 1); }
+        fg.fillStyle = '#ffcf70'; fg.fillRect(cx - 5, base - 7, 2, 2); fg.fillRect(cx + 3, base - 7, 2, 2); fg.fillStyle = '#2a2230'; fg.fillRect(cx + 4, base - 21, 2, 5);
         S.cot = { x: cx - m, y: base - 6 }; }
-      rim(l.c, P.treeR, '#5a4048');
+      rim(fr, P.treeR, P.treeT); g.drawImage(fr, 0, 0);
       L.mid = l; }
-    // the near ground: a dark grassy bank across the bottom and an overhanging branch at the top left
+    // the near ground: a dark grassy bank across the bottom, reeds on the right
     { const l = layer(FAC.near), g = l.c.getContext('2d'), w = l.c.width, m = l.m;
       const by = x => Math.round(H - 10 - 8 * Math.pow(Math.max(0, 1 - x / (W * .45 + m)), 1.5) - Math.sin(x * .13) * 1.5 + (x > w * .7 ? -(x - w * .7) * .06 : 0));
       for (let x = 0; x < w; x++) { const t = by(x); g.fillStyle = P.near; g.fillRect(x, t, 1, H + 6 - t); g.fillStyle = P.nearHi; g.fillRect(x, t, 1, 1); }
       S.blades = []; for (let x = 0; x < w; x += 2) if (R() < .7) S.blades.push({ x: x - m, y: by(x), h: 2 + Math.round(R() * 5), p: R() * 6, f: R() < .07 ? P.flower[(R() * 3) | 0] : null });
-      // branch
-      g.fillStyle = P.near; for (let x = 0; x < W * .34 + m; x++) { const y = Math.round(4 + Math.pow(x / (W * .34 + m), 1.6) * H * .16); g.fillRect(x, y - 1, 1, 3); }
-      for (let i = 0; i < 60; i++) { const x = R() * (W * .36 + m), yb = 4 + Math.pow(x / (W * .34 + m), 1.6) * H * .16, y = yb + (R() - .3) * 14, r = 1 + R() * 3; g.fillStyle = R() < .2 ? '#22281e' : P.near;
-        for (let dy = -r; dy <= r; dy++) { const ww = Math.round(Math.sqrt(r * r - dy * dy)); g.fillRect(Math.round(x - ww), Math.round(y + dy), 2 * ww + 1, 1); } }
-      g.fillStyle = P.near; for (let y = 0, yh = Math.round(H * .14); y < yh; y++) g.fillRect(0, y, Math.round((m + 3) * Math.sqrt(1 - y / yh)) + 3, 1);
       // reeds on the right
       for (let i = 0; i < 26; i++) { const x = Math.round(w * .8 + R() * w * .2), h = 6 + R() * 14; g.fillStyle = P.near; g.fillRect(x, by(x) - h, 1, h); if (R() < .4) { g.fillStyle = '#2a2018'; g.fillRect(x, by(x) - h - 2, 1, 3); } }
       L.near = l; }
@@ -47761,7 +47758,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 #gdMenu.on{display:block}
 #gdMenu.closing{opacity:0;transition:opacity .75s ease;pointer-events:none}
 #gdMenu .msc{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);image-rendering:pixelated;display:block}
-#gdMenu .mv{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 62% 90% at 16% 52%,rgba(18,11,22,.7) 0%,rgba(18,11,22,.35) 45%,rgba(18,11,22,0) 75%),linear-gradient(0deg,rgba(12,8,16,.6) 0%,rgba(12,8,16,0) 24%),linear-gradient(180deg,rgba(12,8,16,.35) 0%,rgba(12,8,16,0) 18%)}
+#gdMenu .mv{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(14,9,20,.58) 0%,rgba(14,9,20,.46) 26%,rgba(14,9,20,.2) 42%,rgba(14,9,20,0) 58%),linear-gradient(0deg,rgba(12,8,16,.6) 0%,rgba(12,8,16,0) 24%),linear-gradient(180deg,rgba(12,8,16,.35) 0%,rgba(12,8,16,0) 18%)}
 #gdMenu .mfade{position:absolute;inset:0;background:#07060c;pointer-events:none;opacity:1;transition:opacity 1.1s ease}
 #gdMenu.in .mfade{opacity:0}
 #gdMenu.black .mfade{opacity:1;transition-duration:.6s}
@@ -47857,7 +47854,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     addEventListener('resize', () => { if (M.open) sizeVars(); });
     const ver = (() => { try { const d = new Date(D.lastModified); return isNaN(d) ? '' : d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); } catch (e) { return ''; } })();
     el('span', '', M.foot, 'Early build' + (ver ? ' ' + ver : ''));
-    el('span', '', M.foot, 'Made with care · Silkscreen by Jason Kottke · music played live');
+    el('span', '', M.foot, 'Made with care · Silkscreen by Jason Kottke');
     M.root = r; return r;
   }
   function items() { return [...M.panel.querySelectorAll('.mi:not(:disabled)')]; }
@@ -51134,7 +51131,7 @@ function bncDraw(ctx,Sd,f){
 function bd2Near(ctx,Sd){ if(!BD2.on||!BD2.P0) return; Backdrop2.drawNear(ctx,Sd,bd2View());
   // the old 'dark base under the ground line' (only seen through holes), now at screen resolution over the near layer
   const f=window.sky2Fill?sky2Fill():0; ctx.fillStyle='rgb('+(f&255)+','+((f>>>8)&255)+','+((f>>>16)&255)+')'; ovBandRow();
-  if(BNC.on&&bncDraw(ctx,Sd,f)) return; // perfarch: cached tiles
+  csRe(ctx); /*camsmooth: the band is world-anchored*/ if(BNC.on&&bncDraw(ctx,Sd,f)) return; // perfarch: cached tiles
   ctx.beginPath(); let any=false;
   for(let x=0;x<=VW;x++){ const y=Math.max(0,OVS[x]-camY); if(!any){ ctx.moveTo(x*Sd,y*Sd); any=true; } else ctx.lineTo(x*Sd,y*Sd); }
   for(let x=VW;x>=0;x--){ const y=Math.max(0,Math.min(VH,OVS[x]+40-camY)); ctx.lineTo(x*Sd,y*Sd); }
@@ -56283,16 +56280,22 @@ window.__genQA=(opts)=>{ const o=Object.assign({trees:true,walk:true,reach:true,
       if(!ok) add('house_not_enterable',(r.x0+r.x1)/2,r.g,{kind:r.kind,L:w.L,R:w.R,fy:w.fy}); else if(!both) add('house_one_side',(r.x0+r.x1)/2,r.g,{kind:r.kind,L:w.L,R:w.R,fy:w.fy}); }
     stats.walked=k; stats.walkJump=jump; stats.walkRaised=raised; } tm('walk');
   // ---- villagers: run the villager AI for a few seconds at every house ----
+  // villager_on_roof (vlroof): the lower 14 rows of the villager's 6x21 body overlap more than 3 roof (BP_ROOF) pixels while standing
+  const gqVlRoof=(x,y)=>{ let n=0; const x0=Math.floor(x), y0=Math.floor(y); for(let yy=Math.max(0,y0+7);yy<y0+21&&yy<H;yy++) for(let xx=x0;xx<x0+6;xx++) if(xx>=0&&xx<W&&mask[yy*W+xx]===20) n++; return n; };
   if(o.villagers&&typeof vlUpdate==='function'&&typeof VL!=='undefined'){ const sv={x:player.x,y:player.y,cx:camX,cy:camY}; let nv=0;
     for(const tr of houses){ const bb=tr.bb; camX=clamp(Math.round((bb[0]+bb[1])/2-VW/2),0,Math.max(0,W-VW)); camY=clamp(Math.round(tr.y-VH*.6),0,Math.max(0,H-VH));
       player.x=clamp(bb[1]+60,0,W-player.w); player.y=surf[clamp(Math.round(player.x),0,W-1)]-player.h-1;
       const mine=()=>VL.list.filter(v=>v.home===tr); const track=new Map();
-      for(let f=0;f<150;f++){ vlUpdate(1/30); if(f>=30) for(const v of mine()){ const t=track.get(v)||{moved:0,lx:v.x,ly:v.y,wall:0,stuck:0}; t.moved+=Math.abs(v.x-t.lx)+Math.abs(v.y-t.ly); t.lx=v.x; t.ly=v.y; if(v.placed&&!vlFree(v.x,v.y)) t.wall++; if(v.stuck>.9) t.stuck++; track.set(v,t); } }
+      for(let f=0;f<150;f++){ vlUpdate(1/30); if(f>=30) for(const v of mine()){ const t=track.get(v)||{moved:0,lx:v.x,ly:v.y,wall:0,stuck:0,roof:0,rx:0,ry:0}; t.moved+=Math.abs(v.x-t.lx)+Math.abs(v.y-t.ly); t.lx=v.x; t.ly=v.y; if(v.placed&&!vlFree(v.x,v.y)) t.wall++; if(v.stuck>.9) t.stuck++;
+          if(v.placed&&!v.hop&&!v.leaving&&gqVlRoof(v.x,v.y)>3){ t.roof++; t.rx=v.x+3; t.ry=v.y+VL_H; } track.set(v,t); } }
       for(const v of mine()){ nv++; const t=track.get(v)||{}; const cx=v.x+3, fy=v.y+VL_H;
         if(!v.placed) add('villager_unplaced',(bb[0]+bb[1])/2,tr.y,{name:v.rec.name});
         else if(t.wall>10) add('villager_in_wall',cx,fy,{name:v.rec.name});
         else if(fy>tr.y+30||cx<bb[0]-90||cx>bb[1]+90) add('villager_lost',cx,fy,{name:v.rec.name,st:v.st});
-        else if(t.stuck>3) add('villager_stuck',cx,fy,{name:v.rec.name,st:v.st}); } }
+        else if(t.stuck>3) add('villager_stuck',cx,fy,{name:v.rec.name,st:v.st});
+        if(t.roof>0) add('villager_on_roof',t.rx,t.ry,{name:v.rec.name,frames:t.roof,how:'stood'});
+        else if(typeof vlNav==='function'&&v.home){ const nav=vlNav(v); let bad=null, nb=0; for(const n of nav.nodes) if(gqVlRoof(n.x-3,n.y-VL_H)>3){ nb++; bad=bad||n; }
+          if(nb) add('villager_on_roof',bad.x,bad.y,{name:v.rec.name,cells:nb,how:'graph'}); } } }
     player.x=sv.x; player.y=sv.y; camX=sv.cx; camY=sv.cy; stats.villagers=nv; } tm('villagers');
   // ---- spawn ----
   { const sx=Math.round(SPAWN.x), pw=player.w, ph=21; let sy=Math.round(SPAWN.y), up=0; while(up<=4&&!boxFree(sx,sy-up,pw,ph)) up++; // the 4 px step-up frees a spawn on a slope
@@ -69740,6 +69743,74 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} tr
   shake=Math.max(0,shake-dt*25);
 }
 
+// @@CAMSMOOTH begin  (tools/camsmooth_game.js, embedded in the game IIFE by tools/patch_camsmooth.py; docs/traversal.md "Camera")
+// Buttery camera. Three parts:
+//  0. Horizontal: a critically damped spring (CSM.wx) toward player + eased look-ahead, player speed fed forward.
+//  1. Vertical follow on a GROUND ANCHOR: while grounded the camera follows the height the player stands at through a
+//     backlash filter (+-CSM.hyst px), so 1-4 px terrain bumps and posture changes never move the view; a height held
+//     for CSM.settle s is eased in at CSM.drift px/s. In the air a band (CSM.band) keeps the player in view; a critically damped
+//     spring with velocity feed-forward moves cfy (no overshoot, no lag on long falls). Landing re-anchors.
+//  2. The float camera (cfx/cfy + CAMP/POLC offsets, clamped) is kept as CSM.fx/fy; camX/camY = floor of it (the integer
+//     art-pixel view everything renders against, unchanged), and the remainder CSM.rx/ry (0..1 art px) is applied at
+//     compose time as a whole-screen-pixel offset of the WORLD layers (nat + light, emissive, glows, overlays that are
+//     world-anchored). The pixel art stays crisp; only the layer moves in screen pixels. The backdrop keeps its own
+//     parallax (it is drawn before the offset is applied), the vignette/grade are screen-fixed.
+//  3. With the fixed timestep (ts=1) the float camera is interpolated between ticks (ftsApply -> csIp), so 120 Hz frames
+//     scroll by fractions too.
+// Off: ?camsmooth=0 or localStorage gd_camsmooth='0' (the old integer, player-locked camera; VW/VH keep their +1 margin).
+var CSM={on:true, fx:0, fy:0, rx:0, ry:0, sx:0, sy:0, vy:0, vx:0, wx:5, g:null, gt:0, lf:0, hyst:4, settle:.5, drift:14, w:5.5, band:[.24,.64], hard:[.16,.8], ctr:.5, st:{ip:0}};
+(()=>{ try{ const q=new URLSearchParams(location.search).get('camsmooth'); if(q!==null) CSM.on=q!=='0'; else if(localStorage.getItem('gd_camsmooth')==='0') CSM.on=false; }catch(_){} })();
+window.__CSM=CSM;
+function csOn(){ return CSM.on&&!CAMPIN; }
+// updateCamera's follow (replaces the old deadzone + exponential y ease; x keeps its exponential ease)
+function csFollow(dt,tx,pcy){
+  const p=player, feet=p.y+p.h, hh=p.h/2;
+  if(CSM.g===null||!isFinite(CSM.g)) CSM.g=feet;
+  if(p.onGround){ const d=feet-CSM.g, b=CSM.hyst;
+    // backlash: bumps within +-hyst px never move the anchor; a slope drags it along at hyst px behind (a smooth ramp);
+    // a height held for CSM.settle s is then eased in at CSM.drift px/s (continuous, so no pulse)
+    if(d>b) CSM.g=feet-b; else if(d<-b) CSM.g=feet+b;
+    if(Math.abs(feet-CSM.lf)>.5){ CSM.gt=0; CSM.lf=feet; }
+    if(Math.abs(d)>.01){ CSM.gt+=dt; if(CSM.gt>=CSM.settle){ const e=feet-CSM.g, st=CSM.drift*dt; CSM.g+=Math.abs(e)<=st?e:Math.sign(e)*st; } } else CSM.gt=0; }
+  else CSM.gt=0;
+  let ty=CSM.g-hh-VH*CSM.ctr, tv=0;
+  if(!p.onGround){ const sy=pcy-ty, b0=VH*CSM.band[0], b1=VH*CSM.band[1];
+    if(sy<b0){ ty=pcy-b0; if(p.vy<0) tv=p.vy; } else if(sy>b1){ ty=pcy-b1; if(p.vy>0) tv=p.vy; }
+    // while out of band the anchor follows, so a landing on a new height starts from where the view already is
+    if(sy<b0||sy>b1) CSM.g=ty+hh+VH*CSM.ctr; }
+  const h=Math.min(dt,.05), w=CSM.w;
+  // x: critically damped spring on the look-ahead target with the player's speed fed forward (no lag at a steady run,
+  // no velocity step when the player starts, stops or turns: the eased look-ahead (polLook) swings the target smoothly)
+  if(h>0){ const wx=CSM.wx, a=wx*wx*(tx-cfx)+2*wx*((p.vx||0)-CSM.vx); CSM.vx+=a*h; cfx+=CSM.vx*h;
+    if(cfx<0||cfx>W-VW) CSM.vx=0; }
+  if(h>0){ const a=w*w*(ty-cfy)+2*w*(tv-CSM.vy); CSM.vy+=a*h; cfy+=CSM.vy*h; }
+  // hard limits: the player never leaves the middle of the view (moves exactly with the player there: no step)
+  const s2=pcy-cfy, h0=VH*CSM.hard[0], h1=VH*CSM.hard[1];
+  if(s2<h0){ cfy=pcy-h0; if(CSM.vy>p.vy) CSM.vy=p.vy; } else if(s2>h1){ cfy=pcy-h1; if(CSM.vy<p.vy) CSM.vy=p.vy; }
+}
+function csReset(){ const p=player; CSM.g=CSM.lf=p.y+p.h; CSM.gt=0; CSM.vy=0; CSM.vx=0; }
+// end of camClamp: the float camera vbSnap was given (VBS[a].f) -> integer view + remainder
+function csClamp(){ if(!csOn()){ CSM.rx=CSM.ry=0; CSM.fx=camX; CSM.fy=camY; return; }
+  const fx=VBS[0].f, fy=VBS[1].f;
+  if(fx!==null&&isFinite(fx)){ CSM.fx=fx; camX=Math.floor(fx+1e-6); CSM.rx=Math.max(0,fx-camX); } else { CSM.fx=camX; CSM.rx=0; }
+  if(fy!==null&&isFinite(fy)){ CSM.fy=fy; camY=Math.floor(fy+1e-6); CSM.ry=Math.max(0,fy-camY); } else { CSM.fy=camY; CSM.ry=0; } }
+// ts: start of ftsApply (tick values), then the interpolated float camera
+function csTick(){ if(!csOn()){ CSM.rx=CSM.ry=0; return; } CSM.rx=Math.max(0,CSM.fx-camX); CSM.ry=Math.max(0,CSM.fy-camY); }
+function csIp(a,C,D){ const fx=C.fx+(D.fx-C.fx)*a, fy=C.fy+(D.fy-C.fy)*a, cx=Math.floor(fx+1e-6), cy=Math.floor(fy+1e-6);
+  CSM.rx=Math.max(0,fx-cx); CSM.ry=Math.max(0,fy-cy); CSM.st.ip++; return [cx,cy]; }
+// compose: the world layers' offset in whole device pixels (<= 0: the integer view is at or left of the float one)
+function csShift(Sd){ if(!csOn()){ CSM.sx=CSM.sy=0; return; } CSM.sx=-Math.floor(CSM.rx*Sd+1e-6); CSM.sy=-Math.floor(CSM.ry*Sd+1e-6); }
+// 2D compose (no GL2D): the shifted world layer leaves -sx / -sy px at the right / bottom; repeat its edge texels there
+function csEdge(g,c){ const sx=CSM.sx, sy=CSM.sy; if(!sx&&!sy) return; const w=c.width, h=c.height;
+  if(sx<0) g.drawImage(c,w-1,0,1,h,w,0,-sx,h); if(sy<0) g.drawImage(c,0,h-1,w,1,0,h,w,-sy); if(sx<0&&sy<0) g.drawImage(c,w-1,h-1,1,1,w,h,-sx,-sy); }
+// a screen-fixed draw inside the shifted phase: undo the shift on ctx's current transform
+function csUn(g){ if(!CSM.sx&&!CSM.sy) return; const m=g.getTransform(); g.setTransform(m.a,m.b,m.c,m.d,m.e-CSM.sx,m.f-CSM.sy); }
+function csRe(g){ if(!CSM.sx&&!CSM.sy) return; const m=g.getTransform(); g.setTransform(m.a,m.b,m.c,m.d,m.e+CSM.sx,m.f+CSM.sy); }
+// mouse: the world point under a screen point, with the shift the last frame used
+function csMX(){ const d=S*dpr; return csOn()?Math.floor(CSM.rx*d+1e-6)/d:0; }
+function csMY(){ const d=S*dpr; return csOn()?Math.floor(CSM.ry*d+1e-6)/d:0; }
+window.__camsmooth={get on(){ return CSM.on; }, set:v=>{ CSM.on=!!v; try{ localStorage.setItem('gd_camsmooth',v?'1':'0'); }catch(_){} csReset(); updateCamera(0,true); return CSM.on; }, state:()=>({fx:+CSM.fx.toFixed(3),fy:+CSM.fy.toFixed(3),camX,camY,rx:+CSM.rx.toFixed(3),ry:+CSM.ry.toFixed(3),sx:CSM.sx,sy:CSM.sy,g:CSM.g,vy:+CSM.vy.toFixed(2)})};
+// @@CAMSMOOTH end
 // ---------- render ----------
 let pal=palette(tod);
 function drawTorchStick(t){ if(t.lamp) return; nctx.fillStyle='#24140c'; if(t.post){ nctx.fillRect(t.x-1,t.y-3,3,6+3); nctx.fillStyle='#6b4429'; nctx.fillRect(t.x,t.y-3,1,8); }
@@ -69890,19 +69961,19 @@ function render(){
   for(let _k=0,_A=parts,q=_A[0];_k<_A.length;q=_A[++_k]) if(!q.glow){ nctx.fillStyle=q.c; nctx.globalAlpha=q.settle?1:q.smoke?Math.min(.55,q.life*.4):Math.min(1,q.life*3); nctx.fillRect(q.x|0,q.y|0,1,1); } nctx.globalAlpha=1;
   nctx.setTransform(1,0,0,1,0,0);
   // compose at screen scale
-  const Sd=S*dpr, ox=Math.round((Math.random()-.5)*jcShk())*Sd/2, oy=Math.round((Math.random()-.5)*jcShk())*Sd/2;
+  const Sd=S*dpr; let ox=Math.round((Math.random()-.5)*jcShk())*Sd/2, oy=Math.round((Math.random()-.5)*jcShk())*Sd/2; csShift(Sd); /*camsmooth*/
   const WT=()=>ctx.setTransform(1,0,0,1,ox-CX*Sd,oy-CY*Sd), VT=()=>ctx.setTransform(1,0,0,1,ox,oy);
   VT();
-  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd);
+  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/
   if(L2) ftsLightOK()&&stgLight()&&Lighting2.compute({gridRects:l6Take(),gridMove:l6Mv(),ox:LX0,oy:LY0,skyWin:lhole,skyWinVer:L2HV,holeRects:l6Holes(),room:lroom,shell:L2SHELL,mask:lmask,PASS,glass:GLASS,sky:ldSky(),day:daylight01(),lights:collectLights(pal),time,tod,rain:weather.rain,terrainVersion:lver,world:L2WORLD(),fullBright:DBG.bright,ambient:dpAmb,view:[((CX-LX0)>>1)-4,((CY-LY0)>>1)-4,((CX-LX0+VW)>>1)+4,((CY-LY0+VH)>>1)+4]}); else computeLight(pal);
   // light multiplies only the world layer; the sky keeps its own colours
   ldHaze(Sd);
-  if(!(window.GL2D&&GL2D.fg&&!wlUW&&GL2D.fg(nat,VW*Sd,VH*Sd,fgC.width,fgC.height,g=>{ if(L2){ g.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(g,Sd); } else { g.globalCompositeOperation='multiply'; g.imageSmoothingEnabled=true; g.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); } }))){ // gl2d: one WebGL pass
+  if(!(window.GL2D&&GL2D.fg&&!wlUW&&GL2D.fg(nat,VW*Sd,VH*Sd,fgC.width-CSM.sx,fgC.height-CSM.sy,g=>{ if(L2){ g.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(g,Sd); } else { g.globalCompositeOperation='multiply'; g.imageSmoothingEnabled=true; g.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); } }))){ // gl2d: one WebGL pass
   fgx.setTransform(1,0,0,1,0,0); fgx.globalCompositeOperation='source-over'; fgx.clearRect(0,0,fgC.width,fgC.height);
   fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
   if(L2){ fgx.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(fgx,Sd); fgx.setTransform(1,0,0,1,0,0); } else { fgx.globalCompositeOperation='multiply'; fgx.imageSmoothingEnabled=true; fgx.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); }
   fgx.globalCompositeOperation='destination-in'; fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
-  if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else ctx.drawImage(fgC,0,0); } else if(typeof WaterLook!=='undefined'&&WaterLook.under>.05&&WaterLook.wobbleGPU) WaterLook.wobbleGPU(ctx,Sd); /*@@GPUWATER wob2*/
+  if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else { ctx.drawImage(fgC,0,0); csEdge(ctx,fgC); } } else if(typeof WaterLook!=='undefined'&&WaterLook.under>.05&&WaterLook.wobbleGPU) WaterLook.wobbleGPU(ctx,Sd); /*@@GPUWATER wob2*/
   ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; blitRing(ctx,emisC,Sd,0,0); WT();
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
@@ -69927,8 +69998,8 @@ function render(){
   if(!CAMP.noTorch) drawFlame(h.x,h.y,Sd,1); gearDrawGlow(Sd,glow); trvGlow(Sd); mvfGlow(Sd); vlDrawOver(Sd); campOver(Sd); evOver(Sd);
   if(wand>0) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
   for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
-  bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width,cv.height); if(BD2.on){ VT(); bd2Fg(ctx,Sd); } if(typeof dsStorm==='function') dsStorm(ctx,Sd); if(typeof jgOverlay==='function') jgOverlay(ctx,Sd);
-  hlFront(Sd); /* @@HEARTHLOOK */ drawVignette(); campVig(Sd); if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
+  bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width-CSM.sx,cv.height-CSM.sy); if(BD2.on){ VT(); csUn(ctx); bd2Fg(ctx,Sd); } if(typeof dsStorm==='function') dsStorm(ctx,Sd); if(typeof jgOverlay==='function') jgOverlay(ctx,Sd);
+  hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); drawVignette(); campVig(Sd); csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
   if(typeof HUD2==='undefined') drawPrompt(Sd);
   // reticle
   const t=target(), wc=WANDS[wand].color, rr=wand===2?UB_R:wand===1?2:wand===3?(GOD.mode==='stamp'?3:GOD.mat===0?Math.round(GOD.size*2.2+4):GOD.size):Math.round(5*VH/270);
@@ -71976,14 +72047,15 @@ function vbSnap(a,f,pp,mx){ const S_=VBS[a]; let c=Math.round(f);
   if(a===1&&S_.f!==null&&S_.c!==null&&c!==S_.c&&((c-S_.c)*(f-S_.f)<=0||(Math.abs(S_.c-f)<.5&&Math.abs(f-S_.f)<.15))&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;
   if(a===0&&S_.f!==null&&S_.c!==null&&c!==S_.c&&(c-S_.c)*(f-S_.f)<0&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;   // @@RENV-003 x: never step against the float camera's motion (walk/jump start shook the world)   // y: never step against the float camera's motion, nor while a slow float (<.15 px/frame, a landing dip turning round) is still within half a pixel of the view: a bump or a dip must not bob the world
   S_.f=f; S_.c=c; return c; }
-function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx+(window.InvPoe&&InvPoe.pan?InvPoe.pan(S):0)/*@@INVSLIM pan*/,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
+function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx+(window.InvPoe&&InvPoe.pan?InvPoe.pan(S):0)/*@@INVSLIM pan*/,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); csClamp(); /*camsmooth*/ if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
 function updateCamera(dt,snap){
   const p=player, pcx=p.x+p.w/2, pcy=p.y+p.h/2;
   const lk=clamp(mvfLook(p)*.42,-VW*.16,VW*.16); camLook=snap?lk:polLook(lk,dt);
   const tx=pcx-VW/2+camLook;
-  if(snap){ polCamReset(lk); cfx=tx; cfy=pcy-VH*.5; camClamp(); return; }
+  if(snap){ polCamReset(lk); csReset(); cfx=tx; cfy=pcy-VH*.5; camClamp(); return; }
+  if(csOn()) csFollow(dt,tx,pcy); else { /*camsmooth off: the old deadzone*/
   const sy=pcy-cfy, dz0=VH*.36, dz1=VH*.6; let ty=cfy; if(sy<dz0) ty=pcy-dz0; else if(sy>dz1) ty=pcy-dz1;
-  cfx+=(tx-cfx)*Math.min(1,dt*4.5); cfy+=(ty-cfy)*Math.min(1,dt*6);
+  cfx+=(tx-cfx)*Math.min(1,dt*4.5); cfy+=(ty-cfy)*Math.min(1,dt*6); }
   POLC.oy=polCamY(dt); camClamp();
 }
 
@@ -72323,7 +72395,7 @@ function worldReady(){ if(PF3.pend){ PF3.pend=false; dlist=[]; updateCamera(0,tr
 let lastCam=[0,0];
 
 // ---------- input ----------
-const pos=e=>{ smx=e.clientX; smy=e.clientY; mx=smx/S+camX; my=smy/S+camY; };
+const pos=e=>{ smx=e.clientX; smy=e.clientY; mx=smx/S+camX+csMX(); my=smy/S+camY+csMY(); };
 let paused=false;
 function setPaused(v){ paused=v; if(typeof Audio2!=='undefined'){ if(v) Audio2.suspend(); else Audio2.resume(); } if(typeof HUD2!=='undefined') HUD2.showPause(v); else document.getElementById('paused').hidden=!v; for(const k in keys) keys[k]=false; lmb=false; if(ac){ if(v) ac.suspend(); else ac.resume(); } }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&!paused) setPaused(true); });
@@ -72370,7 +72442,7 @@ let rt=0; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>{ 
 let last=performance.now();
 function worldFrame(dt){ wfA(dt); wfB(); } /*@@TS-WF timestep: A with each tick, B between ticks*/
 function wfA(dt){
-  updateCamera(dt,false); bioFrame(dt); mx=smx/S+camX; my=smy/S+camY;
+  updateCamera(dt,false); bioFrame(dt); mx=smx/S+camX+csMX(); my=smy/S+camY+csMY();
   const dx=camX-lastCam[0], dy=camY-lastCam[1]; lastCam=[camX,camY];
   if((dx||dy)&&typeof Weather2!=='undefined'&&Weather2.shift) Weather2.shift(dx,dy);
   if(typeof VFX!=='undefined'&&VFX.origin) VFX.origin(camX,camY);
@@ -72410,18 +72482,18 @@ function ftsLightOK(){ return !FTS.on||FTS.bypass||FTS.lit||FTS.slow; }
 // before each tick: remember where everything is (the "previous" state of the interpolation)
 function ftsPre(){
   const k=++FTS.tick, p=player; FTS.tp=time; FTS.ppx=p.x; FTS.ppy=p.y;
-  FTS.cp={x:camX,y:camY,ox:VBS[0].o,oy:VBS[1].o};
+  FTS.cp={x:camX,y:camY,ox:VBS[0].o,oy:VBS[1].o,fx:CSM.fx,fy:CSM.fy}; /*camsmooth*/
   const WM=FTS.WM;
   for(const L of FTS.lists){ let A; try{ A=L.get(); }catch(_){ A=null; } if(!A||!A.length) continue; const o=L.org?L.org():null, ox=o?o[0]:0, oy=o?o[1]:0;
     for(let i=0;i<A.length;i++){ const e=A[i]; if(!e||typeof e.x!=='number') continue; let r=WM.get(e); if(!r){ r=new Float64Array(3); WM.set(e,r); } r[0]=e.x+ox; r[1]=e.y+oy; r[2]=k; } }
 }
-function ftsPost(){ FTS.cc={x:camX,y:camY,ox:VBS[0].o,oy:VBS[1].o}; }
+function ftsPost(){ FTS.cc={x:camX,y:camY,ox:VBS[0].o,oy:VBS[1].o,fx:CSM.fx,fy:CSM.fy}; /*camsmooth*/ }
 // interpolated camera: while vbSnap holds the view at a fixed offset from the player's pixel (o), keep that offset for
 // the interpolated player too, so the player never wobbles against the world; otherwise round the lerp of the two views
 function ftsCamAxis(a,pc,cc,o0,o1,pp,lo){ if(o0!==null&&o0!==undefined&&o0===o1){ const c=Math.round(pp)+o1; return c<Math.min(pc,cc)?Math.min(pc,cc):c>Math.max(pc,cc)?Math.max(pc,cc):c; }
   return Math.round(pc+(cc-pc)*a); }
 function ftsApply(a){
-  const SW=FTS.sw; SW.length=0; FTS.applied=true; FTS.dx=FTS.dy=0; FTS.tc=time;
+  const SW=FTS.sw; SW.length=0; FTS.applied=true; FTS.dx=FTS.dy=0; FTS.tc=time; csTick(); /*camsmooth*/
   if(!FTS.ip||a>=1) { FTS.ipX=camX; FTS.ipY=camY; return; }
   if(FTS.ipT) time=FTS.tp+(time-FTS.tp)*a;
   const p=player, k=FTS.tick, T=48;
@@ -72430,7 +72502,8 @@ function ftsApply(a){
     if(pdx||pdy) for(const n of FTSRIG){ const q=rig[n]; if(q&&typeof q.x==='number'){ SW.push(q,q.x,q.y); q.x+=pdx; q.y+=pdy; } } }
   const C=FTS.cp, D=FTS.cc; FTS.cx0=camX; FTS.cy0=camY;
   if(FTS.ipC&&C&&D&&!CAMPIN&&D.x===camX&&D.y===camY&&Math.abs(D.x-C.x)<VW/4&&Math.abs(D.y-C.y)<VH/4){
-    const cx=ftsCamAxis(a,C.x,D.x,C.ox,D.ox,p.x+p.w/2,0), cy=ftsCamAxis(a,C.y,D.y,C.oy,D.oy,p.y+p.h+(p.hfVy||0),0);
+    const CS=csOn()&&C.fx!=null&&D.fx!=null?csIp(a,C,D):null; /*camsmooth: lerp the float camera*/
+    const cx=CS?CS[0]:ftsCamAxis(a,C.x,D.x,C.ox,D.ox,p.x+p.w/2,0), cy=CS?CS[1]:ftsCamAxis(a,C.y,D.y,C.oy,D.oy,p.y+p.h+(p.hfVy||0),0);
     FTS.dx=cx-camX; FTS.dy=cy-camY; FTS.mx0=mx; FTS.my0=my; camX=cx; camY=cy; if(FTS.ipM){ mx=smx/S+camX; my=smy/S+camY; } }
   const WM=FTS.WM;
   if(FTS.ipE) for(const L of FTS.lists){ let A; try{ A=L.get(); }catch(_){ A=null; } if(!A||!A.length) continue; const o=L.org?L.org():null, ox=o?o[0]:0, oy=o?o[1]:0;
