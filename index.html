@@ -49558,16 +49558,18 @@ html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) bo
       const u = U(), W = innerWidth, Hh = innerHeight, d = dprOf(), K = Kof(), hi = hiOf(K), T = touch();
       const inv = wrapEl.parentNode, gp = wrapEl.querySelector('.gp');
       const pg = pk.querySelector(':scope > .grid'), hr = pk.querySelector('.hrow'), dl = gp && gp.querySelector('.gdoll');
-      // candidates, best first: the biggest squares in a slim 6-wide column; then 7 wide; then smaller squares; 9 wide last.
+      // candidates, best first: the biggest squares that fit. Always 9 wide, so the hotbar sits on ONE line (feedback
+      // 20261202-162623 "wide enough to have the hotbar in one line"; it was a slim 6-wide column with the hotbar 6+3).
+      // The pack and the hotbar share one 9-column grid; the trash sits under hotbar slot 9.
       // Each one is measured for real (the column's natural height must fit the screen, its width a share of it).
       const C = [];
-      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of (T || Hh < 560 ? [9] : [6, 7, 9])) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [2])) C.push({ ik, c, flat, z });
+      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of [9]) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [2])) C.push({ ik, c, flat, z });
       const share = c => (T || W < 1000) ? .46 : c === 6 ? .29 : c === 7 ? .38 : .44;
       let pick = null, m = null;
       const apply = q => {
         const isz = 16 * q.ik / d, slot = isz + 6 * u;
         inv.style.setProperty('--isz', isz + 'px'); inv.style.setProperty('--slot', slot + 'px');
-        wrapEl.style.setProperty('--ipc', q.c); wrapEl.classList.toggle('ipoe-g', q.c < 9);
+        wrapEl.style.setProperty('--ipc', q.c); wrapEl.classList.toggle('ipoe-g', q.c <= 9);
         wrapEl.classList.toggle('ipoe-flat', q.flat); wrapEl.style.setProperty('--ipz', q.z);
         let w = 0;
         if (pg) w = Math.max(w, pg.offsetWidth);
@@ -70145,28 +70147,57 @@ window.__firefake=()=>Object.assign({on:FFK.on,q:FFK.Q.length/5,p:FFK.P.length},
 //  3. torch: the player's torch light is larger and warmer (+69 %, +81 % with the torch item selected; intensity x1.3) and casts
 //     line-of-sight shadows (Lighting2 light.shadow -> shadowFoot); a small soft body glow keeps the player readable.
 //  4. wall texture: thin dark crack lines + warm-brown variation baked into the back-wall and rock shading.
-const CVL={sites:[],ver:0,stat:{gen:0,genMs:0,beams:0,motes:0,build:0,buildMs:0},
-  cfg:{on:true,gen:true,beams:true,motes:true,torch:true,glow:true,tex:true,
+const CVL={sites:[],ver:0,RIM:new Map(),RG:null,stat:{gen:0,genMs:0,beams:0,motes:0,build:0,buildMs:0},
+  cfg:{on:true,gen:true,beams:true,sky:true,motes:true,torch:true,glow:true,tex:true,
     minCover:7,maxCover:84,minH:12,gap:34,p:.38,           // crack sites: cover (px of rock to the surface), cave height, spacing, chance
-    beamLen:96,beamA:.6,moonA:.42,moteN:4,landA:.55,      // beams: length, alpha by day, night share (x moon phase), motes per beam, landing light
+    beamLen:96,beamA:.72,spread:.13,moonA:.42,moteN:4,landA:.55,      // beams: length, alpha by day, night share (x moon phase), motes per beam, landing light
     torchR:108,torchRHeld:114,torchK:1.75,shadow:.26,snap:3, // player torch radius (was 64: +69 %, +78 % held), intensity, shadow floor, footprint snap (px)
     glowR:40,glowK:.45,                                     // body glow (only without a torch light: the torch already lights the body)
-    crackK:.42,crackK2:.74,rimK:1.14,warm:.28,plate:17}};  // wall/rock crevice darkening, lip shade, top-rim light, warm variation, plate size (px)
+    crackK:.42,crackK2:.74,rimK:1.14,warm:.28,plate:17,pillow:5.5,tone:.1}};  // wall/rock crevice darkening, lip shade, top-rim light, warm variation, plate size (px)
 const clSs=(a,b,v)=>{ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); };
 const clNat=k=>k>=1&&k<=3; // natural cave back walls (1 dirt, 2 stone, 3 deep)
 function clHouseAt(x){ for(const t of trees) if(t.bb&&x>t.bb[0]-10&&x<t.bb[1]+10) return true; return false; }
-// one crack: a jagged opening + 2-4 zig-zag fissures + tiny satellite holes; returns the cleared pixel list (not applied)
-function clCrack(cx,cy,maxD){
-  const P=[], seen=new Set(), ok=(x,y)=>{ if(x<1||y<1||x>=W-1||y>=H-1) return false; const i=y*W+x; if(mask[i]||!clNat(bg[i])) return false; const d=y-surf[x]; return d>3&&d<=maxD; },
-    put=(x,y)=>{ x|=0; y|=0; const i=y*W+x; if(seen.has(i)||!ok(x,y)) return; seen.add(i); P.push(i); }, h=(a)=>hash2(cx*7+a*131,cy*13+a*71);
-  // opening: an irregular, slightly elongated hole with a jagged rim (radius 1.6-5.4 px)
-  const r0=1.6+h(1)*3.8, el=.6+h(2)*.8, ta=(h(3)-.5)*1.6, ca=Math.cos(ta), sa=Math.sin(ta), R=Math.ceil(r0*Math.max(el,1/el)*1.5)+1;
+// one crack (v2, user report 2026-12-02 "ours look like flat holes in bg"): a chunky lobed opening with a ragged rim
+// (Kyora-like), short sky fissures out of it that continue as DARK crevice lines in the wall (not cut), 0-2 small
+// satellite holes. Geometry only depends on the site (hash2 with the world seed); `ok` decides which pixels may be cut,
+// so the same shape is re-derived after a load (for the rim shading + sky plug) with a state-free test.
+// Returns {P: cut pixels, D: dark crevice pixels, hole: P count of the opening, hole bbox}.
+function clCrack(cx,cy,maxD,okf){
+  const P=[], D=[], seen=new Set(), ok=okf||((x,y)=>{ if(x<1||y<1||x>=W-1||y>=H-1) return false; const i=y*W+x; if(mask[i]||!clNat(bg[i])) return false; const d=y-surf[x]; return d>3&&d<=maxD; }),
+    put=(x,y)=>{ x|=0; y|=0; const i=y*W+x; if(seen.has(i)||!ok(x,y)) return false; seen.add(i); P.push(i); return true; }, h=(a)=>hash2(cx*7+a*131,cy*13+a*71);
   let hx0=1e9,hx1=-1e9,hy0=1e9,hy1=-1e9;
+  const blob=(bx,by,r0,el,ta,salt)=>{ const ca=Math.cos(ta), sa=Math.sin(ta), R=Math.ceil(r0*Math.max(el,1/el)*1.6)+1;
+    for(let y=-R;y<=R;y++) for(let x=-R;x<=R;x++){ const u=(x*ca+y*sa)/el, v=(-x*sa+y*ca)*el, d=Math.hypot(u,v), a=Math.atan2(v,u);
+      const rr=r0*(.56+.62*noise(a*1.6+bx*.013+salt,by*.011+salt*.7))-(hash2(bx+x,by+y+(salt*97|0))<.16?.9:0);
+      if(d<rr&&put(bx+x,by+y)){ const X=bx+x, Y=by+y; if(X<hx0) hx0=X; if(X>hx1) hx1=X; if(Y<hy0) hy0=Y; if(Y>hy1) hy1=Y; } } };
+  // opening: main blob (radius 2.6-7) + 1-3 lobes overlapping its rim -> an irregular, broken-off shape
+  const r0=3.4+h(1)*5.2, el=.65+h(2)*.75, ta=(h(3)-.5)*1.6; blob(cx,cy,r0,el,ta,h(4)*9);
+  const nl=1+Math.floor(h(30)*3);
+  for(let k=0;k<nl;k++){ const a=h(31+k)*Math.PI*2, d=r0*(.7+h(35+k)*.6), lr=r0*(.35+h(39+k)*.3);
+    blob(Math.round(cx+Math.cos(a)*d),Math.round(cy+Math.sin(a)*d*.75),lr,.7+h(43+k)*.6,h(47+k)*3,h(51+k)*9+k); }
+  const hole=P.length; if(!hole) return {P,D,hole,hx0:cx,hx1:cx,hy0:cy,hy1:cy};
+  // fissures: zig-zag walks out of the rim; the first few steps are cut (2 px, then 1 px), the rest are dark crevices
+  const dark=(x,y)=>{ x|=0; y|=0; const i=y*W+x; if(seen.has(i)||!ok(x,y)) return; seen.add(i); D.push(i); };
+  const walk=(x,y,a,len,cut,depth,salt)=>{ let seg=0;
+    for(let s=0;s<len;s++){ if(seg<=0){ a+=(hash2(salt,s)-.5)*1.5; seg=2+Math.floor(hash2(salt+5,s)*5); } seg--;
+      x+=Math.cos(a); y+=Math.sin(a);
+      if(s<cut){ put(x,y); if(s<cut*.5) put(x+(Math.abs(Math.sin(a))>.7?1:0),y+(Math.abs(Math.sin(a))>.7?0:1)); } else dark(x,y);
+      if(depth<1&&s>3&&hash2(salt+9,s)<.08) walk(x,y,a+(hash2(salt+3,s)<.5?-.9:.9),Math.floor(len*.45),0,depth+1,salt*3+s); } };
+  const nb=2+Math.floor(h(5)*2);
+  for(let b=0;b<nb;b++){ const a=(b/nb)*Math.PI*2+h(6+b)*1.2-.3, len=Math.round(9+h(10+b)*16);
+    walk(cx+Math.cos(a)*r0*.85,cy+Math.sin(a)*r0*.85,a,len,Math.round(2+r0*.6),0,(cx*31+cy*17+b*7)|0); }
+  // satellites: little separate holes near the opening
+  const ns=Math.floor(h(20)*2.6);
+  for(let k=0;k<ns;k++){ const a=h(21+k)*Math.PI*2, d=r0+4+h(25+k)*9, sx=Math.round(cx+Math.cos(a)*d), sy=Math.round(cy+Math.sin(a)*d*.8), sr=.9+h(29+k)*1.4;
+    for(let y=-3;y<=3;y++) for(let x=-3;x<=3;x++) if(Math.hypot(x,y*1.2)<sr+(hash2(sx+x,sy+y)-.5)*.8) put(sx+x,sy+y); }
+  return {P,D,hole,hx0,hx1,hy0,hy1};
+}
+// the pre-v2 crack (thin zig-zag sky lines). Kept only to heal saves made with it (clHealV1).
+function clCrackV1(cx,cy,maxD,ok){
+  const P=[], seen=new Set(), put=(x,y)=>{ x|=0; y|=0; const i=y*W+x; if(seen.has(i)||!ok(x,y)) return; seen.add(i); P.push(i); }, h=(a)=>hash2(cx*7+a*131,cy*13+a*71);
+  const r0=1.6+h(1)*3.8, el=.6+h(2)*.8, ta=(h(3)-.5)*1.6, ca=Math.cos(ta), sa=Math.sin(ta), R=Math.ceil(r0*Math.max(el,1/el)*1.5)+1;
   for(let y=-R;y<=R;y++) for(let x=-R;x<=R;x++){ const u=(x*ca+y*sa)/el, v=(-x*sa+y*ca)*el, d=Math.hypot(u,v), a=Math.atan2(v,u);
-    const rr=r0*(.62+.5*noise(a*1.3+cx*.01+3.3,cy*.01+h(4)*9))-(hash2(cx+x,cy+y)<.18?.9:0);
-    if(d<rr){ const n=P.length; put(cx+x,cy+y); if(P.length>n){ if(cx+x<hx0) hx0=cx+x; if(cx+x>hx1) hx1=cx+x; if(cy+y<hy0) hy0=cy+y; if(cy+y>hy1) hy1=cy+y; } } }
-  const hole=P.length;
-  // fissures: zig-zag walks out of the rim, 2 px wide near the hole, 1 px further out; some fork
+    const rr=r0*(.62+.5*noise(a*1.3+cx*.01+3.3,cy*.01+h(4)*9))-(hash2(cx+x,cy+y)<.18?.9:0); if(d<rr) put(cx+x,cy+y); }
   const walk=(x,y,a,len,w,depth,salt)=>{ let seg=0;
     for(let s=0;s<len;s++){ if(seg<=0){ a+=(hash2(salt,s)-.5)*1.5; seg=2+Math.floor(hash2(salt+5,s)*5); } seg--;
       x+=Math.cos(a); y+=Math.sin(a); put(x,y); if(w>1&&s<len*.35){ put(x+(Math.abs(Math.sin(a))>.7?1:0),y+(Math.abs(Math.sin(a))>.7?0:1)); }
@@ -70174,35 +70205,78 @@ function clCrack(cx,cy,maxD){
   const nb=2+Math.floor(h(5)*3);
   for(let b=0;b<nb;b++){ const a=(b/nb)*Math.PI*2+h(6+b)*1.2-.3, len=Math.round((7+h(10+b)*18)*(.8+.4*(r0/5)));
     walk(cx+Math.cos(a)*r0*.8,cy+Math.sin(a)*r0*.8,a,len,r0>3?2:1,0,(cx*31+cy*17+b*7)|0); }
-  // satellites
   const ns=Math.floor(h(20)*3);
   for(let k=0;k<ns;k++){ const a=h(21+k)*Math.PI*2, d=r0+4+h(25+k)*8, sx=Math.round(cx+Math.cos(a)*d), sy=Math.round(cy+Math.sin(a)*d*.8), sr=.8+h(29+k)*1.3;
     for(let y=-2;y<=2;y++) for(let x=-2;x<=2;x++) if(Math.hypot(x,y*1.2)<sr+(hash2(sx+x,sy+y)-.5)*.8) put(sx+x,sy+y); }
-  return {P,hole,hx0,hx1,hy0,hy1};
+  return P;
 }
+// rim shading + fissure crevices round every site (CVL.RIM: pixel -> code; CVL.RG: 16 px grid of "has codes")
+// 1 rock edge in shadow (1 px round the hole), 2 second ring above the hole, 3 lit lip below the hole, 4 crevice, 5 crevice shade
+function clRimReset(){ CVL.RIM=new Map(); CVL.RG=new Uint8Array(((W>>4)+1)*((H>>4)+1)); }
+function clRimAdd(c){ if(!CVL.RG) clRimReset(); const R=CVL.RIM, cut=new Set(c.P), gw=(W>>4)+1, set=(i,v)=>{ const o=R.get(i); if(o===1||(o&&v===2)) return; R.set(i,v); CVL.RG[((i/W|0)>>4)*gw+((i%W)>>4)]=1; };
+  for(const i of c.P){ const x=i%W, y=i/W|0;
+    for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ if(!dx&&!dy) continue; const X=x+dx, Y=y+dy; if(X<1||Y<1||X>=W-1||Y>=H-1) continue; const j=Y*W+X; if(cut.has(j)||!clNat(bg[j])) continue;
+      const d=Math.max(Math.abs(dx),Math.abs(dy)); if(d===1) set(j,dy>0&&Math.abs(dx)<=1?3:1); else if(dy<0) set(j,2); } }
+  for(const i of c.D){ if(!clNat(bg[i])||cut.has(i)) continue; set(i,4); const j=i+W; if(!R.has(j)&&clNat(bg[j])) set(j,5); } }
 // generation (also after a load): finds crack sites, clears their back-wall pixels, lists them in CVL.sites
 function clGen(){
-  const t0=performance.now(); CVL.sites=[]; CVL.ver++; CVL.BS=new Map(); if(!CVL.cfg.on||!CVL.cfg.gen||!mask||!bg||!surf) return 0;
+  const t0=performance.now(); CVL.sites=[]; CVL.ver++; CVL.BS=new Map(); clRimReset(); if(!CVL.cfg.on||!CVL.cfg.gen||!mask||!bg||!surf) return 0;
   const C=CVL.cfg; let last=-1e9, n=0;
   for(let x=8;x<W-8;x+=3){ if(x-last<C.gap) continue; const s=surf[x]; let y=s+3; while(y<H-4&&mask[y*W+x]) y++; if(y>=H-4) continue;
     const cover=y-s; if(cover<C.minCover||cover>C.maxCover) continue;
     let h=0; while(y+h<H-2&&h<90&&!mask[(y+h)*W+x]) h++; if(h<C.minH) continue;
     if(!clNat(bg[(y+2)*W+x])||clHouseAt(x)) continue;
     if(hash2(x*3+11,977)>C.p) continue;
-    const ay=y+2+Math.floor(hash2(x,991)*Math.max(1,Math.min(11,h*.35)-2));
-    const c=clCrack(x,ay,C.maxCover+24); if(c.hole<5||c.P.length<14) continue;
+    const ay=y+3+Math.floor(hash2(x,991)*Math.max(1,Math.min(11,h*.35)-2));
+    const c=clCrack(x,ay,C.maxCover+24); if(c.hole<12||c.P.length<20) continue;
     for(const i of c.P) bg[i]=0; n+=c.P.length;
-    CVL.sites.push(clSite(x,ay,cover,c.hx0,c.hx1,c.hy0,c.hy1));
+    const st=clSite(x,ay,cover,c.hx0,c.hx1,c.hy0,c.hy1); st.P=c.P; CVL.sites.push(st); clRimAdd(c);
     last=x; }
   CVL.stat.gen=n; CVL.stat.genMs=+(performance.now()-t0).toFixed(1); return n;
 }
-function clSite(x,y,cover,hx0,hx1,hy0,hy1){ return {x,y,cover,hx0,hx1,hy0,hy1,cx:(hx0+hx1)/2,cy:(hy0+hy1)/2,hw:Math.max(1.5,(hx1-hx0+1)/2),bx0:x-40,bx1:x+40,by0:hy0-40,by1:hy1+40,key:'',spr:null}; }
-// saves keep the site list (the cleared back-wall pixels are in the saved bg). A save from before this patch has none:
-// the pass runs once on its pixels (old worlds get cracks too), then the next save stores them.
-function clAfterLoad(d){ try{
-  if(d&&Array.isArray(d.s)){ CVL.sites=d.s.map(a=>clSite(a[0],a[1],a[2],a[3],a[4],a[5],a[6])); CVL.ver++; return; }
-  clGen(); for(const s of CVL.sites) markDirty(Math.max(0,s.hx0-40),Math.max(0,s.hy0-40),Math.min(W-1,s.hx1+40),Math.min(H-1,s.hy1+40)); }catch(e){ console.warn('cavelight load',e); } }
-try{ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('cavelight',{order:5,defaults:{v:0},save:()=>({v:1,s:CVL.sites.map(t=>[t.x,t.y,t.cover,t.hx0,t.hx1,t.hy0,t.hy1])}),load:d=>clAfterLoad(d),reset:()=>{}}); }catch(e){}
+function clSite(x,y,cover,hx0,hx1,hy0,hy1){ return {x,y,cover,hx0,hx1,hy0,hy1,cx:(hx0+hx1)/2,cy:(hy0+hy1)/2,hw:Math.max(1.5,(hx1-hx0+1)/2),bx0:x-40,bx1:x+40,by0:hy0-40,by1:hy1+40,key:'',spr:null,P:null,sky:null}; }
+// a v2 site after a load: re-derive its shape with a state-free test (same depth window as generation), keep the pixels
+// that are open now as P (sky plug), and rebuild its rim shading
+const clOkGeo=md=>(x,y)=>{ if(x<1||y<1||x>=W-1||y>=H-1) return false; const d=y-surf[x]; return d>3&&d<=md; };
+function clReshape(st){ const md=CVL.cfg.maxCover+24, c=clCrack(st.x,st.y,md,clOkGeo(md));
+  c.P=c.P.filter(i=>bg[i]===0&&!mask[i]); c.D=c.D.filter(i=>clNat(bg[i])&&!mask[i]); st.P=c.P; clRimAdd(c); }
+// saves before v2 hold the thin zig-zag cracks: put the wall back over them (kind of the nearest natural wall pixel),
+// then cut the v2 crack at the same site
+function clHealV1(st){ const md=CVL.cfg.maxCover+24, P=clCrackV1(st.x,st.y,md,(x,y)=>clOkGeo(md)(x,y)&&bg[y*W+x]===0&&!mask[y*W+x]);
+  const S=new Set(P);
+  for(const i of P){ const x=i%W, y=i/W|0; let k=0; for(let r=1;r<=8&&!k;r++) for(let dy=-r;dy<=r&&!k;dy++) for(let dx=-r;dx<=r;dx++){ const j=(y+dy)*W+x+dx; if(j>=0&&j<W*H&&!S.has(j)&&clNat(bg[j])){ k=bg[j]; break; } }
+    if(k) bg[i]=k; }
+  const c=clCrack(st.x,st.y,md); if(c.hole<5) return null; for(const i of c.P) bg[i]=0;
+  const s2=clSite(st.x,st.y,st.cover,c.hx0,c.hx1,c.hy0,c.hy1); s2.P=c.P; clRimAdd(c); return s2; }
+const clDirty=s=>markDirty(Math.max(0,s.hx0-40),Math.max(0,s.hy0-40),Math.min(W-1,s.hx1+40),Math.min(H-1,s.hy1+40));
+// saves keep the site list (the cleared back-wall pixels are in the saved bg). A save from before cavelight has none:
+// the pass runs once on its pixels (old worlds get cracks too). A v1 save (thin cracks) is healed + re-cut (clHealV1).
+function clAfterLoad(d){ try{ clRimReset();
+  if(d&&Array.isArray(d.s)){ const L=d.s.map(a=>clSite(a[0],a[1],a[2],a[3],a[4],a[5],a[6]));
+    if((d.v|0)>=2){ CVL.sites=L; for(const s of L){ clReshape(s); clDirty(s); } }
+    else { CVL.sites=[]; for(const s of L){ const s2=clHealV1(s); clDirty(s); if(s2){ CVL.sites.push(s2); clDirty(s2); } } }
+    CVL.ver++; return; }
+  clGen(); for(const s of CVL.sites) clDirty(s); }catch(e){ console.warn('cavelight load',e); } }
+try{ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('cavelight',{order:5,defaults:{v:0},save:()=>({v:2,s:CVL.sites.map(t=>[t.x,t.y,t.cover,t.hx0,t.hx1,t.hy0,t.hy1])}),load:d=>clAfterLoad(d),reset:()=>{}}); }catch(e){}
+
+// ---------- sky plug: bright sky behind the cut pixels ----------
+// The world layer is transparent where a crack cut the back wall, so the BACKDROP shows there (at depth: dim far
+// hills / cave haze = grey "flat holes"). Draw a small sky sprite per visible crack right after the backdrop, before the
+// world layer: the hole then shows open sky (palette top/bottom), and anything in front (player, vines) still covers it.
+function clSkyCol(){ const p=typeof pal!=='undefined'&&pal&&pal.top?pal:{top:[76,151,224],bot:[198,231,246]}, t=p.top, b=p.bot;
+  const q=v=>Math.round(v/8)*8, m=k=>[q(t[0]*(1-k)+b[0]*k),q(t[1]*(1-k)+b[1]*k),q(t[2]*(1-k)+b[2]*k)]; return [m(.45),m(.75)]; }
+function clSkySprite(s,cols){ const P=s.P; if(!P||!P.length) return null; let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+  for(const i of P){ const x=i%W, y=i/W|0; if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; if(y>y1) y1=y; }
+  const w=x1-x0+1, h=y1-y0+1, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h), d=im.data, S=new Set(P);
+  for(const i of P){ const x=i%W, y=i/W|0; let inner=1; for(let dy=-1;dy<=1&&inner;dy++) for(let dx=-1;dx<=1;dx++) if(!S.has(i+dy*W+dx)){ inner=0; break; }
+    const col=cols[inner], o=((y-y0)*w+(x-x0))*4; d[o]=col[0]; d[o+1]=col[1]; d[o+2]=col[2]; d[o+3]=255; }
+  g.putImageData(im,0,0); return {c,x:x0,y:y0,w,h}; }
+function clSky(Sd,ox,oy,CX,CY){ if(!CVL.cfg.on||!CVL.cfg.sky||!CVL.sites.length) return;
+  const cols=clSkyCol(), ck=cols.join('|'); let built=0; ctx.save(); ctx.setTransform(1,0,0,1,ox,oy); ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1; ctx.imageSmoothingEnabled=false;
+  for(const s of CVL.sites){ if(s.hx1<CX-12||s.hx0>CX+VW+12||s.hy1<CY-12||s.hy0>CY+VH+12||!s.P) continue;
+    if((!s.sky||s.sky.ck!==ck)&&built<3){ built++; s.sky=clSkySprite(s,cols); if(s.sky) s.sky.ck=ck; }
+    const e=s.sky; if(e) ctx.drawImage(e.c,(e.x-CX)*Sd,(e.y-CY)*Sd,e.w*Sd,e.h*Sd); }
+  ctx.restore(); }
 
 // ---------- beams ----------
 const CVLB={K:.3,col:[220,232,255],str:0,moon:0,day:1};
@@ -70217,14 +70291,14 @@ function clBeamHits(s,K,L,U){ const H2=new Int16Array(2*U+1);
   for(let u=-U;u<=U;u++){ let t=0; for(;t<L;t++){ const x=Math.round(s.cx+u+K*t), y=Math.round(s.hy1+1+t); if(x<0||y<0||x>=W||y>=H){ break; } const m=mask[y*W+x]; if(m&&!PASS[m]) break; } H2[u+U]=t; }
   return H2; }
 function clBeamSprite(s,K,ck,col){
-  const t0=performance.now(), L=CVL.cfg.beamLen, hw=s.hw+1.5, U=Math.ceil(hw*1.7), HT=clBeamHits(s,K,L,U), oy=s.hy0-6, by=s.hy1+1;
+  const t0=performance.now(), L=CVL.cfg.beamLen, hw=s.hw+1.5, SP=CVL.cfg.spread, U=Math.ceil((hw+L*SP)*1.7), HT=clBeamHits(s,K,L,U), oy=s.hy0-6, by=s.hy1+1;
   const xa=Math.floor(Math.min(s.hx0-6,s.cx-U+Math.min(0,K*L))), xb=Math.ceil(Math.max(s.hx1+6,s.cx+U+Math.max(0,K*L))), w=xb-xa+1, h=by+L-oy+1;
   const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h), d=im.data, br=Math.max(3,s.hw*1.4+3);
   const deep=1-.45*clSs(20,90,s.cover), cr=col[0]|0, cg=col[1]|0, cb=col[2]|0;
   for(let y=0;y<h;y++){ const wy=oy+y, t=wy-by;
     for(let x=0;x<w;x++){ const wx=xa+x; let a=0;
       if(t>=0){ const u=wx-(s.cx+K*t), au=Math.abs(u); if(au<=U){ const ht=HT[Math.round(u)+U]; if(t<=ht+1){
-        const along=Math.pow(1-t/L,1.35)*clSs(-1,5,t), lat=1-clSs(hw*.55,hw*1.7,au), streak=.62+.38*noise(u*.55+s.x*.13,7.7);
+        const ht2=hw+t*SP, along=Math.pow(1-t/L,1.35)*clSs(-1,5,t), lat=1-clSs(ht2*.55,ht2*1.7,au), streak=.62+.38*noise(u*.55+s.x*.13,7.7);
         a=along*lat*streak*(t>=ht-1?1.35:1); } } }
       // bloom round the opening (cool sky glow on the wall)
       const dx=wx-s.cx, dy=(wy-s.cy)*1.2, dd=Math.hypot(dx,dy); if(dd<br) a=Math.max(a,.45*(1-dd/br));
@@ -70232,7 +70306,7 @@ function clBeamSprite(s,K,ck,col){
       const o=(y*w+x)*4; d[o]=cr; d[o+1]=cg; d[o+2]=cb; d[o+3]=Math.min(255,q*255)|0; } }
   g.putImageData(im,0,0); CVL.stat.build++; CVL.stat.buildMs+=performance.now()-t0;
   return {c,x:xa,y:oy,w,h,HT,U,by,ck,tv:terrainVer}; }
-function clVisible(s,K){ const L=CVL.cfg.beamLen, x0=Math.min(s.bx0,s.cx+K*L-20), x1=Math.max(s.bx1,s.cx+K*L+20);
+function clVisible(s,K){ const L=CVL.cfg.beamLen, x0=Math.min(s.bx0,s.cx+K*L-40), x1=Math.max(s.bx1,s.cx+K*L+40);
   return x1>=camX-8&&x0<=camX+VW+8&&s.by1+L>=camY-8&&s.by0<=camY+VH+8; }
 function clBeams(Sd){
   CVL.stat.beams=0; if(!CVL.cfg.on||!CVL.cfg.beams||!CVL.sites.length) return; if(window.Lighting2&&Lighting2.cfg&&Lighting2.cfg.noRays) return;
@@ -70281,8 +70355,10 @@ function clLights(L){ if(!CVL.cfg.on) return;
 let CVLT=null;
 // Kyora-like rock: a tiling 512 px map of rock plates (jittered Voronoi, warped so the seams run jagged), a seam network
 // that is only partly drawn (some plates fuse), 1 px dark crevice + a shade lip below it + a lit rim on the plate top.
-// T: 0 none, 1 lip shade, 2 crevice, 3 top rim. Baked once (~40 ms), lazily on first shade.
-function clTexBake(){ const TS=512, N=TS*TS, T=new Uint8Array(N), WM=new Uint8Array(N); let seed=0x51ab7e;
+// T: 0 none, 1 lip shade, 2 crevice, 3 top rim, 4/5 plate shade (soft/deep), 6 plate light. Round 2 (user 2026-12-02
+// 'this isnt same feel'): every drawn plate is a rounded stone (pillow emboss, lit top-left, shaded bottom-right) and
+// has its own tone (TN 0 darker, 1, 2 lighter), like Kyora's chunky cave wall. Baked once (~50 ms), lazily on first shade.
+function clTexBake(){ const TS=512, N=TS*TS, T=new Uint8Array(N), WM=new Uint8Array(N), TN=new Uint8Array(N), KP=new Uint8Array(N); let seed=0x51ab7e;
   const R=()=>{ seed=(seed+0x6D2B79F5)|0; let t=seed; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; };
   const vn=(cw)=>{ const n=Math.round(TS/cw), s=TS/n, G=new Float32Array(n*n); for(let k=0;k<G.length;k++) G[k]=R(); const out=new Float32Array(N);
     for(let y=0;y<TS;y++){ const fy=y/s, j=Math.floor(fy), v0=fy-j, v=v0*v0*(3-2*v0), j0=(j%n)*n, j1=((j+1)%n)*n;
@@ -70301,22 +70377,31 @@ function clTexBake(){ const TS=512, N=TS*TS, T=new Uint8Array(N), WM=new Uint8Ar
     UP[i]=(ddy+ddx*.4<0)?1:0;
     // seam drawn where both plates' "fuse" values say so, thinned by a large-scale mask (bare patches between crack fields)
     const m=msk[i], keep=m>.3&&(ON[k1]+ON[k2])*.5+(m-.5)*.6>.32;
-    let c=0; if(keep){ if(E[i]<1.05) c=2; else if(E[i]<2.4) c=UP[i]?3:1; } T[i]=c;
+    let c=0; if(keep){ if(E[i]<1.05) c=2; else if(E[i]<2.4) c=UP[i]?3:1; } T[i]=c; KP[i]=keep?1:0; TN[i]=ON[k1]<.28?0:ON[k1]>.72?2:1;
     WM[i]=Math.max(0,Math.min(3,Math.floor((warm[i]*.75+warm2[i]*.25-.22)*6.5))); }
-  CVLT={T,WM}; }
+  // pillow: height rises over the first ~5 px from the seam (round shoulder), emboss toward the top-left light
+  const PB=CVL.cfg.pillow, HG=new Float32Array(N); for(let i=0;i<N;i++){ const m=Math.min(1,E[i]/PB); HG[i]=1-(1-m)*(1-m); }
+  for(let y=0;y<TS;y++) for(let x=0;x<TS;x++){ const i=y*TS+x; if(T[i]||!KP[i]) continue; const g=HG[i]-HG[(((y-2)&511)<<9)|((x-1)&511)];
+    T[i]=g>.2?6:g<-.34?5:g<-.13?4:0; }
+  CVLT={T,WM,TN}; }
 const CVLV=new Map();
-function clVar(col,lvl,wm,wk){ const key=(col[0]<<16|col[1]<<8|col[2])*64+lvl*8+wm*2+(wk?1:0); let v=CVLV.get(key); if(v) return v;
+// lvl 0-6 plate texture (above), 8-12 crack rim (CVL.RIM code + 7): 8 shadowed edge, 9 second ring, 10 lit lip, 11 crevice, 12 crevice shade
+const CLK=[1,0,0,0,.84,.7,1.15,1,.46,.7,1.3,.4,.7];
+function clVar(col,lvl,wm,wk,tn){ tn=tn==null?1:tn; const key=(col[0]<<16|col[1]<<8|col[2])*4096+lvl*256+tn*64+wm*2+(wk?1:0); let v=CVLV.get(key); if(v) return v;
   const C=CVL.cfg; let r=col[0], g=col[1], b=col[2];
   if(wk&&wm){ const w=C.warm*wm/3; r=r*(1+w); g=g*(1+w*.3); b=b*(1-w*.8); }
-  const k=lvl===2?C.crackK:lvl===1?C.crackK2:lvl===3?C.rimK:1; r*=k; g*=k; b*=k*(lvl===1||lvl===2?1.04:1);
+  if(tn!==1){ const t=tn?1+C.tone:1-C.tone; r*=t; g*=t; b*=t; }
+  const k=lvl===2?C.crackK:lvl===1?C.crackK2:lvl===3?C.rimK:CLK[lvl]||1; r*=k; g*=k; b*=k*(lvl===1||lvl===2||lvl===8||lvl===11?1.04:1);
+  if(lvl===10){ r+=6; g+=12; b+=22; } // the lip under the hole catches cool sky light
   v=[Math.min(255,Math.round(r)),Math.min(255,Math.round(g)),Math.max(0,Math.round(b))]; if(CVLV.size<20000) CVLV.set(key,v); return v; }
 if(typeof caveWallPixel!=='undefined'){ const cwC=caveWallPixel;
   window.caveWallPixel=function(info,a,b,c){ const col=cwC(info,a,b,c); if(!CVL.cfg.on||!CVL.cfg.tex||!col) return col; if(!CVLT) clTexBake();
-    const x=info.x, y=info.y, i=((y&511)<<9)|(x&511), lv=info.ds<=1?0:CVLT.T[i], L=typeof layerAt==='function'?layerAt(x,y):0, wk=L<=1, wm=wk?CVLT.WM[i]:0;
-    return lv||wm?clVar(col,lv,wm,wk):col; }; }
+    const x=info.x, y=info.y, i=((y&511)<<9)|(x&511), L=typeof layerAt==='function'?layerAt(x,y):0, wk=L<=1, wm=wk?CVLT.WM[i]:0, tn=info.ds<=1?1:CVLT.TN[i];
+    let lv=info.ds<=1?0:CVLT.T[i]; if(CVL.RG&&CVL.RG[(y>>4)*((W>>4)+1)+(x>>4)]){ const rc=CVL.RIM.get(y*W+x); if(rc) lv=rc+7; }
+    return lv||wm||tn!==1?clVar(col,lv,wm,wk,tn):col; }; }
 if(typeof terrainPixel!=='undefined'){ const tpC=terrainPixel, RK=new Uint8Array(256); for(const m of [1,2,3,50,51,52,53]) RK[m]=1;
   window.terrainPixel=function(info,a,b,c){ const col=tpC(info,a,b,c); if(!CVL.cfg.on||!CVL.cfg.tex||!col||!RK[info.m]||info.da<4||info.top<5) return col; if(!CVLT) clTexBake();
-    const x=info.x, y=info.y, i=(((y+91)&511)<<9)|((x+173)&511), lv=CVLT.T[i]; return lv?clVar(col,lv,0,false):col; }; }
+    const x=info.x, y=info.y, i=(((y+91)&511)<<9)|((x+173)&511), lv=CVLT.T[i]; return lv&&lv<4?clVar(col,lv,0,false):col; }; } // foreground rock: seams only (no pillow)
 
 window.__cavelight=()=>({sites:CVL.sites.length,stat:CVL.stat,cfg:CVL.cfg,beam:{K:CVLB.K,str:+CVLB.str.toFixed(3),col:CVLB.col.map(v=>v|0)},
   list:CVL.sites.slice(0,40).map(s=>({x:s.x,y:s.y,cover:s.cover,hole:[s.hx0,s.hy0,s.hx1,s.hy1]}))});
@@ -70991,7 +71076,7 @@ function render(){
   const Sd=S*dpr; let ox=Math.round((Math.random()-.5)*jcShk())*Sd/2, oy=Math.round((Math.random()-.5)*jcShk())*Sd/2; csShift(Sd); /*camsmooth*/
   const WT=()=>ctx.setTransform(1,0,0,1,ox-CX*Sd,oy-CY*Sd), VT=()=>ctx.setTransform(1,0,0,1,ox,oy);
   VT();
-  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); bd2Far(ctx,Sd,ox,oy); /*camsmooth_2*/ if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/
+  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); bd2Far(ctx,Sd,ox,oy); /*camsmooth_2*/ if(typeof dsShimmer==='function') dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/ clSky(Sd,ox,oy,CX,CY); /* @@CAVELIGHT sky */
   if(L2) ftsLightOK()&&stgLight()&&Lighting2.compute({gridRects:l6Take(),gridMove:l6Mv(),ox:LX0,oy:LY0,skyWin:lhole,skyWinVer:L2HV,holeRects:l6Holes(),room:lroom,shell:L2SHELL,mask:lmask,PASS,glass:GLASS,sky:ldSky(),day:daylight01(),lights:collectLights(pal),time,tod,rain:weather.rain,terrainVersion:lver,world:L2WORLD(),fullBright:DBG.bright,ambient:dpAmb,view:[((CX-LX0)>>1)-4,((CY-LY0)>>1)-4,((CX-LX0+VW)>>1)+4,((CY-LY0+VH)>>1)+4]}); else computeLight(pal);
   // light multiplies only the world layer; the sky keeps its own colours
   ldHaze(Sd);
