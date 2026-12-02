@@ -49844,6 +49844,26 @@ ${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="4"]{grid-area:
 ${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="5"]{grid-area:c2}
 ${S} .gdinv .wrap:not(.ipoe-flat) .gp .gpv{align-self:stretch;height:auto!important;display:flex;align-items:center;justify-content:center;
   border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important;background:radial-gradient(ellipse 50% 45% at 50% 55%,rgba(255,196,120,.14),transparent 75%)!important}
+/* craft under the pack (feedback 2026-12-02 "full screen height so the crafting can be on bottom ... make sure it fills
+   it"): when the screen has room for at least one row of recipes under gear + pack (lay() sets .ipoe-cdb), the column
+   is full height and the craft dock is its bottom section: a brass divider, one header row (stations, the tabs, "can
+   craft"), then the recipes as a grid of tiles that fills the rest and scrolls. No collapse button there. */
+${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock{right:0;left:auto;width:var(--ipw);top:var(--ipgp);bottom:0;height:auto;max-height:none;${bare};
+  display:grid!important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:calc(var(--u)*4);row-gap:calc(var(--u)*4);
+  padding:calc(var(--u)*9) calc(var(--u)*10) calc(var(--u)*9)!important}
+${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock::before{content:'';display:block!important;position:absolute;left:calc(var(--u)*8);right:calc(var(--u)*8);top:calc(var(--u)*-1);height:calc(var(--u)*7);border:0;pointer-events:none;image-rendering:pixelated;
+  background:url(${D}) center / calc(var(--u)*13) calc(var(--u)*7) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*2) / 100% var(--u) no-repeat,linear-gradient(${th},${th}) 0 calc(var(--u)*3) / 100% var(--u) no-repeat,linear-gradient(${tl},${tl}) 0 calc(var(--u)*4) / 100% var(--u) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*5) / 100% var(--u) no-repeat}
+${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .hd{grid-column:1;grid-row:1;margin:0!important;min-height:calc(var(--u)*14)}
+${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .cd-tabs{grid-column:2;grid-row:1;display:grid!important;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0!important;align-self:center}
+${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .cd-g{grid-column:1/-1;grid-row:2;max-height:none!important;height:auto;align-content:start;
+  grid-template-columns:repeat(auto-fill,minmax(calc(var(--slot) + var(--u)*61),1fr));gap:calc(var(--u)*2) calc(var(--u)*4);
+  background:${out};box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out},inset 0 0 calc(var(--u)*10) rgba(0,0,0,.4);padding:calc(var(--u)*3)!important}
+${S} .gdinv .wrap.ipoe-cdb .cdock .cd-x{display:none!important}
+${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-can,${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-ch{display:flex!important}
+${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-st{display:flex!important}
+${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd>span{display:inline-flex!important}
+${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd{justify-content:flex-start}
+${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important}
 @media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
@@ -49927,8 +49947,13 @@ ${S} .gdinv .wrap:not(.ipoe-flat) .gp .gpv{align-self:stretch;height:auto!import
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
       wrapEl.classList.remove('ipoe-m');
       const ipw = Math.round(Math.min(W - 8, m.ipw));
+      // the craft dock under the pack when one row of recipes fits below gear + pack (else it stays left of the column)
+      const dk = wrapEl.querySelector('.cdock'), gpH = m.gh + m.ph;
+      const dkOn = !!dk && !IP.craftSide && !H.classList.contains('ipoe-trade') && !(wrapEl.querySelector('.cp') && !wrapEl.querySelector('.cp').hidden) && getComputedStyle(dk).display !== 'none';
+      const cdb = dkOn && Hh - gpH >= 1.6 * (16 * pick.ik / d + 6 * u) + 44 * u;   // a whole row of tiles + the header, else beside
+      wrapEl.classList.toggle('ipoe-cdb', cdb); wrapEl.style.setProperty('--ipgp', gpH + 'px'); IP.cdb = cdb;
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
-      wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (m.gh + m.ph) + 'px');
+      wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (cdb ? Hh : gpH) + 'px');
       IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.cols = pick.c; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
       t2(ipw);
       repan();
@@ -49947,7 +49972,7 @@ ${S} .gdinv .wrap:not(.ipoe-flat) .gp .gpv{align-self:stretch;height:auto!import
     // a panel whose right edge touches the current right boundary is docked there (it moves the boundary left); any
     // other one sits on the left edge. The dock first, then a chest / trader (they dock against the column).
     const side = e => { if (!e || !e.offsetParent || getComputedStyle(e).display === 'none') return; const l = e.offsetLeft, r = l + e.offsetWidth; if (Math.abs(r - R) <= 3) R = Math.min(R, l); else L = Math.max(L, r); };
-    side(wrapEl.querySelector('.cdock'));
+    if (!wrapEl.classList.contains('ipoe-cdb')) side(wrapEl.querySelector('.cdock'));   // under the pack it is part of the column
     const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden) side(cp);
     side(document.querySelector('.vltr.open > .pnl'));
     return [L, R];
@@ -58725,7 +58750,12 @@ function trvPre(dt,ax){ const p=player; TRV.cd=Math.max(0,TRV.cd-dt); TRV.placeC
   if(m==='climb'||m==='rope'){
     if(trvJet()||!p.onGround){ trvDetach(); return; }   // jetpack thrust (or anything that launched the player) cancels climbing
     if(jumpPressed){
-      if(fromUp&&(!ax||TRV.vine)){ jumpPressed=false; return; }       // W climbs; Space (or W with a direction) jumps off (vines: Space only)
+      // (climbesc) S + jump lets go (a drop, no jump); W alone keeps climbing; W with a direction away from the wall (or any
+      // direction on a ladder, rope or free-hanging growth) jumps off like Space. Up held after leaving never re-grabs until released.
+      if(dn&&!fromUp){ jumpPressed=false; trvDetach(); p.vy=30; p.coyote=0; TRV.cd=.35; TRV.needUp=true; trvSnd('rustle',.25,{pitch:.9}); TRV.stats.drops=(TRV.stats.drops||0)+1; return; }
+      const away=TRV.vine&&TRV.vine.side?ax===-TRV.vine.side:!!ax;
+      if(fromUp&&!away){ jumpPressed=false; return; }
+      if(up) TRV.needUp=true;
       // (climbfix) a real sideways impulse that carries (a moment of weak air control, as after a wall jump), plus the rope's swing
       const vk=!!TRV.vine, dir=vk&&typeof clbKick==='function'?clbKick(ax):ax||p.face, r=TRV.rope; trvDetach(); TRV.cd=TRV_CF.cd; p.vx=dir*TRV_CF.kick+(r?clamp(Math.cos(r.a)*(r.av||0)*Math.max(8,p.y+6-r.y)*TRV_CF.kickRope,-140,140):0); p.face=dir; trvSnd(m==='rope'||vk?'rustle':'step_wood',.35,{pitch:1.2}); if(vk) p.vx=dir*(typeof CLB!=='undefined'?CLB.kick:62);
       if(typeof MVF!=='undefined') MVF.wjT=TRV_CF.lock; TRV.stats.jumpOffs=(TRV.stats.jumpOffs||0)+1;
@@ -59417,6 +59447,8 @@ function clbMove(dt){ const p=player, V=TRV.vine; if(!V) return false; const ent
     if(Math.abs(S.x-p.x)<.01||!st){ V.seek=null; if(trvLedgeTry(S.d,true)){ CLB.stats.mantles++; CLB.stats.tops++; return true; } } }
   else if(V.seek&&!up) V.seek=null;
   if(up&&ax&&!moved&&trvLedgeTry(ax,true)){ CLB.stats.mantles++; return true; }
+  // (climbesc) pushing away from the wall the growth is on (A/D, no Up) for 0.25 s lets go with a small push off
+  if(V.side&&ax===-V.side&&!up){ V.awayT=(V.awayT||0)+dt; if(V.awayT>.25){ trvDetach(); p.vx=ax*45; p.vy=10; p.coyote=0; TRV.cd=.35; clbRustle(1,.3); return false; } } else V.awayT=0;
   // still holding on? (dug out, burnt, or the strand swung away)
   V.n=clbGrip(p.x,p.y,ents); V.k=CLB.g.k; V.src=CLB.g.src||V.src;
   if(V.n<(V.seek?1:CLB.min-1)){ trvDetach(); p.vy=0; TRV.cd=.2; return false; }   // (on the way out to a lip the outer strands are enough)
@@ -59582,6 +59614,13 @@ window.__clbTest=(only)=>{ const p=player; if(!p.onGround){ p.y=surf[Math.round(
   run('jumpOff',()=>{ const o=clbBuild('ruin',x0,g); place(o.wx-p.w-.5); clbSim(1,{KeyW:true,press:'KeyW'}); clbSim(60,{KeyW:true}); const mid=st();
     clbSim(1,{KeyW:true,press:'KeyW'}); const afterW=st(); const yb=p.y, xb=p.x; clbSim(1,{Space:true,press:'Space'}); const j=st(); clbSim(18,{Space:true}); const air=st();
     return {mid,wPressStillClimbing:afterW.vine,jump:j,after18:air,movedX:R(p.x-xb),rose:R(yb-p.y)}; });
+  // 5b: (climbesc) the other ways off: W + away from the wall jumps off, S + Space drops, holding away from the wall lets go
+  run('escape',()=>{ const o=clbBuild('ruin',x0,g), on=()=>{ place(o.wx-p.w-.5); clbSim(1,{KeyW:true,press:'KeyW'}); clbSim(40,{KeyW:true}); return st(); }, out={};
+    out.wAwayOn=on(); const yb=p.y; clbSim(1,{KeyW:true,KeyA:true,press:'KeyW'}); clbSim(18,{KeyW:true,KeyA:true}); out.wAway={...st(),rose:R(yb-p.y)};
+    on(); clbSim(1,{KeyS:true,Space:true,press:'Space'}); out.dropNow=st(); clbSim(20,{KeyS:true}); out.drop=st();
+    on(); clbSim(25,{KeyA:true}); out.pushAway=st();
+    on(); clbSim(25,{KeyD:true}); out.pushInto=st();
+    out.ok=!out.wAway.vine&&out.wAway.rose>10&&!out.dropNow.vine&&out.drop.vy>=0&&!out.drop.vine&&!out.pushAway.vine&&out.pushInto.vine; return out; });
   // 6: not climbable: icicles (kit strand in ice colours), a tree's leaf clump
   run('notClimbable',()=>{ let o=clbBuild('icicles',x0,g); place(o.sx+20); clbSim(1,{KeyW:true,press:'KeyW'}); let ic=false; clbSim(30,{KeyW:true},()=>{ if(TRV.vine) ic=true; return false; });
     clr(); o=clbBuild('canopy',x0,g); place(o.sx+15,g-20); clbSim(1,{KeyW:true,press:'KeyW'}); let cn=false; clbSim(30,{KeyW:true},()=>{ if(TRV.vine) cn=true; return false; });
