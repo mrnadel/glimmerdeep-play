@@ -49531,6 +49531,26 @@ ${S} .gdinv:not(.open).um-close .wrap::before,${S} .gdinv:not(.open).um-close .w
 ${S} .gdinv.um-open .wrap > .pnl.gp::after,${S} .gdinv.um-open .wrap > .pnl.ipk::after{display:none}
 html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
 html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) both}
+/* compact pass (feedback 20261202-172550 "ui feels broken, the trash slot takes a whole line"): the trash is a small
+   bin in the Pack header beside Sort, the "?" sits in the title bar, one centred title plate on the top edge, the doll
+   tray spans the column, the pack header sits under the divider (it collided with it), a thin rule instead of the
+   "Hotbar" label line. compact() moves the two elements; IP.off puts them back. */
+${S} .gdinv .gp .hd{justify-content:center;position:relative;align-self:stretch}
+${S} .gdinv .gp .hd > .foot{position:absolute;right:calc(var(--u)*1);top:calc(var(--u)*9);margin:0!important;width:auto;min-width:0;line-height:1}
+${S} .gdinv .wrap.ipoe-m .gp .gdoll{align-self:center!important}
+${S} .gdinv .gp .gdoll{align-self:stretch;justify-content:center;margin:0!important;border-radius:0;
+  box-shadow:inset 0 var(--u) 0 ${T.trayShadow || '#0f0907'},inset 0 calc(var(--u)*-1) 0 ${T.trayLip || '#4e3424'},inset 0 0 calc(var(--u)*14) rgba(0,0,0,.35)!important}
+${S} .gdinv .gp .gsum{margin-top:calc(var(--u)*2)}
+${S} .gdinv .wrap > .pnl.gp{padding-bottom:calc(var(--u)*1)!important}
+${S} .gdinv .wrap > .pnl.ipk{padding-top:calc(var(--u)*10)!important;padding-bottom:calc(var(--u)*8)!important}
+${S} .gdinv .ipk > .hd{margin:0 0 calc(var(--u)*3)!important;min-height:calc(var(--u)*16)}
+${S} .gdinv .ipk > .hd > .ipk-act{display:flex;align-items:center;gap:calc(var(--u)*3);margin-left:auto}
+${S} .gdinv .ipk .hd .s.trash{width:calc(var(--u)*16)!important;height:calc(var(--u)*16)!important;flex:none;margin:0}
+${S} .gdinv .ipk .hd .s.trash .ic{width:calc(var(--u)*12)!important;height:calc(var(--u)*12)!important;left:calc(var(--u)*2)!important;top:calc(var(--u)*2)!important;margin:0!important}
+${S} .gdinv .ipk .hd .s.trash .n{font-size:var(--fs,10px)}
+${S} .gdinv .ipk .sep{display:none}
+${S} .gdinv .wrap.ipoe-g .ipk .hrow{margin-top:calc(var(--u)*4);padding-top:calc(var(--u)*4);border-top:var(--u) solid ${mix(tl, T.woodLo, .3)};box-shadow:inset 0 var(--u) 0 ${T.out}}
+${S} .gdinv .ipk > .foot{display:none}
 @media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
@@ -49545,9 +49565,26 @@ html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) bo
       pk = [...w.children].find(c => c.classList.contains('pnl') && !c.classList.contains('cp') && !c.classList.contains('gp') && !c.classList.contains('cdock')) || null;
       if (pk) { pk.classList.add('ipk'); if (root.ResizeObserver) { if (ro) ro.disconnect(); ro = new ResizeObserver(() => { if (open()) lay(); }); ro.observe(pk); } }
     }
+    if (pk) compact(w);
     const cp = w.querySelector('.cp');
     if (cp && !cp.querySelector('.ipnote')) { const n = document.createElement('div'); n.className = 'ipnote'; n.textContent = touch() ? 'Tap a stack, then a slot' : 'Shift+click: to the pack'; cp.appendChild(n); }
     return !!pk;
+  }
+  // compact pass: the trash bin goes into the Pack header (beside Sort), the "?" footer into the gear title bar. Only
+  // moves inside the inventory root (its pointer handlers are delegated there, el.trash keeps its element).
+  const home = [];
+  function compact(w) {
+    const hd = pk.querySelector(':scope > .hd'), tr = pk.querySelector('.s.trash'), ft = pk.querySelector(':scope > .foot'), ghd = w.querySelector('.gp > .hd');
+    if (hd && tr && !hd.contains(tr)) {
+      let act = hd.querySelector('.ipk-act');
+      if (!act) { act = document.createElement('div'); act.className = 'ipk-act'; const btn = hd.querySelector(':scope > button'); if (btn) act.appendChild(btn); hd.appendChild(act); }
+      home.push([tr, tr.parentNode, tr.nextSibling]); act.appendChild(tr);
+    }
+    if (ft && ghd) { home.push([ft, ft.parentNode, ft.nextSibling]); ghd.appendChild(ft); }
+  }
+  function uncompact() {
+    while (home.length) { const [e, p, nx] = home.pop(); try { p.insertBefore(e, nx && nx.parentNode === p ? nx : null); } catch (_) {} }
+    const act = pk && pk.querySelector('.ipk-act'); if (act) { while (act.firstChild) act.parentNode.insertBefore(act.firstChild, act); act.remove(); }
   }
   const open = () => { const r = document.querySelector('.gdinv'); return !!(r && r.classList.contains('open')); };
   // item square sizes: an icon is 16 art px drawn at a WHOLE number of device px per art px (ik), so it stays crisp.
@@ -49591,8 +49628,10 @@ html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) bo
         const ipw = Math.ceil(w + 20 * u + 2), h = (gp ? gp.offsetHeight : 0) + pk.offsetHeight;
         return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
       };
+      wrapEl.classList.add('ipoe-m');   // measure the doll at its natural width (the tray stretches to the column)
       for (const q of C) { m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
+      wrapEl.classList.remove('ipoe-m');
       const ipw = Math.round(Math.min(W - 8, m.ipw));
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (m.gh + m.ph) + 'px');
@@ -49676,7 +49715,7 @@ html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) bo
 
   IP.apply = function () {
     H.classList.toggle('ipoe', !IP.off);
-    if (IP.off) { H.classList.remove('ipoe-trade'); const g = document.querySelector('.gdinv'); if (g) { g.style.removeProperty('--slot'); g.style.removeProperty('--isz'); } repan(); }
+    if (IP.off) { uncompact(); H.classList.remove('ipoe-trade'); const g = document.querySelector('.gdinv'); if (g) { g.style.removeProperty('--slot'); g.style.removeProperty('--isz'); } repan(); }
     sizes();
     if (root.CraftDock && CraftDock.render && open()) { try { CraftDock.collapse(undefined); } catch (_) {} }
     lay();
