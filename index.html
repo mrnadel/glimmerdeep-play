@@ -49081,6 +49081,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     if (base && await ping(base, 4000)) return base;
     const c = [], u = url(); if (u) c.push(u); if (/^https?:/.test(location.protocol) && !c.includes(location.origin)) c.push(location.origin);
     for (const b of c) if (await ping(b, 4000)) return (base = b);
+    try { const r = await fetch('feedback.json?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) { const j = await r.json(); const f = j && typeof j.url === 'string' ? j.url.replace(/\/+$/, '') : ''; /* @@FBAUTO published tunnel address */
+      if (f && !c.includes(f) && await ping(f, 6000)) return (base = f); } } catch (_) {}
     if (!u) why = 'server not set';
     return null;
   }
