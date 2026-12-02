@@ -1705,7 +1705,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   const IT = () => root.Items || null;
   const maxOf = id => { const I = IT(); return I && I.def(id) ? I.stackMax(id) : STACK; };
   // stacks with per-instance data (tools: level / xp / affix) never merge
-  const plain = s => !s || (s.lvl == null && s.aff == null && s.xp == null);
+  const plain = s => !s || (s.lvl == null && s.aff == null && s.xp == null && s.q == null && s.gx == null);   // @@GEARLOOK rolled gear keeps its rarity and affixes
   const canMerge = (s, id) => s && s.id === id && plain(s) && maxOf(id) > 1;
   function fresh(id, n) { const I = IT(); if (I && I.def(id)) { const m = I.make(id); m.n = n; return m; } return { id, n }; }
 
@@ -3438,7 +3438,7 @@ let root=null, el={}, K=2, statsPrev={}, toolsKey='', hotKey='', lblTimer=0, pro
 HUD2.config = { toastLife:2600, maxToasts:5, hpPerHeart:null, controls:null };
 HUD2.onAction = null; // fn(action) — 'resume' | 'controls' | 'sound' | 'newworld' | ...
 
-const DEFAULT_KEYS = [['A D','Move'],['W','Jump'],['LMB','Use item'],['1-9','Pick slot'],['Q','Drop item'],['T','Place torch'],['E','Interact'],['I','Inventory'],['O','Wardrobe'],['N','Pass time'],['K','Rain'],['M','Mute'],['R','New world'],['Esc','Pause']];
+const DEFAULT_KEYS = [['A D','Move'],['W','Jump'],['LMB','Use item'],['1-9','Pick slot'],['Q','Drop item'],['T','Place torch'],['E','Interact'],['I','Inventory'],['N','Pass time'],['K','Rain'],['M','Mute'],['R','New world'],['Esc','Pause']];
 
 function scale(){
   const dpr=window.devicePixelRatio||1, dev=Math.round(window.innerWidth*dpr);
@@ -3661,7 +3661,7 @@ function dropToast(t){ if(t.classList.contains('out')) return; clearTimeout(t._t
 
 // ---------- pause menu ----------
 function pzItems(){ const base=pzItems0(); return typeof HUD2.config.pauseItems==='function'?HUD2.config.pauseItems(base,soundOn):base; }
-function pzItems0(){ return [['resume','Resume',window.Keys&&Keys.label?Keys.label('pause'):'Esc'],['controls','Controls',''],['settings','Settings','F10'],...(window.Outfit?[['outfit','Wardrobe',window.Keys&&Keys.label?Keys.label('wardrobe'):'O']]:[]),['sound','Sound',soundOn?'On':'Off'],['newworld','New world',window.Keys&&Keys.label?Keys.label('newWorld'):'R']]; } /* @@A11Y keys */
+function pzItems0(){ return [['resume','Resume',window.Keys&&Keys.label?Keys.label('pause'):'Esc'],['controls','Controls',''],['settings','Settings','F10'],...(window.Outfit?[['outfit','Appearance','']]:[]),['sound','Sound',soundOn?'On':'Off'],['newworld','New world',window.Keys&&Keys.label?Keys.label('newWorld'):'R']]; } /* @@A11Y keys */
 function renderPause(){
   const b=el.pzBox; b.innerHTML=''; b.classList.toggle('wide',pzPage==='controls'); b.classList.remove('pzg');
   if(pzPage==='controls'){
@@ -3679,10 +3679,10 @@ function renderPause(){
 // @@PZMENU the main page in groups (docs/ui.md "J. Pause menu"): big buttons, a row of icon tiles, folded entries
 const PZ_PRI=['resume','settings','mainmenu'];
 const PZ_ICO=['journal','outfit','page:saves','sv_save','controls','feedback','page:events','sound'];
-const PZ_NAME={outfit:'Wardrobe','page:saves':'Saves','sv_save':'Save game','page:events':'Events log'};
+const PZ_NAME={outfit:'Appearance','page:saves':'Saves','sv_save':'Save game','page:events':'Events log'};
 const PZ_PIX={
   journal:['..#######.','.#+.....#.','.#+.###.#.','.#+.....#.','.#+.##..#.','.#+.....#.','.#+.....#.','.#+######.','.#+.......','..#######.'],
-  outfit:['..##..##..','####++####','##########','#.######.#','..######..','..######..','..######..','..######..','..######..','..........'],
+  outfit:['...####...','..######..','..#+##+#..','..######..','...####...','....##....','.########.','##########','##########','##########'],
   saves:['#########.','#+.....+##','#+.....+##','#+++++++##','##########','##......##','##.####.##','##......##','##.####.##','##########'],
   controls:['..........','..######..','.########.','##.####.##','#...##.#.#','##.####.##','##########','###....###','.##....##.','..........'],
   feedback:['.########.','##########','####..####','####..####','####..####','##########','####..####','.########.','..##......','..#.......'],
@@ -14162,7 +14162,7 @@ const SLOTS = [
   { slot:'neck', label:'Neck', kind:'style', options:[
     { id:'collar', name:'Short scarf' },
     { id:'scarf', name:'Long scarf' },
-    { id:'cape', name:'Cape' },
+    { id:'cape', name:'Cape', hidden:true },   // a Back item now (tools/gearlook.js cloaks)
     { id:'none', name:'None' },
   ]},
   { slot:'scarfColor', label:'Scarf colour', kind:'color', chars:'fFG', options:[
@@ -14173,7 +14173,7 @@ const SLOTS = [
     { id:'plum', name:'Plum', ramp:['#e8b0ff','#9a5ae0','#5a2e9a'] },
     { id:'snow', name:'Snow', ramp:['#ffffff','#dcd8e8','#9a94b0'] },
   ]},
-  { slot:'cloak', label:'Hood & cape', kind:'color', chars:'qweE', options:[
+  { slot:'cloak', label:'Hood colour', kind:'color', chars:'qweE', options:[
     { id:'teal', name:'Teal', ramp:['#a8f0d2','#52c4a6','#2f8a8a','#245a6a'] },
     { id:'fern', name:'Fern', ramp:['#d4f4a2','#8cc45a','#4e8a3a','#2e5a2e'] },
     { id:'plum', name:'Plum', ramp:['#ecc2f6','#ac70d6','#6e409e','#44286a'] },
@@ -14182,8 +14182,25 @@ const SLOTS = [
     { id:'mustard', name:'Mustard', ramp:['#fff0a4','#f0c04a','#b8842e','#7a5420'] },
     { id:'ash', name:'Ash', ramp:['#ece8f0','#aaa4b6','#6e6880','#463f54'] },
   ]},
+  // @@GEARLOOK eye colour: the head layer's eye pixels are 'j' (was the outline char 'o'); default = the old ink
+  { slot:'eyes', label:'Eyes', kind:'color', chars:'_j', options:[
+    { id:'ink', name:'Ink', ramp:['#4a3a52','#1e1426','#120c18'] },
+    { id:'brown', name:'Brown', ramp:['#9a6038','#5a3020','#3a1e16'] },
+    { id:'hazel', name:'Hazel', ramp:['#a89a48','#6a5a20','#3e3414'] },
+    { id:'green', name:'Green', ramp:['#6ab470','#2e6a3a','#1a3e22'] },
+    { id:'blue', name:'Blue', ramp:['#78a8f0','#2e56b8','#1c2c6a'] },
+    { id:'grey', name:'Grey', ramp:['#a2aac0','#5a6278','#363a4e'] },
+    { id:'violet', name:'Violet', ramp:['#b08ae0','#6a3a9a','#3a1e5a'] },
+    { id:'amber', name:'Amber', ramp:['#f0b060','#b8681e','#6a3a12'] },
+  ]},
+  { slot:'helm', label:'Helmet', kind:'style', options:[ { id:'show', name:'Shown' }, { id:'hide', name:'Hidden' } ]},
 ];
-const DEFAULT = { hair:'hood', hairColor:'copper', skin:'peach', hat:'none', shirt:'ochre', trousers:'violet', neck:'collar', scarfColor:'red', cloak:'teal' };
+// @@GEARLOOK the Appearance panel (was the Wardrobe): only what gear does not cover. Hats, jacket, trousers and capes come
+// from worn gear (Outfit.setOverride); cur keeps the defaults for them, so old saves map onto Appearance by themselves.
+const APPEAR = ['hair', 'hairColor', 'skin', 'eyes', 'cloak', 'neck', 'scarfColor', 'helm'];
+const DEFAULT = { hair:'hood', hairColor:'copper', skin:'peach', hat:'none', shirt:'ochre', trousers:'violet', neck:'collar', scarfColor:'red', cloak:'teal', eyes:'ink', helm:'show' };
+// an old wardrobe (localStorage / save part) -> Appearance: appearance keys kept, the rest back to the defaults, the cape -> the short scarf
+function appearOnly(o){ const r = {}; for (const k of APPEAR) if (o && o[k] != null) r[k] = o[k]; if (r.neck === 'cape') r.neck = 'collar'; return r; }
 // the sheet palette for chars no slot recolours (outline, belt, boots)
 const BASE_PAL = { o:'#1e1426', b:'#5a3436', y:'#ffe08a', v:'#b87a4e', B:'#7e4a36', x:'#4e2c32' };
 
@@ -14346,7 +14363,7 @@ function put(L, x, y, c, clip){
   L[Y * GW + X] = typeof c === 'number' ? c : C(c);
 }
 function stamp(L, rows, ox, oy, clip){ rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') put(L, ox + i, oy + j, r[i], clip); }); }
-const OC = C('o');
+const OC = C('o'), JC = C('j');
 function outline(L){
   const out = L.slice();
   for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++){
@@ -14459,6 +14476,7 @@ function compose(k, d){
     stamp(L, rows, hx, hy + style.oy, false);
     fillNotches(L, 'R');
   }
+  for (let i = 0; i < L.length; i++) if (L[i] === OC) L[i] = JC;   // @@GEARLOOK eye pixels get their own char
   comp(img, outline(L));
   // hat
   const hat = HATS[d.hat];
@@ -14476,7 +14494,7 @@ function compose(k, d){
 // grid -> sheet-box rows (for the self check)
 function boxRows(img){
   const out = [];
-  for (let y = 0; y < H; y++){ let s = ''; for (let x = 0; x < W; x++){ const v = img[(y + PT) * GW + x + PX]; s += v ? String.fromCharCode(v) : '.'; } out.push(s); }
+  for (let y = 0; y < H; y++){ let s = ''; for (let x = 0; x < W; x++){ const v = img[(y + PT) * GW + x + PX]; s += v ? String.fromCharCode(v === JC ? OC : v) : '.'; } out.push(s); }
   return out;
 }
 // grid -> trimmed rows + offsets for drawing
@@ -14495,7 +14513,7 @@ const SLOT = {}; for (const s of SLOTS) SLOT[s.slot] = s;
 const opt = (slot, id) => SLOT[slot] && SLOT[slot].options.find(o => o.id === id);
 let cur = Object.assign({}, DEFAULT);
 const LS_KEY = 'glimmerdeep.outfit';
-try { const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); if (s && typeof s === 'object') for (const k in s) if (opt(k, s[k])) cur[k] = s[k]; } catch (e) {}
+try { const s = appearOnly(JSON.parse(localStorage.getItem(LS_KEY) || 'null')); for (const k in s) if (opt(k, s[k])) cur[k] = s[k]; } catch (e) {}
 let ver = 1, gearOver = null;
 const effO = () => gearOver ? Object.assign({}, cur, gearOver) : cur;   // worn gear (tools/gear.js) dresses the character without touching the wardrobe
 const listeners = [];
@@ -14580,12 +14598,13 @@ Outfit.override = () => gearOver ? Object.assign({}, gearOver) : null;
 Outfit.ver = () => ver; // perf7: bumps on every look change
 Outfit.set = function(o){
   if (!o || typeof o !== 'object') return Outfit.get();
-  let any = false;
+  let any = false; o = appearOnly(o);
   for (const k in o) if (SLOT[k] && opt(k, o[k]) && cur[k] !== o[k]){ cur[k] = o[k]; any = true; }
   if (any) changed();
   return Outfit.get();
 };
 Outfit.reset = () => { cur = Object.assign({}, DEFAULT); changed(); return Outfit.get(); };
+Outfit.APPEAR = APPEAR;
 Outfit.defaults = () => Object.assign({}, DEFAULT);
 Outfit.list = all => SLOTS.map(s => ({ slot: s.slot, label: s.label, kind: s.kind, chars: s.chars,
   options: s.options.filter(o => all || !o.hidden).map(o => Object.assign({}, o, o.ramp ? { ramp: o.ramp.slice() } : {})) }));
@@ -14603,9 +14622,8 @@ Outfit.register = function(slot, piece, opt){
 Outfit.randomize = function(){
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const o = {};
-  for (const s of SLOTS) o[s.slot] = pick(s.options.filter(q => !q.hidden)).id;
-  if (Math.random() < .45) o.hat = 'none';
-  cur = Object.assign({}, DEFAULT, o); changed(); return Outfit.get();
+  for (const s of SLOTS) if (APPEAR.includes(s.slot) && s.slot !== 'helm') o[s.slot] = pick(s.options.filter(q => !q.hidden)).id;
+  cur = Object.assign({}, DEFAULT, o, { helm: cur.helm }); changed(); return Outfit.get();
 };
 Outfit.onChange = fn => { if (typeof fn === 'function') listeners.push(fn); };
 Outfit.slots = SLOTS;   // live data (read-only by convention)
@@ -14702,8 +14720,8 @@ function build(){
   el.shade = mk('div', 'ow-shade', root);
   const hasHud = !!window.HUD2 && !!document.querySelector('.h2:not(.ofw)');
   const box = el.box = mk('div', 'ow-box tx ' + (hasHud ? 'fr-panel' : 'nohud'), root);
-  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Wardrobe');
-  mk('h2', null, box, 'Wardrobe <small>· dress for the deep</small>');
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Appearance');
+  mk('h2', null, box, 'Appearance <small>· your gear does the rest</small>');
   const prev = mk('div', 'ow-prev', box);
   const s1 = mk('div', 'ow-stage ' + (hasHud ? 'fr-slot' : ''), prev); el.cv1 = mk('canvas', null, s1); el.cv1.width = 96; el.cv1.height = 72;
   const s2 = mk('div', 'ow-stage walk ' + (hasHud ? 'fr-slot' : ''), prev); el.cv2 = mk('canvas', null, s2); el.cv2.width = 96; el.cv2.height = 44;
@@ -14732,10 +14750,11 @@ function step(slot, d){
   Outfit.set({ [slot]: L[j].id });
 }
 // rows shown: a colour slot that has no visible effect is still listed (stable layout)
+const ROWS = () => SLOTS.filter(s => APPEAR.includes(s.slot));
 function render(){
   if (!root) return;
   const R = el.rows; R.innerHTML = '';
-  SLOTS.forEach((s, idx) => {
+  ROWS().forEach((s, idx) => {
     const l = mk('div', 'ow-l' + (idx === sel ? ' on' : ''), R, s.label);
     const v = mk('div', 'ow-v', R);
     l.addEventListener('mouseenter', () => { sel = idx; markSel(); });
@@ -14773,11 +14792,11 @@ function scene(g, w, h, walk, tm){
 function drawPreview(now){
   if (!ui.open) return;
   raf = requestAnimationFrame(drawPreview);
-  const tm = Math.max(0, (now - t0) / 1000), pal = { hex: palette(cur) };
+  const tm = Math.max(0, (now - t0) / 1000), lk = effO(), pal = { hex: palette(lk) };   // the preview wears your gear
   // idle stage, 2x art pixels
   { const c = el.cv1, g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     const w = 48, h = 36; g.setTransform(2, 0, 0, 2, 0, 0); const gy = scene(g, w, h, false, tm);
-    const i = Math.floor(tm * 3) % 8, f = tableFrame('idle', i, cur), x = 24 - FX, y = gy - FY;
+    const i = Math.floor(tm * 3) % 8, f = tableFrame('idle', i, lk), x = 24 - FX, y = gy - FY;
     // helmet glow
     if (f.lamp){ const lx = x + f.lamp[0] + .5, ly = y + f.lamp[1] + .5, gr = g.createRadialGradient(lx, ly, 0, lx, ly, 16); gr.addColorStop(0, 'rgba(255,246,200,.55)'); gr.addColorStop(1, 'rgba(255,246,200,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
     g.fillStyle = 'rgba(20,12,24,.35)'; g.fillRect(x + 6, gy, 10, 1);
@@ -14788,21 +14807,21 @@ function drawPreview(now){
   { const c = el.cv2, g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     const w = 96, h = 44; const gy = scene(g, w, h, true, tm);
     const run = Math.floor(tm / 4) % 2 === 1, anim = run ? 'run' : 'walk';
-    const i = Math.floor(tm * (run ? 12 : 9)) % 8, f = tableFrame(anim, i, cur), x = 30 - FX, y = gy - FY;
+    const i = Math.floor(tm * (run ? 12 : 9)) % 8, f = tableFrame(anim, i, lk), x = 30 - FX, y = gy - FY;
     g.fillStyle = 'rgba(20,12,24,.35)'; g.fillRect(x + 6, gy, 10, 1);
     drawChar(g, f, x, y, pal, run ? -.2 : .2 + Math.sin(i / 8 * Math.PI * 2) * .5);
     // the same frame at 1x next to it, idle, so the read at game scale is visible
-    const f2 = tableFrame('idle', Math.floor(tm * 3) % 8, cur); drawChar(g, f2, 66 - FX, gy - FY, pal, .3);
+    const f2 = tableFrame('idle', Math.floor(tm * 3) % 8, lk); drawChar(g, f2, 66 - FX, gy - FY, pal, .3);
     if (f.lamp){ g.fillStyle = '#ffffff'; g.fillRect(x + f.lamp[0], y + f.lamp[1], 1, 1); }
   }
 }
 
 function onKey(e){
   if (!ui.open){
-    // O (or Shift+C: plain C is the crafting panel) opens the wardrobe, unless a text field or another panel has focus
+    // the Appearance key (unbound by default; the pause menu opens it), unless a text field or another panel has focus
     const tag = (document.activeElement && document.activeElement.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    if (((window.Keys && Keys.is ? Keys.is('wardrobe', e.code) : e.code === 'KeyO') || ((window.Keys && Keys.is ? Keys.is('crafting', e.code) : e.code === 'KeyC') && e.shiftKey)) && !e.ctrlKey /* @@A11Y keys */ && !e.metaKey && !e.altKey){
+    if ((window.Keys && Keys.is ? Keys.is('wardrobe', e.code) : false) && !e.ctrlKey /* @@A11Y keys */ && !e.metaKey && !e.altKey){
       if (window.HUD2 && HUD2.isPaused && HUD2.isPaused()) return;
       if (window.Inventory && Inventory.isOpen && Inventory.isOpen()) return;
       if (window.Crafting && Crafting.isOpen && Crafting.isOpen()) return;
@@ -14812,12 +14831,12 @@ function onKey(e){
   }
   const k = e.code, eat = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   eat();
-  const n = SLOTS.length;
-  if (k === 'Escape' || (window.Keys && Keys.is ? Keys.is('wardrobe', k) : k === 'KeyO') || k === 'Enter' || k === 'NumpadEnter'){ close(); return; }
+  const RS = ROWS(), n = RS.length;
+  if (k === 'Escape' || (window.Keys && Keys.is ? Keys.is('wardrobe', k) : false) || k === 'Enter' || k === 'NumpadEnter'){ close(); return; }
   if (k === 'ArrowDown' || k === 'KeyS'){ sel = (sel + 1) % n; markSel(); return; }
   if (k === 'ArrowUp' || k === 'KeyW'){ sel = (sel + n - 1) % n; markSel(); return; }
-  if (k === 'ArrowLeft' || k === 'KeyA'){ step(SLOTS[sel].slot, -1); return; }
-  if (k === 'ArrowRight' || k === 'KeyD'){ step(SLOTS[sel].slot, 1); return; }
+  if (k === 'ArrowLeft' || k === 'KeyA'){ step(RS[sel].slot, -1); return; }
+  if (k === 'ArrowRight' || k === 'KeyD'){ step(RS[sel].slot, 1); return; }
   if (k === 'KeyR'){ Outfit.randomize(); return; }
 }
 addEventListener('keydown', onKey, true);
@@ -14895,7 +14914,7 @@ const ACTIONS=[ // [id, label, group, default codes]
   ['browse','Create browser','Actions',['KeyB']],
   ['inventory','Inventory','Menus',['KeyI','Tab']],
   ['crafting','Crafting','Menus',['KeyC']],   // @@A11Y keys (Shift + this key also opens the Wardrobe)
-  ['wardrobe','Wardrobe','Menus',['KeyO']],
+  ['wardrobe','Appearance','Menus',[]],
   ['pause','Pause','Menus',['Escape']],
   ['mute','Mute','Menus',['KeyM']],
   ['passTime','Pass time (hold)','Menus',['KeyN']],
@@ -15047,8 +15066,8 @@ function wrapToast(){ const H=window.HUD2; if(!H||!H.toast||H.toast._stg) return
 // HUD2's pause > Controls page lists the live bindings
 function syncHudControls(){ const H=window.HUD2; if(!H||!H.config) return;
   const L=a=>Keys.labels(a).slice(0,2).join(' / ')||'-', n=slotCount();
-  H.config.controls=(window.ctlText||(k=>k))(null,[['Stick','Move (to the rim: run)'],['Stick down','Climb down, drop through'],['Jump','Jump (hold: fly, glide)'],['Roll','Dodge roll'],['Use','Use tool (hold: dig)'],['Tap world','Use it there'],['Hotbar','Pick tool (tap)'],['Torch','Place torch'],['E','Interact (hold: rest)'],['Top bar','Pack, Craft, Map'],['More','Drop, Wardrobe, Rain'],['Pinch','Zoom'],['Pause','Pause']]) /* @@UIFIX2 UI-018 touch list */||[[`${Keys.label('left')} ${Keys.label('right')}`,'Move'],[L('jump'),'Jump'],[L('down'),'Crawl, climb down'],...(Keys.has('dash')?[[L('dash'),'Dash']]:[]),...(typeof window.ffCtl==='function'?window.ffCtl(L):[]),['LMB','Use tool'],
-    [n>1?`${Keys.label('slot1')}-${Keys.label('slot'+n)}`:Keys.label('slot1'),'Pick tool'],[L('torch'),'Place torch'],[L('interact'),'Interact'],[L('inventory'),'Inventory'],[L('crafting'),'Crafting'],[L('wardrobe'),'Wardrobe'],...(Keys.has('journal')?[[L('journal'),'Journal']]:[]),
+  H.config.controls=(window.ctlText||(k=>k))(null,[['Stick','Move (to the rim: run)'],['Stick down','Climb down, drop through'],['Jump','Jump (hold: fly, glide)'],['Roll','Dodge roll'],['Use','Use tool (hold: dig)'],['Tap world','Use it there'],['Hotbar','Pick tool (tap)'],['Torch','Place torch'],['E','Interact (hold: rest)'],['Top bar','Pack, Craft, Map'],['More','Drop, Appearance, Rain'],['Pinch','Zoom'],['Pause','Pause']]) /* @@UIFIX2 UI-018 touch list */||[[`${Keys.label('left')} ${Keys.label('right')}`,'Move'],[L('jump'),'Jump'],[L('down'),'Crawl, climb down'],...(Keys.has('dash')?[[L('dash'),'Dash']]:[]),...(typeof window.ffCtl==='function'?window.ffCtl(L):[]),['LMB','Use tool'],
+    [n>1?`${Keys.label('slot1')}-${Keys.label('slot'+n)}`:Keys.label('slot1'),'Pick tool'],[L('torch'),'Place torch'],[L('interact'),'Interact'],[L('inventory'),'Inventory'],[L('crafting'),'Crafting'],...(Keys.has('journal')?[[L('journal'),'Journal']]:[]),
     ...(Keys.has('map')?[[L('map'),'Map']]:[]),[L('passTime'),'Pass time'],[L('rain'),'Rain'],[L('mute'),'Mute'],[L('newWorld'),'New world'],[L('pause'),'Pause'],['F10','Settings']];
   syncHelp(); }
 // @@A11Y keys: the old bottom-left help line (H) follows the bindings too
@@ -16917,7 +16936,7 @@ S.step=function(dt){
     const p=host.player(); let n=0;
     for(let y=Math.max(0,Math.floor(p.y)-1);y<=Math.min(H-1,Math.ceil(p.y+p.h));y++) for(let x=Math.max(0,Math.floor(p.x)-1);x<=Math.min(W-1,Math.ceil(p.x+p.w));x++) if(L[y*W+x]) n++;
     if(n){ p.vx*=Math.pow(.05,dt); if(p.vy>-40) p.vy=Math.min(p.vy,20);
-      if(hurtCD<=0){ hurtCD=.6; if(host.hurt(1)){ hurtT=.5; p.vy=-150; S.sfx('sizzle',1,p.x+p.w/2,p.y+p.h); spark(p.x+p.w/2,p.y+p.h-2,4); steam(p.x+p.w/2,p.y+p.h-3,.5); } } }
+      if(hurtCD<=0){ hurtCD=.6; if(host.hurt(typeof GearLook!=='undefined'?GearLook.dmg(1,'heat'):1)){ hurtT=.5; p.vy=-150; S.sfx('sizzle',1,p.x+p.w/2,p.y+p.h); spark(p.x+p.w/2,p.y+p.h-2,4); steam(p.x+p.w/2,p.y+p.h-3,.5); } } }
   } else if(ANYM){ moved.fill(0); ANYM=0; }
   hurtCD-=dt; hurtT-=dt;
   lap('misc'); waterPass(); lap('water');
@@ -19480,14 +19499,17 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 
   // ------------------------------------------------------------------ modifiers
   let MODS = null;
+  // additive stats (tools/gearlook.js adds armor, hp, cold, heat, swim, breath per instance); the rest multiply
+  const ADD = { light: 1, luck: 1, armor: 1, hp: 1, cold: 1, heat: 1, swim: 1, breath: 1 };
+  const ENV = { move: 1, dig: 1 };   // exposure (cold / heat, tools/gearlook.js) scales these every frame, outside the cache
   function mods() {
     if (MODS) return MODS;
-    const m = { move: 1, jump: 1, dig: 1, fallDamage: 1, light: 0, luck: 0 };
-    for (const s of slots) { const d = defOf(s); if (!d) continue;
-      for (const k in d.mods) { const v = d.mods[k]; if (k === 'light' || k === 'luck') m[k] = (m[k] || 0) + v; else if (typeof v === 'number') m[k] = (m[k] == null ? 1 : m[k]) * v; else m[k] = v; } }
+    const m = { move: 1, jump: 1, dig: 1, fallDamage: 1, light: 0, luck: 0 }, GL = root.GearLook;
+    for (const s of slots) { const d = defOf(s); if (!d) continue; const dm = GL && GL.modsOf ? GL.modsOf(d, s) : d.mods;
+      for (const k in dm) { const v = dm[k]; if (ADD[k]) m[k] = (m[k] || 0) + v; else if (typeof v === 'number') m[k] = (m[k] == null ? 1 : m[k]) * v; else m[k] = v; } }
     return (MODS = m);
   }
-  const mod = k => { const v = mods()[k]; return v == null ? (k === 'light' || k === 'luck' ? 0 : 1) : v; };
+  const mod = k => { const v = mods()[k]; return v == null ? (ADD[k] ? 0 : 1) * (ENV[k] || 1) : ENV[k] ? v * ENV[k] : v; };
   const equippedDefs = () => { const a = []; for (const s of slots) { const d = defOf(s); if (d) a.push(d); } return a; };
 
   // ------------------------------------------------------------------ equip tracking (diff once per frame)
@@ -19504,18 +19526,23 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     if (!ch) return;
     last = slots.slice(); ver++; MODS = null; applyLook();
   }
+  // the look: each worn item's Outfit pieces (def.outfit, or def.outfit(inst) for per-instance looks); the Head slot is
+  // skipped when Appearance > Helmet is Hidden (GearLook.hideHelm)
   function applyLook() {
     const O = root.Outfit; if (!O || !O.setOverride) return;
-    const o = {}; for (const d of equippedDefs()) if (d.outfit) Object.assign(o, d.outfit);
+    const o = {}, hide = root.GearLook && root.GearLook.hideHelm && root.GearLook.hideHelm();
+    for (let k = 0; k < slots.length; k++) { const d = defOf(slots[k]); if (!d || !d.outfit || (k === 0 && hide)) continue;
+      const lk = typeof d.outfit === 'function' ? d.outfit(slots[k]) : d.outfit; if (lk) Object.assign(o, lk); }
     O.setOverride(o);
   }
-  function bootPal() { for (const d of equippedDefs()) if (d.boots) return d.boots; return null; }
+  function bootPal() { for (const s of slots) { const d = defOf(s); if (d && d.boots) return typeof d.boots === 'function' ? d.boots(s) : d.boots; } return null; }
 
   // ------------------------------------------------------------------ dispatch from the game
   function each(fn) { for (let k = 0; k < slots.length; k++) { const d = defOf(slots[k]); if (d) fn(d, slots[k]); } }
   const core = { jumpWill: false };
   function pre(dt, p, G) {
     G0 = G; sync(G); tickUI(G);
+    if (root.GearLook && root.GearLook.tick) try { root.GearLook.tick(dt, p, G); } catch (e) { console.error(e); }
     core.jumpWill = !!(G.jumpPressed() && (p.onGround || p.coyote > 0) && !G.fly);
     each(d => { if (d.pre) d.pre(dt, p, G, d.st); });
   }
@@ -20020,6 +20047,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     fallDamage: () => GLD.on ? 0 : mod('fallDamage'),
     drawFront,
     recipes, ver: () => ver, ready: true,
+    relook: applyLook, env: ENV, util: { putRot, rotPt, tiltQ, hexA },
   };
   function wire() {
     const IV = INV(); if (IV) IV.gear = Object.assign(IV.gear || {}, { slots, accepts, slotFor, els: ui.els });
@@ -25061,7 +25089,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       ['Torch', 'T', () => { const p = feetPoint(), g = G(); if (p && g) g.aim(p.x, p.y); tapKey(code('torch', 'KeyT')); }],
       ['Drop one', 'Q', () => tapKey(code('drop', 'KeyQ'))],
       ['Drop stack', 'Shift Q', () => tapKey(code('drop', 'KeyQ'), true)],
-      ['Wardrobe', 'O', () => tapKey(code('wardrobe', 'KeyO'))],
+      ['Appearance', '', () => { if (window.Outfit) Outfit.open(); }],
       ['Pass time', 'N', () => { passHeld = !passHeld; const g = G(); if (g) g.keys[code('passTime', 'KeyN')] = passHeld; }, () => passHeld],
       ['Back walls', 'V', () => tapKey(code('layer', 'KeyV'))],
       ['Rain', 'K', () => tapKey(code('rain', 'KeyK'))],
@@ -49285,7 +49313,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 // InvPoe: the inventory as one tall panel docked to the RIGHT of the screen (Path of Exile 2 style; docs/ui.md "L. PoE
 // inventory"). Top: the equipment paper doll (the character in the middle, Head above, Feet below, Body + Back on the
 // left, the two Charms on the right). Bottom: the pack, the hotbar row and the trash. A chest or a trader opens on the
-// LEFT edge (stash style) while the inventory stays on the right; the craft dock docks against the column's left side.
+// column's left side (chestdock: docked to the inventory, one group on the right); the craft dock docks there too.
 // Plain script, its own <script> block. It moves no DOM: CSS places the existing panels (.cp, pack, .gp, .cdock) and a
 // small layout pass measures the column width, the pack height and the doll size. Nothing runs while the inventory is
 // closed (observers + resize only).
@@ -49414,17 +49442,21 @@ html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cp,html.ipoe.ipoe-t2low body .gdin
 html.ipoe.ipoe-t2low body .vltr > .pnl{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
 /* tooltips at the right edge: the rarity line wraps under the name instead of running past the box */
 html.ipoe body .tpx .hb{flex-wrap:wrap}
-/* a chest: the stash on the LEFT edge, full height; the dock stays hidden as before */
-${S} .gdinv .wrap > .pnl.cp{position:absolute;left:0;top:0;bottom:auto;max-height:100%;margin:0;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*8);
-  box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);display:flex;flex-direction:column;align-items:center}
+/* a chest: a compact stash docked against the column's left side, sharing its top edge (feedback 20261202-133239,
+   "chestdock"); as tall and wide as its grid; the dock stays hidden as before */
+${S} .gdinv .wrap > .pnl.cp{position:absolute;left:auto;right:var(--ipw);top:0;bottom:auto;height:auto;max-height:100%;max-width:calc(100% - var(--ipw));margin:0;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*8);
+  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);display:flex;flex-direction:column;align-items:center}
 ${S} .gdinv .wrap > .pnl.cp[hidden]{display:none}
 ${S} .gdinv .cp .hd{align-self:stretch;gap:calc(var(--u)*6)}
 ${S} .gdinv .cp .ipnote{margin-top:calc(var(--u)*5);color:var(--t-dim,#9a8470);text-align:center;max-width:calc(var(--slot)*4 + var(--u)*8)}
-/* a trader: the offers on the LEFT edge, the inventory on the right */
+/* a trader: the offers docked against the column's left side (top edge shared, as tall as the offers), the inventory
+   on the right; without the inventory (InvPoe.noTradeInv) the offers sit on the left edge */
 html.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
-html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none;justify-content:flex-start;align-items:stretch}
-html.ipoe body .vltr{justify-content:flex-start;align-items:stretch}
-html.ipoe body .vltr > .pnl{pointer-events:auto;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*10) calc(var(--u)*8)!important;overflow-y:auto;scrollbar-width:thin;
+html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none;justify-content:flex-start;align-items:flex-start}
+html.ipoe body .vltr{justify-content:flex-start;align-items:flex-start}
+html.ipoe.ipoe-trade body .vltr > .pnl{position:absolute;right:var(--ipcw,0px);top:0;max-height:100%;max-width:calc(100vw - var(--ipcw,0px));box-sizing:border-box;
+  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important}
+html.ipoe body .vltr > .pnl{pointer-events:auto;max-height:100%;box-sizing:border-box;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*10) calc(var(--u)*8)!important;overflow-y:auto;scrollbar-width:thin;
   box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important;display:flex;flex-direction:column;justify-content:flex-start}
 html.ipoe body .vltr > .pnl .ofs{flex:none}
 /* motion: the column slides in from the right, the stash/trader from the left, in whole steps (uimotion's um-open) */
@@ -49433,10 +49465,11 @@ html.ipoe body .vltr > .pnl .ofs{flex:none}
 @keyframes ipoeRo{0%{transform:none}50%{transform:translateX(40%)}100%{transform:translateX(100%)}}
 ${S} .gdinv.um-open .wrap::before,${S} .gdinv.um-open .wrap > .pnl.gp,${S} .gdinv.um-open .wrap > .pnl.ipk{animation:ipoeR .16s steps(1,end) both}
 ${S} .gdinv.um-open .wrap > .pnl.cdock{animation:ipoeR .2s steps(1,end) both}
-${S} .gdinv.um-open .wrap > .pnl.cp{animation:ipoeL .16s steps(1,end) both}
+${S} .gdinv.um-open .wrap > .pnl.cp{animation:ipoeR .16s steps(1,end) both}
 ${S} .gdinv:not(.open).um-close .wrap::before,${S} .gdinv:not(.open).um-close .wrap > .pnl.gp,${S} .gdinv:not(.open).um-close .wrap > .pnl.ipk,${S} .gdinv:not(.open).um-close .wrap > .pnl.cdock{animation:ipoeRo .1s steps(1,end) both}
 ${S} .gdinv.um-open .wrap > .pnl.gp::after,${S} .gdinv.um-open .wrap > .pnl.ipk::after{display:none}
 html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
+html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) both}
 @media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
@@ -49498,7 +49531,7 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
       for (const q of C) { m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
       const ipw = Math.round(Math.min(W - 8, m.ipw));
-      wrapEl.style.setProperty('--ipw', ipw + 'px');
+      wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (m.gh + m.ph) + 'px');
       IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.cols = pick.c; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
       t2(ipw);
@@ -49511,13 +49544,21 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
   const PAN = { from: 0, to: 0, t0: 0 };
   const rm = () => (root.UIMotion && UIMotion.off) || (root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   function panVal(now) { const t = rm() ? 1 : Math.max(0, Math.min(1, (now - PAN.t0) / 250)), e = t * t * (3 - 2 * t); return PAN.from + (PAN.to - PAN.from) * e; }
+  // the open world between the panels: a chest / trader docked against the column (or, the old way, on the left edge),
+  // the craft dock and the column on the right. offsetLeft (not the rect) so the slide-in transform does not count.
+  function free(ipw) {
+    let L = 0, R = innerWidth - ipw;
+    // a panel whose right edge touches the current right boundary is docked there (it moves the boundary left); any
+    // other one sits on the left edge. The dock first, then a chest / trader (they dock against the column).
+    const side = e => { if (!e || !e.offsetParent || getComputedStyle(e).display === 'none') return; const l = e.offsetLeft, r = l + e.offsetWidth; if (Math.abs(r - R) <= 3) R = Math.min(R, l); else L = Math.max(L, r); };
+    side(wrapEl.querySelector('.cdock'));
+    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden) side(cp);
+    side(document.querySelector('.vltr.open > .pnl'));
+    return [L, R];
+  }
   function strip() {
-    let L = 0, R = innerWidth;
     if (!IP.on() || !open() || !wrapEl) return null;
-    R = innerWidth - (IP.w || 0);
-    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden && cp.offsetParent) L = Math.max(L, cp.offsetLeft + cp.offsetWidth);
-    const tp = document.querySelector('.vltr.open > .pnl'); if (tp && tp.offsetParent) L = Math.max(L, tp.offsetLeft + tp.offsetWidth);
-    const dk = wrapEl.querySelector('.cdock'); if (dk && dk.offsetParent && getComputedStyle(dk).display !== 'none') R = Math.min(R, dk.offsetLeft);
+    const [L, R] = free(IP.w || 0);
     return R - L > 40 ? [L, R] : null;
   }
   function repan() {
@@ -49529,14 +49570,11 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
   IP.panPx = () => panVal(performance.now());
   IP.pan = S => { if (!PAN.to && !PAN.from) return 0; const v = panVal(performance.now()); if (v === PAN.to) PAN.from = v; return v / (S || 1); };   // world px for camX
   // touch: the top button bar (.t2t, centred) would sit on the dock / the gear title; while the inventory is open it
-  // moves into the free strip of world between the left panel (chest / trader) and the dock or the column
+  // moves into the free strip of world left of the panels (a chest / trader, the dock, the column)
   function t2(ipw) {
     const bar = document.querySelector('.t2t');
     if (!bar || !bar.offsetWidth || !open()) { H.classList.remove('ipoe-t2'); return; }
-    let L = 0, Rr = innerWidth - ipw;
-    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden && cp.offsetParent) L = Math.max(L, cp.offsetLeft + cp.offsetWidth);
-    const tp = document.querySelector('.vltr.open > .pnl'); if (tp) L = Math.max(L, tp.offsetLeft + tp.offsetWidth);
-    const dk = wrapEl.querySelector('.cdock'); if (dk && dk.offsetParent && getComputedStyle(dk).display !== 'none') Rr = Math.min(Rr, dk.offsetLeft);
+    const [L, Rr] = free(ipw);
     const bw = bar.offsetWidth, x = Math.round(Math.max(4, Math.min(Rr - bw - 4, L + (Rr - L - bw) / 2)));
     H.style.setProperty('--ipt2x', x + 'px'); H.classList.add('ipoe-t2');
     // no room in the strip: the bar sits top-left and the left-hand panels (chest, trader, dock) start below it
@@ -49637,6 +49675,468 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
   })();
 })();
 /* @@BGMUTE end */
+</script>
+<script>
+/* @@GEARLOOK begin */
+// GearLook: gear IS the look, and gear has stats (docs/gear.md "Armour: looks and stats").
+// Own <script> block right after the Gear block (/* @@GEARLOOK begin */ .. /* @@GEARLOOK end */). Global `GearLook`.
+//   - registers the tiered armour set (6 materials x Head / Body / Feet / Back) as Gear items
+//   - per-instance stats: base (material) x rarity, plus rolled affixes (inst.q = rarity 0-3, inst.gx = [[stat, value]...])
+//   - the look: Outfit pieces (hidden hats / jacket / trousers / hood-and-cape colours) for the classic sheet, the same
+//     look in the new rig (Rig3D.look wrapper + an attached hat builder), boot palettes, packs and pauldrons from anchors
+//   - tooltip lines (Tip), rarity/name (Items wrappers), the stat summary in the gear panel, recipes, loot rolls
+//   - GearLook.dmg(n, kind) (armour / heat resist), GearLook.k(stat) (swim / breath), exposure (cold / heat)
+// The game side (tools/gearlook_glue.js) gives GearLook.host = {env(), ...} and calls the hooks.
+(function (root) {
+  'use strict';
+  const RCOL = ['#e4dccc', '#8fdc6a', '#6ab4ff', '#c690ff', '#ffc850'];
+  const hx = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const toHex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
+  const dark = (h, t) => mix(h, '#1e1418', t), light = (h, t) => mix(h, '#ffffff', t);
+
+  // ------------------------------------------------------------------ materials
+  // m: [highlight, light, mid, dark]; t: trim; y: gem [mid, spark]; tr: trousers [l, m, d]; b: boots {v,B,x} as [l, m, d]
+  const MAT = {
+    cloth:   { n: 'Cloth',   g: 0, m: ['#fff4dc', '#e8d4b0', '#b89a74', '#7a5e44'], t: '#c84a3a', tr: ['#b48660', '#7e5638', '#4e3226'], b: ['#e8d4b0', '#b89a74', '#6a5040'] },
+    leather: { n: 'Leather', g: 0, m: ['#eab07a', '#c88250', '#9c5a32', '#6c3820'], t: '#e0aa48', tr: ['#8e5a3a', '#5e3a26', '#3a2418'], b: ['#c88250', '#8a4e2c', '#4e2c1c'] },
+    copper:  { n: 'Copper',  g: 1, m: ['#ffbe86', '#de783c', '#a24826', '#5a2414'], t: '#f2d27a', tr: ['#9c5a32', '#6c3820', '#3c1e12'], b: ['#f0a060', '#b05a2c', '#5a2414'] },
+    iron:    { n: 'Iron',    g: 2, m: ['#eef4fc', '#a2aec6', '#636e88', '#30364a'], t: '#9c5a32', tr: ['#8f9ab0', '#5a6278', '#363a4e'], b: ['#c8d0dc', '#7a849a', '#3a4054'] },
+    glimmer: { n: 'Glimmer', g: 3, m: ['#d6fcff', '#4ed2ec', '#1a90bc', '#0c4664'], t: '#24486a', y: ['#4ed2ec', '#ffffff'], tr: ['#3a6a8a', '#24486a', '#142c48'], b: ['#a8f6ff', '#2ab8e6', '#0c4664'] },
+    ancient: { n: 'Ancient', g: 4, m: ['#fff2a0', '#eebe36', '#b67c1a', '#6a3e10'], t: '#a86cf0', y: ['#a86cf0', '#ecd0ff'], tr: ['#7a5a9a', '#4e3a6e', '#2e2048'], b: ['#fff0a0', '#d9a23c', '#6a3e10'] },
+  };
+  const CLOAK = {   // hood-and-cape ramps (q w e E)
+    travel: ['#d8b890', '#a87c56', '#6e4c34', '#4a3024'], fur: ['#ece2d2', '#c0ae98', '#86735e', '#544438'],
+    ember: ['#ffb080', '#d0583a', '#8a2a26', '#4e1a1e'], glimmer: ['#d6fcff', '#4ed2ec', '#1a90bc', '#0c4664'],
+    ancient: ['#ecd0ff', '#a86cf0', '#7034c0', '#341664'],
+  };
+
+  // ------------------------------------------------------------------ the set
+  // [id, name, slot, material, look, base stats, recipe, desc]
+  // stats: armor (points), hp (half-hearts), move/dig/jump/swim/breath/luck/cold/heat (fractions), light (px)
+  const SET = [
+    ['cloth_cap', 'Wool Cap', 'head', 'cloth', 'cap', { armor: 1, cold: .15 }, { cloth: 3 }, 'A knitted cap with a bobble on top. Warm ears.'],
+    ['leather_cap', 'Leather Cap', 'head', 'leather', 'lcap', { armor: 2, breath: .15 }, { rat_pelt: 3, cloth: 1 }, 'Stitched pelts with ear flaps and a brass buckle.'],
+    ['copper_helm', 'Copper Helm', 'head', 'copper', 'helm', { armor: 3, dig: .05 }, { copper_bar: 3, cloth: 1 }, 'A hammered copper dome. Rings when a pebble hits it.'],
+    ['iron_helm', 'Iron Helm', 'head', 'iron', 'nasal', { armor: 4, hp: 2 }, { iron_bar: 3, cloth: 1 }, 'Riveted iron with a nose guard.'],
+    ['glimmer_helm', 'Glimmer Helm', 'head', 'glimmer', 'crystal', { armor: 5, light: 40 }, { glimmer_bar: 3, glimmer: 4 }, 'Glimmer steel crowned with two living crystals.'],
+    ['ancient_helm', 'Ancient Helm', 'head', 'ancient', 'crest', { armor: 7, light: 30, luck: .05 }, { ancient_bar: 3, glimmer_bar: 2 }, 'Old gold with an amethyst brow. It fits as if it waited for you.'],
+    ['cloth_tunic', 'Wool Tunic', 'body', 'cloth', 'tunic', { armor: 2, cold: .2 }, { cloth: 5 }, 'Thick undyed wool, a bit itchy.'],
+    ['leather_jerkin', 'Leather Jerkin', 'body', 'leather', 'tunic', { armor: 3, swim: .15 }, { rat_pelt: 5, cloth: 2 }, 'Supple oiled leather that sheds water.'],
+    ['copper_scale', 'Copper Scale', 'body', 'copper', 'plate', { armor: 5, dig: .05 }, { copper_bar: 5, rat_pelt: 2 }, 'Overlapping copper scales on a leather coat.'],
+    ['iron_mail', 'Iron Mail', 'body', 'iron', 'plate', { armor: 7, hp: 2, move: -.03 }, { iron_bar: 6, cloth: 2 }, 'A heavy shirt of iron rings. Worth the weight.'],
+    ['glimmer_plate', 'Glimmer Plate', 'body', 'glimmer', 'plate', { armor: 9, hp: 2, light: 20 }, { glimmer_bar: 6, glimmer: 6 }, 'Glimmer steel plates that glow faintly in the dark.'],
+    ['ancient_plate', 'Ancient Plate', 'body', 'ancient', 'plate', { armor: 12, hp: 4, dig: .05 }, { ancient_bar: 6, glimmer_bar: 2 }, 'Gilded plate of the old delvers.'],
+    ['cloth_wraps', 'Wool Wraps', 'legs', 'cloth', 'boots', { armor: 1, move: .03, cold: .1 }, { cloth: 2, rope: 1 }, 'Soft foot wraps tied with twine.'],
+    ['leather_boots', 'Leather Boots', 'legs', 'leather', 'boots', { armor: 1, move: .06 }, { rat_pelt: 3, cloth: 1 }, 'Light boots for a quick step.'],
+    ['copper_boots', 'Copper-toe Boots', 'legs', 'copper', 'boots', { armor: 2, move: .03, heat: .1 }, { copper_bar: 3, rat_pelt: 1 }, 'Leather boots with copper caps and soles.'],
+    ['iron_boots', 'Iron Greaves', 'legs', 'iron', 'boots', { armor: 3, heat: .15 }, { iron_bar: 3, rat_pelt: 1 }, 'Iron shin guards over heavy boots.'],
+    ['glimmer_boots', 'Glimmer Treads', 'legs', 'glimmer', 'boots', { armor: 4, move: .06, jump: .1 }, { glimmer_bar: 3, glimmer: 3 }, 'Light as air, hard as stone.'],
+    ['ancient_boots', 'Ancient Sabatons', 'legs', 'ancient', 'boots', { armor: 5, move: .08, jump: .1 }, { ancient_bar: 3, glimmer_bar: 1 }, 'Golden sabatons that never slip.'],
+    ['travel_cloak', "Traveller's Cloak", 'back', 'cloth', 'cloak:travel', { armor: 1, cold: .25 }, { cloth: 6, rope: 1 }, 'A brown wool cloak with a deep hood.'],
+    ['leather_pack', 'Leather Backpack', 'back', 'leather', 'pack', { armor: 1, luck: .06 }, { rat_pelt: 4, rope: 2 }, 'Room for one more nugget. There always is.'],
+    ['fur_cloak', 'Fur Cloak', 'back', 'leather', 'cloak:fur', { armor: 1, cold: .5 }, { rat_pelt: 6, cloth: 2 }, 'A cloak of pelts, warm as a hearth.'],
+    ['miner_pack', "Miner's Pack", 'back', 'copper', 'pack', { armor: 1, dig: .08 }, { copper_bar: 2, rat_pelt: 3, plank: 2 }, 'A copper-framed pack with a spare pick on the side.'],
+    ['ember_mantle', 'Ember Mantle', 'back', 'iron', 'cloak:ember', { armor: 2, heat: .5 }, { cloth: 5, iron_bar: 2, ember_core: 2 }, 'Woven with ember cores. Heat slides off it.'],
+    ['glimmer_cape', 'Glimmer Cape', 'back', 'glimmer', 'cloak:glimmer', { armor: 2, light: 40, jump: .05 }, { cloth: 6, glimmer_bar: 1, glimmer: 8 }, 'A shimmering cape that lights your way.'],
+    ['ancient_mantle', 'Ancient Mantle', 'back', 'ancient', 'cloak:ancient', { armor: 3, cold: .3, heat: .3, luck: .08 }, { cloth: 6, ancient_bar: 2, glimmer_bar: 2 }, 'The royal mantle of the deep kings.'],
+  ];
+  // stats added to the gear that already existed (their own abilities and rows stay)
+  const EXTRA = {
+    miner_helmet: { armor: 2 }, springheel_boots: { armor: 2 }, dash_boots: { armor: 1 }, leafglide_cape: { armor: 1, cold: .1 },
+    jetpack: { armor: 1 }, glider: { armor: 1 }, relic_crown: { armor: 6, hp: 2 }, relic_treads: { armor: 4 }, relic_harness: { armor: 8 },
+    relic_amulet: { hp: 2, heat: .3 }, gl_charm_owl: { jump: 0 },
+  };
+  const STATS = ['armor', 'hp', 'move', 'dig', 'light', 'jump', 'cold', 'heat', 'swim', 'breath', 'luck'];
+  const MULT = { move: 1, dig: 1 };   // gear mods multiply these (1 + x); jump multiplies take-off speed by sqrt(1 + x)
+  const NAMES = { armor: ['Sturdy', 'of Warding'], hp: ['Hale', 'of Vigour'], move: ['Swift', 'of Haste'], dig: ['Keen', 'of Delving'],
+    light: ['Bright', 'of the Lamp'], jump: ['Springy', 'of Springs'], cold: ['Woollen', 'of the North'], heat: ['Fireproof', 'of Embers'],
+    swim: ['Finned', 'of the Tide'], breath: ['Deep', 'of Deep Breath'], luck: ['Lucky', 'of Fortune'] };
+  const R2 = v => Math.round(v * 100) / 100;
+  const AFX = {   // value of an affix at material tier g (0..4), r = 0..1
+    armor: (g, r) => 1 + Math.round(g * .75 + r * (1 + g * .5)),
+    hp: (g, r) => g >= 3 && r > .6 ? 4 : 2,
+    move: (g, r) => R2(.02 + .01 * g + r * (.02 + .004 * g)),
+    dig: (g, r) => R2(.04 + .015 * g + r * (.04 + .01 * g)),
+    light: (g, r) => 5 * Math.round((14 + 6 * g + r * 14) / 5),
+    jump: (g, r) => R2(.04 + .01 * g + r * (.04 + .006 * g)),
+    cold: (g, r) => R2(.1 + .03 * g + r * (.1 + .02 * g)),
+    heat: (g, r) => R2(.1 + .03 * g + r * (.1 + .02 * g)),
+    swim: (g, r) => R2(.08 + .02 * g + r * (.08 + .015 * g)),
+    breath: (g, r) => R2(.15 + .03 * g + r * (.15 + .03 * g)),
+    luck: (g, r) => R2(.03 + .01 * g + r * (.03 + .008 * g)),
+  };
+  const DEFS = Object.create(null);
+  const isGL = d => !!(d && d.gl);
+  const G = () => root.Gear || null, IT = () => root.Items || null;
+
+  // ------------------------------------------------------------------ stats of an instance
+  function roll(id, q, rnd) {   // a new instance of a set item with rarity q (0-3) and q affixes
+    const d = DEFS[id]; if (!d) return { id, n: 1 };
+    rnd = rnd || Math.random; q = Math.max(0, Math.min(3, q | 0));
+    const inst = { id, n: 1 }; if (!q) return inst;
+    const pool = STATS.filter(k => !(k === 'hp' && d.gl.g < 1)), gx = [];
+    for (let i = 0; i < q && pool.length; i++) { const k = pool.splice((rnd() * pool.length) | 0, 1)[0]; gx.push([k, AFX[k](d.gl.g, rnd())]); }
+    inst.q = q; inst.gx = gx; return inst;
+  }
+  const qOf = inst => inst && inst.q ? Math.max(0, Math.min(3, inst.q | 0)) : 0;
+  const scaleBase = (k, v, q) => { if (!q || k === 'hp') return v; const s = v * (1 + .2 * q); return k === 'armor' ? Math.round(s) : k === 'light' ? 5 * Math.round(s / 5) : R2(s); };
+  function statsOf(d, inst) {
+    const o = {};
+    if (isGL(d)) { const q = qOf(inst); for (const k in d.gl.st) o[k] = scaleBase(k, d.gl.st[k], q);
+      if (inst && Array.isArray(inst.gx)) for (const [k, v] of inst.gx) if (AFX[k] && typeof v === 'number') o[k] = R2((o[k] || 0) + v); }
+    else if (d && EXTRA[d.id]) Object.assign(o, EXTRA[d.id]);
+    for (const k in o) if (!o[k]) delete o[k];
+    return o;
+  }
+  // the Gear mods of one worn instance: the def's own mods + these stats
+  function modsOf(d, inst) {
+    const m = Object.assign({}, d.mods || {}), s = statsOf(d, inst);
+    for (const k in s) { const v = s[k];
+      if (MULT[k]) m[k] = (m[k] == null ? 1 : m[k]) * (1 + v);
+      else if (k === 'jump') m.jump = (m.jump == null ? 1 : m.jump) * Math.sqrt(Math.max(.2, 1 + v));
+      else m[k] = (m[k] || 0) + v; }
+    return m;
+  }
+  // totals over what is worn (for the panel and the tests)
+  function totals() {
+    const g = G(), t = {}; if (!g) return t;
+    for (const s of g.slots) { const d = g.def(s); if (!d) continue; const st = statsOf(d, s);
+      for (const k in st) t[k] = R2((t[k] || 0) + st[k]);
+      if (d.mods) { if (d.mods.light && !st.light) t.light = (t.light || 0) + d.mods.light; if (d.mods.luck && !st.luck) t.luck = R2((t.luck || 0) + d.mods.luck);
+        if (d.mods.move && d.mods.move !== 1) t.move = R2((t.move || 0) + d.mods.move - 1); if (d.mods.dig && d.mods.dig !== 1) t.dig = R2((t.dig || 0) + d.mods.dig - 1);
+        if (d.mods.jump && d.mods.jump !== 1) t.jump = R2((t.jump || 0) + d.mods.jump * d.mods.jump - 1); } }
+    return t;
+  }
+  const armorRed = a => a > 0 ? Math.min(.75, a / (a + 20)) : 0;
+  const capR = v => Math.max(0, Math.min(.9, v || 0));
+  // damage after armour ('hit': mobs, bosses, events) or heat resist ('heat': lava). Whole numbers: the fraction is carried,
+  // so 20% armour stops one hit in five on average (never a random streak)
+  const carry = { hit: .5, heat: .5 };
+  function dmg(n, kind) {
+    const g = G(); if (!g || !(n > 0)) return n;
+    const r = kind === 'heat' ? capR(g.mod('heat')) : armorRed(g.mod('armor')); if (!r) return n;
+    const k = kind === 'heat' ? 'heat' : 'hit'; let v = n * (1 - r) + carry[k]; const out = Math.floor(v); carry[k] = v - out;
+    API.stats.taken += n; API.stats.dealt += out;
+    return out;
+  }
+  // multipliers for the swim speed and the breath time
+  function k(stat) { const g = G(); if (!g) return 1; const v = g.mod(stat) || 0; return stat === 'swim' || stat === 'breath' ? Math.max(.2, 1 + v) : v; }
+
+  // ------------------------------------------------------------------ exposure (cold in the snow at night / snowing, heat in the Ember Depths)
+  // host.env() -> {cold:0..1, heat:0..1, warm:bool}. Builds over ~12 s, eases off in ~4 s; resist scales it down.
+  // At full exposure: move and dig -15%, no natural regen. Particles show it; a hint toast once per session.
+  const EXP = { cold: 0, heat: 0, t: 0, raw: { cold: 0, heat: 0 }, hint: {} };
+  function expTick(dt) {
+    const h = API.host; if (!h || !h.env) return;
+    EXP.t -= dt; if (EXP.t <= 0) { EXP.t = .25; try { EXP.raw = h.env() || { cold: 0, heat: 0 }; } catch (e) { EXP.raw = { cold: 0, heat: 0 }; } }
+    const g = G();
+    for (const s of ['cold', 'heat']) {
+      const tgt = (EXP.raw[s] || 0) * (1 - capR(g ? g.mod(s) : 0));
+      EXP[s] += (tgt - EXP[s]) * Math.min(1, dt / (tgt > EXP[s] ? 12 : 4));
+      if (EXP[s] < .002 && !tgt) EXP[s] = 0;
+      if (EXP[s] > .5 && !EXP.hint[s] && h.toast) { EXP.hint[s] = 1; h.toast(s === 'cold' ? 'Cold · warm gear (wool, fur, cloaks) or a fire helps' : 'Scorching heat · heat resist (ember mantle, iron) helps'); }
+    }
+    const e = Math.max(EXP.cold, EXP.heat), f = 1 - .15 * e;
+    if (g && g.env) { g.env.move = f; g.env.dig = f; }
+  }
+  const noRegen = () => Math.max(EXP.cold, EXP.heat) > .5;
+
+  // ------------------------------------------------------------------ looks
+  // classic sheet: Outfit hats (rows, chars A D Q T U Y Z), registered on first use per look/material/rarity
+  const HAT_ROWS = {
+    cap: { oy: -3, rows: ['.....TT.....', '....AAAAA...', '..AAAAAADD..', '.AAADDDDDDQ.', '.ADDDDDDDDQQ', '.TTTTTTTTTUU'] },
+    lcap: { oy: -2, rows: ['....AAAAA....', '..AAAAAADDD..', '.AAADDDDDDDQ.', '.ADDDDDDDDQQ.', 'QTTTTTUTTTTU.', 'QDQ..........', 'QDQ..........', '.Q...........'] },
+    helm: { oy: -3, rows: ['.....AAA.....', '...AYYAADD...', '..AYAADDDDD..', '.AAADDDDDDDQ.', '.ADDDDDDDDDQ.', 'QTTTTTTTTTTUQ', 'QDQ..........'] },
+    nasal: { oy: -3, rows: ['.....AAA.....', '...AYYAADD...', '..AYAADDDDD..', '.AAADDDDDDDQ.', '.ADDDDDDDDDQ.', 'QTTTTTTTTTTTQ', 'QDQ.......DQ.', 'QDQ........Q.'] },
+    crystal: { oy: -5, rows: ['......Z......', '.....ZYZ.....', '.....AYA.....', '...AAAAADD...', '..AAADDDDDD..', '.AADDDDDDDDQ.', '.ADDDDDDDDDQ.', 'QTTTTTTTTYTUQ', 'QDQ..........'] },
+    crest: { oy: -5, rows: ['...TT........', '..TTTU.......', '..TTUAAA.....', '...AAAAADD...', '..AAADDDDDD..', '.AADDDDDDDDQ.', '.ADDDDDDDZYQ.', 'QTTTTTTTTTTUQ', 'QDQ..........'] },
+  };
+  function trimOf(mat, q) { return q > 0 ? RCOL[q] : MAT[mat].t; }
+  function hatPal(mat, q, look) {   // helm / nasal: Y is the metal's shine; crystal / crest: Y Z are the gem
+    const M = MAT[mat], t = trimOf(mat, q), y = look === 'helm' || look === 'nasal' || !M.y ? [M.m[0], '#ffffff'] : M.y;
+    return { A: M.m[1], D: M.m[2], Q: M.m[3], T: t, U: dark(t, .4), Y: y[0], Z: y[1] };
+  }
+  const reg = new Set();
+  function outfitPiece(slot, id, piece) {
+    const O = root.Outfit; if (!O || !O.register) return false;
+    const key = slot + ':' + id; if (reg.has(key)) return true;
+    O.register(slot, Object.assign({ id, name: id }, piece), { hidden: true }); reg.add(key); return true;
+  }
+  function hatId(d, q) { const id = 'gl_' + d.gl.look + '_' + d.gl.mat + (q ? '_' + q : ''); const H = HAT_ROWS[d.gl.look];
+    outfitPiece('hat', id, { rows: H.rows, ox: 0, oy: H.oy, pal: hatPal(d.gl.mat, q, d.gl.look) }); return id; }
+  function lookOf(d, inst) {   // the Outfit override for one worn set item
+    const L = d.gl.look, mat = d.gl.mat, M = MAT[mat], q = qOf(inst);
+    if (d.slot === 'head') return { hat: hatId(d, q) };
+    if (d.slot === 'body') { const sid = 'gl_' + mat, tid = 'gl_' + mat;
+      outfitPiece('shirt', sid, { ramp: [M.m[1], M.m[2], M.m[3]] }); outfitPiece('trousers', tid, { ramp: M.tr.slice() });
+      return { shirt: sid, trousers: tid }; }
+    if (d.slot === 'back' && L.startsWith('cloak:')) { const c = L.slice(6), id = 'gl_' + c; outfitPiece('cloak', id, { ramp: CLOAK[c].slice() }); return { neck: 'cape', cloak: id }; }
+    return null;
+  }
+  const bootC = {};
+  function bootsOf(d) { const m = d.gl.mat; return bootC[m] || (bootC[m] = { v: MAT[m].b[0], B: MAT[m].b[1], x: MAT[m].b[2] }); }
+
+  // new rig: hats as volumes. The look wrapper keeps gear hats out of Rig3D's own hat code and hands them to the builder.
+  const RHAT = {};   // outfit hat id -> {shape, hat:[4 hex], hat2:[3 hex]}
+  function rigHatOf(id) {
+    if (RHAT[id] !== undefined) return RHAT[id];
+    const m = /^gl_([a-z]+)_([a-z]+)(?:_(\d))?$/.exec(id || ''); if (!m || !MAT[m[2]]) return (RHAT[id] = null);
+    const M = MAT[m[2]], q = +(m[3] || 0), t = trimOf(m[2], q), y = M.y || [M.m[0], '#ffffff'];
+    return (RHAT[id] = { shape: m[1], hat: M.m.slice(), hat2: [light(t, .35), t, dark(t, .45)], gem: [light(y[0], .3), y[0], dark(y[0], .4)] });
+  }
+  const packRGB = h => { const c = hx(h); return (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0; };
+  function wrapRig() {
+    const R = root.Rig3D; if (!R || R.__glk) return !!R; R.__glk = true;
+    const orig = R.look;
+    R.look = function (pal, parts) {
+      parts = parts || {}; const gh = rigHatOf(parts.hat);
+      let L;
+      if (gh) { const hair = (parts.hair || 'hood') === 'hood' ? 'bob' : parts.hair; L = orig.call(this, pal, Object.assign({}, parts, { hat: 'none', hair }));
+        L.ghat = gh.shape; L.ramps.hat = gh.hat.map(packRGB); L.ramps.hat2 = gh.hat2.map(packRGB); L.ramps.lamp = gh.gem.map(packRGB); }
+      else L = orig.call(this, pal, parts);
+      const j = pal && pal.j; if (j) L.eye = packRGB(Array.isArray(j) ? toHex(j) : j);
+      return L;
+    };
+    R.attach('gearlook', (api, p, L) => {
+      if (!L || !L.ghat) return;
+      const S = api.S, H = S.head, c = H.o, Rm = H.R, r = R.SK.headR * H.s, M3 = api.M3, add = api.add, v = (x, y, z) => add(c, M3.v(Rm, x, y, z || 0));
+      const sh = L.ghat;
+      if (sh === 'cap') { api.ell(v(-.2, r * .45), Rm, [r + .7, r * .78, r + .7], 'hat', { cut: q => q.y < .05 });
+        api.ell(v(-.1, r * .42), Rm, [r + 1.05, .85, r + .95], 'hat2'); api.ball(v(-.9, r * 1.32), 1.25, 'hat2'); }
+      else if (sh === 'lcap') { api.ell(v(-.2, r * .4), Rm, [r + .75, r * .8, r + .75], 'hat', { cut: q => q.y < .08 });
+        api.ell(v(-.1, r * .36), Rm, [r + 1.05, .7, r + .95], 'hat2');
+        for (const z of [-1, 1]) api.cap(v(-1.6, r * .3, z * (r * .55)), v(-2.2, -r * .45, z * (r * .6)), 1.4, 1.1, 'hat'); }
+      else { // helms: lower and wider than hair, a trim band at the brow
+        api.ell(v(-.15, r * .26), Rm, [r + 1.15, r * .95, r + 1.15], 'hat', { cut: q => q.y < -.02 });
+        api.ell(v(.25, r * .2), Rm, [r + 1.55, .9, r + 1.4], 'hat2');
+        api.cap(v(-r * .7, r * .2), v(-r * .95, -r * .35), 1.6, 1.3, 'hat');   // neck guard
+        if (sh === 'nasal') api.cap(v(r + .45, r * .32), v(r + .55, -r * .15), .6, .5, 'hat');
+        if (sh === 'crystal') { api.cap(v(-.4, r * 1.05), v(-.9, r * 1.75), 1.0, .3, 'lamp'); api.cap(v(.9, r * .95), v(1.3, r * 1.45), .7, .25, 'lamp'); }
+        if (sh === 'crest') { let prev = v(.6, r * 1.1); for (const [x, y, w] of [[-.6, r * 1.5, 1.3], [-2.2, r * 1.35, 1.1], [-3.6, r * .9, .8]]) { const q = v(x, y); api.cap(prev, q, w + .2, w, 'hat2'); prev = q; }
+          api.ball(v(r + .5, r * .38), .7, 'lamp'); }
+      }
+    });
+    return true;
+  }
+
+  // anchor-drawn parts (both renderers): packs on the back, pauldrons on plate bodies
+  const PACK = {
+    pack: ['.LLLLL.', 'LlllllD', 'LlbbblD', 'LLLLLLD', 'LllllLD', 'LllllLD', 'LDDDDDD', '.DDDDD.'],
+    miner: ['W......', 'WLLLLL.', 'WlllllD', 'WlbbblD', 'LLLLLLD', 'LllllLD', 'LllllLD', 'LDDDDDD', '.DDDDD.'],
+  };
+  function packDraw(d) {
+    const g = G(), U = g && g.util; if (!U) return null;
+    const M = MAT[d.gl.mat], lea = MAT.leather.m, miner = d.id === 'miner_pack';
+    const pal = miner ? { l: M.m[1], L: M.m[2], D: M.m[3], b: '#f2d27a', W: '#9a6638' } : { l: lea[1], L: lea[2], D: lea[3], b: '#e0aa48' };
+    const rows = miner ? PACK.miner : PACK.pack, r0 = miner ? 2 : 1;
+    return {
+      drawRig(Gb, A) {
+        if (!A || !A.back || A.hide || A.view === 'back') return;
+        U.putRot(Gb, rows, ch => ch === '.' ? null : U.hexA(pal[ch]), A.back[0], A.back[1], 5, r0, U.tiltQ(A.tilt)); Gb.commit(2);
+      },
+      drawFront(Gb, A) {
+        if (!A || !A.shoulder || A.hide) return;
+        if (A.view === 'back') { U.putRot(Gb, rows, ch => ch === '.' ? null : U.hexA(pal[ch]), A.back[0] + 2, A.back[1] + 1, 3, r0, 0); return; }
+        if (Math.abs(U.tiltQ(A.tilt)) > 1) return;
+        const sx = A.shoulder[0], sy = A.shoulder[1]; Gb.rput(sx - 2, sy - 1, U.hexA(pal.L)); Gb.rput(sx - 1, sy, U.hexA(pal.D)); Gb.rput(sx - 1, sy + 1, U.hexA(pal.D));
+      },
+    };
+  }
+  function plateDraw(d) {   // a small shoulder plate over the front shoulder (metal bodies)
+    const g = G(), U = g && g.util; if (!U) return null; const M = MAT[d.gl.mat];
+    return { drawFront(Gb, A) {
+      if (!A || !A.shoulder || A.hide || A.view === 'back' || Math.abs(U.tiltQ(A.tilt)) > .6) return;
+      const sx = A.shoulder[0], sy = A.shoulder[1], inst = g.slots[1], t = trimOf(d.gl.mat, qOf(inst));
+      Gb.rput(sx - 2, sy - 1, U.hexA(M.m[1])); Gb.rput(sx - 1, sy - 1, U.hexA(M.m[0])); Gb.rput(sx, sy - 1, U.hexA(M.m[1]));
+      Gb.rput(sx - 2, sy, U.hexA(M.m[2])); Gb.rput(sx - 1, sy, U.hexA(M.m[1])); Gb.rput(sx, sy, U.hexA(t));
+    } };
+  }
+
+  // ------------------------------------------------------------------ icons (IconArt painters when present, else plain 16x16)
+  const ICON_ROWS = {
+    helm: ['', '', '......MMMM', '....MMMMMMMM', '...MMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.TTTTTTTTTTTTTT', '.MM..........MM', '.MM..........MM', '.M............M'],
+    cap: ['', '.......TT', '......TTTT', '.....MMMMMM', '...MMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.TTTTTTTTTTTTTT', '.TTTTTTTTTTTTTT'],
+    lcap: ['', '', '.....MMMMMM', '...MMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.TTTTTTTTTTTTTT', '.MMM........MMM', '.MMM........MMM', '.MMM........MMM', '..MM........MM'],
+    tunic: ['', '...MMMM..MMMM', '..MMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMM.MMMMMM.MMM', '.MM..MMMMMM..MM', '.....MMMMMM', '....MMMMMMMM', '....TTTTTTTT', '....MMMMMMMM', '....MMMMMMMM', '....MMMMMMMM'],
+    boots: ['', '', '...MMMMM', '...MMMMM', '...MMMMM', '...MMMMM', '...TTTTT', '...MMMMMM', '...MMMMMMMMM', '...MMMMMMMMMMM', '...MMMMMMMMMMMM', '...SSSSSSSSSSSS'],
+    cloak: ['', '......TTTT', '.....MMMMMM', '....MMMMMMMM', '....MMMMMMMM', '...MMMMMMMMMM', '...MMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '.MMMMMMMMMMMMMM', '.MMMMMMMMMMMMMM', 'MMMMMMMMMMMMMMMM', 'MMMMMMMMMMMMMMMM', '.MM.MM.MM.MM.MM'],
+    pack: ['', '....TT....TT', '...MMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMTTMMMMMM', '..MMMMTTMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '..MMMMMMMMMMMM', '...MMMMMMMMMM'],
+  };
+  function iconRows(d) {
+    const L = d.gl.look; let rows = (ICON_ROWS[L === 'nasal' || L === 'crystal' || L === 'crest' ? 'helm' : L === 'plate' ? 'tunic' : L.startsWith('cloak') ? 'cloak' : L] || ICON_ROWS.helm).map(r => r.padEnd(16, '.'));
+    const set = (x, y, c) => { if (y >= 0 && y < 16) { while (rows.length <= y) rows.push('.'.repeat(16)); rows[y] = rows[y].slice(0, x) + c + rows[y].slice(x + 1); } };
+    if (L === 'nasal') for (let y = 10; y <= 12; y++) { set(11, y, 'M'); set(12, y, 'M'); }
+    if (L === 'crystal') { set(7, 0, 'G'); set(7, 1, 'G'); set(8, 1, 'G'); set(6, 1, 'G'); set(10, 2, 'G'); set(10, 1, 'G'); }
+    if (L === 'crest') { for (let x = 3; x <= 9; x++) set(x, 1, 'T'); for (let x = 2; x <= 6; x++) set(x, 0, 'T'); set(11, 7, 'G'); set(12, 7, 'G'); }
+    if (L === 'plate') { for (let x = 1; x <= 4; x++) set(x, 2, 'T'); for (let x = 11; x <= 14; x++) set(x, 2, 'T'); set(7, 5, 'T'); set(8, 7, 'T'); }
+    if (d.id === 'miner_pack') { for (let y = 0; y <= 9; y++) set(14, y, 'W'); for (let x = 12; x <= 15; x++) set(x, 0, 'S'); }
+    return rows;
+  }
+  function rampOf(h4) { return [h4[3], h4[2], h4[1], h4[0]]; }   // IconArt ramps go dark -> highlight
+  function trimRamp(t) { return [dark(t, .5), dark(t, .2), t, light(t, .45)]; }
+  function iconPainter(d) {
+    const M = MAT[d.gl.mat], L = d.gl.look;
+    const body = L.startsWith('cloak:') ? rampOf(CLOAK[L.slice(6)]) : L === 'pack' ? rampOf(MAT.leather.m) : rampOf(M.m);
+    const gem = M.y ? trimRamp(M.y[0]) : rampOf(M.m);
+    return Gx => { Gx.ramp('M', body).ramp('T', trimRamp(d.id === 'miner_pack' ? '#e0aa48' : M.t)).ramp('Gm', gem).ramp('W', ['#4a2a18', '#7c4a28', '#ad7040', '#d69a5e']).ramp('Sx', ['#30364a', '#636e88', '#a2aec6', '#eef4fc']);
+      Gx.rows(iconRows(d), { M: 'M', T: 'T', G: 'Gm', W: 'W', S: d.slot === 'legs' ? 'W:0' : 'Sx' }, 0, 0); };
+  }
+  function plainIcon(d) {   // without IconArt: flat material colours
+    const M = MAT[d.gl.mat], L = d.gl.look, body = L.startsWith('cloak:') ? CLOAK[L.slice(6)] : M.m, t = M.t;
+    return g => { const rows = iconRows(d); rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const c = r[x];
+      if (c === 'M') g.set(x, y, x < 6 ? body[1] : x < 11 ? body[2] : body[3]); else if (c === 'T') g.set(x, y, t); else if (c === 'G') g.set(x, y, (M.y || M.m)[0]);
+      else if (c === 'W') g.set(x, y, '#9a6638'); else if (c === 'S') g.set(x, y, '#4e2c1c'); } }); };
+  }
+
+  // light radius from set pieces and affixes: one soft light at the head, pushed by the first worn set piece, unless an
+  // item with its own lamp (Miner's Helmet: radius = the total light mod) is worn
+  function glLights(d, L, Gb) {
+    const g = G(); if (!g || !Gb || !Gb.p) return; let first = null, lamp = false;
+    for (const s of g.slots) { const x = g.def(s); if (!x) continue; if (!first && isGL(x)) first = x; if (!isGL(x) && x.lights && x.mods && x.mods.light) lamp = true; }
+    if (first !== d || lamp) return; const r = g.mod('light'); if (!(r > 0)) return;
+    const p = Gb.p; L.push({ x: p.x + p.w / 2, y: p.y + 5, r: 1.05, g: 1.1, b: 1.12, radius: r });
+  }
+
+  // ------------------------------------------------------------------ registration
+  function registerSet() {
+    const g = G(); if (!g || !g.register) return false;
+    for (const [id, name, slot, mat, look, st, needs, desc] of SET) {
+      if (g.DEFS[id]) { DEFS[id] = g.DEFS[id]; continue; }
+      const M = MAT[mat], d = { id, name, slot, gtier: M.g, rarity: 0, color: (look.startsWith('cloak:') ? CLOAK[look.slice(6)][1] : M.m[1]), desc,
+        gl: { mat, look, g: M.g, st }, short: '', mods: {} };
+      d.outfit = inst => lookOf(d, inst);
+      if (slot === 'legs') d.boots = () => bootsOf(d);
+      d.icon = plainIcon(d);
+      d.lines = inst => lines(d, inst);
+      d.lights = (L, Gb) => glLights(d, L, Gb);
+      DEFS[id] = d;
+      if (look === 'pack') Object.assign(d, packDraw(d) || {});
+      if (look === 'plate' && M.g >= 1) Object.assign(d, plateDraw(d) || {});
+      g.register(d);
+      const IA = root.IconArt; if (IA && IA.add) try { IA.add(id, iconPainter(d)); } catch (e) {}
+    }
+    return true;
+  }
+  function recipeOf(row) {
+    const [id, name, , mat, , , needs] = row, metal = MAT[mat].g >= 1;
+    return { id: 'gl_' + id, name, needs: Object.assign({}, needs), gives: { item: id, count: 1 }, station: metal ? 'furnace' : 'workbench', cat: 'tool', gl: 1 };
+  }
+  let recT = 0;
+  function recipes(dt) {
+    recT -= dt || 0; if (recT > 0) return; recT = 3;
+    const C = root.Crafting; if (!C || !C.RECIPES) return;
+    for (const row of SET) { const r = recipeOf(row); if (!C.RECIPES.some(x => x.id === r.id)) C.RECIPES.push(r); }
+  }
+
+  // ------------------------------------------------------------------ tooltips, names, rarity
+  const pct = v => (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+  const tiles = px => { const t = px / 16; return (t >= 3 ? Math.round(t) : Math.max(.5, Math.round(t * 2) / 2)); };
+  const LINE = {   // stat -> [sentence, value text, colour, priority]
+    armor: v => ['{v} armour', String(v), 'def', 1],
+    hp: v => ['{v} max ' + (v === 2 ? 'heart' : 'hearts'), '+' + (v / 2), 'hp', 1],
+    move: v => ['{v} move speed', pct(v), 'move', 2], dig: v => ['{v} mining speed', pct(v), 'pow', 2],
+    light: v => ['{v} tile light radius', '+' + tiles(v), 'light', 2], jump: v => ['{v} jump height', pct(v), 'move', 2],
+    cold: v => ['{v} cold resist', pct(v), 'def', 2], heat: v => ['{v} heat resist', pct(v), 'def', 2],
+    swim: v => ['{v} swim speed', pct(v), 'move', 3], breath: v => ['{v} breath', pct(v), 'dur', 3], luck: v => ['{v} luck', pct(v), 'mag', 2],
+  };
+  function lineObjs(st) {
+    const out = [];
+    for (const k of STATS) { const v = st[k]; if (!v || !LINE[k]) continue; const [t, val, c, p] = LINE[k](v);
+      out.push({ t, v: val, c, k: 'gl:' + k, n: k === 'hp' ? v / 2 : k === 'armor' || k === 'light' ? v : Math.round(v * 100), p }); }
+    return out;
+  }
+  function lines(d, inst) { return lineObjs(statsOf(d, inst)); }
+  function hookTip() {
+    const T = root.Tip; if (!T || T.__glk) return !!T; T.__glk = true;
+    T.effectLines((inst, d) => { const gd = G() && G().def(inst); if (!gd || isGL(gd)) return null; const x = statsOf(gd, inst); return Object.keys(x).length ? lineObjs(x) : null; });
+    const oi = T.item; T.item = function (inst, opt) {   // gear shows every stat line (PoE style), tools keep the 3-line cap
+      const g = G(), gd = g && inst && g.def(typeof inst === 'string' ? { id: inst } : inst); if (!gd) return oi.apply(this, arguments);
+      const m = T.MAX_LINES; T.MAX_LINES = 8; try { return oi.apply(this, arguments); } finally { T.MAX_LINES = m; } };
+    for (const k in oi) T.item[k] = oi[k];   // keep other wrappers' markers (a11y's _a11y), or they wrap a second time
+    return true;
+  }
+  function hookItems() {
+    const I = IT(); if (!I || I.__glk) return !!I; I.__glk = true;
+    const orr = I.rarity, onm = I.name, RAR = I.RARITY;
+    I.rarity = function (inst) { const d = inst && DEFS[inst.id]; if (d && RAR) return RAR[qOf(inst)] || RAR[0]; return orr.apply(this, arguments); };
+    if (onm) I.name = function (inst) { const d = inst && DEFS[inst.id], q = qOf(inst); if (!d || !q || !Array.isArray(inst.gx) || !inst.gx.length) return onm.apply(this, arguments);
+      const a = NAMES[inst.gx[0][0]], b = inst.gx[1] && NAMES[inst.gx[1][0]]; return (a ? a[0] + ' ' : '') + d.name + (q >= 2 && b ? ' ' + b[1] : ''); };
+    return true;
+  }
+
+  // ------------------------------------------------------------------ the stat summary in the gear panel
+  const ui = { el: null, ver: -1, t: 0 };
+  function summaryHTML() {
+    const t = totals(), a = t.armor || 0, bits = [];
+    bits.push(`<b>${a}</b> armour <i>${a ? '-' + Math.round(armorRed(a) * 100) + '% dmg' : ''}</i>`);
+    if (t.hp) bits.push(`<b>+${t.hp / 2}</b> ${t.hp === 2 ? 'heart' : 'hearts'}`);
+    for (const k of ['move', 'dig', 'jump', 'luck', 'cold', 'heat', 'swim', 'breath']) if (t[k]) bits.push(`<b>${pct(t[k])}</b> ${{ move: 'move', dig: 'mining', jump: 'jump', luck: 'luck', cold: 'cold res', heat: 'heat res', swim: 'swim', breath: 'breath' }[k]}`);
+    if (t.light) bits.push(`<b>+${tiles(t.light)}</b> light`);
+    return bits.join(' · ');
+  }
+  function panelTick(dt) {
+    const IV = root.Inventory, g = G(); if (!IV || !IV.isOpen || !IV.isOpen() || !g) return;
+    if (!ui.el || !ui.el.isConnected) { ui.t -= dt; if (ui.t > 0) return; ui.t = .5; const gp = document.querySelector('.gdinv .gp'); if (!gp) return;
+      css(); ui.el = document.createElement('div'); ui.el.className = 'gsum'; const doll = gp.querySelector('.gdoll'); (doll && doll.nextSibling) ? gp.insertBefore(ui.el, doll.nextSibling) : gp.appendChild(ui.el); ui.ver = -1; }
+    const v = g.ver ? g.ver() : 0; if (v !== ui.ver) { ui.ver = v; ui.el.innerHTML = summaryHTML(); }
+  }
+  function css() {
+    if (document.getElementById('gearlook-style')) return;
+    const st = document.createElement('style'); st.id = 'gearlook-style';
+    st.textContent = `.gdinv .gp .gsum{align-self:stretch;margin:calc(var(--u)*2) calc(var(--u)*2) 0;font-size:var(--fs);line-height:calc(var(--fs)*1.45);color:#c4ae90;text-align:center;text-shadow:0 var(--u) 0 #1e1418}
+.gdinv .gp .gsum b{color:#ffd47e;font-weight:400}.gdinv .gp .gsum i{font-style:normal;color:#9ad0ff}
+.gdinv .wrap:has(.cp:not([hidden])) .gp .gsum{display:none}`;
+    document.head.appendChild(st);
+  }
+
+  // ------------------------------------------------------------------ max HP (half-hearts) from gear: applied as a delta on player.hpMax
+  const HP = { applied: 0 };
+  function hpTick(p) {
+    const g = G(); if (!g || !p || typeof p.hpMax !== 'number') return;
+    const want = Math.max(0, Math.round(g.mod('hp') || 0)); if (want === HP.applied) return;
+    const d = want - HP.applied; HP.applied = want; p.hpMax = Math.max(2, p.hpMax + d);
+    if (d < 0) p.hp = Math.min(p.hp, p.hpMax);
+  }
+
+  // ------------------------------------------------------------------ per frame (called by Gear.pre)
+  let wired = false;
+  function tick(dt, p, Gb) {
+    if (!wired) wire();
+    recipes(dt); hpTick(p); expTick(dt); panelTick(dt);
+    if (!API._tipOk) API._tipOk = hookTip();
+    if (!API._rigOk) API._rigOk = wrapRig();
+    if (API.host && API.host.frame) try { API.host.frame(dt, EXP); } catch (e) {}
+  }
+  function relook() { const g = G(); if (g && g.relook) g.relook(); }
+  function wire() {
+    wired = registerSet(); if (!wired) return;
+    hookItems(); hookTip(); wrapRig();
+    const O = root.Outfit; if (O && O.onChange && !O.__glk) { O.__glk = true; O.onChange(relook); }
+    if (root.SaveSys && root.SaveSys.register && !wire.saved) { wire.saved = true;
+      // the gear part of max HP that is already inside the saved player.hpMax (so a load does not add it twice)
+      root.SaveSys.register('gearlook', { version: 1, order: 56, keep: true, save: () => ({ v: 1, hp: HP.applied }), load: d => { HP.applied = d && d.hp | 0 || 0; }, reset: () => { HP.applied = 0; } }); }
+    relook();
+  }
+  const hideHelm = () => { const O = root.Outfit; try { return !!(O && O.get && O.get().helm === 'hide'); } catch (e) { return false; } };
+
+  const API = root.GearLook = {
+    MAT, CLOAK, SET, EXTRA, DEFS, STATS, roll, statsOf, modsOf, totals, armorRed, dmg, k, noRegen, exp: EXP, hp: HP, tick, wire, relook,
+    hideHelm, lines, summaryHTML, carry, stats: { taken: 0, dealt: 0 }, host: null,
+    // a set piece for loot: material tier at most gMax (0..4), rarity rolled from the chest tier t (0..4)
+    lootPick(gMax, t, slot, rnd) {
+      rnd = rnd || Math.random;
+      const ids = SET.filter(r => MAT[r[3]].g <= gMax && (!slot || r[2] === slot)).map(r => r[0]); if (!ids.length) return null;
+      const top = ids.filter(id => DEFS[id] && DEFS[id].gl.g === gMax), pool = top.length && rnd() < .5 ? top : ids;
+      const id = pool[(rnd() * pool.length) | 0];
+      const Q = [[.8, .2, 0, 0], [.5, .4, .1, 0], [.2, .45, .35, 0], [0, .3, .5, .2], [0, 0, .5, .5]][Math.max(0, Math.min(4, t | 0))];
+      let x = rnd(), q = 0; while (q < 3 && x >= Q[q]) { x -= Q[q]; q++; }
+      return roll(id, q, rnd);
+    },
+  };
+  if (typeof addEventListener === 'function') addEventListener('load', () => { if (!wired) wire(); hookItems(); hookTip(); wrapRig(); });
+})(typeof window !== 'undefined' ? window : globalThis);
+/* @@GEARLOOK end */
 </script>
 <script>
 (() => {
@@ -53459,7 +53959,7 @@ let mobSpawnT=4;
 function updateMobs(dt){
   if(typeof Mobs==='undefined') return;
   player.hurtT=Math.max(0,player.hurtT-dt);
-  if(player.hp<player.hpMax&&player.hurtT<=0){ player.regen=(player.regen||0)+dt; if(player.regen>4/campRegenK()){ player.regen=0; player.hp++; } }
+  if(player.hp<player.hpMax&&player.hurtT<=0&&!(typeof GearLook!=='undefined'&&GearLook.noRegen())){ player.regen=(player.regen||0)+dt; if(player.regen>4/campRegenK()){ player.regen=0; player.hp++; } }
   mobWorld.act=[camX-VW,camY-VH,camX+2*VW,camY+2*VH];
   { const L=Mobs.list(); if(L.length>TG.mobMax*2) for(let i=L.length-1;i>=0;i--){ const m=L[i]; if(m.x<camX-2*VW||m.x>camX+3*VW||m.y<camY-2*VH||m.y>camY+3*VH) L.splice(i,1); } }
   { cbCfg(); const cbT0=performance.now(), cbEv=Mobs.update(dt,mobWorld,player); CB.um+=performance.now()-cbT0; CB.n++;
@@ -55649,7 +56149,7 @@ function cbHeld(put,fhx,fhy,tdx,tdy){ if(!cbOk()) return false; const st=itSel()
 function cbEvent(e){
   if(!e) return;
   if(e.type==='hitPlayer'){ if(CB.dead||!cbHarm()) return;
-    player.hp=Math.max(0,player.hp-(e.dmg||1)); player.hurtT=3; player.regen=0; shake=Math.max(shake,3); hitstop=Math.max(hitstop,.06);
+    player.hp=Math.max(0,player.hp-(typeof GearLook!=='undefined'?GearLook.dmg(e.dmg||1,'hit'):(e.dmg||1))); player.hurtT=3; player.regen=0; shake=Math.max(shake,3); hitstop=Math.max(hitstop,.06);
     cbSnd('thud',.75,player.x+player.w/2,player.y+player.h/2,{pitch:1.35,fb:'hurt'}); cbSnd('cb_hurt',.6,player.x+player.w/2,player.y+player.h/2);
     if(player.hp<=0) cbDie(); }
   else if(e.type==='died'){ if(typeof itDrop!=='function') return; for(const [id,n] of Combat.loot(e.kind,e.size,e.dpL)) if(Items.def(id)) itDrop({id,n},e.x,e.y); }
@@ -57797,7 +58297,7 @@ function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   if(TRV.wasSub<.12&&sub>=.12&&p.vy>50) trvSplash(clamp(p.vy/220,.45,1.6),false);
   if(TRV.wasSub>=.3&&sub<.12&&p.vy<-40) trvSplash(.6,true);
   TRV.wasSub=sub; TRV.swim=TRV.mode?0:sub;
-  if(TRV.head){ TRV.breath=Math.max(0,TRV.breath-dt/TRV_BREATH); if(Math.random()<dt*(TRV.breath<.25?3:1.4)) trvBubble(cx+p.face*2,p.y+4,1); }
+  if(TRV.head){ TRV.breath=Math.max(0,TRV.breath-dt/(TRV_BREATH*(typeof GearLook!=='undefined'?GearLook.k('breath'):1))); if(Math.random()<dt*(TRV.breath<.25?3:1.4)) trvBubble(cx+p.face*2,p.y+4,1); }
   else TRV.breath=Math.min(1,TRV.breath+dt/2.5);
   if(TRV.breath<=0){ TRV.drownT-=dt; if(TRV.drownT<=0){ TRV.drownT=1.5; const h=fluidHost(); if(h.hurt(1)){ TRV.stats.drown=(TRV.stats.drown||0)+1; for(let k=0;k<6;k++) trvBubble(cx+(Math.random()-.5)*4,p.y+4,1); trvSnd('bubble',.6); } } } else TRV.drownT=1.5;
   TRV.hudA+=((TRV.breath<.999?1:0)-TRV.hudA)*Math.min(1,dt*(TRV.breath<.999?8:2));
@@ -57809,7 +58309,7 @@ function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   if(TRV.swim>.35){ // swimming: buoyant, slower, W / Space up, S down
     if(p.crouch) hfSetCrouch(false);
     const up=trvUp()||Keys.is('jump'), dn=trvDn();
-    p.vx+=(ax*TRV_SWIM*(Keys.is('sprint')?1.3:1)-p.vx)*Math.min(1,dt*5);
+    p.vx+=(ax*TRV_SWIM*(typeof GearLook!=='undefined'?GearLook.k('swim'):1)*(Keys.is('sprint')?1.3:1)-p.vx)*Math.min(1,dt*5);
     // the swimmer owns vy in water (the game's gravity and water drag are replaced): ease toward the stroke / buoyancy speed
     const tv=up?-78:dn?62:TRV.head?-20:(sub>.66?-24:sub<.5?18:(.58-sub)*120);
     if(TRV.wasSwim) p.vy=TRV.svy; TRV.wasSwim=true;
@@ -69726,6 +70226,96 @@ function pbQA(add,o,stats){ const r=pbScan(40); for(const q of r.list) add('pond
 window.__pondBed=max=>pbScan(max);
 (window.__gqExtra||(window.__gqExtra=[])).splice(0,1e9,...(window.__gqExtra||[]).filter(f=>f.__name!=='pbQA'),Object.assign(pbQA,{__name:'pbQA'}));
 // ---------- pondbed: end ----------
+// @@GEARLOOK-GLUE begin
+// GearLook glue (tools/gearlook_glue.js): inside the game IIFE between // @@GEARLOOK-GLUE begin / end (before
+// `// ---------- update ----------`). Gives tools/gearlook.js what only the game knows (GearLook.host): exposure to cold and
+// heat, particles, toasts; wraps chest loot and mob drops (lazily, after every other wrapper is in); probes and the
+// gear lineup sheet. Uses `var` / function declarations so calls before this point are harmless.
+var GLG={wrapped:false,loot:0,drops:0,fxT:0};
+function glOk(){ return typeof GearLook!=='undefined'&&typeof Gear!=='undefined'&&Gear.ready; }
+// exposure 0..1: cold = the snow biome on the surface layer at night or in snowfall (a lit fire or campfire nearby warms);
+// heat = the Ember Depths, more next to lava
+function glEnv(){ const p=player, cx=p.x+p.w/2, fy=p.y+p.h; let L=0, cold=0, heat=0;
+  try{ L=layerAt(cx|0,(fy-2)|0); }catch(e){}
+  if(L===0&&biomeAt(cx)==='snow'){ let snow=0; try{ snow=typeof Weather2!=='undefined'&&Weather2.state?(Weather2.state().snow||0):0; }catch(e){}
+    let day=1; try{ day=daylight01(); }catch(e){}
+    cold=Math.min(1,(day<.35?.75:0)+(snow>.15?.6:0));
+    if(cold>0&&glWarm(cx,fy)) cold=0; }
+  if(L===3){ heat=.6; try{ if(gearHeat(cx,p.y-30)>.05) heat=1; }catch(e){} }
+  return {cold,heat,layer:L}; }
+function glWarm(x,y){ if(typeof CAMP!=='undefined'&&CAMP.fires) for(const f of CAMP.fires){ if(f.lit===1&&Math.abs(f.x+f.w/2-x)<70&&Math.abs(f.yb-y)<50) return true; }
+  if(typeof Fire2!=='undefined'&&Fire2.count&&Fire2.count()>0&&Fire2.lights) for(const l of Fire2.lights()){ if(Math.abs(l.x-x)<60&&Math.abs(l.y-y)<50) return true; }
+  return false; }
+// frost motes / heat sparks at the head while exposed (after resist), and the lazy loot wrappers
+function glFrame(dt,E){ glWrap();
+  const e=Math.max(E.cold,E.heat); if(e<.08) return; GLG.fxT-=dt; if(GLG.fxT>0) return; GLG.fxT=.55/(.3+e);
+  const p=player, B=typeof gearBridge==='function'?gearBridge():null; if(!B||!B.spark) return;
+  const hx=p.x+p.w/2+p.face*3, hy=p.y+5;
+  if(E.cold>=E.heat) B.spark(hx+(Math.random()-.5)*6,hy+(Math.random()-.5)*4,(Math.random()-.5)*10,-8-Math.random()*8,Math.random()<.5?'#e8f6ff':'#b8dcff');
+  else B.spark(hx+(Math.random()-.5)*8,hy+(Math.random()-.5)*6,(Math.random()-.5)*8,-20-Math.random()*16,Math.random()<.5?'#ffb070':'#ff7a3a'); }
+// chests: a set piece now and then, its material capped by the chest's depth band (docs/lootdepth.md), its rarity by the chest's
+function glChestGear(c,force){ if(!glOk()||typeof Inventory==='undefined') return; const t=clamp(c.tier|0,0,4);
+  if(!force&&Math.random()>=[.06,.15,.3,.45,.6][t]) return;
+  let hi=1; try{ const L=typeof ldBandOf==='function'?ldBandOf(c):clamp(c.L|0,0,4); hi=typeof LD_BANDS!=='undefined'&&LD_BANDS[L]?LD_BANDS[L].hi:Math.min(4,L+1); }catch(e){}
+  const inst=GearLook.lootPick(hi,t); if(inst){ Inventory.addToChest(c.id,inst); GLG.loot++; } }
+function glWrap(){ if(GLG.wrapped) return; GLG.wrapped=true;
+  if(typeof chLoot==='function'){ const o=chLoot; chLoot=function(c){ const n=o(c); try{ glChestGear(c); }catch(e){} return n; }; }
+  // mob drops: 1% a plain (common) set piece of the layer's band
+  if(typeof Combat!=='undefined'&&Combat.loot&&!Combat._glWrapped){ Combat._glWrapped=true; const l0=Combat.loot;
+    Combat.loot=function(kind,size,dpL){ const r=l0.apply(Combat,arguments)||[]; try{ if(glOk()&&Math.random()<.01){ const L=clamp(dpL|0,0,4), hi=typeof LD_BANDS!=='undefined'&&LD_BANDS[L]?LD_BANDS[L].hi:Math.min(4,L+1);
+      const i=GearLook.lootPick(hi,0); if(i){ r.push([i.id,1]); GLG.drops++; } } }catch(e){} return r; }; } }
+if(typeof GearLook!=='undefined') GearLook.host={ env:glEnv, frame:glFrame, toast:t=>{ try{ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(t); }catch(e){} } };
+
+// ---- probes
+// __gearLook(): what is worn, per-item stats, totals, exposure, live modifiers
+window.__gearLook=()=>{ if(!glOk()) return 'no gear'; const T=GearLook.totals();
+  return {worn:Gear.slots.map(s=>s&&{id:s.id,q:s.q||0,gx:s.gx||null,st:GearLook.statsOf(Gear.def(s),s),name:Items.name?Items.name(s):s.id}),totals:T,
+    armorRed:GearLook.armorRed(T.armor||0),mods:Object.assign({},Gear.mods()),move:Gear.mod('move'),dig:Gear.mod('dig'),hp:player.hp,hpMax:player.hpMax,hpApplied:GearLook.hp.applied,
+    exp:{cold:+GearLook.exp.cold.toFixed(3),heat:+GearLook.exp.heat.toFixed(3),raw:GearLook.exp.raw},look:Outfit.override&&Outfit.override(),loot:GLG.loot,drops:GLG.drops,dmg:GearLook.stats}; };
+// __gearLookWear(['iron_helm',{id:'iron_mail',q:2},...]): replaces what is worn (rolled when q is given); [] takes all off
+window.__gearLookWear=(list)=>{ if(!glOk()) return 'no gear'; for(let k=0;k<Gear.slots.length;k++) Gear.slots[k]=null;
+  for(const it of list||[]){ const inst=typeof it==='string'?(Items.make&&Items.make(it))||{id:it,n:1}:(it.q!=null&&!it.gx?GearLook.roll(it.id,it.q):Object.assign({n:1},it)); const k=Gear.slotFor(inst.id);
+    if(k===4&&Gear.slots[4]) Gear.slots[5]=inst; else if(k>=0) Gear.slots[k]=inst; }
+  gearPre(0); if(typeof Inventory!=='undefined'&&Inventory.refresh) Inventory.refresh(); return Gear.equipped(); };
+
+// __gearLookSheet({rig, s, rows, cols, tag}): a lineup sheet. Each cell wears the row's items + the column's items and takes the
+// row's (else the column's) pose; the character is rendered through the real updateRig/drawRig into #glsheet. Pauses the game
+// and restores everything. rows/cols: [[label, items[], pose?]]; items are ids or {id,q,gx}.
+window.__gearLookSheet=(o)=>{ o=o||{}; if(!glOk()) return 'no gear';
+  const p=player, S=o.s||3, CW=40, CH=40, OX=20, OY=33, LW=o.lw||(S>=2?132:80), HH=S>=2?18:12;
+  const wasF=R3D.forced; R3D.forced=!!o.rig; const wasP=paused; paused=true;
+  const K={x:p.x,y:p.y,vx:p.vx,vy:p.vy,og:p.onGround,h:p.h,cr:p.crouch,a:p.hfCrA,pre:p.hfPre,face:p.face,hurt:p.hurtT,hp:p.hp,hpMax:p.hpMax};
+  const T0={mode:TRV.mode,mant:TRV.mant,swim:TRV.swim,swimP:TRV.swimP,climbP:TRV.climbP,lean:TRV.lean};
+  const had=Gear.slots.slice(), feet=p.y+p.h, hpA=GearLook.hp.applied, helm=Outfit.get().helm;
+  const base=()=>{ p.onGround=true; p.vx=0; p.vy=0; p.crouch=false; p.h=21; p.hfCrA=0; p.hfPre=0; p.hurtT=0; TRV.mode=null; TRV.mant=null; TRV.swim=0; TRV.lean=0; rig.landT=0; rig.sw.phase=0; };
+  const POSE={idle:()=>{},walk:()=>{p.vx=30;},run:()=>{p.vx=80;},jump:()=>{p.onGround=false;p.vy=-150;},fall:()=>{p.onGround=false;p.vy=160;},
+    crawl:()=>{p.crouch=true;p.h=12;p.hfCrA=1;p.vx=20;},ladder:()=>{TRV.mode='climb';TRV.climbP=3;p.vy=-20;},swim:()=>{p.onGround=false;TRV.swim=1;TRV.swimP=2;TRV.lean=2;},
+    left:()=>{p.face=-1;}};
+  const M=Object.keys(GearLook.MAT), set=(m,q)=>GearLook.SET.filter(r=>r[3]===m&&r[2]!=='back').map(r=>({id:r[0],q:q||0})).concat([{id:{cloth:'travel_cloak',leather:'leather_pack',copper:'miner_pack',iron:'ember_mantle',glimmer:'glimmer_cape',ancient:'ancient_mantle'}[m],q:q||0}]);
+  const COLS=o.cols||M.map(m=>[m,[]]);
+  const ROWS=o.rows||[['nothing',[],'idle'],['head',null,'idle'],['body',null,'idle'],['feet',null,'idle'],['back',null,'idle'],['full set',null,'idle'],['full, epic',null,'idle'],['full, run',null,'run'],['full, jump',null,'jump'],['full, crawl',null,'crawl'],['full, left',null,'left']];
+  const itemsFor=(row,col)=>{ if(row[1]) return row[1].concat(col[1]); const m=col[0]; if(!GearLook.MAT[m]) return col[1];
+    const s=set(m,row[0]==='full, epic'?3:0); if(row[0]==='head') return [s[0]]; if(row[0]==='body') return [s[1]]; if(row[0]==='feet') return [s[2]]; if(row[0]==='back') return [s[3]]; return s; };
+  let cv=document.getElementById('glsheet'); if(!cv){ cv=document.createElement('canvas'); cv.id='glsheet'; cv.style.cssText='position:fixed;left:0;top:0;z-index:99999;background:#222'; document.body.appendChild(cv); }
+  cv.width=LW+COLS.length*CW*S; cv.height=HH+ROWS.length*CH*S; const g=cv.getContext('2d'); g.imageSmoothingEnabled=false;
+  g.fillStyle='#20242c'; g.fillRect(0,0,cv.width,cv.height); g.font=(S>=2?12:8)+'px monospace'; g.textBaseline='top';
+  g.fillStyle='#e8e0c8'; g.fillText((o.rig?'NEW RIG':'CLASSIC')+(o.tag?' '+o.tag:''),2,2); COLS.forEach((c,i)=>g.fillText(c[0],LW+i*CW*S+2,2));
+  let err=null; const w0=wand, ih=itemsHeld; if(!o.tool){ wand=4; itemsHeld=()=>{}; }   // no held tool unless asked: the head stays readable
+  try{ if(o.helm) Outfit.set({helm:o.helm});
+    ROWS.forEach((R,r)=>{ g.fillStyle='#e8e0c8'; g.fillText(R[0],2,HH+r*CH*S+4);
+      COLS.forEach((C,i)=>{ base(); p.face=1; __gearLookWear(itemsFor(R,C)); const pz=R[2]||C[2]||'idle'; (POSE[pz]||POSE.idle)(); p.y=feet-p.h;
+        R3D.ctl&&R3D.ctl.reset&&R3D.ctl.reset(); R3D.lastG=p.onGround; R3D.airVy=0;
+        for(let n=0;n<14;n++) updateRig(1/60); drawRig();
+        const x0=LW+i*CW*S, y0=HH+r*CH*S;
+        g.fillStyle=(r+i)%2?'#3a4656':'#36414f'; g.fillRect(x0,y0,CW*S,CH*S); g.fillStyle='#6a5a48'; g.fillRect(x0,y0+OY*S,CW*S,(CH-OY)*S);
+        g.drawImage(rigC,RCX-OX,RCY-OY,CW,CH,x0,y0,CW*S,CH*S); }); });
+  }catch(e){ err=String(e&&e.stack||e); }
+  wand=w0; itemsHeld=ih;
+  for(let k=0;k<Gear.slots.length;k++) Gear.slots[k]=had[k]; if(o.helm) Outfit.set({helm});
+  Object.assign(p,{x:K.x,y:K.y,vx:K.vx,vy:K.vy,onGround:K.og,h:K.h,crouch:K.cr,hfCrA:K.a,hfPre:K.pre,face:K.face,hurtT:K.hurt}); Object.assign(TRV,T0);
+  gearPre(0); p.hp=K.hp; p.hpMax=K.hpMax; GearLook.hp.applied=hpA; R3D.forced=wasF; paused=wasP; R3D.ctl&&R3D.ctl.reset&&R3D.ctl.reset();
+  return err||{w:cv.width,h:cv.height}; };
+// @@GEARLOOK-GLUE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
