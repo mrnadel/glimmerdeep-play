@@ -624,6 +624,16 @@ G2.tint = function (g, img, sx_, sy_, sw, sh, X, Y, col, al) {
   US[0] = US[3] = sx_ / e.w; US[1] = US[2] = (sx_ + sw) / e.w; VS_[0] = VS_[1] = sy_ / e.h; VS_[2] = VS_[3] = (sy_ + sh) / e.h;
   quad(XS, YS, US, VS_, c[0] / 255 * a, c[1] / 255 * a, c[2] / 255 * a, a, 1, 0, 0, 0, 0, 0, 0, 0, 0, 6);
   for (let i = 0; i < 4; i++) { US[i] = 0; VS_[i] = 0; } G2.stats.tint = (G2.stats.tint | 0) + 1; return true; };
+// gpuwater: a custom WebGL pass drawn into the current picture of g (the screen ctx, or nat while it is on the GPU), in
+// draw order: queued quads are flushed first. fn(gl, {w, h, nat}) may bind its own program, VAO and texture units >= 5;
+// GL2D's program, buffer, unit 0, blend and unpack state are restored afterwards. false = not possible now (2D path).
+G2.ext = function (g, fn) {
+  if (!live_ || !ready || !gl) return false; const T = natT && natT.live && g === natT.ctx ? natT : g === ctx ? scrT : null; if (!T) return false;
+  if (cur !== T) useTgt(T); flush(); let ok = true;
+  try { fn(gl, { w: T === natT ? natT.w : gc.width, h: T === natT ? natT.h : gc.height, nat: T === natT }); } catch (e) { ok = false; console.warn('GL2D ext:', e); }
+  gl.bindVertexArray(null); gl.useProgram(prog); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, curTex); curBlend = -1; setBlend(0);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  G2.stats.ext = (G2.stats.ext | 0) + 1; return ok; };
 G2.natRead = () => { if (!natT || !natT.live || !natT.w) return null; const was = cur; useTgt(natT); flush(); const px = new Uint8Array(natT.w * natT.h * 4); gl.readPixels(0, 0, natT.w, natT.h, gl.RGBA, gl.UNSIGNED_BYTE, px); useTgt(was); return { w: natT.w, h: natT.h, px }; }; // perfarch6: tests only (premultiplied, canvas row order)
 G2.info = () => ({ atlas: { sp: AT.sp, spUp: AT.sUp, spQ: AT.sQ, up: AT.up, upKpx: +AT.upKpx.toFixed(1), resets: AT.resets, semi: AT.semi, quads: AT.quads, fill: AT.y + AT.rh }, natgl: G2.natgl, natLive: !!(natT && natT.live), natWhy: G2.natWhy, finishAt: G2.finishAt, tSetup: G2.tSetup, installMs: G2.installMs, finishMs: G2.finishMs, waitFrames: G2.waitFrames, on: G2.on, live: live_, why: G2.why, renderer: G2.renderer, textures: TX.size, stats: Object.assign({}, G2.stats), slow: Object.assign({}, G2.slowWhy), slowMs: Object.fromEntries(Object.entries(G2.slowMs).map(([k, v]) => [k, +(v / Math.max(1, G2.stats.frames)).toFixed(3)])) });
 // create the context and start the shader compiles now, while the page is loading: the GPU process is idle here
@@ -10261,7 +10271,7 @@ function stepParticles(dt){
 
 function step(dt,wd){
   if(!N) return;
-  if(n>0||pend.length){ const M=wd.mask, WW=wd.W||W, HH=wd.H||H; // window of the world mask
+  if((n>0||pend.length)&&acc+Math.min(dt,.25)>=STEP){ const M=wd.mask, WW=wd.W||W, HH=wd.H||H; // window of the world mask (firefake: only before a tick)
     for(let y=0;y<H;y++){ const wy=y+OY; if(wy<0||wy>=HH){ LM.fill(0,y*W,y*W+W); continue; } const s0=wy*WW+OX; LM.set(M.subarray(s0,s0+W),y*W); } }
   mask=LM; if(wd.flammability!==FL){ FL=wd.flammability; matFok.fill(0); } else if(wd!==lastW){ matFok.fill(0); } lastW=wd;
   acc+=Math.min(dt,.25); while(acc>=STEP){ acc-=STEP; substep(wd); }
@@ -41996,7 +42006,8 @@ const ST=[
 const NS=ST.length, ND=64, NB=NS*NS*17;   // LUTs: every style pair x 17 mix steps (biome borders blend smoothly), built on first use
 const LBR=new Uint8Array(NB*ND), LBG=new Uint8Array(NB*ND), LBB=new Uint8Array(NB*ND), LBA=new Uint16Array(NB*ND), LFR=new Uint32Array(NB*ND), LOK=new Uint8Array(NB);
 const pk=(r,g,b,a)=>((a&255)<<24|(b&255)<<16|(g&255)<<8|(r&255))>>>0;
-function lutBase(sa,sb,f){ if(sa===sb||f<=0){ sb=sa; f=0; } const id=(sa*NS+sb)*17+f; if(!LOK[id]){ LOK[id]=1;
+const LNEW=[];   // gpuwater: LUT rows built since the last GPU upload
+function lutBase(sa,sb,f){ if(sa===sb||f<=0){ sb=sa; f=0; } const id=(sa*NS+sb)*17+f; if(!LOK[id]){ LOK[id]=1; LNEW.push(id);
     const A=ST[sa], B=ST[sb], u=f/16, m=(p,q)=>p+(q-p)*u, mc=(p,q)=>[m(p[0],q[0]),m(p[1],q[1]),m(p[2],q[2])];
     const shal=mc(A.shal,B.shal), mid=mc(A.mid,B.mid), deep=mc(A.deep,B.deep), a0=m(A.a0,B.a0), a1=m(A.a1,B.a1), dA=m(A.dA,B.dA), fmax=m(A.fmax,B.fmax);
     for(let d=0;d<ND;d++){ const e=Math.pow(Math.min(1,d/dA),.8); let a,b,v; if(e<.35){ a=shal; b=mid; v=e/.35; } else { a=mid; b=deep; v=(e-.35)/.65; }
@@ -42043,7 +42054,8 @@ let parts=[]; const ENT=new Map();
 let lastT=0, rainAcc=0, lapT=1, rwT=0, simAcc=0, lastStroke=-1;
 const PAL=ST.map(S=>'rgb('+S.rim.join(',')+')');
 
-let lastWA=null; const DC={v:-1,w:null,x0:0,x1:-1,y1:-1};   // waterlod: dep/fl cache key
+let lastWA=null; const DC={v:-1,w:null,x0:0,x1:-1,y1:-1};
+const SG={v:-1,tv:-1,w:null,x0:0,y0:0,x1:-1,y1:-1,up:false};   // gpuwater: cache key of the surface list / dep pre-pass (and the uploaded textures)   // waterlod: dep/fl cache key
 function sync(J){ I=J; if(J.w!==lastWA){ lastWA=J.w; colCX=-1e9; }
   if(J.W!==W||J.H!==H||!rH){ W=J.W; H=J.H; CW=J.CW; CH=Math.ceil(H/16); nb=CH;
     rH=new Float32Array(nb*W); rV=new Float32Array(nb*W); rM=new Uint8Array(nb*W); sfo=new Float32Array(nb*W); bAct=new Float32Array(nb);
@@ -42068,7 +42080,7 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
   // ---- depth below the free surface + falling flag (visible columns, from the top of the water down)
   const cx0=x0>>4, cx1=x1>>4, cy1=y1>>4;
   // waterlod: the water layer did not change since the last frame (a lake at rest) and this rect was covered: dep/fl are still valid
-  const dOK=J.ver!==undefined&&J.ver===DC.v&&J.w===DC.w&&cx0>=DC.x0&&cx1<=DC.x1&&cy1<=DC.y1; if(!dOK){ DC.v=J.ver; DC.w=J.w; DC.x0=cx0; DC.x1=cx1; DC.y1=cy1; }
+  const dOK=J.ver!==undefined&&J.ver===DC.v&&J.w===DC.w&&cx0>=DC.x0&&cx1<=DC.x1&&cy1<=DC.y1; if(!dOK){ DC.v=J.ver; DC.w=J.w; DC.x0=cx0; DC.x1=cx1; DC.y1=cy1; SG.v=-1; }
   if(!dOK) for(let cy=0;cy<=cy1;cy++) for(let cx=cx0;cx<=cx1;cx++){ if(!hasW[cy*CW+cx]) continue; const xa=Math.max(x0,cx<<4), xb=Math.min(x1,(cx<<4)+15), ya=cy<<4, yb=Math.min(H-1,ya+15);
     for(let y=ya;y<=yb;y++){ let i=y*W+xa; for(let x=xa;x<=xb;x++,i++){ if(!w[i]){ dep[i]=0; fl[i]=0; continue; }
       fl[i]=(st[i]===2&&(vy[i]>1.6||y>=H-1||!w[i+W]||(x>0&&!w[i-1]&&!sol[i-1])||(x<W-1&&!w[i+1]&&!sol[i+1])))?1:0;
@@ -42221,12 +42233,326 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
   return true;
 };
 
+// ---------------------------------------------------------------- gpuwater: the water look as GL2D shader passes
+// (docs/fluids.md "GPU water look", user-approved approximation under the fake-it rule). The CPU keeps what is per
+// SURFACE pixel (waves, rim, glints, foam line, ice, pads, mist, the surface-line glow, reflection runs, rain targets) and
+// writes it into the front / glow overlay buffers (F32 / G32). Everything per BODY pixel (depth murk, refraction, sediment,
+// caustics, dark bed, foam, specks, falling streaks, glitter, light rays) is drawn by one fragment shader in three passes:
+// back (into nat, where the CPU compose used to go), front (nat, after characters) and glow (screen, after lighting).
+// Inputs are the Fluids pixel arrays uploaded as textures (only when the water or the terrain changed), a per-column
+// texture, the LUTs, the caustic frames and the noise. ?gpuwater=0 (or localStorage gd_gpuwater='0') = the CPU look.
+WL.gpu=(()=>{ try{ const q=new URLSearchParams(location.search).get('gpuwater'); if(q!=null) return q!=='0'; return localStorage.getItem('gd_gpuwater')!=='0'; }catch(e){ return true; } })();
+WL.gpuStats={frames:0,pre:0,up:0,surf:0,ms:0,msAvg:0,err:''};
+let F8=null, gpuF=false, gpuG=false, SLn=0, SL=new Int32Array(4096), colTop=null, colKG=null, CF=null;
+const GQ={x0:0,y0:0,x1:-1,y1:-1, bx0:0,by0:0,bx1:-1,by1:-1, ob:[0,0,-1,-1], pob:[0,0,-1,-1], nx:0,ny:0};   // frame rect, water bbox, overlay bbox (buffer coords), nat px of sim (0,0)
+const GL={ok:false,bad:false,gl:null,pg:null,U:null,vao:null,t:{},bgW:0,bgH:0,ovW:0,ovH:0,lutUp:false,caUp:false,simW:0,simH:0};
+const VSG=`#version 300 es
+uniform vec4 uR; uniform vec2 uS; uniform vec2 uF; out vec2 vP;
+void main(){ int i=gl_VertexID; int k=i==0?0:i==1?1:i==2?2:i==3?0:i==4?2:3; vec2 c=vec2(k==1||k==2?uR.z:uR.x, k>=2?uR.w:uR.y); vP=c;
+  gl_Position=vec4(c.x/uS.x*2.-1., uF.x+uF.y*c.y/uS.y*2., 0., 1.); }`;
+const FSG=`#version 300 es
+precision highp float; precision highp int; precision highp usampler2D;
+uniform sampler2D uW,uSo,uFl,uFo,uBg,uCo,uLu,uCa,uOv,uSk; uniform usampler2D uDe;
+uniform int uMode, uCaOn, uLB4, uCf, uDr; uniform vec3 uMap; uniform ivec2 uOff, uSz, uBo; uniform ivec4 uRc, uOr, uOb;
+uniform float uT, uDay, uSunF, uGlK, uGlx; uniform vec3 uGlC; uniform vec4 uSt[5]; uniform vec3 uRim[5];
+in vec2 vP; out vec4 o;
+const vec3 CFALL=vec3(140.,218.,244.), CFOAM=vec3(236.,252.,255.);
+float hash(int x,int y){ uint h=uint(x)*374761393u+uint(y)*668265263u; h=(h^(h>>13u))*1274126177u; return float(h^(h>>16u))/4294967296.; }
+bool inS(int x,int y){ return x>=0&&y>=0&&x<uSz.x&&y<uSz.y; }
+bool Wb(int x,int y){ return inS(x,y)&&texelFetch(uW,ivec2(x,y),0).r>0.; }
+bool Sb(int x,int y){ return !inS(x,y)||texelFetch(uSo,ivec2(x,y),0).r>0.; }
+bool Fb(int x,int y){ return inS(x,y)&&texelFetch(uFl,ivec2(x,y),0).r>0.; }
+int De(int x,int y){ return inS(x,y)?int(texelFetch(uDe,ivec2(x,y),0).r):0; }
+float NZ(int col,int row){ return texelFetch(uCa,ivec2(col&63,1024+(row&63)),0).r*255.; }
+float CA(int row,int col){ return uCaOn>0?floor(texelFetch(uCa,ivec2(col&63,uCf*64+(row&63)),0).r*255.+.5):0.; }
+vec4 bgAt(int x,int y){ ivec2 p=ivec2(x,y)+uBo; ivec2 s=textureSize(uBg,0); vec4 v=p.x<0||p.y<0||p.x>=s.x||p.y>=s.y?vec4(0.):texelFetch(uBg,p,0);
+  if(v.a<1.){ int n=textureSize(uSk,0).x; v+=texelFetch(uSk,ivec2(clamp(p.y,0,n-1),0),0)*(1.-v.a); } return v; }   // open air: the flat sky colour the CPU compose put behind water
+vec4 C0(int x){ return texelFetch(uCo,ivec2(clamp(x-uRc.x,0,uRc.z-uRc.x),0),0); }   // lut row, light, ground surface row, style
+vec4 C1(int x){ return texelFetch(uCo,ivec2(clamp(x-uRc.x,0,uRc.z-uRc.x),1),0); }   // trough top, trough rows
+vec4 LB(int k){ vec4 v=texelFetch(uLu,ivec2(k&63,(k>>6)*2),0); v.a=v.a*255./256.; return v; }
+vec4 LF(int k){ return texelFetch(uLu,ivec2(k&63,(k>>6)*2+1),0); }
+const float BAYV[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+int relH(int wx){ float v=(NZ(wx>>2,21)*.6+NZ(wx,33)*.4)/255.*3.6-.45+.55*sin(float(wx)*.72+NZ(wx>>2,29)*.012); return v<0.?0:v>2.?2:int(v); }
+float fallK(int x,int y,bool edge){ float n1=hash(x,int(floor((float(y)-uT*140.)/7.))), n2=hash(x+101,int(floor((float(y)-uT*95.)/3.))); float k=.18+.55*n1*n1+.3*n2*n2; if(edge) k*=.75; return min(k,1.); }
+float sideA(int x,int y){ bool l=!Wb(x-1,y)&&!Sb(x-1,y), r=!Wb(x+1,y)&&!Sb(x+1,y); return (l&&r)?.66:(l||r)?.8:.88; }
+bool sideE(int x,int y){ return (!Wb(x-1,y)&&!Sb(x-1,y))||(!Wb(x+1,y)&&!Sb(x+1,y)); }
+// style, lut row and light of the water pixel at column x, row y
+void sty(int x,int y,out int s,out int lb,out float ck){ vec4 c=C0(x); s=int(c.w+.5); lb=int(c.x+.5)*64; ck=c.y;
+  if(y>int(c.z)+20){ s=4; lb=uLB4*64; ck=c.y*.5; } else ck=c.y*uSunF; }
+bool trough(int x,int y){ vec4 c=C1(x); return c.y>0.&&float(y)>=c.x&&float(y)<c.x+c.y; }
+bool surfP(int x,int y){ return y>0&&!Sb(x,y-1)&&(!Wb(x,y-1)||Fb(x,y-1)); }
+int dB(int x,int y,int wx,int wy,int d){ int db=d; if(d>2){ db=int(float(d)+(NZ(wx>>1,wy>>1)-128.)*.022+BAYV[(x&3)|((y&3)<<2)]/16.*2.-1.); if(db<3) db=3; } return min(db,63); }
+int sedK(int x,int y,int wx,int d){ if(d<=2) return 0; int kf=Sb(x,y+1)?1:(Wb(x,y+1)&&Sb(x,y+2))?2:0; return kf>0&&kf<=relH(wx)?kf:0; }
+vec4 ovAt(ivec2 q){ ivec2 b=q-uOr.xy; if(b.x<uOb.x||b.y<uOb.y||b.x>uOb.z||b.y>uOb.w) return vec4(0.); vec4 v=texelFetch(uOv,b,0); return vec4(v.rgb*v.a,v.a); }
+void main(){
+  ivec2 q=ivec2(floor((vP-uMap.xy)/uMap.z)); int x=q.x, y=q.y, wx=x+uOff.x, wy=y+uOff.y;
+  if(!inS(x,y)) discard;
+  bool wv=Wb(x,y);
+  if(uMode==0){ // ---------------- back (nat): composited over what is behind, written with blend 'copy'
+    vec4 bg=bgAt(x,y);
+    if(wv){
+      if(Fb(x,y)){ float a=sideA(x,y); vec3 c=mix(CFALL,CFOAM,fallK(wx,wy,sideE(x,y)))/255.; o=vec4(bg.rgb*(1.-a)+c*a,bg.a*(1.-a)+a); return; }
+      if(trough(x,y)) discard;
+      int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
+      int kf=sedK(x,y,wx,d);
+      if(kf>0){ int rh=relH(wx); vec4 fc=bgAt(x,y+kf); vec3 b=fc.a>0.?fc.rgb/fc.a*255.:vec3(60.); int fd=d+kf-1; float m=fd>10?1.-min(.55,float(fd-10)/45.):1.; bool top=kf==rh||!Wb(x,y-1);
+        b*=m; float h2=hash(wx,wy); if(top) b*=vec3(1.08,1.08,1.06); if(kf==1&&h2<.07){ float g=h2<.035?.72:1.18; b=b*.5+vec3(60.,58.,54.)*g; }
+        vec4 L=LB(lb+min(63,d)); float ta=min(.32,L.a*.3); b+=(L.rgb*255.-b)*ta;
+        if(S.x>0.&&top&&float(d)<=S.y&&ck>.12){ float c2=CA(wy+1,wx+uDr); if(c2>0.){ float k2=c2*26.*(1.-float(d)/(S.y+1.))*ck*S.x; b+=vec3(k2,k2,k2*.8); } }
+        o=vec4(min(b,255.)/255.,1.); return; }
+      int db=dB(x,y,wx,wy,d); vec4 L=LB(lb+db); vec3 C=L.rgb*255.; float a=L.a; vec4 src=bg;
+      if(a<250./256.){ float fx=float(wx), fy=float(wy); int off=sin(fy*.55+uT*2.1+fx*.04)>.62?1:(sin(fy*.47-uT*1.7-fx*.05+640.)>.72?-1:0); if(off!=0&&!Sb(x+off,y)) src=bgAt(x+off,y); }
+      if(s==1&&d>2){ if(hash(wx,wy+int(uT*3.))>.992) C+=vec3(18.,16.,8.); else if(hash(wx*3,wy+int(uT*9.))>.9988) C+=vec3(40.,48.,26.); }
+      else if(d>5&&hash(wx,wy+int(uT*13.))>.9988) C+=vec3(50.,60.,55.);
+      float A=src.a*(1.-a)+a; vec3 P=src.rgb*(1.-a)+C/255.*a;
+      if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=CA(wy,wx+uDr); if(c>0.){ float k=c*15.*(1.-float(d)/(S.y+1.))*ck*S.x/255.; P+=vec3(k*.9,k,k*.85); } }
+      float fo=texelFetch(uFo,q,0).r*255./180.; if(fo>.04){ float n=hash(wx*3+int(uT*6.),wy*7+int(uT*4.)); if(n<fo*.7){ float k=min(1.,fo)*(.55+.45*n); P+=(CFOAM/255.*A-P)*k; } }
+      o=vec4(min(P,vec3(A)),A); return; }
+    if(Sb(x,y)){ // bed and walls of the water: caustics, a darker lining under deep water
+      vec3 add=vec3(0.); float mul=1.;
+      if(Wb(x,y-1)&&!Fb(x,y-1)){ int s,lb; float ck; sty(x,y-1,s,lb,ck); vec4 S=uSt[s]; int d1=De(x,y-1);
+        if(S.x>0.&&float(d1)<=S.y&&ck>.12){ float c2=CA(wy,wx+uDr); add+=c2*30.*(1.-float(d1)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); }
+        if(d1>10) mul*=1.-min(.55,float(d1-10)/45.); }
+      if(Sb(x,y-1)&&Wb(x,y-2)&&!Fb(x,y-2)){ int d2=De(x,y-2); if(d2>10) mul*=(2.-min(.55,float(d2-10)/45.))*.5; }
+      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x+k,y);
+        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c3=CA(wy,wx+uDr); add+=c3*15.*(1.-float(d)/(S.y+1.))*ck*S.x*vec3(.95,1.,.8); } } }
+      if(mul>=1.&&add.x+add.y+add.z<=0.) discard;
+      o=vec4(min(bg.rgb*mul+add/255.*bg.a,vec3(bg.a)),bg.a); return; }
+    // air: falling-water streaks between drops and short trails above them
+    int kd=0; bool fb=false; for(int k=1;k<=8;k++){ if(Sb(x,y+k)) break; if(Wb(x,y+k)){ kd=k; fb=Fb(x,y+k); break; } }
+    if(!fb) discard;
+    int ku=0; for(int k=1;k<=8;k++){ if(k+kd>8||Sb(x,y-k)) break; if(Wb(x,y-k)){ ku=k; break; } }
+    float a=sideA(x,y+kd); vec3 c;
+    if(ku>0&&Fb(x,y-ku)) c=mix(CFALL,CFOAM,fallK(wx,wy,sideE(x,y+kd)))/255.;
+    else { if(kd>4) discard; a*=.7*(1.-float(kd)/5.); c=CFALL/255.; }
+    o=vec4(bg.rgb*(1.-a)+c*a,bg.a*(1.-a)+a); return; }
+  vec4 ov=ovAt(q);
+  if(uMode==1){ // ---------------- front (nat, after characters): the water colour that tints what is inside it
+    if(ov.a>0.){ o=ov; return; }
+    if(!wv||Fb(x,y)||trough(x,y)||surfP(x,y)) discard;
+    int s,lb; float ck; sty(x,y,s,lb,ck); int d=De(x,y); if(sedK(x,y,wx,d)>0) discard;
+    float fo=texelFetch(uFo,q,0).r*255./180.; if(fo>.04&&hash(wx*3+int(uT*6.),wy*7+int(uT*4.))<fo*.7){ o=vec4(206.,232.,240.,200.)/255.; o.rgb*=o.a; return; }
+    vec4 F=LF(lb+dB(x,y,wx,wy,d)); o=vec4(F.rgb*F.a,F.a); return; }
+  // ---------------- glow (screen, lighter): surface line from the CPU + glitter, light rays, dark-water glow
+  vec4 g=ov;
+  if(wv&&!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
+    if(sedK(x,y,wx,d)==0){ bool hit=false;
+      if(d<=5&&s!=4&&uGlK>0.&&y<=int(C0(x).z)+1){ float gd=abs(float(wx)-uGlx), gk=uGlK*(gd<30.?1.-gd/30.:0.); int sx=(wx+((wy*7)&15))>>1; int sl=int(uT*2.2+hash(sx,wy)*9.);
+        float dens=(.02+.55*gk)*(1.-float(d)/6.)*(s==1?.35:1.); if(hash(sx*3+sl,wy)<dens){ float a=(90.+150.*gk)*(1.-float(d)/6.)/255.; g+=vec4(uGlC/255.*a,a); hit=true; } }
+      if(!hit){ if(S.x>0.&&ck>.3&&d<42&&uDay>.2){ float u=float(wx)+float(d)*.6, v=sin(u*.085+uT*.3)+.6*sin(u*.031-uT*.17); if(v>1.02){ float a=(v-1.02)*110.*(1.-float(d)/42.)*ck*uDay; if(a>4.){ a=min(a,40.)/255.; g+=vec4(vec3(255.,248.,214.)/255.*a,a); } } }
+        else if(ck<.35&&d<10){ float a=(.35-ck)/.35*44.*(1.-float(d)/10.); if(a>3.){ a/=255.; g+=vec4(uRim[s]/255.*a,a); } } } } }
+  if(g.a<=0.) discard; o=g; }`;
+// the program compiles in the background (KHR_parallel_shader_compile): a blocking compile measured ~2 s on ANGLE/D3D11.
+// Until it is linked, drawGPU returns false and the CPU look draws.
+const FSW=`#version 300 es
+precision highp float; uniform sampler2D uS0; uniform float uBH, uT, uK, uSd, uH; in vec2 vP; out vec4 o;
+void main(){ float k=floor(vP.y/uBH); float off=floor(sin(k*.55+uT*2.4)*1.2*uK+.5)*uSd; ivec2 s=textureSize(uS0,0);
+  o=texelFetch(uS0,ivec2(clamp(int(vP.x-off),0,s.x-1),clamp(int(uH-1.-vP.y),0,s.y-1)),0); }`;
+function glStart(gl){ if(GL.bad) return false; if(GL.gl===gl&&GL.pg) return true;
+  if(GL.gl!==gl||!GL.lp){ GL.gl=gl; GL.pg=null; GL.px=gl.getExtension('KHR_parallel_shader_compile'); GL.pn=0; const sh=(t,src)=>{ const o=gl.createShader(t); gl.shaderSource(o,src); gl.compileShader(o); return o; };
+    const a=sh(gl.VERTEX_SHADER,VSG), b=sh(gl.FRAGMENT_SHADER,FSG), p=gl.createProgram(); gl.attachShader(p,a); gl.attachShader(p,b); gl.linkProgram(p);
+    const c=sh(gl.FRAGMENT_SHADER,FSW), q=gl.createProgram(); gl.attachShader(q,a); gl.attachShader(q,c); gl.linkProgram(q); GL.lp={p,a,b,q,c}; return false; }
+  GL.pn++; if(GL.px?!gl.getProgramParameter(GL.lp.p,GL.px.COMPLETION_STATUS_KHR):GL.pn<20) return false;
+  return glSetup(gl); }
+function glSetup(gl){
+  if(GL.gl===gl&&GL.pg) return true; if(GL.bad||!GL.lp) return false;
+  try{ const p=GL.lp.p; if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getShaderInfoLog(GL.lp.b)||gl.getShaderInfoLog(GL.lp.a)||gl.getProgramInfoLog(p));
+    const wq=GL.lp.q; if(gl.getProgramParameter(wq,gl.LINK_STATUS)){ GL.wp=wq; GL.WU={}; for(const n of ['uR','uS','uF','uBH','uT','uK','uSd','uH']) GL.WU[n]=gl.getUniformLocation(wq,n); gl.useProgram(wq); gl.uniform1i(gl.getUniformLocation(wq,'uS0'),4); }
+    const U={}; for(const n of ['uR','uS','uF','uMode','uCaOn','uLB4','uCf','uDr','uMap','uOff','uSz','uBo','uRc','uOr','uOb','uT','uDay','uSunF','uGlK','uGlx','uGlC','uSt','uRim']) U[n]=gl.getUniformLocation(p,n);
+    gl.useProgram(p); [['uW',5],['uSo',6],['uFl',7],['uDe',8],['uFo',9],['uBg',10],['uCo',11],['uLu',12],['uCa',13],['uOv',14],['uSk',15]].forEach(([n,u])=>gl.uniform1i(gl.getUniformLocation(p,n),u));
+    gl.uniform4fv(U.uSt,new Float32Array(ST.flatMap(S=>[S.caus,S.causD,0,0]))); gl.uniform3fv(U.uRim,new Float32Array(ST.flatMap(S=>S.rim))); gl.uniform1i(U.uLB4,LB0[4]/ND);
+    GL.pg=p; GL.U=U; GL.vao=gl.createVertexArray(); GL.t={}; GL.skN=0; GL.lutUp=false; GL.caUp=false; GL.simW=0; GL.bgW=GL.bgH=GL.ovW=GL.ovH=0; return true;
+  }catch(e){ GL.bad=true; WL.gpuStats.err=String(e&&e.message||e).slice(0,300); console.warn('gpuwater off:',e); return false; } }
+function tex(gl,name,unit){ let t=GL.t[name]; gl.activeTexture(gl.TEXTURE0+unit); if(!t){ t=GL.t[name]=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); }
+  else gl.bindTexture(gl.TEXTURE_2D,t); return t; }
+function glUpload(gl,J){ // the water arrays (only when they changed), LUT rows, caustics, columns, overlays
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  if(GL.simW!==W||GL.simH!==H){ GL.simW=W; GL.simH=H; SG.up=false;
+    for(const [n,u,f,fm,ty] of [['w',5,gl.R8,gl.RED,gl.UNSIGNED_BYTE],['so',6,gl.R8,gl.RED,gl.UNSIGNED_BYTE],['fl',7,gl.R8,gl.RED,gl.UNSIGNED_BYTE],['de',8,gl.R16UI,gl.RED_INTEGER,gl.UNSIGNED_SHORT],['fo',9,gl.R8,gl.RED,gl.UNSIGNED_BYTE]]){ tex(gl,n,u); gl.texImage2D(gl.TEXTURE_2D,0,f,W,H,0,fm,ty,null); }
+    tex(gl,'co',11); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,Math.max(W,16),2,0,gl.RGBA,gl.FLOAT,null); }
+  const nr=[Math.max(SG.x0,GQ.x0-2),Math.max(SG.y0,GQ.y0-10),Math.min(SG.x1,GQ.x1+2),Math.min(H-1,GQ.y1+3)], ur=SG.ur;
+  if(!SG.up||!ur||nr[0]<ur[0]||nr[1]<ur[1]||nr[2]>ur[2]||nr[3]>ur[3]){ SG.up=true; SG.ur=nr; WL.gpuStats.up++; const ux=nr[0], uy=nr[1], uw=nr[2]-nr[0]+1, uh=nr[3]-nr[1]+1;
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH,W); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,ux); gl.pixelStorei(gl.UNPACK_SKIP_ROWS,uy);
+    for(const [n,u,fm,ty,a] of [['w',5,gl.RED,gl.UNSIGNED_BYTE,J.w],['so',6,gl.RED,gl.UNSIGNED_BYTE,J.sol],['fl',7,gl.RED,gl.UNSIGNED_BYTE,J.fl],['de',8,gl.RED_INTEGER,gl.UNSIGNED_SHORT,J.dep],['fo',9,gl.RED,gl.UNSIGNED_BYTE,F8]]){ tex(gl,n,u); gl.texSubImage2D(gl.TEXTURE_2D,0,ux,uy,uw,uh,fm,ty,a); }
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS,0); }
+  { tex(gl,'lu',12); if(!GL.lutUp){ GL.lutUp=true; gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,ND,NB*2,0,gl.RGBA,gl.UNSIGNED_BYTE,null); for(let id=0;id<NB;id++) if(LOK[id]) LNEW.push(id); }
+    if(LNEW.length){ const row=new Uint8Array(ND*8); for(const id of LNEW){ const o=id*ND; for(let d=0;d<ND;d++){ const k=o+d, j=d*4, f=LFR[k];
+        row[j]=LBR[k]; row[j+1]=LBG[k]; row[j+2]=LBB[k]; row[j+3]=Math.min(255,LBA[k]); row[ND*4+j]=f&255; row[ND*4+j+1]=(f>>8)&255; row[ND*4+j+2]=(f>>16)&255; row[ND*4+j+3]=f>>>24; }
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,id*2,ND,2,gl.RGBA,gl.UNSIGNED_BYTE,row); } LNEW.length=0; } }
+  { tex(gl,'ca',13); if(!GL.t.caI){ GL.t.caI=1; gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,CT,CTF*CT+CT,0,gl.RED,gl.UNSIGNED_BYTE,null); gl.texSubImage2D(gl.TEXTURE_2D,0,0,CTF*CT,CT,CT,gl.RED,gl.UNSIGNED_BYTE,NZ); }
+    if(CA&&!GL.caUp){ GL.caUp=true; gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,CT,CTF*CT,gl.RED,gl.UNSIGNED_BYTE,CA); } }
+  if(GQ.sky){ const n=GQ.skyN; tex(gl,'sk',15); if(GL.skN!==n){ GL.skN=n; gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,n,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null); } gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,n,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(SKY.buffer,0,n*4)); }
+  else if(!GL.skN){ GL.skN=1; tex(gl,'sk',15); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4)); }
+  { const fw_=GQ.x1-GQ.x0+1; tex(gl,'co',11); gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,fw_,2,gl.RGBA,gl.FLOAT,CF,0); }
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4); }
+function glOv(gl,name,buf){ // overlay buffer (rect-local, FW wide) -> texture, the written box only
+  const t=tex(gl,name,14); if(!t._w||t._w!==FW||t._h!==FH){ t._w=FW; t._h=FH; gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,FW,FH,0,gl.RGBA,gl.UNSIGNED_BYTE,null); }
+  const b=GQ.ob; if(b[2]<b[0]) return;
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false); gl.pixelStorei(gl.UNPACK_ROW_LENGTH,FW); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,b[0]); gl.pixelStorei(gl.UNPACK_SKIP_ROWS,b[1]);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,b[0],b[1],b[2]-b[0]+1,b[3]-b[1]+1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(buf.buffer));
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS,0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS,0); }
+function glDraw(gl,info,mode,mapX,mapY,sc){ // one pass over the frame rect (+ the overlay box and the air above for streaks)
+  const U=GL.U, E=WL.env, T=GQ.T||0;
+  gl.useProgram(GL.pg); gl.bindVertexArray(GL.vao);
+  gl.uniform1i(U.uMode,mode); gl.uniform3f(U.uMap,mapX,mapY,sc); gl.uniform2i(U.uOff,OX,OY); gl.uniform2i(U.uSz,W,H); gl.uniform2i(U.uBo,GQ.nx,GQ.ny);
+  gl.uniform4i(U.uRc,GQ.x0,GQ.y0,GQ.x1,GQ.y1); gl.uniform4i(U.uOr,fx0,fy0,FW,FH); gl.uniform4i(U.uOb,GQ.ob[0],GQ.ob[1],GQ.ob[2],GQ.ob[3]);
+  gl.uniform1f(U.uT,T); gl.uniform1f(U.uDay,E.day); gl.uniform1f(U.uSunF,.12+.88*E.day); gl.uniform1f(U.uGlK,E.glK||0); gl.uniform1f(U.uGlx,E.glx||0); const C=E.glC||[255,255,255]; gl.uniform3f(U.uGlC,C[0],C[1],C[2]);
+  gl.uniform1i(U.uCaOn,CA&&GL.caUp?1:0); gl.uniform1i(U.uCf,CA?((T*7.5)|0)%CTF:0); gl.uniform1i(U.uDr,(T*2.2)|0);
+  gl.uniform2f(U.uS,info.w,info.h); gl.uniform2f(U.uF,info.nat?-1:1,info.nat?1:-1);
+  // area: the water box +1 px (walls), 8 rows above (streaks, crest, mist), 2 below (bed), and the overlay box
+  let ax0=GQ.bx0-1, ay0=GQ.by0-8, ax1=GQ.bx1+1, ay1=GQ.by1+2; const b=GQ.ob; if(mode>0&&b[2]>=b[0]){ ax0=Math.min(ax0,b[0]+fx0); ay0=Math.min(ay0,b[1]+fy0); ax1=Math.max(ax1,b[2]+fx0); ay1=Math.max(ay1,b[3]+fy0); }
+  ax0=Math.max(ax0,GQ.x0-1); ax1=Math.min(ax1,GQ.x1+1); ay0=Math.max(ay0,GQ.y0-8); ay1=Math.min(ay1,GQ.y1+2);
+  if(ax1<ax0||ay1<ay0) return;
+  gl.uniform4f(U.uR,Math.max(0,mapX+ax0*sc),Math.max(0,mapY+ay0*sc),Math.min(info.w,mapX+(ax1+1)*sc),Math.min(info.h,mapY+(ay1+1)*sc));
+  if(mode===0) gl.blendFuncSeparate(gl.ONE,gl.ZERO,gl.ONE,gl.ZERO); else if(mode===1) gl.blendFuncSeparate(gl.ONE,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA); else gl.blendFuncSeparate(gl.ONE,gl.ONE,gl.ONE,gl.ONE);
+  gl.drawArrays(gl.TRIANGLES,0,6); }
+function glBack(gl,info,J){
+  if(!glSetup(gl)) throw new Error('gpuwater setup');
+  glUpload(gl,J);
+  // what is behind the water: a copy of the nat picture under the water box (the pass reads it, refracted)
+  const nx0=Math.max(0,GQ.nx+GQ.bx0-2), ny0=Math.max(0,GQ.ny+GQ.by0-9), nx1=Math.min(info.w-1,GQ.nx+GQ.bx1+2), ny1=Math.min(info.h-1,GQ.ny+GQ.by1+3);
+  const t=tex(gl,'bg',10); if(GL.bgW!==info.w||GL.bgH!==info.h){ GL.bgW=info.w; GL.bgH=info.h; gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,info.w,info.h,0,gl.RGBA,gl.UNSIGNED_BYTE,null); }
+  if(nx1>=nx0&&ny1>=ny0) gl.copyTexSubImage2D(gl.TEXTURE_2D,0,nx0,ny0,nx0,ny0,nx1-nx0+1,ny1-ny0+1);
+  glDraw(gl,info,0,GQ.nx,GQ.ny,1); }
+
+// render(): instead of the CPU compose + WaterLook.draw. g = nctx (must be on the GPU), nx/ny = nat px of sim (0,0)
+let SKY=new Uint32Array(256);
+WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
+  if(!WL.on||!WL.gpu||GL.bad||!rect||!root.Fluids||!Fluids._in||!root.GL2D||!GL2D.ext||!GL2D.rawLive||!GL2D.rawLive(g)) return false;
+  if(!GL.pg){ let r=false; GL2D.ext(g,gl=>{ r=glStart(gl); }); if(!r) return false; }
+  const t0=performance.now(), J=Fluids._in(); sync(J); causStep();
+  const T=time||0, w=J.w, sol=J.sol, st=J.st, vy=J.vy, foam=J.foam, dep=J.dep, fl=J.fl, hasW=J.hasW, E=WL.env, host=WL.host;
+  const x0=Math.max(0,rect[0]), y0=Math.max(0,rect[1]), x1=Math.min(W-1,rect[2]), y1=Math.min(H-1,rect[3]);
+  if(x1<x0||y1<y0) return false;
+  if(!colTop||colTop.length!==W){ colTop=new Int16Array(W); colKG=new Float32Array(W); CF=new Float32Array(Math.max(W,16)*8); SG.v=-1; }
+  // ---- pre-pass (depth, falling flag, surface list, water box, top water row per column): only when the water or the
+  // terrain changed, or the view left the box it was made for (64 px of margin, so walking does not redo it)
+  const tv=root.TerrainVer|0;
+  if(!(J.ver!==undefined&&J.ver===SG.v&&tv===SG.tv&&J.w===SG.w&&x0>=SG.x0&&x1<=SG.x1&&y0>=SG.y0&&y1<=SG.y1)){
+    const X0=Math.max(0,x0-64), X1=Math.min(W-1,x1+64), Y0=Math.max(0,y0-32), Y1=Math.min(H-1,y1+32);
+    SG.v=J.ver===undefined?-2:J.ver; SG.tv=tv; SG.w=J.w; SG.x0=X0; SG.x1=X1; SG.y0=Y0; SG.y1=Y1; SG.up=false; DC.v=-1; WL.gpuStats.pre++;
+    SLn=0; colTop.fill(-1,X0,X1+1); const cx0=X0>>4, cx1=X1>>4;
+    // depth is only used up to 63 rows: start 64 rows above the box; water above that start row counts as deep
+    const YS=Math.max(0,Y0-64); if(!F8||F8.length!==w.length) F8=new Uint8Array(w.length);
+    for(let y=YS;y<=Y1;y++){ const crow=(y>>4)*CW;
+      for(let cx=cx0;cx<=cx1;cx++){ if(!hasW[crow+cx]) continue; const xa=Math.max(X0,cx<<4), xb=Math.min(X1,(cx<<4)+15);
+        for(let x=xa,i=y*W+xa;x<=xb;x++,i++){ if(!w[i]){ dep[i]=0; fl[i]=0; F8[i]=0; continue; }
+          const f=(st[i]===2&&(vy[i]>1.6||y>=H-1||!w[i+W]||(x>0&&!w[i-1]&&!sol[i-1])||(x<W-1&&!w[i+1]&&!sol[i+1])))?1:0; fl[i]=f; const fo=foam[i]; F8[i]=fo<=0?0:fo>=1.41?255:fo*180+.5;
+          dep[i]=(y>0&&w[i-W]&&!fl[i-W])?(y===YS?64:Math.min(60000,dep[i-W]+1)):0;
+          if(y<Y0) continue; if(colTop[x]<0) colTop[x]=y;
+          if(!f&&y>0&&!sol[i-W]&&(!w[i-W]||fl[i-W])){ if(SLn>=SL.length){ const a=new Int32Array(SL.length*2); a.set(SL); SL=a; } SL[SLn++]=i; } } } } }
+  // ---- water box inside the frame rect, per-column data
+  let bx0=1e9,bx1=-1,by0=1e9,by1=-1;
+  for(let x=x0;x<=x1;x++){ const ct=colTop[x]; if(ct<0||ct>y1) continue; if(x<bx0) bx0=x; bx1=x; if(ct<by0) by0=Math.max(y0,ct); }
+  RSn=0; RUNn=0; SHn=0; GQ.T=T;
+  if(bx1<0){ gpuF=gpuG=false; WL.stats.px=0; return true; }   // nothing of the water on screen
+  by0=Math.max(y0,by0); by1=y1;
+  if(colCX!==OX){ colC.fill(-1); colCX=OX; }
+  const sunF=.12+.88*E.day, fwc=x1-x0+1;
+  for(let x=x0;x<=x1;x++){ const wx=x+OX; let cc=colC[x]; if(cc<0) cc=colC[x]=host?host.col(wx):0; colS[x]=cc; colL[x]=lutBase(cc&15,(cc>>4)&15,(cc>>8)&31); colSurf[x]=host?host.surf(wx)-OY:-9999;
+    const s=((cc>>8)&31)>8?((cc>>4)&15):(cc&15), ct=colTop[x]; let lum=1; if(ct>=0&&lightFn) lum=Math.min(1,lightFn(wx,Math.max(ct,y0)+OY)); colKG[x]=lum;
+    colK[x]=lum*(ct>colSurf[x]+20?.5:sunF); skipTo[x]=-1; iceTop[x]=-1;
+    const o=(x-x0)*4; CF[o]=colL[x]/ND; CF[o+1]=lum; CF[o+2]=colSurf[x]; CF[o+3]=s; const o2=fwc*4+o; CF[o2]=0; CF[o2+1]=0; CF[o2+2]=0; CF[o2+3]=0; }
+  // ---- overlay buffers (front F32, glow G32): rect-local, clear what was written last frame
+  fw=fwc; fh=y1-y0+1; fx0=x0; fy0=y0;
+  if(!FC){ FC=document.createElement('canvas'); FX=FC.getContext('2d'); GC=document.createElement('canvas'); GX=GC.getContext('2d'); }
+  if(FW<fw||FH<fh){ FW=Math.max(FW,fw); FH=Math.max(FH,fh); FC.width=GC.width=FW; FC.height=GC.height=FH; FI=FX.createImageData(FW,FH); F32=new Uint32Array(FI.data.buffer); GI=GX.createImageData(FW,FH); G32=new Uint32Array(GI.data.buffer); GQ.pob[2]=-1; }
+  { const p=GQ.pob; for(let y=p[1];y<=p[3];y++){ F32.fill(0,y*FW+p[0],y*FW+p[2]+1); G32.fill(0,y*FW+p[0],y*FW+p[2]+1); } }
+  let ob0=1e9,ob1=1e9,ob2=-1,ob3=-1;
+  const dayK=E.day, glT=(T*24)|0, wind=Math.min(1.6,Math.abs(E.wind||0)), rain=E.rain||0;
+  const ambA0=.1+.9*Math.max(0,wind-.35)+.9*rain, cOff=CA?(((T*7.5)|0)%CTF)*CT*CT:0, drift=(T*2.2)|0, sparkT=(T*7)|0;
+  const iceK=clamp((E.night-.3)*3,0,1), mistB=E.mist||0;
+  let nsurf=0, runA=-1, runB=-2, shL=false, shR=false, rlen=0, amp=0, iceL=0, ly=-1;
+  const gadd=(j,v)=>{ if(v<1) return; const gi=j, c=G32[gi], a=Math.min(255,(c>>>24)+v); G32[gi]=pk(255,255,224,a); };
+  for(let q=0;q<SLn;q++){ const i=SL[q], x=i%W, y=(i-x)/W; if(x<x0||x>x1||y<y0||y>y1) continue;
+    if(y!==ly){ ly=y; runB=-2; }
+    const fr=(y-y0)*FW-x0, band=y>>4, bo=band*W, wx=x+OX, wy=y+OY;
+    const cs=colS[x]; let s=((cs>>8)&31)>8?((cs>>4)&15):(cs&15), LB=colL[x]; if(y>colSurf[x]+20){ s=4; LB=LB0[4]; }
+    const S=ST[s]; nsurf++;
+    if(x>runB){ let a=x, b=x, j=i; for(let k=0;k<512&&a>0;k++){ const qq=j-1; if(!(w[qq]&&!fl[qq]&&!sol[qq-W]&&(!w[qq-W]||fl[qq-W]))) break; a--; j--; }
+      j=i; for(let k=0;k<512&&b<W-1;k++){ const qq=j+1; if(!(w[qq]&&!fl[qq]&&!sol[qq-W]&&(!w[qq-W]||fl[qq-W]))) break; b++; j++; }
+      runA=a; runB=b; rlen=b-a+1; shL=a>0&&!!sol[y*W+a-1]; shR=b<W-1&&!!sol[y*W+b+1];
+      amp=ambA0*S.wave*clamp(rlen/70,.12,1)*(s===4?.35:1);
+      iceL=s===2?(iceK>.85&&rain<.2&&wind<.9?rlen:1+rlen*.5*(.1+.9*iceK)):0;
+      if(rlen>=4&&RUNn<RUNS.length){ const R=RUNS[RUNn++], mx=(a+b)>>1; let dd=0; for(let qq=y*W+mx;dd<34&&qq<w.length&&w[qq];qq+=W) dd++;
+        R.x0=a+OX; R.x1=b+OX; R.y=wy; R.s=s; R.amp=amp; R.R=Math.min(34,dd); R.ice=iceL>=rlen*.8?1:0; }
+      if(SHn<62){ if(shL){ SHORE[SHn++]=a+OX; SHORE[SHn++]=wy; } if(shR&&SHn<62){ SHORE[SHn++]=b+OX; SHORE[SHn++]=wy; } }
+      if(CA&&S.caus>0&&colK[x]>.25){ for(const [bx,dir] of [[a-1,1],[b+1,-1]]){ if(bx<x0||bx>x1) continue; for(let k=1;k<=6&&y-k>=y0;k++){ const j2=(y-k)*W+bx; if(!sol[j2]||sol[j2+dir]) continue;
+          const c=CA[cOff+(((wy-k)*2)&63)*CT+((bx+OX+drift*2)&63)]; if(c){ gadd(fr+bx-k*FW,c*14*S.caus*(1-k/7)*colK[x]*.6); if(bx<ob0) ob0=bx; if(bx>ob2) ob2=bx; } } } }
+    }
+    const ea=shL?x-runA:99, eb=shR?runB-x:99, ed=ea<eb?ea:eb, eAny=Math.min(x-runA,runB-x);
+    const bi=bo+x; rM[bi]=3;
+    const frozen=iceL>0&&eAny<iceL;
+    let h=0; if(frozen){ rH[bi]=0; rV[bi]=0; } else { const sp=S.spd, taper=ed<6?ed/6:1; h=amp*taper*(.55*sn(wx*.19-T*1.6*sp)+.3*sn(wx*.071+T*.9*sp+1.3)+.15*sn(wx*.43-T*2.7*sp))+rH[bi]; }
+    hpCol[x]=h; hpRow[x]=y; hpN[x]=frameN;
+    let hp=h>0?(h+.5)|0:-((-h+.5)|0); if(hp>6) hp=6; else if(hp<-5) hp=-5;
+    if(hp<0){ let k=0; while(k<-hp&&w[i+(k+1)*W]&&!sol[i+(k+1)*W]) k++; hp=-k; }
+    if(hp>0){ let k=0; while(k<hp&&y-k-1>=0&&!sol[i-(k+1)*W]&&!w[i-(k+1)*W]) k++; hp=k; }
+    const ry=y-hp;
+    let rimC;
+    if(frozen) rimC=hash(wx,7)<.18?ICE2:ICE1;
+    else { const sl=(rH[bi+1<rH.length?bi+1:bi]-rH[bi>0?bi-1:bi])+amp*.6*sn(wx*.19-T*1.6*S.spd+1.5708);
+      const gn=glN(wx,T); rimC=gn<.2?RIMF[s][3]:sl>.22||hp>0?(gn>.6?RIMF[s][2]:RIMF[s][4]):sl<-.22?RIMF[s][1]:gn>.6?RIMF[s][0]:RIMF[s][4];
+      if(colK[x]>.18&&((sl>.05||hp>0)&&hash(wx>>1,sparkT+(wx>>3)*7)>.93||((wx*7+((T*24)|0))%67===0))) rimC=GLINT;
+      const fo=sfo[bi]+(ed<3?(3-ed)/3*.85:0)+foam[i]*.7;
+      if(fo>.05&&hash(wx*3+((T*6)|0),wy*7+((T*4)|0))<fo*.8) rimC=fo>.6&&hash(wx,wy+((T*3)|0))<.5?FOAMF:FOAM2;
+      if(s===1&&ed>1){ const dw=NZ[(((wx>>1)+((T*.35)|0))&63)|(9<<6)]; if(dw>150&&hash(wx,3)>.3) rimC=DUCK[(hash(wx,4)*3)|0];
+        const cell=Math.floor(wx/26); if(hash(cell,91)<.42){ const c0=cell*26+5+((hash(cell,92)*12)|0), pw=5+((hash(cell,93)*3)|0);
+          if(wx>=c0&&wx<c0+pw&&ed>2){ rimC=PAD[wx===c0||wx===c0+pw-1?2:0];
+            if(wx>c0&&wx<c0+pw-1&&ry-1>=y0&&!sol[(ry-1)*W+x]&&!w[(ry-1)*W+x]) F32[fr+x-(y-ry+1)*FW]=wx===c0+(pw>>1)?PAD[2]:PAD[1];
+            if(hash(cell,94)<.35&&wx===c0+2&&ry-2>=y0&&!sol[(ry-2)*W+x]&&!w[(ry-2)*W+x]) F32[fr+x-(y-ry+2)*FW]=FLOWER[(hash(cell,95)*2)|0]; } } } }
+    skipTo[x]=ry; rimCol[x]=rimC;
+    for(let k=1;k<hp;k++){ if(y-k<y0) break; const kk=LB+1; F32[fr+x-k*FW]=pk(LBR[kk],LBG[kk],LBB[kk],Math.min(255,LBA[kk])); }   // crest: the body colour, opaque like the back layer
+    if(hp>0){ if(ry>=y0) F32[fr+x-hp*FW]=rimC; F32[fr+x]=LFR[LB+1]; }
+    else if(hp===0) F32[fr+x]=rimC;
+    else { const o2=fwc*4+(x-x0)*4; if(CF[o2+1]===0){ CF[o2]=y; CF[o2+1]=-hp; } if(ry<=y1) F32[fr+x-hp*FW]=rimC; }   // trough: rows y..ry-1 show as air, the rim drops to ry
+    if(frozen){ iceTop[x]=y; for(let t=1;t<=2;t++){ const yy=ry+t; if(yy>y1||!w[yy*W+x]) break; F32[fr+x+(yy-y)*FW]=t===1?(hash(wx,9)<.25?ICE1:ICE2):ICE3; } }
+    if(!frozen&&ry>=y0){ const R=S.rim, dark=1-Math.min(1,colK[x]), gn=glN(wx,T), stk=gn>.5&&hash(((wx+glT)/14)|0,77)<.2?1:0, gi=fr+x-hp*FW,
+        ga=Math.min(255,(16+40*dark)*(.2+1.1*gn)+stk*110*(.4+.6*Math.max(dayK,.35)));
+      if(ga>=6) G32[gi]=pk(R[0],R[1],R[2],ga); if(gn>.6&&ry-1>=y0) G32[gi-FW]=pk(R[0],R[1],R[2],ga*.3*(gn-.6)*2.5); }
+    if(!frozen&&RSn<4096) RS[RSn++]=y*W+x;
+    const mk=s===1?.55+.3*E.night:s===4?.12:mistB*.7;
+    if(mk>.04){ const mc=S.mist; for(let k=1;k<=6;k++){ const yy=ry-k; if(yy<y0) break; const j=yy*W+x; if(sol[j]||w[j]) break;
+      const nz=NZ[(((wx>>1)+((T*2.2)|0))&63)|((((yy+OY)+((T*.8)|0))&63)<<6)], a=(nz-96)*mk*(1-k/7);
+      if(a>6){ const aq=a>60?96:a>25?60:30; F32[fr+x-(y-yy)*FW]=pk(mc[0],mc[1],mc[2],aq); } } }
+    if(CA&&S.caus>0&&colK[x]>.25){ for(let k=2;k<=14;k++){ const yy=y-k; if(yy<y0) break; const j=yy*W+x; if(!sol[j]) continue;
+      const c=CA[cOff+(((yy+OY)*2+drift)&63)*CT+((wx+drift)&63)]; if(c) gadd(fr+x-k*FW,c*16*S.caus*(1-k/15)*colK[x]*.6); break; } }
+    if(x-1<ob0) ob0=x-1; if(x+1>ob2) ob2=x+1; if(y-14<ob1) ob1=y-14; if(y+3>ob3) ob3=y+3; }
+  // overlay box in buffer coords (clipped to the rect), kept for clearing next frame
+  { const b=GQ.ob; b[0]=Math.max(0,ob0-x0); b[1]=Math.max(0,ob1-y0); b[2]=Math.min(fw-1,ob2-x0); b[3]=Math.min(fh-1,ob3-y0); GQ.pob[0]=b[0]; GQ.pob[1]=b[1]; GQ.pob[2]=b[2]; GQ.pob[3]=b[3]; }
+  GQ.sky=!!(sky&&skyW); if(GQ.sky){ const n=Math.floor(sky.length/skyW); if(SKY.length<n) SKY=new Uint32Array(n); for(let y=0;y<n;y++) SKY[y]=sky[y*skyW]; GQ.skyN=n; }
+  GQ.x0=x0; GQ.y0=y0; GQ.x1=x1; GQ.y1=y1; GQ.bx0=bx0; GQ.by0=by0; GQ.bx1=bx1; GQ.by1=by1; GQ.nx=nx; GQ.ny=ny;
+  WL.stats.surf=nsurf; WL.stats.runs=RUNn; WL.gpuStats.surf=nsurf;
+  // ---- the back pass, into nat now (draw order: after the terrain, before characters)
+  let ok=false; try{ ok=GL2D.ext(g,(gl,info)=>glBack(gl,info,J)); }catch(e){ ok=false; }
+  if(!ok||GL.bad){ gpuF=gpuG=false; if(!GL.bad) WL.gpuStats.err='ext failed'; return false; }
+  gpuF=gpuG=true; WL.gpuStats.frames++;
+  const ms=performance.now()-t0; WL.stats.draw=ms; WL.stats.drawAvg+=(ms-WL.stats.drawAvg)*.05; WL.gpuStats.ms=ms; WL.gpuStats.msAvg+=(ms-WL.gpuStats.msAvg)*.05;
+  return true; };
+function gpuFront(c){ return GL2D.ext(c,(gl,info)=>{ if(!glSetup(gl)) throw new Error('setup'); glOv(gl,'ovf',F32); glDraw(gl,info,1,GQ.nx,GQ.ny,1); }); }
+function gpuGlow(ctx,Sd,CX,CY,ox,oy){ return GL2D.ext(ctx,(gl,info)=>{ if(!glSetup(gl)) throw new Error('setup'); glOv(gl,'ovg',G32); glDraw(gl,info,2,(OX-CX)*Sd+ox,(OY-CY)*Sd+oy,Sd); }); }
+// under water with the world layer on the GPU: the lit picture is copied and redrawn in 3-art-px bands shifted by up to
+// 1 art px (the CPU wobbleDraw did the same on the 2D path, which forced the whole world layer off the GPU)
+WL.wobOK=()=>!!(WL.gpu&&GL.wp&&!GL.bad);
+WL.wobbleGPU=function(ctx,Sd){ if(!WL.wobOK()||WL.under<.05) return false; return GL2D.ext(ctx,(gl,info)=>{ if(info.nat) throw new Error('screen only'); const U=GL.WU;
+  gl.activeTexture(gl.TEXTURE4); if(!GL.t.wob){ GL.t.wob=gl.createTexture(); } gl.bindTexture(gl.TEXTURE_2D,GL.t.wob);
+  if(GL.wW!==info.w||GL.wH!==info.h){ GL.wW=info.w; GL.wH=info.h; gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB8,info.w,info.h,0,gl.RGB,gl.UNSIGNED_BYTE,null);   // RGB: the screen has no alpha (copying it into RGBA is an error)
+    for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v); }
+  gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,info.w,info.h);
+  gl.useProgram(GL.wp); gl.bindVertexArray(GL.vao); gl.uniform4f(U.uR,0,0,info.w,info.h); gl.uniform2f(U.uS,info.w,info.h); gl.uniform2f(U.uF,1,-1);
+  gl.uniform1f(U.uBH,3*Sd); gl.uniform1f(U.uT,lastT); gl.uniform1f(U.uK,WL.under); gl.uniform1f(U.uSd,Sd); gl.uniform1f(U.uH,info.h);
+  gl.blendFuncSeparate(gl.ONE,gl.ZERO,gl.ONE,gl.ZERO); gl.drawArrays(gl.TRIANGLES,0,6); }); };
+WL._gpu=()=>({on:WL.gpu,bad:GL.bad,err:WL.gpuStats.err,stats:Object.assign({},WL.gpuStats),rect:[GQ.x0,GQ.y0,GQ.x1,GQ.y1],box:[GQ.bx0,GQ.by0,GQ.bx1,GQ.by1],ob:GQ.ob.slice(),SLn,gpuF,gpuG});
+
 // ---------------------------------------------------------------- front layer + droplets (world layer, before lighting)
 WL.drawFront=function(c,camX,camY){
   if(!WL.on) return;
   c.setTransform(1,0,0,1,-camX,-camY);
   if(fOn&&FI&&fbw>0&&fbh>0){ FX.putImageData(FI,0,0,fbx,fby,fbw,fbh); c.drawImage(FC,fbx,fby,fbw,fbh,fx0+OX+fbx,fy0+OY+fby,fbw,fbh); }
   fOn=false;
+  if(WL.gpu&&!GL.lp&&!GL.bad&&root.GL2D&&GL2D.ext&&GL2D.rawLive&&GL2D.rawLive(c)) GL2D.ext(c,gl=>{ glStart(gl); });   // start the shader compile early, in the background
+  if(gpuF){ gpuF=false; try{ gpuFront(c); }catch(e){ console.warn('gpuwater front',e); } c.setTransform(1,0,0,1,-camX,-camY); }
   if(I&&RUNn&&WL.env.day>.45){ const T=lastT, w=I.w; let nr=0;   // waterfix: silhouette fish only by day, in the water's deep colour (no dark dashes at dusk/night)
     for(let r=0;r<RUNn&&nr<3;r++){ const R=RUNS[r]; if(R.ice||R.R<12||R.x1-R.x0<40||R.s===1) continue; nr++; { const D=ST[R.s].deep; c.fillStyle='rgba('+(D[0]*.7|0)+','+(D[1]*.7|0)+','+(D[2]*.7|0)+','+(.34*Math.min(1,(WL.env.day-.45)*4)).toFixed(2)+')'; } const len=R.x1-R.x0, nf=Math.min(5,(len/45)|0);
       for(let i=0;i<nf;i++){ const h=hash(R.x0+i*31,7), h2=hash(R.x0+i*31,8), sp=.05+h*.07, ph=T*sp+h*6.283;
@@ -42290,6 +42616,7 @@ WL.reflect=function(ctx,Sd,CX,CY,ox,oy,VW,VH){
         if(warm>.05&&G.s!==4){ ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=.2*warm*Math.pow(fade,1.4); ctx.fillStyle=kk<6?'#ff9a58':'#ff7a3c'; ctx.fillRect((dx-CX)*Sd+ox,Y,n*Sd,hh*Sd); ctx.globalCompositeOperation='source-over'; } } } }
   if(gOn&&GI&&fbw>0&&fbh>0&&I&&WL.glow!==false){ GX.putImageData(GI,0,0,fbx,fby,fbw,fbh); ctx.globalAlpha=1; ctx.globalCompositeOperation='lighter';
     ctx.drawImage(GC,fbx,fby,fbw,fbh,(fx0+I.OX+fbx-CX)*Sd+ox,(fy0+I.OY+fby-CY)*Sd+oy,fbw*Sd,fbh*Sd); ctx.globalCompositeOperation='source-over'; gOn=false; }
+  if(gpuG){ gpuG=false; if(WL.glow!==false) try{ gpuGlow(ctx,Sd,CX,CY,ox,oy); }catch(e){ console.warn('gpuwater glow',e); } }
   if(WL.under>.01){ const S=ST[WL.uS|0], c=S.mid; ctx.globalAlpha=.16*WL.under; ctx.fillStyle='rgb('+c[0]+','+c[1]+','+c[2]+')'; ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height); }
   ctx.restore();
   const ms=performance.now()-t0; WL.stats.refl=ms; WL.stats.reflAvg+=(ms-WL.stats.reflAvg)*.05;
@@ -47744,8 +48071,12 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   const local = /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.)/.test(location.hostname);
   const DEF_URL = local ? 'http://127.0.0.1:8793' : '';
   const OPT = [[DEF_URL, DEF_URL || 'Same site only']];
-  function url() { try { return window.Settings ? String(Settings.get('gameplay.fbServer') || '') : (localStorage.getItem('gd_fb_url') || DEF_URL); } catch (_) { return DEF_URL; } }
-  function setUrl(v) { v = String(v || '').trim().replace(/\/+$/, ''); OPT[0] = [v, v || 'Same site only']; try { localStorage.setItem('gd_fb_url', v); } catch (_) {} if (window.Settings) Settings.set('gameplay.fbServer', v); base = null; }
+  // 'host.trycloudflare.com/', 'https://x/feedback', 'https://x//' -> 'https://x'
+  function norm(v) { v = String(v || '').trim(); if (!v) return ''; if (!/^https?:\/\//i.test(v)) v = (/^(localhost|127\.|192\.168\.|10\.)/.test(v) ? 'http://' : 'https://') + v;
+    v = v.replace(/[?#].*$/, '').replace(/\/+$/, '').replace(/\/feedback(\/ping)?$/i, '').replace(/\/+$/, ''); return v; }
+  function url() { return norm(url0()); }
+  function url0() { try { return window.Settings ? String(Settings.get('gameplay.fbServer') || '') : (localStorage.getItem('gd_fb_url') || DEF_URL); } catch (_) { return DEF_URL; } }
+  function setUrl(v) { v = norm(v); OPT[0] = [v, v || 'Same site only']; try { localStorage.setItem('gd_fb_url', v); } catch (_) {} if (window.Settings) Settings.set('gameplay.fbServer', v); base = null; }
   function hookSettings() {
     if (!window.Settings || !Settings.addOption) return;
     Settings.addOption('gameplay', 'fbServer', DEF_URL, ['choice', 'Feedback server', OPT,
@@ -47793,31 +48124,92 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   function build() { if (buildId) return buildId; let h = 0x811c9dc5, n = 0;
     for (const s of document.scripts) { const t = s.text || ''; n += t.length; for (let i = 0; i < t.length; i += 61) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } }
     return (buildId = (h >>> 0).toString(16).padStart(8, '0') + '-' + n); }
-  // fps from rAF stamps (measured only while the panel is not open; ~3 us a frame)
-  const FR = new Float32Array(120); let frI = 0, frL = 0;
-  function fpsNow() { let s = 0, n = 0; for (let i = 0; i < FR.length; i++) if (FR[i] > 0) { s += FR[i]; n++; } return n ? +(1000 / (s / n)).toFixed(1) : null; }
-  (function tick(t) { if (frL && !FB.open) { FR[frI] = t - frL; frI = (frI + 1) % FR.length; } frL = t; requestAnimationFrame(tick); })(0);
+  // fps from the glue's frame ring (the last 120 frames)
+  function fpsNow() { const f = window.__FBG && __FBG.frames ? __FBG.frames() : null; if (!f || !f.interval.length) return null; const a = f.interval.slice(-120); let s = 0; for (const x of a) s += x; return +(1000 / (s / a.length)).toFixed(1); }
+
+  // ---------------------------------------------------------------- diagnostics (diag.json): long tasks, GPU, memory, render state
+  const LT = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) { LT.push({ t: Math.round(e.startTime), d: Math.round(e.duration) }); if (LT.length > 100) LT.shift(); } }).observe({ type: 'longtask', buffered: true }); } catch (_) {}
+  let gpuInfo = null, battery = null;
+  function gpu() { if (gpuInfo) return gpuInfo; const o = {};
+    try { const c = document.createElement('canvas'); c.width = c.height = 1; const gl = c.getContext('webgl2') || c.getContext('webgl'); if (gl) {
+        o.api = window.WebGL2RenderingContext && gl instanceof WebGL2RenderingContext ? 'webgl2' : 'webgl';
+        const d = gl.getExtension('WEBGL_debug_renderer_info'); o.vendor = d ? gl.getParameter(d.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR); o.renderer = d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        o.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE); o.maxRB = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE); o.maxVP = Array.from(gl.getParameter(gl.MAX_VIEWPORT_DIMS) || []);
+        const ex = gl.getSupportedExtensions() || []; o.ext = ex.filter(x => /float|half|timer|parallel|lose|debug|instanced|compressed_texture_(s3tc|etc|astc)/i.test(x)); o.extCount = ex.length;
+        const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext(); } } catch (e) { o.err = String(e); }
+    try { if (window.GL2D) o.gl2dRenderer = GL2D.renderer; } catch (_) {}
+    return (gpuInfo = o); }
+  function getBattery() { try { if (navigator.getBattery && !battery) navigator.getBattery().then(b => { battery = { charging: b.charging, level: Math.round(b.level * 100) / 100 }; }, () => {}); } catch (_) {} }
+  function stats(a) { if (!a || !a.length) return null; const s = a.slice().sort((x, y) => x - y), q = p => s[Math.min(s.length - 1, Math.floor(p * s.length))]; let t = 0; for (const x of a) t += x;
+    return { n: a.length, mean: +(t / a.length).toFixed(2), med: q(.5), p95: q(.95), p99: q(.99), max: s[s.length - 1], fps: +(1000 / (t / a.length)).toFixed(1) }; }
+  function diag(prof) {
+    const d = { v: 1, at: new Date().toISOString(), t: now() }, T = (k, f) => { try { const v = f(); if (v !== undefined) d[k] = v; } catch (e) { d[k] = { err: String(e).slice(0, 120) }; } };
+    T('console', () => FB.log.slice());
+    T('longtasks', () => LT.slice());
+    T('frames', () => { const f = __FBG.frames(); f.stats = stats(f.interval); f.workStats = stats(f.work); return f; });
+    T('profile', () => prof || null);
+    T('quality', () => window.MobPerf ? Object.assign(MobPerf.info(), { log: MobPerf.log.slice(), govHist: MobPerf.gov ? MobPerf.gov.hist.slice() : null }) : null);
+    T('gl2d', () => { if (!window.GL2D) return null; const i = GL2D.info(); const fr = Math.max(1, (i.stats && i.stats.frames) || 1); i.perFrame = i.stats ? { draws: +(i.stats.draws / fr).toFixed(1), quads: +(i.stats.quads / fr).toFixed(1), slow: +(i.stats.slow / fr).toFixed(2) } : null; return i; });
+    T('lighting', () => window.Lighting2 ? { backend: Lighting2.backend, gpu: window.GPULight && GPULight.G && GPULight.G.info ? GPULight.G.info() : null, noRays: Lighting2.cfg && Lighting2.cfg.noRays } : null);
+    T('gpu', gpu);
+    T('device', () => ({ mem: navigator.deviceMemory, cores: navigator.hardwareConcurrency, dpr: devicePixelRatio, screen: [screen.width, screen.height], avail: [screen.availWidth, screen.availHeight], win: [innerWidth, innerHeight], outer: [outerWidth, outerHeight],
+      orient: screen.orientation && screen.orientation.type, touch: navigator.maxTouchPoints, saveData: navigator.connection ? navigator.connection.saveData : undefined, net: navigator.connection ? navigator.connection.effectiveType : undefined,
+      battery, hidden: document.hidden, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }));
+    T('canvases', () => [...document.querySelectorAll('canvas')].filter(c => c.width * c.height >= 64 * 64).slice(0, 30).map(c => [c.id || c.className || '', c.width, c.height, getComputedStyle(c).display === 'none' ? 0 : 1]));
+    T('memory', () => { const m = performance.memory; return m ? { used: Math.round(m.usedJSHeapSize / 1048576), total: Math.round(m.totalJSHeapSize / 1048576), limit: Math.round(m.jsHeapSizeLimit / 1048576) } : null; });
+    T('counts', () => __FBG.counts());
+    T('render', () => __FBG.render());
+    T('flags', () => { const o = { query: location.search, ls: {} }; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^gd_/.test(k) && k !== 'gd_fb_queue') o.ls[k] = clip(localStorage.getItem(k), 80); }
+      try { o.natgl = { on: GL2D.natgl, live: GL2D.natLive ? GL2D.natLive() : null, why: GL2D.natWhy }; } catch (_) {} return o; });
+    // stay under ~1 MB: drop the oldest console lines, then the frame arrays
+    let j = JSON.stringify(d); while (j.length > 1e6 && d.console && d.console.length > 20) { d.console.splice(0, d.console.length >> 1); j = JSON.stringify(d); }
+    if (j.length > 1e6 && d.frames) { d.frames.interval = d.frames.interval.slice(-120); d.frames.work = d.frames.work.slice(-120); }
+    return d;
+  }
+  FB.diag = diag;
 
   // ---------------------------------------------------------------- sending
   let base = null; // the working server origin this session
-  async function ping(b, ms) { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), ms || 3000);
-    try { const r = await fetch(b + '/feedback/ping', { cache: 'no-store', signal: ac.signal }); if (!r.ok) return false; const j = await r.json(); return !!(j && j.ok); } catch (_) { return false; } finally { clearTimeout(tm); } }
+  let why = '';
+  async function ping(b, ms) { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), ms || 4000);
+    try { const r = await fetch(b + '/feedback/ping', { cache: 'no-store', signal: ac.signal }); if (!r.ok) { why = b + ': HTTP ' + r.status; return false; } const j = await r.json().catch(() => null); if (!(j && j.ok)) { why = b + ': not a feedback server'; return false; } return true; }
+    catch (e) { why = b + ': ' + (e && e.name === 'AbortError' ? 'no answer (timeout)' : 'unreachable' + (location.protocol === 'https:' && /^http:/.test(b) ? ' (an https page cannot call http)' : '')); return false; } finally { clearTimeout(tm); } }
   async function resolve() {
-    if (base && await ping(base, 2500)) return base;
-    const c = []; if (/^https?:/.test(location.protocol)) c.push(location.origin); const u = url(); if (u && !c.includes(u)) c.push(u);
-    for (const b of c) if (await ping(b, 2500)) return (base = b);
+    why = '';
+    if (base && await ping(base, 4000)) return base;
+    const c = [], u = url(); if (u) c.push(u); if (/^https?:/.test(location.protocol) && !c.includes(location.origin)) c.push(location.origin);
+    for (const b of c) if (await ping(b, 4000)) return (base = b);
+    if (!u) why = 'server not set';
     return null;
   }
   async function post(b, body) {
+    let last = null;
     for (let tries = 0; tries < 3; tries++) {
-      const r = await fetch(b + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-      if (r.status === 429) { await new Promise(res => setTimeout(res, 3200)); continue; }
+      let r; try { r = await fetch(b + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); }
+      catch (e) { last = new Error('network error'); last.retry = true; await new Promise(res => setTimeout(res, 1500)); continue; }
       let j = null; try { j = await r.json(); } catch (_) {}
-      if (r.ok && j && j.ok) return j; throw new Error((j && j.err) || ('HTTP ' + r.status));
+      if (r.ok && j && j.ok) return j;
+      last = new Error('HTTP ' + r.status + (j && j.err ? ' ' + j.err : '')); last.status = r.status;
+      if (r.status === 429 || r.status >= 500) { last.retry = true; await new Promise(res => setTimeout(res, 3200)); continue; }
+      if (r.status === 413) last.message = 'HTTP 413: the report is too big (' + Math.round(body.length / 1048576) + ' MB)';
+      throw last;
     }
-    throw new Error('server busy');
+    throw last || new Error('server busy');
   }
-  FB.send = async function (rep) { const b = await resolve(); if (!b) { const e = new Error('offline'); e.offline = true; throw e; } return post(b, JSON.stringify(rep)); };
+  FB.send = async function (rep) { const b = await resolve(); if (!b) { const e = new Error(why || 'offline'); e.offline = true; e.unset = why === 'server not set'; throw e; } return post(b, JSON.stringify(rep)); };
+  // offline queue (localStorage gd_fb_queue): sent on the next panel open; diag, then the screenshot, go first when space runs out
+  const QK = 'gd_fb_queue';
+  function qGet() { try { const a = JSON.parse(localStorage.getItem(QK) || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } }
+  function qSet(a) { for (let k = 0; k < 12; k++) { try { if (a.length) localStorage.setItem(QK, JSON.stringify(a)); else localStorage.removeItem(QK); return true; } catch (_) {
+      const r = a.find(x => x.diag) || a.find(x => x.images && x.images.length) || a.find(x => x.image); if (r) { if (r.diag) r.diag = null; else if (r.images && r.images.length) r.images.pop(); else r.image = ''; } else if (a.length > 1) a.shift(); else return false; } } return false; }
+  function enqueue(rep) { const a = qGet(); rep.meta = Object.assign({}, rep.meta, { queuedAt: new Date().toISOString() }); a.push(rep); while (a.length > 5) a.shift(); return qSet(a); }
+  let flushing = false;
+  async function flush() { if (flushing) return 0; if (!qGet().length) return 0; flushing = true; let sent = 0;
+    try { const b = await resolve(); if (!b) return 0;
+      for (let guard = 0; guard < 6; guard++) { const q = qGet(); if (!q.length) break; const rep = q[0]; rep.meta = Object.assign({}, rep.meta, { sentLater: new Date().toISOString() });
+        try { await post(b, JSON.stringify(rep)); } catch (_) { break; } sent++; qSet(qGet().slice(1)); if (qGet().length) await new Promise(r => setTimeout(r, 3200)); } }
+    finally { flushing = false; } return sent; }
+  FB.queue = qGet; FB.flush = flush;
 
   // ---------------------------------------------------------------- UI
   const ICON = (() => { const P = ['..XXXXXXX..', '.XWWWWWWWX.', 'XWWWWAWWWWX', 'XWWWWAWWWWX', 'XWWWWAWWWWX', 'XWWWWWWWWWX', 'XWWWWAWWWWX', '.XWWWWWWWX.', '..XXWXXXX..', '...XWX.....', '...XX......'];
@@ -47832,14 +48224,14 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 .fb-host.touch .fb-hb,.fb-host.open .fb-hb,.fb-host.hide .fb-hb{display:none}
 .fbk{position:absolute;inset:0;display:none;place-items:center;pointer-events:auto;background:rgba(14,9,16,.42) var(--dither);background-size:calc(var(--u)*2) calc(var(--u)*2);image-rendering:pixelated}
 .fb-host.open .fbk{display:grid}
-.fbk .box{width:min(calc(var(--u)*300),94vw);max-height:94vh;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr auto auto;gap:calc(var(--u)*4) calc(var(--u)*6);padding:calc(var(--u)*6) calc(var(--u)*8) calc(var(--u)*7);background-clip:padding-box;color:#f6ecd8}
+.fbk .box{width:min(calc(var(--u)*300),94vw);max-height:94vh;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr auto auto auto auto;gap:calc(var(--u)*4) calc(var(--u)*6);padding:calc(var(--u)*6) calc(var(--u)*8) calc(var(--u)*7);background-clip:padding-box;color:#f6ecd8}
 .fbk .hd{grid-column:1/3;color:var(--t-title,#ffd47e);display:flex;justify-content:space-between;align-items:baseline;gap:calc(var(--u)*4)}
 .fbk .hd small{color:var(--t-dim,#c4ae90)}
-.fbk textarea{grid-column:1;min-height:calc(var(--u)*60);resize:none;box-sizing:border-box;width:100%;padding:calc(var(--u)*3) calc(var(--u)*4);background:rgba(20,14,18,.75);color:#f6ecd8;border:0;outline:none;font-family:'GDRound',system-ui,sans-serif;line-height:1.35;user-select:text;-webkit-user-select:text;touch-action:auto}
+.fbk textarea{grid-column:1;text-transform:none;letter-spacing:0;min-height:calc(var(--u)*60);resize:none;box-sizing:border-box;width:100%;padding:calc(var(--u)*3) calc(var(--u)*4);background:rgba(20,14,18,.75);color:#f6ecd8;border:0;outline:none;font-family:'GDRound',system-ui,sans-serif;line-height:1.35;user-select:text;-webkit-user-select:text;touch-action:auto}
 .fbk textarea::placeholder{color:#8f7a64}
-.fbk .shot{grid-column:2;display:grid;gap:calc(var(--u)*2);align-content:start;justify-items:center;width:calc(var(--u)*88)}
-.fbk .shot img{width:100%;image-rendering:auto;box-shadow:0 0 0 var(--u) #1e1418,0 0 0 calc(var(--u)*2) #9c6428;background:#000}
-.fbk .shot .none{width:100%;height:calc(var(--u)*50);display:grid;place-items:center;color:#8f7a64;background:rgba(20,14,18,.6)}
+.fbk .shot{grid-column:2;display:grid;gap:calc(var(--u)*2);align-content:start;justify-items:start;min-width:calc(var(--u)*88)}
+.fbk .shot img{width:calc(var(--u)*88);image-rendering:auto;box-shadow:0 0 0 var(--u) #1e1418,0 0 0 calc(var(--u)*2) #9c6428;background:#000}
+.fbk .shot .none{width:calc(var(--u)*88);height:calc(var(--u)*50);display:grid;place-items:center;color:#8f7a64;background:rgba(20,14,18,.6)}
 .fbk label{display:flex;align-items:center;gap:calc(var(--u)*2);color:var(--t-label,#d9b46a);cursor:pointer;white-space:nowrap}
 .fbk input[type=checkbox]{appearance:none;margin:0;width:calc(var(--u)*7);height:calc(var(--u)*7);background:#140e12;box-shadow:0 0 0 var(--u) #9c6428;cursor:pointer}
 .fbk input[type=checkbox]:checked{background:#e8b250;box-shadow:0 0 0 var(--u) #9c6428,inset 0 0 0 var(--u) #140e12}
@@ -47849,8 +48241,18 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 .fbk button.b{appearance:none;background:none;margin:0;padding:0 calc(var(--u)*3);outline:none;cursor:pointer;font:inherit;color:#f6ecd8;height:calc(var(--u)*16);display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*2);white-space:nowrap}
 .fbk button.b.fr-btnOn{color:#2e1a10}
 .fbk button.b[disabled]{opacity:.5;cursor:default}
-.stg .fbu{width:calc(var(--u)*130);height:calc(var(--u)*13);box-sizing:border-box;padding:0 calc(var(--u)*3);background:rgba(20,14,18,.75);color:#ffd47e;border:0;outline:none;font:inherit;user-select:text;-webkit-user-select:text}
-@media (max-height:460px){ .fbk .box{grid-template-rows:auto 1fr auto auto;padding:calc(var(--u)*4) calc(var(--u)*6) calc(var(--u)*5);gap:calc(var(--u)*3) calc(var(--u)*5)} .fbk textarea{min-height:calc(var(--u)*40)} .fbk .shot{width:calc(var(--u)*70)} }
+.fbk .srv{grid-column:1/3;display:none;align-items:center;gap:calc(var(--u)*4);color:var(--t-label,#d9b46a)}
+.fbk.unset .srv{display:flex}
+.fbk .srv input{flex:1;min-width:0;height:calc(var(--u)*13);box-sizing:border-box;padding:0 calc(var(--u)*3);background:rgba(20,14,18,.75);color:#ffd47e;border:0;outline:none;font:inherit;text-transform:none;letter-spacing:0;user-select:text;-webkit-user-select:text}
+.fbk .att{grid-column:1/3;display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--u)*3);min-height:calc(var(--u)*16)}
+.fbk .att .add{flex:none}
+.fbk .att .tip{color:var(--t-dim,#c4ae90)}
+.fbk .att .th{position:relative;width:calc(var(--u)*24);height:calc(var(--u)*16);flex:none;background:#000 center/cover no-repeat;box-shadow:0 0 0 var(--u) #1e1418,0 0 0 calc(var(--u)*2) #9c6428}
+.fbk .att .th b{position:absolute;right:calc(var(--u)*-4);top:calc(var(--u)*-4);width:calc(var(--u)*9);height:calc(var(--u)*9);display:grid;place-items:center;background:#c0301e;color:#fff0e0;box-shadow:0 0 0 var(--u) #1e1418;cursor:pointer;font-weight:400;line-height:1}
+.fbk.drop .box{outline:calc(var(--u)*2) dashed #e8b250;outline-offset:calc(var(--u)*-6)}
+.fb-host.touch .fbk small.k{display:none}
+.stg .fbu{text-transform:none;letter-spacing:0;width:calc(var(--u)*130);height:calc(var(--u)*13);box-sizing:border-box;padding:0 calc(var(--u)*3);background:rgba(20,14,18,.75);color:#ffd47e;border:0;outline:none;font:inherit;user-select:text;-webkit-user-select:text}
+@media (max-height:460px){ .fbk .box{grid-template-rows:auto 1fr auto auto auto auto;padding:calc(var(--u)*4) calc(var(--u)*6) calc(var(--u)*5);gap:calc(var(--u)*3) calc(var(--u)*5)} .fbk textarea{min-height:calc(var(--u)*40)} .fbk .shot img,.fbk .shot .none{width:calc(var(--u)*70)} }
 `;
   const el = {};
   function hudRoot() { return document.querySelector('.h2:not(.stg-host):not(.fb-host)'); }
@@ -47862,19 +48264,31 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     h.innerHTML = `<button class="fb-hb fr-btn" type="button" title="Send feedback (F8)"><i></i></button>
 <div class="fbk" data-typing="1"><div class="box fr-panel tx">
  <div class="hd"><span>Feedback</span><small>bug, idea, anything · F8</small></div>
- <textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened? What would you like?  ·  מה קרה? מה היית רוצה?" data-typing="1"></textarea>
- <div class="shot"><img alt=""><div class="none">no screenshot</div><label><input type="checkbox" class="cs" checked> attach screenshot</label></div>
+ <textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened? What would you like?&#10;מה קרה? מה היית רוצה?" data-typing="1"></textarea>
+ <div class="shot"><img alt=""><div class="none">no screenshot</div><label><input type="checkbox" class="cs" checked> attach screenshot</label><label><input type="checkbox" class="cd" checked> include diagnostics</label></div>
+ <div class="srv"><span>Feedback server</span><input type="url" dir="ltr" spellcheck="false" placeholder="paste the tunnel address, e.g. https://xyz.trycloudflare.com" data-typing="1"></div>
+ <div class="att"><button class="b fr-btn add" type="button">Attach image</button><span class="tip">or paste / drop images</span><input type="file" accept="image/*" multiple hidden></div>
  <div class="st"></div>
- <div class="ft"><button class="b fr-btn cancel" type="button">Cancel <small>Esc</small></button><button class="b fr-btnOn send" type="button">Send <small>Ctrl+Enter</small></button></div>
+ <div class="ft"><button class="b fr-btn cancel" type="button">Cancel <small class="k">Esc</small></button><button class="b fr-btnOn send" type="button">Send <small class="k">Ctrl+Enter</small></button></div>
 </div></div>`;
     el.hb = h.querySelector('.fb-hb'); el.bk = h.querySelector('.fbk'); el.ta = h.querySelector('textarea'); el.img = h.querySelector('.shot img'); el.none = h.querySelector('.shot .none');
-    el.cs = h.querySelector('.cs'); el.st = h.querySelector('.st'); el.send = h.querySelector('.send'); el.cancel = h.querySelector('.cancel');
+    el.cs = h.querySelector('.cs'); el.cd = h.querySelector('.cd'); el.st = h.querySelector('.st'); el.send = h.querySelector('.send'); el.cancel = h.querySelector('.cancel');
     for (const t of ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'contextmenu']) { el.bk.addEventListener(t, e => e.stopPropagation(), { passive: t !== 'contextmenu' }); el.hb.addEventListener(t, e => e.stopPropagation(), { passive: true }); }
     el.bk.addEventListener('pointerdown', e => { if (e.target === el.bk && !busy) close(); });
     el.hb.addEventListener('click', e => { e.stopPropagation(); toggle(); });
     el.send.addEventListener('click', e => { e.stopPropagation(); submit(); });
     el.cancel.addEventListener('click', e => { e.stopPropagation(); close(); });
     el.cs.addEventListener('change', () => showShot());
+    // extra images: Attach (file picker; a phone offers camera / gallery), paste into the text box, drop on the panel
+    el.srv = h.querySelector('.srv input'); el.srv.addEventListener('change', () => setUrl(el.srv.value)); el.srv.addEventListener('blur', () => { if (el.srv.value.trim()) setUrl(el.srv.value); });
+    el.att = h.querySelector('.att'); el.add = h.querySelector('.att .add'); el.file = h.querySelector('.att input[type=file]'); el.tip = h.querySelector('.att .tip');
+    el.add.addEventListener('click', e => { e.stopPropagation(); el.file.value = ''; el.file.click(); });
+    el.file.addEventListener('change', () => addFiles([...el.file.files]));
+    el.ta.addEventListener('paste', e => { const fs = [...((e.clipboardData && e.clipboardData.items) || [])].filter(i => i.kind === 'file' && /^image\//.test(i.type)).map(i => i.getAsFile()).filter(Boolean);
+      if (fs.length) { e.preventDefault(); addFiles(fs); } });
+    el.bk.addEventListener('dragover', e => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); el.bk.classList.add('drop'); } });
+    el.bk.addEventListener('dragleave', e => { if (e.target === el.bk) el.bk.classList.remove('drop'); });
+    el.bk.addEventListener('drop', e => { e.preventDefault(); el.bk.classList.remove('drop'); addFiles([...((e.dataTransfer && e.dataTransfer.files) || [])]); });
     touchBtn(); return true;
   }
   function touchBtn() {
@@ -47886,15 +48300,40 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     b.addEventListener('pointercancel', () => b.classList.remove('dn'));
     const p = [...top.children].find(c => /Pause/.test(c.title || '')); top.insertBefore(b, p || null);
   }
-  let shot = null, busy = false, held = false, prevKey = null;
+  let shot = null, busy = false, held = false, prevKey = null, prof = null, profP = null;
+  const MAXIMG = 6, BUDGET = 11e6; let extra = [];
+  function shrink(file) { return new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { try { const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight)); const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); res({ url: c.toDataURL('image/jpeg', .85), w: c.width, h: c.height, name: clip(file.name || 'image', 60) }); } catch (e) { rej(e); } finally { URL.revokeObjectURL(u); } };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('not an image')); }; im.src = u; }); }
+  function bytes() { let n = shot && el.cs.checked ? shot.url.length : 0; for (const x of extra) n += x.url.length; return n; }
+  async function addFiles(fs) {
+    fs = fs.filter(f => f && /^image\//.test(f.type || '') || (f && !f.type && /\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(f.name || ''))); if (!fs.length) return;
+    let skipped = 0;
+    for (const f of fs) { if (extra.length >= MAXIMG) { skipped++; continue; }
+      try { const r = await shrink(f); if (bytes() + r.url.length > BUDGET) { skipped++; continue; } extra.push(r); } catch (_) { skipped++; } }
+    renderThumbs(); if (skipped) status(skipped + ' image' + (skipped > 1 ? 's' : '') + ' not added (max ' + MAXIMG + ', or too big).', 'bad'); else status('');
+  }
+  function renderThumbs() { for (const t of el.att.querySelectorAll('.th')) t.remove();
+    extra.forEach((x, i) => { const d = document.createElement('div'); d.className = 'th'; d.style.backgroundImage = 'url(' + x.url + ')'; d.title = x.name;
+      const b = document.createElement('b'); b.textContent = '✕'; b.title = 'Remove'; b.addEventListener('click', e => { e.stopPropagation(); extra.splice(i, 1); renderThumbs(); }); d.appendChild(b); el.att.insertBefore(d, el.tip); });
+    el.tip.style.display = extra.length ? 'none' : ''; el.add.disabled = extra.length >= MAXIMG; }
+  FB.addFiles = addFiles; FB.images = () => extra.slice();
   function showShot() { const on = !!(shot && el.cs.checked); el.img.style.display = on ? '' : 'none'; el.none.style.display = on ? 'none' : ''; el.none.textContent = shot ? 'not attached' : 'no screenshot'; }
   function status(t, cls) { el.st.textContent = t || ''; el.st.className = 'st' + (cls ? ' ' + cls : ''); }
   function open() {
     if (FB.open) return; shot = capture();               // before anything of ours is drawn
     if (!mount()) return; syncVars();
     FB.open = true; el.host.classList.add('open');
-    if (shot) el.img.src = shot.url; el.cs.checked = true; showShot(); status(''); el.send.disabled = false; busy = false;
-    const G = window.__FBG; held = false; if (G && !G.isPaused()) { G.hold(true); held = true; }
+    if (shot) el.img.src = shot.url; el.cs.checked = true; showShot(); extra = []; renderThumbs(); el.bk.classList.remove('drop'); status(''); el.send.disabled = false; busy = false;
+    const G = window.__FBG; held = false; prof = null; profP = null; el.cd.checked = true; getBattery();
+    // per-system sample: ~120 frames with the system timers on while the world still runs (~2 s); then the world is held
+    if (G && G.prof) { const wasPaused = G.isPaused(); profP = G.prof(120, r => { prof = r; profP = null; if (FB.open && !wasPaused && !G.isPaused()) { G.hold(true); held = true; } }); }
+    else if (G && !G.isPaused()) { G.hold(true); held = true; }
+    el.srv.value = url(); el.bk.classList.toggle('unset', !url());
+    if (!url()) resolve().then(b => { if (b && FB.open) el.bk.classList.remove('unset'); });
+    const nq = qGet().length;
+    if (nq) { status('Sending ' + nq + ' saved report' + (nq > 1 ? 's' : '') + '…'); flush().then(n => { if (FB.open && !busy) status(n ? 'Sent ' + n + ' saved report' + (n > 1 ? 's' : '') + ' ✓' : 'Feedback server offline: ' + qGet().length + ' saved report(s) waiting.', n ? 'ok' : 'bad'); }); }
     prevKey = window.__ctxKey; window.__ctxKey = e => { if (FB.open && e.target && e.target.closest && e.target.closest('.fbk')) return key(e); if (prevKey) try { prevKey(e); } catch (_) {} };
     setTimeout(() => { try { el.ta.focus({ preventScroll: true }); } catch (_) {} }, 30);
     try { if (window.Audio2 && Audio2.play) Audio2.play('ui_open'); } catch (_) {}
@@ -47902,7 +48341,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   function close() {
     if (!FB.open) return; FB.open = false; el.host.classList.remove('open'); try { el.ta.blur(); } catch (_) {}
     window.__ctxKey = prevKey || undefined; prevKey = null;
-    if (held && window.__FBG) __FBG.hold(false); held = false; shot = null; el.img.removeAttribute('src');
+    if (profP) { profP.stop(); profP = null; }
+    if (held && window.__FBG) __FBG.hold(false); held = false; shot = null; el.img.removeAttribute('src'); extra = []; renderThumbs();
     try { if (window.Audio2 && Audio2.play) Audio2.play('ui_click'); } catch (_) {}
   }
   function toggle() { if (FB.open) { if (!busy) close(); } else open(); }
@@ -47913,14 +48353,22 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   }
   async function submit() {
     if (busy) return; const text = el.ta.value.trim();
-    if (!text && !(shot && el.cs.checked)) { status('Write a few words first.', 'bad'); el.ta.focus(); return; }
+    if (!text && !(shot && el.cs.checked) && !extra.length) { status('Write a few words first.', 'bad'); el.ta.focus(); return; }
     busy = true; el.send.disabled = true; status('Sending…');
-    const rep = { text, image: shot && el.cs.checked ? shot.url : '', meta: meta() };
-    try { const r = await FB.send(rep); status('Sent ✓  thank you!', 'ok'); el.ta.value = ''; setTimeout(() => { busy = false; close(); }, 1100); FB.last = r; }
-    catch (e) { busy = false; el.send.disabled = false;
-      status(e && e.offline ? 'Feedback server offline. Check Settings › Gameplay › Feedback server, then try again.' : 'Could not send: ' + clip(e && e.message || e, 80) + '. Try again.', 'bad'); }
+    if (profP) profP.stop();                               // Send before the sample finished: take what it has
+    const rep = { text, image: shot && el.cs.checked ? shot.url : '', images: extra.map(x => x.url), meta: meta() };
+    rep.meta.images = extra.map(x => ({ name: x.name, w: x.w, h: x.h, kb: Math.round(x.url.length * .75 / 1024) }));
+    if (el.cd.checked) { try { rep.diag = diag(prof); } catch (e) { rep.diag = { err: String(e) }; } }
+    try { const r = await FB.send(rep); status('Sent ✓', 'ok'); el.ta.value = ''; FB.last = r; setTimeout(() => { busy = false; close(); }, 1000); }
+    catch (e) {
+      const msg = clip(e && e.message || e, 120);
+      if (e && e.unset) { el.bk.classList.add('unset'); busy = false; el.send.disabled = false; status('Feedback server not set: paste the tunnel address above (also in Settings › Gameplay › Feedback server), then Send.', 'bad'); try { el.srv.focus(); } catch (_) {} }
+      else if (e && (e.offline || e.retry)) { const ok = enqueue(rep);
+        status((e.offline ? 'Feedback server offline (' + msg + ').' : 'Could not send (' + msg + ').') + (ok ? ' Saved: it sends by itself next time.' : ' No room to save it.'), 'bad');
+        if (ok) { el.ta.value = ''; extra = []; renderThumbs(); setTimeout(() => { busy = false; close(); }, 2600); } else { busy = false; el.send.disabled = false; } }
+      else { busy = false; el.send.disabled = false; status('Could not send: ' + msg + '. Try again.', 'bad'); } }
   }
-  FB.openPanel = open; FB.close = close; FB.capture = capture; FB.meta = meta; FB.resolve = resolve; FB.url = url; FB.setUrl = setUrl;
+  FB.openPanel = open; FB.ver = 4; FB.norm = norm; FB.close = close; FB.capture = capture; FB.meta = meta; FB.resolve = resolve; FB.url = url; FB.setUrl = setUrl;
 
   // ---------------------------------------------------------------- entry points: F8, pause menu, HUD button
   addEventListener('keydown', e => { if (e.code !== 'F8' || e.repeat) return; e.preventDefault(); toggle(); });
@@ -47934,6 +48382,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   addEventListener('hud2', e => { if (e.detail && e.detail.action === 'feedback') open(); });
   function boot() {
     hookSettings(); hookPause();
+    setTimeout(() => { if (qGet().length) flush(); }, 8000); addEventListener('online', () => { if (qGet().length) flush(); });
     const H = window.HUD2; if (H && H.showPause && !H.showPause._fb) { const sp = H.showPause; H.showPause = function () { hookPause(); return sp.apply(this, arguments); }; H.showPause._fb = 1; }
     let n = 0; const t = setInterval(() => { if (mount() || ++n > 60) { clearInterval(t); if (el.host) touchBtn(); } }, 500);
   }
@@ -48017,7 +48466,7 @@ const keys={}; let lmb=false,lmbPressed=false,jumpPressed=false,mx=0,my=0;
 
 let HOLEWIN=null, holeVer=0, HQB=[1e9,1e9,-1,-1], HOLEQ=[], HOLEQF=true; /*perfarch4: boxes of changed hole cells*/ window.TerrainVer=window.TerrainVer||0; /*perfhaze: global terrain version, see docs/perf.md*/ let terrainVer=0, wat32=null, watBase=null, watImg=null; const watC=document.createElement('canvas'), watX=watC.getContext('2d',{willReadFrequently:true});
 let STLNI=false; /* settle: the next markDirty skips island cleanup (Fire2 restore box) */
-function markDirty(x0,y0,x1,y1){ const _n5=PF5N; PF5N=null; if(window.Lighting2&&Lighting2.touch) Lighting2.touch(x0,y0,x1,y1); /* gpulight: world grid edits */ try{ vlDirty(x0,y0,x1,y1); }catch(e){} try{ dsNote(x0,y0,x1,y1); }catch(e){} wDirty(x0,y0,x1,y1,!STLNI,_n5); STLNI=false; if(typeof Fluids2!=='undefined') Fluids2.touch(x0,y0,x1,y1); terrainVer++; window.TerrainVer++; ctNote(x0,y0,x1,y1); if(!dirty) dirty=[x0,y0,x1,y1]; else { dirty[0]=Math.min(dirty[0],x0); dirty[1]=Math.min(dirty[1],y0); dirty[2]=Math.max(dirty[2],x1); dirty[3]=Math.max(dirty[3],y1); } }
+function markDirty(x0,y0,x1,y1){ if(FFK&&FFK.q&&ffkQ(x0,y0,x1,y1)) return; /*@@FIREFAKE q*/ const _n5=PF5N; PF5N=null; if(window.Lighting2&&Lighting2.touch) Lighting2.touch(x0,y0,x1,y1); /* gpulight: world grid edits */ try{ vlDirty(x0,y0,x1,y1); }catch(e){} try{ dsNote(x0,y0,x1,y1); }catch(e){} wDirty(x0,y0,x1,y1,!STLNI,_n5); STLNI=false; if(typeof Fluids2!=='undefined') Fluids2.touch(x0,y0,x1,y1); terrainVer++; window.TerrainVer++; ctNote(x0,y0,x1,y1); if(!dirty) dirty=[x0,y0,x1,y1]; else { dirty[0]=Math.min(dirty[0],x0); dirty[1]=Math.min(dirty[1],y0); dirty[2]=Math.max(dirty[2],x1); dirty[3]=Math.max(dirty[3],y1); } }
 const opaque=(x,y)=> x<0||x>=W||y>=H ? true : y<0 ? false : (mask[y*W+x]!==0&&mask[y*W+x]!==GLASS&&!PASS[mask[y*W+x]]);
 const solid=(x,y)=> x<0||x>=W||y>=H ? true : y<0 ? false : (mask[y*W+x]!==0&&!PASS[mask[y*W+x]]||DRM===mask&&DRB[y*W+x]===1);
 
@@ -67574,7 +68023,137 @@ window.__FBG={
   isPaused:()=>paused,
   hold(v){ paused=!!v; for(const k in keys) keys[k]=false; },   // freeze the world without the pause menu
 };
+// ---- diagnostics (feedback _2): frame-time ring + histogram (~1 us a frame), report-time per-system sampler ----
+const FBD={ FT:new Float32Array(600), WK:new Float32Array(600), i:0, n:0, last:0, HB:new Uint32Array(12), prof:null };
+const FBD_EDGES=[8.5,12,17.5,20,25,34,40,50,67,100,200,1e9];
+{ const F1=frame; frame=function(now){ const MP=window.MobPerf, sk=MP?MP.skipped:0, t=performance.now(); const r=F1(now); const e=performance.now();
+    if(MP&&MP.skipped!==sk) return r;                      // a paced-out callback (phone 60 fps cap): not a frame
+    if(FBD.last){ const d=t-FBD.last, k=FBD.i; FBD.FT[k]=d; FBD.WK[k]=e-t; FBD.i=(k+1)%600; FBD.n++; let b=0; while(d>FBD_EDGES[b]) b++; FBD.HB[b]++; }
+    FBD.last=t; if(FBD.prof) FBD.prof.tick(); return r; }; }
+// IIFE functions the sampler wraps (budget.js WRAP_FN subset); missing or const ones are skipped
+const FBD_FN=[
+  ['update',()=>update,v=>{update=v;}],
+  ['render',()=>render,v=>{render=v;}],
+  ['hud',()=>hud,v=>{hud=v;}],
+  ['worldFrame',()=>worldFrame,v=>{worldFrame=v;}],
+  ['streamFrame',()=>streamFrame,v=>{streamFrame=v;}],
+  ['stripPop',()=>stripPop,v=>{stripPop=v;}],
+  ['processDirty',()=>processDirty,v=>{processDirty=v;}],
+  ['simUpdate',()=>simUpdate,v=>{simUpdate=v;}],
+  ['drawLeaves',()=>drawLeaves,v=>{drawLeaves=v;}],
+  ['drawRig',()=>drawRig,v=>{drawRig=v;}],
+  ['r3dUpdate',()=>r3dUpdate,v=>{r3dUpdate=v;}],
+  ['updateRig',()=>updateRig,v=>{updateRig=v;}],
+  ['renderBackdrop',()=>renderBackdrop,v=>{renderBackdrop=v;}],
+  ['bd2Near',()=>bd2Near,v=>{bd2Near=v;}],
+  ['bd2Fg',()=>bd2Fg,v=>{bd2Fg=v;}],
+  ['collectLights',()=>collectLights,v=>{collectLights=v;}],
+  ['applyWeather',()=>applyWeather,v=>{applyWeather=v;}],
+  ['updateCamera',()=>updateCamera,v=>{updateCamera=v;}],
+  ['updatePlayer',()=>updatePlayer,v=>{updatePlayer=v;}],
+  ['updateMobs',()=>updateMobs,v=>{updateMobs=v;}],
+  ['updateParts',()=>updateParts,v=>{updateParts=v;}],
+  ['updateBushes',()=>updateBushes,v=>{updateBushes=v;}],
+  ['updateFallers',()=>updateFallers,v=>{updateFallers=v;}],
+  ['checkTrees',()=>checkTrees,v=>{checkTrees=v;}],
+  ['stgLight',()=>stgLight,v=>{stgLight=v;}],
+  ['sky2Render',()=>sky2Render,v=>{sky2Render=v;}],
+  ['mfFrame',()=>mfFrame,v=>{mfFrame=v;}],
+  ['itemsDraw',()=>itemsDraw,v=>{itemsDraw=v;}],
+  ['evDraw',()=>evDraw,v=>{evDraw=v;}],
+  ['evOver',()=>evOver,v=>{evOver=v;}],
+  ['blitRing',()=>blitRing,v=>{blitRing=v;}],
+  ['lightPrep',()=>lightPrep,v=>{lightPrep=v;}],
+  ['critUpdateWin',()=>critUpdateWin,v=>{critUpdateWin=v;}],
+  ['drawFallers',()=>drawFallers,v=>{drawFallers=v;}],
+  ['drawBodies',()=>drawBodies,v=>{drawBodies=v;}],
+  ['cyDraw',()=>cyDraw,v=>{cyDraw=v;}],
+  ['lfDraw',()=>lfDraw,v=>{lfDraw=v;}],
+  ['lfFrame',()=>lfFrame,v=>{lfFrame=v;}],
+  ['xrayFol',()=>xrayFol,v=>{xrayFol=v;}],
+  ['xrayGlow',()=>xrayGlow,v=>{xrayGlow=v;}],
+  ['bioFrame',()=>bioFrame,v=>{bioFrame=v;}],
+  ['depthFrame',()=>depthFrame,v=>{depthFrame=v;}],
+  ['fogFrame',()=>fogFrame,v=>{fogFrame=v;}],
+  ['vlUpdate',()=>vlUpdate,v=>{vlUpdate=v;}],
+  ['vlDraw',()=>vlDraw,v=>{vlDraw=v;}],
+  ['drawAmbGlow',()=>drawAmbGlow,v=>{drawAmbGlow=v;}],
+  ['drawVignette',()=>drawVignette,v=>{drawVignette=v;}],
+  ['drDraw',()=>drDraw,v=>{drDraw=v;}],
+  ['tlDraw',()=>tlDraw,v=>{tlDraw=v;}],
+  ['climbFrame',()=>climbFrame,v=>{climbFrame=v;}],
+  ['trvUpdate',()=>trvUpdate,v=>{trvUpdate=v;}],
+  ['cbDraw',()=>cbDraw,v=>{cbDraw=v;}],
+  ['bstDraw',()=>bstDraw,v=>{bstDraw=v;}],
+  ['campOver',()=>campOver,v=>{campOver=v;}],
+  ['jcDrawWorld',()=>jcDrawWorld,v=>{jcDrawWorld=v;}],
+  ['efDrawBack',()=>efDrawBack,v=>{efDrawBack=v;}],
+  ['drawLavaLayer',()=>drawLavaLayer,v=>{drawLavaLayer=v;}]];
+const FBD_OBJ={ Lighting2:['compute','drawLight'], Foliage:['update','draw'], Critters:['update','draw','drawGlow'], Mobs:['update','draw','drawGlow'], VFX:['update','drawWorld','drawGlow'],
+  Fluids:['step','draw'], Fluids2:['step','drawWorld','drawGlow'], Fire2:['step','draw'], Weather2:['update','drawWorld','drawOverlay'], CaveDeco:['update','draw','drawGlow'],
+  Audio2:['update'], Events:['_tick','_draw'], Backdrop2:['render'], WaterLook:['grab','draw','reflect'], HUD2:['setStats'], GCursor:['frame','draw'] };
+function fbdProf(n,done){
+  if(FBD.prof) FBD.prof.stop();
+  const names=[], EX=[], CNT=[], stack=[], undo=[]; const RN=()=>performance.now();
+  const mk=(nm,f)=>{ const id=names.length; names.push(nm); EX.push(0); CNT.push(0); return function(){ const t=RN(); stack.push(0); try{ return f.apply(this,arguments); } finally{ const el=RN()-t, ch=stack.pop(); EX[id]+=el-ch; CNT[id]++; if(stack.length) stack[stack.length-1]+=el; } }; };
+  for(const [nm,get,set] of FBD_FN){ try{ const f=get(); if(typeof f!=='function') continue; const w=mk(nm,f); set(w); undo.push(()=>{ try{ if(get()===w) set(f); }catch(_){} }); }catch(_){} }
+  for(const o in FBD_OBJ){ const ob=window[o]; if(!ob) continue; for(const m of FBD_OBJ[o]){ const f=ob[m]; if(typeof f!=='function') continue; const w=mk(o+'.'+m,f); ob[m]=w; undo.push(()=>{ if(ob[m]===w) ob[m]=f; }); } }
+  const t0=RN(), fr=[]; let k=0, lastT=0, ended=false;
+  const P=FBD.prof={ tick(){ const t=RN(); if(lastT) fr.push(+(t-lastT).toFixed(2)); lastT=t; if(++k>n) P.stop(); },
+    stop(){ if(ended) return; ended=true; FBD.prof=null; for(const u of undo) u();
+      const F=Math.max(1,k-1), sys=names.map((nm,i)=>[nm,+(EX[i]/F).toFixed(3),Math.round(CNT[i]/F*10)/10]).filter(r=>r[2]>0).sort((a,b)=>b[1]-a[1]);
+      const s=fr.slice().sort((a,b)=>a-b), q=p=>s.length?s[Math.min(s.length-1,Math.floor(p*s.length))]:null;
+      const res={frames:F, ms:Math.round(RN()-t0), paused, interval:{med:q(.5),p95:q(.95),max:s.length?s[s.length-1]:null}, sys:sys.slice(0,60), note:'exclusive ms per frame, calls per frame (wrappers add a little)'};
+      if(done) try{ done(res); }catch(_){} } };
+  return P; }
+window.__FBG.frames=()=>{ const n=Math.min(FBD.n,600), a=[], w=[]; for(let j=n;j>0;j--){ const k=(FBD.i-j+600)%600; a.push(+FBD.FT[k].toFixed(2)); w.push(+FBD.WK[k].toFixed(2)); }
+  return {n:FBD.n, interval:a, work:w, hist:{edges:FBD_EDGES.slice(0,-1),counts:Array.from(FBD.HB)}}; };
+window.__FBG.prof=fbdProf;
+window.__FBG.counts=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!=null) o[k]=v; }catch(_){} };
+  T('mobs',()=>Mobs.list().length); T('critters',()=>Critters.count()); T('particles',()=>parts.length); T('torches',()=>torches.length);
+  T('pickups',()=>pickups.length); T('trees',()=>trees.length); T('fires',()=>typeof Fire2!=='undefined'&&Fire2.count?Fire2.count():null);
+  T('fluids',()=>typeof Fluids!=='undefined'&&Fluids.count?Fluids.count():null); T('tiles',()=>W*H); T('vfx',()=>typeof VFX!=='undefined'&&VFX.count?VFX.count():null);
+  T('lights',()=>typeof Lighting2!=='undefined'&&Lighting2.stats?Lighting2.stats:null);
+  return o; };
+window.__FBG.render=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefined) o[k]=v; }catch(_){} };
+  T('zoom',()=>typeof SZ!=='undefined'?SZ:null); T('S',()=>S); T('dpr',()=>dpr); T('cam',()=>[Math.round(camX),Math.round(camY)]); T('view',()=>typeof VW!=='undefined'?[VW,typeof VH!=='undefined'?VH:null]:null);
+  T('cv',()=>[cv.width,cv.height]); T('map',()=>mapOpen); T('paused',()=>paused);
+  T('fts',()=>typeof FTS!=='undefined'?{on:FTS.on,miss:FTS.miss,R:FTS.R}:null); T('gpuworld',()=>typeof GW!=='undefined'?{on:GW.on,stat:GW.stat}:null);
+  T('fakeit',()=>typeof FK!=='undefined'?{on:FK.on,st:FK.st}:null);
+  return o; };
 // @@FEEDBACK-GLUE end
+// @@FIREFAKE begin (tools/firefake_game.js, embedded by tools/patch_firefake.py; docs/perf_budget.md 4u, docs/fluids.md)
+// Fire and lava rain, faked cheaper (user's "fake it" rule). Switch: ?firefake=0 or localStorage gd_firefake='0'.
+// 1. Char / scorch / soot colour changes from Fire2 are colour-only: they are re-coloured straight into the terrain ring at
+//    15 Hz (the same charColor -> T32 write the edit path did), without the full edit bookkeeping (islands, plants, cave
+//    deco, column tops, lighting grid, terrain version, villager graphs...). The minimap follows every 0.5 s.
+// 2. Terrain edits made by fire (burnt-out pixels) and lava (obsidian, melting, mud) change the mask at once (physics is
+//    unchanged), but their edit bookkeeping (re-shade, plants, lighting, tree checks) is queued, merged per 16x16 cell and
+//    run at 10 Hz: one merged pass instead of one per pixel per frame. The picture of a burnt pixel lags <= 0.1 s.
+var FFK={on:(()=>{ try{ const q=new URLSearchParams(location.search).get('firefake'); if(q!=null) return q!=='0'; return localStorage.getItem('gd_firefake')!=='0'; }catch(e){ return true; } })(),
+  q:false, Q:[], P:[], tq:0, tc:0, tm:0, mb:null, st:{queued:0,flushes:0,cells:0,charPx:0,charRuns:0}};
+function ffkQ(x0,y0,x1,y1){ const n=PF5N; PF5N=null; FFK.Q.push(x0|0,y0|0,x1|0,y1|0,n); FFK.st.queued++; if(FFK.Q.length>5*4096) ffkFlushQ(); return true; }
+function ffkChar(fd){ const P=pf5Px(fd); for(let k=0;k<P.length;k++) FFK.P.push(P[k]); FFK.st.charPx+=P.length; if(FFK.P.length>65536) ffkCharRun(); }
+function ffkCharRun(){ const P=FFK.P; if(!P.length) return; FFK.P=[]; FFK.st.charRuns++;
+  let bx0=W, by0=H, bx1=-1, by1=-1;
+  for(let k=0;k<P.length;k++){ const i=P[k]; if(!mask[i]) continue; const x=i%W, y=(i/W)|0; if(!RES(x,y)) continue; const cc=Fire2.charColor(x,y); if(!cc) continue;
+    const ri=(y%RCH)*RCW+(x%RCW), v=packc(cc); if(T32[ri]===v) continue; T32[ri]=v; if(x<bx0)bx0=x; if(x>bx1)bx1=x; if(y<by0)by0=y; if(y>by1)by1=y; }
+  if(bx1>=0){ ringUpload(bx0,by0,bx1,by1); leafUpload(bx0,by0,bx1-bx0+1,by1-by0+1); bladesDirty=true;
+    const m=FFK.mb; if(!m) FFK.mb=[bx0,by0,bx1,by1]; else { if(bx0<m[0])m[0]=bx0; if(by0<m[1])m[1]=by0; if(bx1>m[2])m[2]=bx1; if(by1>m[3])m[3]=by1; } } }
+function ffkFlushQ(){ const Q=FFK.Q; if(!Q.length) return; FFK.Q=[]; FFK.st.flushes++;
+  const C=new Map();   // 16x16 cell -> merged box + merged re-shade lists
+  for(let k=0;k<Q.length;k+=5){ const x0=Q[k], y0=Q[k+1], x1=Q[k+2], y1=Q[k+3], n=Q[k+4]||{r:[],p:[],l:[],f:[[x0,y0,x1,y1]]}, key=((y0>>4)*65536+(x0>>4));
+    const c=C.get(key); if(!c){ C.set(key,[x0,y0,x1,y1,pf5Cat({r:[],p:[],l:[],f:[]},n)]); continue; }
+    if(x0<c[0])c[0]=x0; if(y0<c[1])c[1]=y0; if(x1>c[2])c[2]=x1; if(y1>c[3])c[3]=y1; c[4]=c[4]?pf5Cat(c[4],n):null; }
+  FFK.st.cells+=C.size;
+  const q0=FFK.q; FFK.q=false; try{ for(const c of C.values()){ if(c[4]) markDirtyN(c[0],c[1],c[2],c[3],c[4]); else markDirty(c[0],c[1],c[2],c[3]); } } finally { FFK.q=q0; } }
+// after Fire2.step / Fluids2.step each frame: char at 15 Hz, queued edits at 10 Hz, minimap for char every 0.5 s
+function ffkFrame(dt){ FFK.tc+=dt; FFK.tq+=dt; FFK.tm+=dt;
+  if(FFK.tc>=1/15){ FFK.tc=0; ffkCharRun(); }
+  if(FFK.tq>=.1){ FFK.tq=0; ffkFlushQ(); }
+  if(FFK.tm>=.5&&FFK.mb){ FFK.tm=0; const m=FFK.mb; FFK.mb=null; try{ mapUpd(m[0],m[1],m[2],m[3]); }catch(e){} } }
+window.__firefake=()=>Object.assign({on:FFK.on,q:FFK.Q.length/5,p:FFK.P.length},FFK.st);
+// @@FIREFAKE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
@@ -67605,10 +68184,10 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} tr
   projs=projs.filter(q=>q.life>0);
   for(const f of flashes) f.life-=dt; flashes=flashes.filter(f=>f.life>0);
   updateParts(dt); if(typeof VFX!=='undefined') VFX.update(dt,solid);
-  if(F2){ const fw=fireWorld(); fw.rain=weather.rain; Fire2.step(dt,fw); const fd=Fire2.dirty(); if(fd){ if(fd.px) markDirtyN(fd.x0,fd.y0,fd.x1,fd.y1,{r:[],p:pf5Px(fd),l:[],f:[]}); else markDirty(fd.x0,fd.y0,fd.x1,fd.y1); } } else { fireAcc+=dt; while(fireAcc>.06){ fireAcc-=.06; stepFire(); } }
+  if(F2){ const fw=fireWorld(); fw.rain=weather.rain; FFK.q=FFK.on; try{ Fire2.step(dt,fw); } finally { FFK.q=false; } const fd=Fire2.dirty(); if(fd){ if(FFK.on&&fd.px) ffkChar(fd); else if(fd.px) markDirtyN(fd.x0,fd.y0,fd.x1,fd.y1,{r:[],p:pf5Px(fd),l:[],f:[]}); else markDirty(fd.x0,fd.y0,fd.x1,fd.y1); } } else { fireAcc+=dt; while(fireAcc>.06){ fireAcc-=.06; stepFire(); } }
   if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.step(fluidSolid,dt);
   try{ wlFrame(dt); }catch(e){ if(!WLK.err){ WLK.err=1; console.warn('WaterLook frame',e); } }
-  if(typeof Fluids2!=='undefined') Fluids2.step(dt);
+  if(typeof Fluids2!=='undefined'){ FFK.q=FFK.on; try{ Fluids2.step(dt); } finally { FFK.q=false; } } if(FFK.on) ffkFrame(dt); /*@@FIREFAKE frame*/
   if(house.chimney&&mask[house.chimney.y*W+house.chimney.x+W]&&Math.random()<dt*4) parts.push({x:house.chimney.x+(Math.random()-.5)*2,y:house.chimney.y-1,vx:(Math.random()-.5)*4,vy:-8-Math.random()*6,life:2.5+Math.random()*1.5,max:4,c:Math.random()<.5?'#6a6670':'#58545e',glow:false,smoke:true});
   updateAmb(dt); depthFrame(dt); if(typeof CaveDeco!=='undefined') CaveDeco.update(dt,player); cyFrame(dt); efFrame(dt);
   for(const c of clouds) c.x+=c.sp*dt;
@@ -67740,14 +68319,14 @@ function render(){
   pal=palette(tod); hlPal(pal); /* @@HEARTHLOOK */ applyWeather(pal);
   if(!fkBdSkip(pal)){ renderBackdrop(pal); campSky(); evSky(); hlSky(); /* @@HEARTHLOOK */ } /* @@FAKEIT bd */
   const CX=camX, CY=camY, inV=(x,y,m)=>x>CX-m&&x<CX+VW+m&&y>CY-m&&y<CY+VH+m;
-  if(window.GL2D&&GL2D.natFrame) GL2D.natFrame(!(typeof WaterLook!=='undefined'&&WaterLook.under>.05)); // perfarch6: nat in GL2D's FBO this frame (the lit pass samples it)
+  const wlUW=typeof WaterLook!=='undefined'&&WaterLook.under>.05&&!(WaterLook.wobOK&&WaterLook.wobOK()); /*@@GPUWATER wob*/ if(window.GL2D&&GL2D.natFrame) GL2D.natFrame(!wlUW); // perfarch6: nat in GL2D's FBO this frame (the lit pass samples it)
   nctx.setTransform(1,0,0,1,0,0); nctx.clearRect(0,0,VW,VH); nctx.setTransform(1,0,0,1,-CX,-CY);
   drawLeaves(true); nctx.setTransform(1,0,0,1,0,0); blitRing(nctx,terrC,1,0,0); ldRim(CX,CY); snaDraw(CX,CY); drawLeaves(false); drawFallers(); tlDraw(); nctx.setTransform(1,0,0,1,-CX,-CY); drawBodies();
   if(typeof Fluids!=='undefined'&&Fluids.count()&&wat32&&Fluids.bbox){
     // water: compose only the part of the sim window that holds water and is on screen
     const bb=Fluids.bbox();
     if(bb){ const ox=SX0, oy=SY0, x0=Math.max(bb[0],CX-ox,0), y0=Math.max(bb[1],CY-oy,0), x1=Math.min(bb[2],CX+VW-1-ox,SWW-1), y1=Math.min(bb[3],CY+VH-1-oy,SWH-1);
-      if(x1>=x0&&y1>=y0){
+      if(x1>=x0&&y1>=y0&&!(typeof WaterLook!=='undefined'&&WaterLook.drawGPU&&WaterLook.drawGPU(nctx,[x0,y0,x1,y1],time,(x,y)=>L2?Math.min(1,L2lum(x,y)):1,ox-CX,oy-CY,back32,VW))){ /*@@GPUWATER*/
         watCompose(x0,y0,x1,y1,ox,oy,CX,CY);
         Fluids.draw(wat32,SWW,SWH,time,(x,y)=>L2?Math.min(1,L2lum(x,y)):1,[x0,y0,x1,y1]);
         const w=x1-x0+1, h=y1-y0+1; if(!watImg||watC.width<w||watC.height<h){ watC.width=Math.max(w,watC.width); watC.height=Math.max(h,watC.height); watImg=watX.createImageData(watC.width,watC.height); }
@@ -67777,12 +68356,12 @@ function render(){
   if(L2) ftsLightOK()&&stgLight()&&Lighting2.compute({gridRects:l6Take(),gridMove:l6Mv(),ox:LX0,oy:LY0,skyWin:lhole,skyWinVer:L2HV,holeRects:l6Holes(),room:lroom,shell:L2SHELL,mask:lmask,PASS,glass:GLASS,sky:ldSky(),day:daylight01(),lights:collectLights(pal),time,tod,rain:weather.rain,terrainVersion:lver,world:L2WORLD(),fullBright:DBG.bright,ambient:dpAmb,view:[((CX-LX0)>>1)-4,((CY-LY0)>>1)-4,((CX-LX0+VW)>>1)+4,((CY-LY0+VH)>>1)+4]}); else computeLight(pal);
   // light multiplies only the world layer; the sky keeps its own colours
   ldHaze(Sd);
-  if(!(window.GL2D&&GL2D.fg&&!(typeof WaterLook!=='undefined'&&WaterLook.under>.05)&&GL2D.fg(nat,VW*Sd,VH*Sd,fgC.width,fgC.height,g=>{ if(L2){ g.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(g,Sd); } else { g.globalCompositeOperation='multiply'; g.imageSmoothingEnabled=true; g.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); } }))){ // gl2d: one WebGL pass
+  if(!(window.GL2D&&GL2D.fg&&!wlUW&&GL2D.fg(nat,VW*Sd,VH*Sd,fgC.width,fgC.height,g=>{ if(L2){ g.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(g,Sd); } else { g.globalCompositeOperation='multiply'; g.imageSmoothingEnabled=true; g.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); } }))){ // gl2d: one WebGL pass
   fgx.setTransform(1,0,0,1,0,0); fgx.globalCompositeOperation='source-over'; fgx.clearRect(0,0,fgC.width,fgC.height);
   fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
   if(L2){ fgx.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(fgx,Sd); fgx.setTransform(1,0,0,1,0,0); } else { fgx.globalCompositeOperation='multiply'; fgx.imageSmoothingEnabled=true; fgx.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); }
   fgx.globalCompositeOperation='destination-in'; fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
-  if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else ctx.drawImage(fgC,0,0); }
+  if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else ctx.drawImage(fgC,0,0); } else if(typeof WaterLook!=='undefined'&&WaterLook.under>.05&&WaterLook.wobbleGPU) WaterLook.wobbleGPU(ctx,Sd); /*@@GPUWATER wob2*/
   ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; blitRing(ctx,emisC,Sd,0,0); WT();
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
