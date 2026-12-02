@@ -42822,6 +42822,7 @@ const L2=Lighting2, cfg=L2.cfg;
 if(cfg.gpuFwd==null) cfg.gpuFwd=112;  // forward bleed steps: exact up to this path length (measured: 81 and 100 needed in two worlds)
 if(cfg.gpuBwd==null) cfg.gpuBwd=64;   // backward bleed steps (measured: < 40 needed)
 if(cfg.gpuSync==null) cfg.gpuSync=false; // read the light back in the same frame (tests; costs a GPU stall)
+if(cfg.rbEvery==null) cfg.rbEvery=4;    // @@RBFIX2 start a light readback every N runs (CPU light queries only)
 const PAD=6; // padding rows between the stacked layers of the output canvas (edge rows repeated)
 
 let pref='gpu', forceGL1=false, urlGpu=false;
@@ -42829,7 +42830,7 @@ try{ const Q=new URLSearchParams(location.search), q=Q.get('light'); if(q==='cpu
   if(Q.get('gl')==='1') forceGL1=true; if(Q.get('noblend')==='1') cfg.gpuNoBlend=true; }catch(e){} // test switches: ?gl=1 forces WebGL1, ?noblend=1 the no-float-blend path
 let enabled=pref==='gpu', failed='', gl=null, isGL2=false, cvs=null, ready=false, lost=false;
 let LW=0, LH=0, Hc=0, K=null, info={state:'off'};
-let xgPrev=null, xgFull=true, xver=-1, xgBuf=null, ROWB=null, rbQ=[], P={}, T={}, F={}, RBUF=null, RB=null, rbOK=false, rbAge=0, rgbWanted=0, pbos=null, pboK=0, rbFrame=0;
+let xgPrev=null, xgFull=true, xver=-1, xgBuf=null, ROWB=null, rbQ=[], P={}, T={}, F={}, RBUF=null, RB=null, rbOK=false, rbAge=0, rgbWanted=0, pbos=null, pboK=0, rbFrame=0, rbFly=null, rbRun=0, rbStart=-1e9, rbDone=0, rbUsed=1, rbN=0, rbOX=0, rbOY=0, curOX=0, curOY=0, rbDX=0, rbDY=0; /* @@RBFIX2 */
 let geoPrev=null, skvPrev=null, geoBuf=null, envBuf=null, geoDirtyAll=true, stencilDirty=true, rfLr=-1, rfRef=null;
 let atlasSz=1024, atlasGen=1, shelfX=0, shelfY=0, shelfH=0, LQ=[], LQn=0, VB=null, vbo=null, quad=null, halfRT=false, floatBlend=false;
 const G={active:false};
@@ -42984,7 +42985,7 @@ function setup(){
   cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); lost=true; ready=false; G.active=false; info.state='context lost (CPU)'; },false);
   cvs.addEventListener('webglcontextrestored',()=>{ lost=false; info.state='restored'; try{ // extensions have to be enabled again
     for(const x of isGL2?['EXT_color_buffer_float','EXT_float_blend']:['OES_texture_float','WEBGL_color_buffer_float','EXT_float_blend']) gl.getExtension(x);
-    pbos=null; rbQ=[]; build(); }catch(err){ fail(err); } },false);
+    pbos=null; rbQ=[]; rbFly=null; build(); }catch(err){ fail(err); } },false);
   const hp=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT); if(!hp||hp.precision<23) throw new Error('no highp float in fragment shaders');
   if(isGL2){ if(!gl.getExtension('EXT_color_buffer_float')) throw new Error('no EXT_color_buffer_float'); floatBlend=!!gl.getExtension('EXT_float_blend');
     if(!tryRT(gl.RGBA32F,gl.FLOAT)) throw new Error('RGBA32F not renderable'); }
@@ -43013,8 +43014,8 @@ function build(){
   geoBuf=new Uint8Array(LW*LH*4); geoPrev=null; skvPrev=null; envBuf=new Float32Array(LW); geoDirtyAll=true; stencilDirty=true; rfLr=-1; rfRef=null;
   atlasGen++; shelfX=shelfY=shelfH=0;
   RBUF=new Uint8Array(LW*2*LH*4); RB=new Uint8Array(LW*2*LH*4); rbOK=false; rbAge=0;
-  if(pbos) for(const q of pbos.concat(rbQ)){ gl.deleteBuffer(q.b); if(q.s) gl.deleteSync(q.s); } pbos=null; rbQ=[];
-  if(isGL2){ pbos=[]; for(let k=0;k<8;k++){ /* @@RBNOSTALL pool 3 -> 8 */ const b=gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,b); gl.bufferData(gl.PIXEL_PACK_BUFFER,RB.length,gl.STREAM_READ); pbos.push({b,s:null,n:0,f:0}); } gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); }
+  rbDrop(); /* @@RBFIX2 two PBOs, one readback in flight */
+  if(isGL2) pbos=[null,null]; // created on first use: bufferData counts as a write, so a PBO made now would get a shadow copy at the first fence that is never read
   gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST);
   ready=true; info.state='ok'; info.size=[LW,LH];
 }
@@ -43099,6 +43100,7 @@ G.run=function(o,rp){
 };
 function runGL(o,rp){
   const t0=performance.now(); K=L2._k();
+  if((o.ox|0)!==curOX||(o.oy|0)!==curOY){ curOX=o.ox|0; curOY=o.oy|0; rbShift(); } // @@RBFIX2 light-window origin (world px)
   gl.disable(gl.BLEND); gl.disable(gl.STENCIL_TEST);
   // 1. shafts
   if(rp){
@@ -43163,22 +43165,33 @@ function runGL(o,rp){
   readback();
   G.ms=performance.now()-t0;
 }
-function readback(){
-  const n=rgbWanted>0?2*LH:LH; if(rgbWanted>0) rgbWanted--;
-  if(!pbos||cfg.gpuSync){ gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); rbOK=true; rbAge=0; return; }
-  // async: take every finished readback (oldest first, so each PBO is read before it is reused), then start one
+function readback(){ // @@RBFIX2 at most one readback in flight; read OR start per call, never both
+  rbRun++; const n=rgbWanted>0?2*LH:LH; if(rgbWanted>0) rgbWanted--;
+  const now=()=>{ rbN=n; rbOX=curOX; rbOY=curOY; rbDone=rbRun; rbOK=true; rbShift(); };
+  if(!pbos||cfg.gpuSync){ gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); now(); rbAge=0; return; }
   const PB=gl.PIXEL_PACK_BUFFER;
-  while(rbQ.length){ const q=rbQ[0], st=gl.clientWaitSync(q.s,0,0); if(st!==gl.ALREADY_SIGNALED&&st!==gl.CONDITION_SATISFIED) break;
-    gl.bindBuffer(PB,q.b); gl.getBufferSubData(PB,0,RB,0,LW*q.n*4); gl.deleteSync(q.s); q.s=null; rbQ.shift(); pbos.push(q); rbOK=true; rbAge=rbFrame-q.f; }
-  const q=pbos.pop();
-  if(q){ gl.bindBuffer(PB,q.b); gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,0); q.s=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); q.n=n; q.f=++rbFrame; rbQ.push(q); gl.flush(); }
-  else if(rbOK){ info.skipReads=(info.skipReads||0)+1; } /* @@RBNOSTALL all PBOs in flight: keep the previous readback, never stall */
-  else { // nothing read yet at all: read now once
-    gl.bindBuffer(PB,null); rbFrame++;
-    for(const p of rbQ){ gl.deleteSync(p.s); p.s=null; pbos.push(p); } rbQ=[];
-    gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); rbOK=true; rbAge=0; info.syncReads=(info.syncReads||0)+1; }
-  gl.bindBuffer(PB,null);
+  if(rbFly){ // fences only update between tasks: a readback started in this task is never ready in it
+    const st=gl.clientWaitSync(rbFly.s,0,0);
+    if(st===gl.ALREADY_SIGNALED||st===gl.CONDITION_SATISFIED){ const q=rbFly; rbFly=null;
+      gl.bindBuffer(PB,q.b); gl.getBufferSubData(PB,0,RB,0,LW*q.n*4); gl.bindBuffer(PB,null); gl.deleteSync(q.s);
+      rbN=q.n; rbOX=q.ox; rbOY=q.oy; rbDone=q.run; rbOK=true; rbShift(); info.rbReads=(info.rbReads||0)+1; }
+    else if(!rbOK&&rbRun-rbFly.run>8){ // nothing read yet and many runs in one task (test batches): read once into memory, no PBO touched
+      gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); now(); info.syncReads=(info.syncReads||0)+1; }
+    rbAge=rbRun-rbDone; return; }
+  rbAge=rbRun-rbDone;
+  if(rbOK&&(rbRun-rbStart<Math.max(1,cfg.rbEvery|0)||!rbUsed)) return; // not due, or nobody asked for light since the last one
+  const k=pboK; pboK^=1; let b=pbos[k];
+  if(!b){ b=pbos[k]=gl.createBuffer(); gl.bindBuffer(PB,b); gl.bufferData(PB,RB.length,gl.STREAM_READ); } else gl.bindBuffer(PB,b);
+  gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,0); gl.bindBuffer(PB,null);
+  const sy=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0); if(!sy){ gl.deleteBuffer(b); pbos[k]=null; return; } // written but never fenced: never reuse it
+  rbFly={b,s:sy,n,run:rbRun,ox:curOX,oy:curOY}; rbStart=rbRun; rbUsed=0; info.rbStarts=(info.rbStarts||0)+1; gl.flush();
 }
+function rbDrop(){ // delete the readback buffers and the pending fence (build, context restore)
+  if(rbFly&&rbFly.s&&gl) try{ gl.deleteSync(rbFly.s); }catch(_){} rbFly=null;
+  if(pbos&&gl) for(const b of pbos) if(b) try{ gl.deleteBuffer(b); }catch(_){} pbos=null; rbQ=[]; rbStart=-1e9;
+}
+function rbShift(){ rbDX=(curOX>>1)-(rbOX>>1); rbDY=(curOY>>1)-(rbOY>>1); } // stale readback, moved window: index shift
+function rbi(i){ if(!(rbDX|rbDY)) return i; let x=i%LW+rbDX, y=(i/LW|0)+rbDY; x=x<0?0:x>=LW?LW-1:x; y=y<0?0:y>=LH?LH-1:y; return y*LW+x; }
 G.drawLight=function(ctx,Sd){
   ctx.save(); ctx.imageSmoothingEnabled=true; if('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality='high';
   ctx.globalCompositeOperation='multiply'; ctx.drawImage(cvs,0,0,LW,LH,0,0,LW*2*Sd,LH*2*Sd);
@@ -43190,13 +43203,13 @@ G.drawRays=function(ctx,Sd,o){
   ctx.save(); ctx.imageSmoothingEnabled=true; if('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality='high';
   ctx.globalCompositeOperation='screen'; ctx.drawImage(cvs,0,2*LH+2*PAD,LW,LH,0,0,LW*2*Sd,LH*2*Sd); ctx.restore();
 };
-G.lum=function(i){ if(!rbOK) return 0; const j=i*4; return (RB[j]*256+RB[j+1])/65535*16; };
-G.ray=function(i){ if(!rbOK) return 0; const j=i*4; return (RB[j+2]*256+RB[j+3])/65535*16; };
-G.at=function(i){ rgbWanted=60; if(!rbOK) return [0,0,0]; const j=(LW*LH+i)*4; if(RB[j+3]!==255) return [G.lum(i),G.lum(i),G.lum(i)]; return [RB[j]/255*4,RB[j+1]/255*4,RB[j+2]/255*4]; };
-G.rayBuf=function(RAY){ if(rbOK) for(let i=0;i<LW*LH;i++) RAY[i]=G.ray(i); return RAY; };
+G.lum=function(i){ rbUsed=1; if(!rbOK) return 0; const j=rbi(i)*4; return (RB[j]*256+RB[j+1])/65535*16; };
+G.ray=function(i){ rbUsed=1; if(!rbOK) return 0; const j=rbi(i)*4; return (RB[j+2]*256+RB[j+3])/65535*16; };
+G.at=function(i){ rgbWanted=60; rbUsed=1; if(!rbOK) return [0,0,0]; const j=(LW*LH+rbi(i))*4; if(rbN<2*LH||RB[j+3]!==255) return [G.lum(i),G.lum(i),G.lum(i)]; return [RB[j]/255*4,RB[j+1]/255*4,RB[j+2]/255*4]; };
+G.rayBuf=function(RAY){ rbUsed=1; if(rbOK) for(let i=0;i<LW*LH;i++) RAY[i]=G.ray(i); return RAY; };
 G.canvas=function(){ const c=document.createElement('canvas'); c.width=LW; c.height=LH; c.getContext('2d').drawImage(cvs,0,0,LW,LH,0,0,LW,LH); return c; };
 G.resize=function(){ if(!ready||!gl) return; const k=L2._k();
-  if(k.LW===LW&&k.LH===LH){ K=k; geoDirtyAll=true; geoPrev=null; skvPrev=null; xver=-1; xgPrev=null; xgFull=true; stencilDirty=true; atlasGen++; shelfX=shelfY=shelfH=0; rbOK=false; return; } // same size: keep programs and targets
+  if(k.LW===LW&&k.LH===LH){ K=k; geoDirtyAll=true; geoPrev=null; skvPrev=null; xver=-1; xgPrev=null; xgFull=true; stencilDirty=true; atlasGen++; shelfX=shelfY=shelfH=0; rbStart=-1e9; rbUsed=1; return; } // same size: keep programs and targets (@@RBFIX2: and the readback)
   try{ build(); }catch(err){ fail(err); } };
 G.prewarm=function(){ if(!enabled||failed||lost) return 0; try{ if(!gl) setup(); const k=L2._k(); if(ready&&k.LW===LW&&k.LH===LH) return 0; // fastgen: compile + link now, ask later
   const lw=LW, lh=LH; LW=k.LW; LH=k.LH; let n=0; try{ gl.getExtension('KHR_parallel_shader_compile'); }catch(_){}
@@ -43205,7 +43218,7 @@ G.prewarm=function(){ if(!enabled||failed||lost) return 0; try{ if(!gl) setup();
   try{ for(const q in FS) pre(q==='light'||q==='lightNB'?VSL:VS,HEAD()+FS[q]); pre(VSL,HEAD()+FS.copy); } finally { LW=lw; LH=lh; } return n; }catch(err){ fail(err); return 0; } };
 G.setEnabled=function(v){ enabled=!!v; if(!enabled) G.active=false; else { failed=''; G._geoForce=true; geoDirtyAll=true; xgFull=true; }
   try{ localStorage.setItem('gd_light',enabled?'gpu':'cpu'); }catch(e){} };
-G.info=function(){ return Object.assign({enabled,ms:G.ms,readbackAge:rbAge,atlas:atlasSz},info); };
+G.info=function(){ return Object.assign({enabled,ms:G.ms,readbackAge:rbAge,rbInFlight:!!rbFly,atlas:atlasSz},info); };
 window.GPULight={G,get gl(){ return gl; },get canvas(){ return cvs; }};
 L2._attach(G);
 // debug panel: Perf & Info > GPU lighting
@@ -64579,7 +64592,12 @@ window.__ubHit=(x,y,n)=>{ ubOpen(); const u=ubUnitOf((y|0)*W+(x|0)); if(!u) retu
 //             swing that only damaged (thunk, dust, crack decal, XP) and the red X of a swing that hit too-hard rock
 //   itemsDug: pickaxe XP = mnDigXp(n) (one award per swing that breaks something, not per pixel)
 //   render:   mnDrawWorld() (state, decay, rebuild); the reticle calls mnRetCol(wc), which draws (after lighting) the
-//             tier hatch, the damage stages, the red swipe flash and the red X, and returns the reticle colour
+//             tier hatch, the damage stages, the soft "worked" pulse and the too-hard contact flash, and returns the
+//             reticle colour; mnDrawWorld also draws the warp dissolve of broken pixels on the lit world layer
+// Feedback (feedback 20261202-122218: "the red line effect is not so nice... only if it takes at least 2 hits"): a swing
+// that only damages gets a short, feathered, dithered warm darkening with a faint shimmer on the damaged pixels (no
+// outline, no red); a swing that breaks shows nothing over the rock: the broken pixels warp (swirl + shrink toward
+// their centre and dissolve pixel by pixel, ~0.17 s) and end in a few chips and a soft puff (mnWarp, pooled SoA).
 // Swipe region: a wedge from the body centre toward the aim (half-angle MN.half[tier]) whose points lie within
 // MN.reach[tier]*ITS.rad px of the body box. Rays from the body centre stop at occluders: rock the pickaxe cannot
 // mine, bedrock, intact building units (brick, planks... docs/unitbreak.md), doors, plus anything a module reports
@@ -64591,7 +64609,7 @@ const MN={on:true, swipe:true,
   lvlK:.03,                 // (swipe off only) + per level above 1
   xpHit:.1,                 // XP per landed swing (Worn L1->L3 = 60 xp)
   xpPx:.04,                 // the old per-pixel rate (used only when MN.on is false)
-  tell:true, tellR:9, tellA:.6, red:'#d9573f',
+  tell:true, tellR:9, tellA:.36, red:'#d9573f',
   // ---- swipe tuning (per pickaxe tier Worn, Copper, Iron, Glimmer, Ancient)
   base:.55,                 // damage per swing of a Worn L1 pickaxe (dirt has 1 HP: 2 swipes)
   tierK:[1,1.25,1.55,1.9,2.4],          // on top of ITS.dig (which already holds x1/1.3/1.65/2.1/2.7, level +7 %, Keen)
@@ -64601,10 +64619,12 @@ const MN={on:true, swipe:true,
   impK:.55,                 // the region lands when the down-stroke is this far through
   decay0:2.5, decayR:.45,   // damage starts to heal after decay0 s, at decayR HP-fraction per second
   debMax:22, debP:.35,
-  fxT:.36, fxCol:'#ff5a3c', // red swipe flash: duration (s), colour (full for the first half, then fades)
+  fxT:.42, fxCol:'#2b170c', fxShim:'#ffe6bf', fxA:.24, fxSA:.12,   // "worked" pulse on damaged-not-broken pixels
+  xfT:.24, xfCol:'#ff6a48', // too hard: a faint red flash at the contact point only
+  warp:true, wpAim:.55, wpT:.17, wpMax:320, wpChips:7, wms:0, acc:0, fr:0,   // break: warp dissolve (s), px per group, chips per group
   hp:null, hpDef:1.4, hpPass:.3,
   deny:false, fa:0, seed:0, cur:1, kx:-1, ky:-1, kT:-1, kv:-1, kt:0, px:[], n:0, ms:0, msMax:0, builds:0, hits:0, drv:null,
-  D:new Map(), decT:0, pw:0, dn:0, dmM:0, fx:null, xf:null, gate:null, flS:null, stat:{swipes:0,cells:0,broke:0,dmg:0,deny:0,units:0}};
+  D:new Map(), wk:[], wb:[], decT:0, pw:0, dn:0, dmM:0, fx:null, xf:null, gate:null, flS:null, stat:{swipes:0,cells:0,broke:0,dmg:0,deny:0,units:0}};
 // HP per pixel, by material id (names in docs/mining.md). Snow lowest, then sand, dirt/mud, packed snow, clay-like adobe
 // and sandstone, stone, deep stone, the gated layer rocks, ores, obsidian.
 MN.hp=(()=>{ const h=new Float32Array(256).fill(0); const set=(m,v)=>{ if(m>0&&m<256) h[m]=v; };
@@ -64661,15 +64681,16 @@ function mnSwipe(hit,a0,a1){ if(!MN.on||!MN.swipe||wand!==0) return 0; const st=
   if(typeof hdOcclude==='function'){ try{ hdOcclude(hit); }catch(_){} if(hit.size<R.cells.length){ const keep=new Set(R.mat.filter(i=>hit.has(i)));
     R.mat=[...keep]; R.edge=R.mat.filter(i=>!keep.has(i-1)||!keep.has(i+1)||!keep.has(i-W)||!keep.has(i+W)); } }
   MN.pw=MN.base*MN.tierK[R.t]*Math.max(.2,(ITS.dig||1)*(typeof gearMod==='function'?gearMod('dig'):1)); MN.dn=0; MN.dmM=0; MN.flS=null; MN.gate=R.gate;
-  MN.fx=R.mat.length?{cells:R.mat,edge:R.edge,t:MN.fxT}:null; MN.debP=Math.min(.35,MN.debMax/Math.max(1,R.mat.length)); MN.stat.swipes++; MN.stat.cells+=R.cells.length; return 1; }
+  MN.wk=[]; MN.wb=[]; MN.debP=Math.min(.35,MN.debMax/Math.max(1,R.mat.length)); MN.stat.swipes++; MN.stat.cells+=R.cells.length; return 1; }
 // debris per broken pixel: about MN.debMax per swipe at most (clarity: an action burst <= 30 particles)
-function mnDeb(){ return Math.random()<MN.debP; }
+function mnDeb(){ return !MN.warp&&Math.random()<MN.debP; }   // with the warp, chips come at the end of the dissolve
 // per pixel in the region: true = break it now; false = it took damage (or none)
-function mnDmg(i,m){ if((m===TRUNK||m===BRANCH)&&treeOwn&&treeOwn[i]) return tlPickMul(m,i)>1;   // standing trees: the trees-loop budget
+function mnWb(i,m){ const x=i%W, y=(i/W)|0; MN.wbM=m; MN.wb.push(x,y,(termAt(x,y)||packc(MAT[m].tones[2]))&0xffffff); return true; }
+function mnDmg(i,m){ if((m===TRUNK||m===BRANCH)&&treeOwn&&treeOwn[i]) return tlPickMul(m,i)>1&&mnWb(i,m);   // standing trees: the trees-loop budget
   if(m===LOG&&typeof flAt==='function'){ const r=flAt(i); if(r){ (MN.flS||(MN.flS=new Set())).add(r); return false; } }
   const hp=mnHP(m); let e=MN.D.get(i); const d=(e&&e.m===m?e.d:0)+MN.pw/hp;
-  if(d>=.999){ if(e) MN.D.delete(i); MN.stat.broke++; return true; }
-  if(!e){ e={d:0,t:0,m}; MN.D.set(i,e); } e.d=d; e.t=time; e.m=m; MN.dn++; MN.dmM=m; MN.stat.dmg++; return false; }
+  if(d>=.999){ if(e) MN.D.delete(i); MN.stat.broke++; return mnWb(i,m); }
+  if(!e){ e={d:0,t:0,m}; MN.D.set(i,e); } e.d=d; e.t=time; e.m=m; MN.dn++; MN.wk.push(i); MN.dmM=m; MN.stat.dmg++; return false; }
 // units (docs/unitbreak.md) inside the swipe: every covered unit takes the swing's damage (instead of one unit per swing)
 function mnUnitsEnd(){ const R=UBK.res; R.n=0; R.hit=0; R.m=0; R.x0=W; R.y0=H; R.x1=0; R.y1=0; UBK.sn=0; if(!UBK.on||!UBK.cov.size) return R;
   const st=mnPick(), t=mnTier(st), dig=Math.max(.2,(ITS.dig||1)*(typeof gearMod==='function'?gearMod('dig'):1))*MN.unitK[t];
@@ -64677,20 +64698,64 @@ function mnUnitsEnd(){ const R=UBK.res; R.n=0; R.hit=0; R.m=0; R.x0=W; R.y0=H; R
     if(DREQ[u.m]>dpTier){ dpDeny(u.m); continue; }
     const e=UBK.D.get(u.key)||{d:0,t:0,st:0}; e.d+=dig/(u.S.need*.8); e.t=time;
     if(e.d>=.999){ const a=Math.atan2(u.cy-(player.y+player.h-9),u.cx-(player.x+player.w/2)), sp=45+Math.random()*55;
-      const n=ubPop(u,Math.cos(a)*sp+(Math.random()-.5)*30,Math.sin(a)*sp*.5-55-Math.random()*40,'mine',0); R.n+=n;
+      const L=[]; if(MN.warp) for(const i of u.px) if(mask[i]===u.m){ const x=i%W, y=(i/W)|0; L.push(x,y,(termAt(x,y)||packc(MAT[u.m].tones[2]))&0xffffff); }
+      const ch0=UBK.ch.length, n=ubPop(u,Math.cos(a)*sp+(Math.random()-.5)*30,Math.sin(a)*sp*.5-55-Math.random()*40,'mine',0); R.n+=n;
+      if(n&&L.length){ if(UBK.ch.length>ch0) UBK.ch.length=ch0; mnWarp(L,u.cx+.5,u.cy+.5,u.m); }   // the unit warps away instead of tumbling
       R.x0=Math.min(R.x0,u.x0); R.y0=Math.min(R.y0,u.y0); R.x1=Math.max(R.x1,u.x1); R.y1=Math.max(R.y1,u.y1); hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.6); }
-    else { UBK.D.set(u.key,e); ubCrack(u,e); hitstop=Math.max(hitstop,.025); } }
+    else { UBK.D.set(u.key,e); ubCrack(u,e); hitstop=Math.max(hitstop,.025); for(const i of u.px) if(mask[i]===u.m) MN.wk.push(i); } }
   UBK.sn=R.n; return R; }
 // after the region's pixel loop: feel of a damage-only swing, the too-hard tell, fallen-log sections, XP
 function mnAfter(n2,hard,ubR){ const S=rig.sw, st=mnPick(), tx=rig.tip.x, ty=rig.tip.y;
+  if(MN.wb.length){ const L=MN.wb; let sx=0, sy=0; const n=L.length/3; for(let k=0;k<L.length;k+=3){ sx+=L[k]; sy+=L[k+1]; } MN.wb=[]; const T=target(), k=MN.wpAim; mnWarp(L,(sx/n+.5)*(1-k)+(T.x+.5)*k,(sy/n+.5)*(1-k)+(T.y+.5)*k,MN.wbM||DIRT); }   // toward the impact (aim point)
+  if(MN.wk.length){ mnWork(MN.wk); MN.wk=[]; }
   if(MN.flS&&typeof flPickHits==='function'){ flPickHits(MN.flS,MN.pw); MN.flS=null; S.hit=true; }
   if(!n2&&MN.dn>0){ const Ma=MAT[MN.dmM]||{}, soft=MN.dmM===DIRT||Ma.soft||MN.dmM===40;
     if(!S.hit){ S.hit=true; hitstop=Math.max(hitstop,.03); shake=Math.max(shake,1.4); rig.dip=.1;
       snd(Ma.splinter?'dig_wood':soft?'dig_dirt':'dig_stone',.75,tx,ty,{pitch:.82});
       if(typeof VFX!=='undefined'){ let col; try{ col=typeof jcLC==='function'?jcLC():undefined; }catch(_){ col=undefined; } VFX.emit(soft?'dig_dirt':'dig_stone',tx,ty,{dir:Math.atan2(ty-(player.y+10),tx-(player.x+3)),power:.6,color:col}); }
       if(typeof jcImpact==='function') jcImpact(tx,ty,Math.min(6,MN.dn>>3)); } }
-  if(!n2&&!MN.dn&&hard&&MN.gate){ MN.xf={x:MN.gate[0],y:MN.gate[1],t:.4}; MN.stat.deny++; }
+  if(!n2&&!MN.dn&&hard&&MN.gate){ MN.xf={x:MN.gate[0],y:MN.gate[1],t:MN.xfT}; MN.stat.deny++; }
   if(!n2&&(MN.dn>0||(ubR&&ubR.hit))&&st&&typeof G!=='undefined'&&G.xp){ MN.hits++; G.xp(st,MN.xpHit); } }
+// ---- "worked" pulse: damaged-but-not-broken pixels of this swing (terrain, units, fallen-log sections) -------------
+// Drawn after lighting: a dithered warm darkening whose density falls off from the chunk's centre (feathered edge,
+// ordered 4x4 dither, so it stays pixel-crisp) plus a faint diagonal shimmer band; it thins out pixel by pixel.
+const MN_BY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+function mnWork(cells){ if(!cells||!cells.length) return; const f=MN.fx&&MN.fx.sw===MN.stat.swipes&&MN.fx.t>MN.fxT*.9?MN.fx:null;
+  const all=f?f.cells.concat(cells):cells.slice(); let sx=0, sy=0; for(const i of all){ sx+=i%W; sy+=(i/W)|0; } const cx=sx/all.length, cy=sy/all.length; let R=2;
+  for(const i of all){ const d=Math.hypot(i%W-cx,((i/W)|0)-cy); if(d>R) R=d; }
+  MN.fx={cells:all,cx,cy,R:R+1,t:MN.fxT,sw:MN.stat.swipes}; }
+// ---- warp dissolve of broken pixels (pooled SoA; drawn on the lit world layer, 1 px per world pixel) --------------
+// Each group (one swing's broken pixels, or one popped unit / log section) swirls a little and shrinks toward its
+// centre while its pixels drop out in a hashed order, the last ones flashing a lighter tone; then chips + a soft puff.
+const WP={N:4096, x:new Int32Array(4096), y:new Int32Array(4096), r:new Float32Array(4096), c:new Array(4096), l:new Array(4096), g:[], top:0, css:new Map(), live:0, groups:0, px:0};
+function wpCss(p){ let s=WP.css.get(p); if(s) return s; if(WP.css.size>1024) WP.css.clear(); s='rgb('+(p&255)+','+((p>>>8)&255)+','+((p>>>16)&255)+')'; WP.css.set(p,s); return s; }
+// L: flat [x,y,packed colour (r | g<<8 | b<<16)]; (cx,cy): the centre it implodes toward; m: material (chips)
+function mnWarp(L,cx,cy,m){ if(!MN.warp) return; const n=(L.length/3)|0; if(!n) return; const t0=performance.now();
+  if(!WP.g.length) WP.top=0; const take=Math.min(n,MN.wpMax); if(WP.top+take>WP.N){ WP.g.length=0; WP.top=0; }
+  const s0=WP.top, step=n/take, ord=new Array(take);
+  for(let k=0;k<take;k++){ const q=Math.min(n-1,Math.floor(k*step+Math.random()*step))*3; ord[k]=[L[q+2]&0xf8f8f8,q]; } ord.sort((a,b)=>a[0]-b[0]);   // few fillStyle switches
+  let mid=0;
+  for(let k=0;k<take;k++){ const j=s0+k, q=ord[k][1], p=ord[k][0], r=p&255, g=(p>>>8)&255, b=(p>>>16)&255;
+    WP.x[j]=L[q]; WP.y[j]=L[q+1]; let h=Math.imul((L[q]*73856093)^(L[q+1]*19349663),0x85EBCA6B); h^=h>>>13; WP.r[j]=(h>>>0)/4294967296;
+    WP.c[j]=wpCss(p); WP.l[j]=wpCss(Math.round(r+(255-r)*.45)|(Math.round(g+(240-g)*.45)<<8)|(Math.round(b+(214-b)*.45)<<16)); if(k===take>>1) mid=p; }
+  WP.top+=take; WP.groups++; WP.px+=take;
+  WP.g.push({s:s0,n:take,cx,cy,age:0,T:MN.wpT*(.9+Math.min(.35,take/900)),spin:Math.random()<.5?-1:1,col:mid,m,ch:Math.min(MN.wpChips,2+(take/40|0))}); MN.acc+=performance.now()-t0; }
+function mnWarpDraw(){ if(!WP.g.length) return; const t0=performance.now(), dt=Math.min(.05,lastDt||0), G=WP.g; let live=0, done=false;
+  for(let gi=0;gi<G.length;gi++){ const g=G[gi]; g.age+=dt; const p=g.age/g.T;
+    if(p>=1){ g.done=1; done=true; mnWarpEnd(g); continue; }
+    const e=p*p*(3-2*p), sc=1-.82*e, th=g.spin*e*1.25, cs=Math.cos(th)*sc, sn=Math.sin(th)*sc, thr=p*1.12-.12, lit=thr+.22, jit=p>.4?((g.age*60)|0):-1;
+    let cur=null; const bx0=player.x, by0=player.y, bx1=player.x+player.w, by1=player.y+player.h;   // never over the player's body
+    for(let k=g.s,e2=g.s+g.n;k<e2;k++){ const r=WP.r[k]; if(r<thr) continue; const dx=WP.x[k]+.5-g.cx, dy=WP.y[k]+.5-g.cy;
+      let X=Math.floor(g.cx+dx*cs-dy*sn), Y=Math.floor(g.cy+dx*sn+dy*cs);
+      if(jit>=0){ const hh=Math.imul(k+1,0x9E3779B1)^Math.imul(jit+7,0x85EBCA6B); X+=((hh>>>3)%3)-1; Y+=((hh>>>9)%3)-1; }   // pixel shuffle
+      if(X>=bx0&&X<bx1&&Y>=by0&&Y<by1) continue;
+      const c=p>.45&&r<lit?WP.l[k]:WP.c[k]; if(c!==cur){ nctx.fillStyle=c; cur=c; } nctx.fillRect(X,Y,1,1); live++; } }
+  if(done) WP.g=G.filter(g=>!g.done); WP.live=live;
+  const ms=performance.now()-t0; MN.wms=MN.wms*.9+ms*.1; MN.acc+=ms; }
+function mnWarpEnd(g){ const css=wpCss(g.col), M=MAT[g.m]||{};
+  if(typeof VFX!=='undefined') try{ VFX.emit('land_dust',g.cx,g.cy,{power:.16+Math.min(.2,g.n/1600),color:g.col}); }catch(_){}
+  if(parts.length<4000) for(let j=0;j<g.ch;j++){ const a=Math.random()*Math.PI*2, sp=25+Math.random()*55;
+    parts.push({x:g.cx+(Math.random()-.5)*2,y:g.cy+(Math.random()-.5)*2,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp*.6-30,life:.3+Math.random()*.3,max:1,c:css,m:g.m,settle:false,glow:false,bounce:!!M.splinter}); } }
 // ---- tell (tier hatch near the reticle) ---------------------------------------------------------------------------
 function mnBuild(cx,cy){ const R=MN.tellR, out=MN.px; out.length=0; let deny=false;
   { const m=cx>=0&&cy>=0&&cx<W&&cy<H?mask[cy*W+cx]:0;
@@ -64706,7 +64771,7 @@ function mnBuild(cx,cy){ const R=MN.tellR, out=MN.px; out.length=0; let deny=fal
 // damage heals when left alone; entries whose pixel changed are dropped. Runs only while damage exists.
 function mnDecay(){ if(!MN.D.size||time-MN.decT<.25) return; const dt=Math.min(1,time-MN.decT); MN.decT=time;
   for(const [i,e] of MN.D){ if(mask[i]!==e.m){ MN.D.delete(i); continue; } if(time-e.t>MN.decay0){ e.d-=MN.decayR*dt; if(e.d<=0) MN.D.delete(i); } } }
-function mnDrawWorld(){ if(MN.drv) mnDrive(); if(MN.D.size) mnDecay(); else MN.decT=time;
+function mnDrawWorld(){ MN.fr++; if(MN.drv) mnDrive(); if(MN.D.size) mnDecay(); else MN.decT=time; if(WP.g.length) mnWarpDraw();
   if(MN.fx){ MN.fx.t-=lastDt; if(MN.fx.t<=0) MN.fx=null; } if(MN.xf){ MN.xf.t-=lastDt; if(MN.xf.t<=0) MN.xf=null; }
   if(!MN.on||!MN.tell){ MN.deny=false; return; } const t0=performance.now();
   const st=wand===0?mnPick():null; let vis=false;
@@ -64715,21 +64780,22 @@ function mnDrawWorld(){ if(MN.drv) mnDrive(); if(MN.D.size) mnDecay(); else MN.d
   else { MN.deny=false; MN.kx=-1; }
   MN.fa+=((vis?1:0)-MN.fa)*Math.min(1,lastDt*10);
   const dt=performance.now()-t0; MN.ms=MN.ms*.95+dt*.05; if(dt>MN.msMax) MN.msMax=dt; }
-const MN_XS=[[-2,-2],[-1,-1],[0,0],[1,1],[2,2],[2,-2],[1,-1],[-1,1],[-2,2]];
-// after lighting, world space (x*Sd): damage stages, the swipe flash, the red X, the tier hatch; returns the reticle colour
+const MN_XS=[[0,0,1],[-1,0,.55],[1,0,.55],[0,-1,.55],[0,1,.55]];   // too hard: a small soft plus at the contact point
+// after lighting, world space (x*Sd): damage stages, the worked pulse, the too-hard flash, the tier hatch; returns the reticle colour
 function mnRetCol(wc){ if(!MN.on) return wc; const Sd=S*dpr;
   if(MN.D.size||MN.fx||MN.xf||(typeof FL!=='undefined'&&FL.fx.length)){ const t0=performance.now(), vx0=camX-2, vy0=camY-2, vx1=camX+VW+2, vy1=camY+VH+2; ctx.save();
     if(MN.D.size){ // two darkening stages + crack grain (dark) and a light fleck at stage 2
       for(const [i,e] of MN.D){ const x=i%W, y=(i/W)|0; if(x<vx0||x>vx1||y<vy0||y>vy1) continue; let h=Math.imul(i,0x9E3779B1); h^=h>>>15; const g=h&7, s2=e.d>=.5;
         if(s2&&g===7){ ctx.fillStyle='#efe2c0'; ctx.globalAlpha=.35; } else { ctx.fillStyle='#120a08'; ctx.globalAlpha=(s2?.34:.16)+(g<2?(s2?.32:.2):0); }
         ctx.fillRect(x*Sd,y*Sd,Sd,Sd); } }
-    if(MN.fx){ const f=MN.fx, a=Math.min(1,f.t/(MN.fxT*.5)); ctx.fillStyle=MN.fxCol;
-      ctx.globalAlpha=.3*a; for(const i of f.cells){ const x=i%W, y=(i/W)|0; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); }
-      ctx.globalAlpha=.9*a; for(const i of f.edge){ const x=i%W, y=(i/W)|0; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); } }
-    if(MN.xf){ const f=MN.xf, a=Math.min(1,f.t/.2); ctx.globalAlpha=.95*a; ctx.fillStyle='#1a0606'; for(const [dx,dy] of MN_XS) ctx.fillRect((f.x+dx+1)*Sd,(f.y+dy+1)*Sd,Sd,Sd);
-      ctx.fillStyle='#ff5a3c'; for(const [dx,dy] of MN_XS) ctx.fillRect((f.x+dx)*Sd,(f.y+dy)*Sd,Sd,Sd); }
+    if(MN.fx){ const f=MN.fx, p=1-f.t/MN.fxT, a=p<.12?.5+p/.24:Math.max(0,(1-p)/.88), iR=1/f.R, ph=p*f.R*2.2;
+      ctx.fillStyle=MN.fxCol; ctx.globalAlpha=MN.fxA;
+      for(const i of f.cells){ const x=i%W, y=(i/W)|0; if(x<vx0||x>vx1||y<vy0||y>vy1) continue; const fe=1-Math.hypot(x-f.cx,y-f.cy)*iR, c=Math.min(1,fe*2.2)*a; if((MN_BY[((y&3)<<2)|(x&3)]+.5)/16<c) ctx.fillRect(x*Sd,y*Sd,Sd,Sd); }
+      ctx.fillStyle=MN.fxShim; ctx.globalAlpha=MN.fxSA*a;
+      for(const i of f.cells){ const x=i%W, y=(i/W)|0, u=(x+y)*.5-(f.cx+f.cy)*.5+f.R-ph; if(u<-1||u>0) continue; const fe=1-Math.hypot(x-f.cx,y-f.cy)*iR; if((MN_BY[((y&3)<<2)|(x&3)]+.5)/16<fe*1.6) ctx.fillRect(x*Sd,y*Sd,Sd,Sd); } }
+    if(MN.xf){ const f=MN.xf, a=Math.min(1,f.t/(MN.xfT*.6)); ctx.fillStyle=MN.xfCol; for(const [dx,dy,k] of MN_XS){ ctx.globalAlpha=.5*a*k; ctx.fillRect((f.x+dx)*Sd,(f.y+dy)*Sd,Sd,Sd); } }
     if(typeof flDraw==='function') flDraw(Sd);
-    ctx.restore(); MN.ms+=(performance.now()-t0)*.05; }
+    ctx.restore(); const dt=performance.now()-t0; MN.ms+=dt*.05; MN.acc+=dt; }
   if(MN.fa>.02&&MN.n&&wand===0){ const t0=performance.now(), P=MN.px, A=MN.tellA*MN.fa*(1-(CAMP.hud||0));
     ctx.fillStyle=MN.red; for(let q=0;q<P.length;q+=3){ ctx.globalAlpha=A*P[q+2]; ctx.fillRect(P[q]*Sd,P[q+1]*Sd,Sd,Sd); }
     const dt=performance.now()-t0; MN.ms+=dt*.05; }
@@ -64748,7 +64814,7 @@ function mnMeasure(D){ const st=mnPick(); const rm=mnCount(D); let t2800=null; f
   return MN.lastRes={real:+((performance.now()-D.rt0)/1000).toFixed(2),el:+D.el.toFixed(2),frames:D.fr,mat:D.mat,sec:D.sec,removed:rm,xp:+(mnXpTotal(st)-D.xp0).toFixed(2),lvl:st?st.lvl:0,lvl0:D.lvl0,hits:MN.hits-D.h0,
     drop:Math.round(player.y+player.h-D.feet0),adv:Math.round(player.x+player.w/2-D.x0),t2800,log:D.log}; }
 window.__mining={MN,
-  state:()=>{ const st=mnPick(); return {on:MN.on,swipe:MN.swipe,pw:+MN.pw.toFixed(3),tier:dpTier,item:st&&st.id,lvl:st&&st.lvl,xp:st&&+(st.xp||0).toFixed(2),deny:MN.deny,n:MN.n,dmgPx:MN.D.size,ms:+MN.ms.toFixed(4),msMax:+MN.msMax.toFixed(3),builds:MN.builds,hits:MN.hits,stat:MN.stat}; },
+  state:()=>{ const st=mnPick(); return {on:MN.on,swipe:MN.swipe,pw:+MN.pw.toFixed(3),tier:dpTier,item:st&&st.id,lvl:st&&st.lvl,xp:st&&+(st.xp||0).toFixed(2),deny:MN.deny,n:MN.n,dmgPx:MN.D.size,ms:+MN.ms.toFixed(4),msMax:+MN.msMax.toFixed(3),wms:+MN.wms.toFixed(4),warp:{live:WP.live,groups:WP.groups,px:WP.px,alive:WP.g.length},fx:MN.fx?MN.fx.cells.length:0,builds:MN.builds,hits:MN.hits,stat:MN.stat}; },
   set:o=>{ Object.assign(MN,o||{}); MN.kx=-1; return window.__mining.state(); },
   equip:(tier,lvl,slot)=>{ const T=Items.TIERS[tier|0]; if(!T) return null; slot=slot|0; itemsSelect(slot,true); let st=Inventory.get(slot);
     if(!st){ Inventory.addStack(Items.make('pickaxe_'+T.id,{lvl:lvl||1})); st=Inventory.get(slot); }
@@ -64879,11 +64945,12 @@ function flAt(i){ if(!FL.logs.length||mask[i]!==LOG) return null; flSync(); cons
 const flRec=key=>{ const id=Math.floor(key/64); for(const r of FL.logs) if(r.id===id) return r; return null; };
 function flBox(r,s){ return [s.a,s.y0,s.b,s.y1]; }
 function flFlash(r,s){ const [x0,y0,x1,y1]=flBox(r,s), cells=[]; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=y*W+x; if(mask[i]===LOG) cells.push(i); }
+  if(typeof mnWork==='function'){ mnWork(cells); return; }   // the mining "worked" pulse (soft, no red outline; docs/mining.md)
   const set=new Set(cells), edge=cells.filter(i=>!set.has(i-1)||!set.has(i+1)||!set.has(i-W)||!set.has(i+W)); FL.fx.push({cells,edge,t:.28}); if(FL.fx.length>6) FL.fx.shift(); }
 // damage one section; returns pixels popped
 function flHit(key,dmg){ const r=flRec(key); if(!r) return 0; const k=key%64, s=r.secs[k]; if(!s||s.gone) return 0;
-  const e=FL.D.get(key)||{d:0,t:0}; e.d+=dmg/s.hp; e.t=time; flFlash(r,s); const [x0,y0,x1,y1]=flBox(r,s), cx=(x0+x1)/2, cy=(y0+y1)/2;
-  if(e.d<.999){ FL.D.set(key,e); if(typeof jcUnitCrack==='function') jcUnitCrack('fl'+key,Math.round(cx),Math.round(cy),x0,y0,x1,y1,e.d>=.5?2:1); snd('dig_wood',.8,cx,cy,{pitch:.9+Math.random()*.1}); snd('thud',.35,cx,cy,{pitch:1.3});
+  const e=FL.D.get(key)||{d:0,t:0}; e.d+=dmg/s.hp; e.t=time; const [x0,y0,x1,y1]=flBox(r,s), cx=(x0+x1)/2, cy=(y0+y1)/2;
+  if(e.d<.999){ flFlash(r,s); FL.D.set(key,e); if(typeof jcUnitCrack==='function') jcUnitCrack('fl'+key,Math.round(cx),Math.round(cy),x0,y0,x1,y1,e.d>=.5?2:1); snd('dig_wood',.8,cx,cy,{pitch:.9+Math.random()*.1}); snd('thud',.35,cx,cy,{pitch:1.3});
     hitstop=Math.max(hitstop,.035); shake=Math.max(shake,1.4); if(typeof VFX!=='undefined') VFX.emit('dig_wood',cx,cy,{dir:player.x+3<cx?0:Math.PI}); return 0; }
   return flPop(r,k); }
 function flPop(r,k){ const s=r.secs[k], [x0,y0,x1,y1]=flBox(r,s), side=player.x+3<(x0+x1)/2?1:-1, cols=[]; let n=0;
@@ -64892,10 +64959,11 @@ function flPop(r,k){ const s=r.secs[k], [x0,y0,x1,y1]=flBox(r,s), side=player.x+
   // the neighbours' new cut faces show end grain
   for(const kk of [k-1,k+1]){ const q=r.secs[kk]; if(!q||q.gone) continue; const fx=q.b<s.a?q.b:q.a;
     for(let y=q.y0;y<=q.y1;y++){ const i=y*W+fx; if(mask[i]!==LOG) continue; treeCol[i]=r.char?flCharC(i):flMix(treeCol[i],226,190,130,.55); } markDirty(fx-1,q.y0-1,fx+1,q.y1+1); }
-  const cx=(x0+x1)/2+.5, cy=(y0+y1)/2;
+  const cx=(x0+x1)/2+.5, cy=(y0+y1)/2, wp=typeof mnWarp==='function'&&MN.warp;
+  if(wp){ const L=[]; for(const c of cols) L.push(c[0],c[1],(c[2]||0x2a4a6e)&0xffffff); mnWarp(L,cx,cy+.5,LOG); }   // the section warps away (docs/mining.md)
   if(s.y>0){ tlDrop('wood',s.y,cx,y0-1); r.paid+=s.y; FL.stat.paid+=s.y; }
   // chunks of the section tumble away (trees-loop chunk sprites), dust, a pop
-  if(typeof TL!=='undefined'&&cols.length){ const K=Math.min(4,1+(cols.length/14|0)); for(let c=0;c<K;c++){ const px=[]; for(let q=c;q<cols.length&&px.length<8;q+=K) px.push([cols[q][0]-Math.round(cx),cols[q][1]-Math.round(cy),tlCss(cols[q][2])]);
+  if(typeof TL!=='undefined'&&cols.length){ const K=wp?Math.min(2,1+(cols.length/40|0)):Math.min(4,1+(cols.length/14|0)); for(let c=0;c<K;c++){ const px=[]; for(let q=c;q<cols.length&&px.length<8;q+=K) px.push([cols[q][0]-Math.round(cx),cols[q][1]-Math.round(cy),tlCss(cols[q][2])]);
       if(px.length) TL.chunks.push({x:cx,y:cy,vx:side*(30+Math.random()*60)+(Math.random()-.5)*40,vy:-70-Math.random()*70,t:0,life:.9+Math.random()*.4,px,sp:(Math.random()-.5)*12}); }
     if(TL.chunks.length>40) TL.chunks.splice(0,TL.chunks.length-40); }
   snd('dig_wood',1,cx,cy,{pitch:.75}); snd('jc_pop',.7,cx,cy,{pitch:.7}); if(typeof VFX!=='undefined'){ VFX.emit('land_dust',cx,y1,{power:.9}); VFX.emit('dig_wood',cx,cy,{dir:side>0?0:Math.PI}); }
