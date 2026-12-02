@@ -54610,8 +54610,58 @@ SaveSys.register('env',{order:20, defaults:{tod:.35,time:0,weather:{},clouds:[]}
   load(d){ tod=d.tod; time=d.time||0; Object.assign(weather,d.weather||{});
     if(d.w2&&typeof Weather2!=='undefined') Weather2.set({rain:d.w2.rain,snow:d.w2.snow,fog:d.w2.fog,wind:d.w2.wind,storm:d.w2.storm},true);
     if(d.clouds&&d.clouds.length===clouds.length) clouds.forEach((c,k)=>{ c.x=d.clouds[k]; }); } });
-if(typeof Fire2!=='undefined'&&Fire2.snapshot) SaveSys.register('fire',{order:30, save:()=>Fire2.snapshot()||undefined, load(d){ Fire2.restore(d,mask); } });
-if(typeof Fluids!=='undefined'&&Fluids.snapshot) SaveSys.register('fluids',{order:40, save:()=>Fluids.snapshot()||undefined, load(d){ Fluids.restore(d); } });
+// @@WATERLOAD (docs/bugs.md WORLD-010, WORLD-011): fire and water are window-local (the sim window, origin SX0,SY0), so their parts
+// save the origin and a load moves the window back to it before restoring. Older saves (no origin) get it back from the
+// terrain; a save from another window size is placed pixel by pixel in world space. Water loads after 'biomes' (wpark).
+function svSimTo(x,y){ try{ if(typeof SX0==='undefined'||typeof SWW==='undefined') return false; }catch(e){ return false; }
+  x=Math.max(0,Math.min(W-SWW,x|0)); y=Math.max(0,Math.min(H-SWH,y|0)); if(x===SX0&&y===SY0) return true; SX0=x; SY0=y;
+  if(typeof Fire2!=='undefined'&&Fire2.origin) Fire2.origin(SX0,SY0); if(typeof Fluids!=='undefined'&&Fluids.origin) Fluids.origin(SX0,SY0); return true; }
+const svWin=()=>{ try{ return typeof SX0!=='undefined'&&typeof SWW!=='undefined'?{x:SX0,y:SY0}:null; }catch(e){ return null; } };
+const svPark=()=>{ try{ return typeof wpark!=='undefined'?wpark:null; }catch(e){ return null; } };
+// saved water as a list of window-local pixels: per-pixel saves as they are, cell saves as their mass per cell
+function svWaterPx(d){ const L=d.lod|0, out=[];
+  if(d.w){ for(let i=0;i<d.w.length;i++) if(d.w[i]) out.push(i); return {px:out}; }
+  if(!d.m||!L) return null; const s=d.sc||Math.floor(255/(L*L)), gw=Math.ceil(d.W/L);
+  for(let c=0;c<d.m.length;c++) if(d.m[c]){ const v=Math.round(d.m[c]/s); if(v>0) out.push(c,v); } return {cells:out,L,gw}; }
+// fill a saved cell at world origin (ox,oy) from the bottom over its open pixels; fn(X,Y) per wet pixel; returns the mass not placed
+function svCellFill(c,v,L,gw,ox,oy,park,fn){ const gy=(c/gw)|0, gx=c-gy*gw;
+  for(let r=L-1;r>=0&&v>0;r--) for(let u=0;u<L&&v>0;u++){ const X=ox+gx*L+u, Y=oy+gy*L+r; if(X<0||Y<0||X>=W||Y>=H||solid(X,Y)||(park&&park[Y*W+X])) continue; v--; if(fn) fn(X,Y); }
+  return v; }
+// an old save has no origin: the right one puts its water in open pixels that are not parked (wpark never overlaps the window)
+function svWaterGuess(d,P){ const park=svPark(), sw=d.W, sh=d.H; if(sw>W||sh>H) return null;
+  const snap=(v,max)=>Math.max(0,Math.min(max,Math.round(v/64)*64)), gx=snap(player.x-sw/2,W-sw), gy=snap(player.y-sh/2,H-sh);
+  const xs=new Set([W-sw]), ys=new Set([H-sh]); for(let k=-10;k<=10;k++){ xs.add(snap(gx+k*64,W-sw)); if(Math.abs(k)<=7) ys.add(snap(gy+k*64,H-sh)); }
+  let best=null, bc=1e18, bd=1e18;
+  for(const ox of xs) for(const oy of ys){ let cost=0;
+    if(P.px){ const st=Math.max(1,Math.floor(P.px.length/4000)); for(let k=0;k<P.px.length;k+=st){ const i=P.px[k], y=(i/sw)|0, X=ox+i-y*sw, Y=oy+y; if(X<0||Y<0||X>=W||Y>=H||solid(X,Y)||(park&&park[Y*W+X])) cost++; } }
+    else for(let k=0;k<P.cells.length;k+=2) cost+=svCellFill(P.cells[k],P.cells[k+1],P.L,P.gw,ox,oy,park,null);
+    const dd=Math.abs(ox-gx)+Math.abs(oy-gy); if(cost<bc||(cost===bc&&dd<bd)){ bc=cost; bd=dd; best=[ox,oy]; } }
+  return best; }
+function svWaterLoad(d){ if(!d||!d.W||!d.H) return;
+  let ox=d.ox, oy=d.oy;
+  if(ox==null||oy==null){ const P=svWaterPx(d), g=P&&svWin()?svWaterGuess(d,P):null; if(!g){ Fluids.restore(d); return; } ox=g[0]; oy=g[1]; }
+  const win=svWin(); if(!win){ Fluids.restore(d); return; }
+  if(d.W===SWW&&d.H===SWH){ svSimTo(ox,oy); if(SX0===ox&&SY0===oy){ Fluids.restore(d); return; } }
+  // another window size: world pixels, inside the window into Fluids, outside into the parked layer
+  const P=svWaterPx(d); if(!P) return; Fluids.clear(); let park=svPark();
+  const put=(X,Y)=>{ if(X>=SX0&&X<SX0+SWW&&Y>=SY0&&Y<SY0+SWH) Fluids.add(X,Y,0); else { if(!park){ park=wpark=new Uint8Array(W*H); } const i=Y*W+X; if(!park[i]){ park[i]=1; parkN++; } } };
+  if(P.px){ for(const i of P.px){ const y=(i/d.W)|0, X=ox+i-y*d.W, Y=oy+y; if(X>=0&&Y>=0&&X<W&&Y<H&&!solid(X,Y)&&!(park&&park[Y*W+X])) put(X,Y); } }
+  else for(let k=0;k<P.cells.length;k+=2) svCellFill(P.cells[k],P.cells[k+1],P.L,P.gw,ox,oy,park,put); }
+// probes for genqa's water_survives_reload check: world water per 64-px bucket (window + parked), and a teleport to the
+// biggest water away from the player (so the save's window is not the start-up one)
+window.__svWaterGuess=d=>{ const P=svWaterPx(d); return P?svWaterGuess(d,P):null; };
+window.__waterSig=()=>{ if(typeof Fluids==='undefined'||!Fluids.raw) return null; const r=Fluids.raw(), B=64, bw=Math.ceil(W/B), bk=new Array(bw*Math.ceil(H/B)).fill(0), park=svPark(); let win=0,pk=0;
+  for(let y=0;y<r.H;y++) for(let x=0;x<r.W;x++) if(r.w[y*r.W+x]){ win++; bk[(((y+r.oy)/B)|0)*bw+(((x+r.ox)/B)|0)]++; }
+  if(park) for(let i=0;i<park.length;i++) if(park[i]){ pk++; const y=(i/W)|0; bk[((y/B)|0)*bw+(((i-y*W)/B)|0)]++; }
+  return {win,park:pk,tot:win+pk,ox:r.ox,oy:r.oy,px:Math.round(player.x),py:Math.round(player.y),bk}; };
+window.__waterTp=(minDx)=>{ const s=window.__waterSig(); if(!s||!s.tot) return null; const B=64, bw=Math.ceil(W/B); minDx=minDx==null?400:minDx; let best=-1,bn=0,far=-1,fn=0;
+  for(let k=0;k<s.bk.length;k++){ const n=s.bk[k]; if(!n) continue; const x=(k%bw)*B+32; if(n>bn){ bn=n; best=k; } if(Math.abs(x-player.x)>=minDx&&n>fn){ fn=n; far=k; } }
+  const k=far>=0&&fn>=bn*.25?far:best; const X=(k%bw)*B+32, by=((k/bw)|0)*B; let Y=-1, p=svPark();
+  for(let y=Math.max(0,by-B);y<Math.min(H,by+B)&&Y<0;y++) for(let x=X-32;x<X+32&&Y<0;x++){ if(x<0||x>=W) continue; if((p&&p[y*W+x])||Fluids.at(x,y)) Y=y; }
+  if(Y<0) Y=by; if(typeof window.__tp==='function') window.__tp(X,Y-30); else { player.x=X; player.y=Y-30; } return {x:X,y:Y,n:s.bk[k]}; };
+const svWithWin=s=>{ if(s){ const o=svWin(); if(o){ s.ox=o.x; s.oy=o.y; } } return s||undefined; };
+if(typeof Fire2!=='undefined'&&Fire2.snapshot) SaveSys.register('fire',{order:30, save:()=>svWithWin(Fire2.snapshot()), load(d){ if(d&&d.ox!=null&&d.W===SWW&&d.H===SWH) svSimTo(d.ox,d.oy); Fire2.restore(d,mask); } });
+if(typeof Fluids!=='undefined'&&Fluids.snapshot) SaveSys.register('fluids',{order:46, save:()=>svWithWin(Fluids.snapshot()), load(d){ svWaterLoad(d); } });
 // inventory: repaired on every load (stacks clamped, piles of torches collapsed, missing starting tools added),
 // so a save corrupted by an older build heals itself; loading the same save again gives the same inventory
 function svFixStacks(list){ if(!Array.isArray(list)) return list; let torches=0;
@@ -71412,7 +71462,7 @@ function drawMap_bio(){ drawMap_0(); try{ campMap(); }catch(e){} if(typeof Biome
     if(tw<lx1-lx0-6){ g.fillStyle='#e8e0ff'; g.fillText(t,(lx0+lx1-tw)/2,y0+bh+Math.round(3*dpr_)); } } }
 // ---- save: the parked water layer (pools outside the sim window); an old save without this part keeps its terrain ----
 if(window.SaveSys&&SaveSys.register) SaveSys.register('biomes',{order:45,
-  save:()=>({v:3,lay:4,only:BIO.only||'',on:BIO.on,park:wpark&&parkN?wpark:null,sdep:SDEP.length===W?SDEP:null,sadd:SADD.length===W?SADD:null,slev:snaSave()}),
+  save:()=>({v:3,lay:4,only:BIO.only||'',on:BIO.on,park:wpark&&parkN?wpark.slice():null,/*@@WATERLOAD park copied now, with the window water*/sdep:SDEP.length===W?SDEP:null,sadd:SADD.length===W?SADD:null,slev:snaSave()}),
   load(d){ BIO.legacy=false; if(!(d&&d.lay)) bioLayoutV1(); else bioOnlySync(d.only||''); if(d&&d.park&&d.park.length===W*H){ wpark=Uint8Array.from(d.park); parkN=0; for(let i=0;i<wpark.length;i++) parkN+=wpark[i]; } else { wpark=null; parkN=0; }
     if(d&&d.lay&&d.lay<3&&typeof bioLayoutV2==='function') bioLayoutV2(d.only||''); if(d&&d.lay===3&&typeof bioLayoutV3==='function') bioLayoutV3(d.only||''); bioAccInit(); if(d&&d.sdep&&d.sdep.length===W){ SDEP.set(d.sdep); if(d.sadd&&d.sadd.length===W) SADD.set(d.sadd); }
     snaLoad(d&&d.slev); if(!d||!d.v||d.v<3) bioSnowOld(); },   // v3: the thick snow cover
