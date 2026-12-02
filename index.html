@@ -52929,7 +52929,7 @@ function unpackCss(p){ return `rgb(${p&255},${(p>>8)&255},${(p>>16)&255})`; }
 function removePx(x,y,debris,settle,vx=0,vy=0){
   const i=y*W+x, m=mask[i]; if(!m||m===BED||DREQ[m]>dpTier) return;
   if(m>=PLANK&&m<=DOOR&&x>=house.x0-8&&x<=house.x1+8) markDirty(house.x0-2,0,house.x1+2,H-1);
-  const col=termAt(x,y), M=MAT[m]; mask[i]=0; if(fire[i]) fire[i]=0; if(F2) Fire2.clearPx(x,y); if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.wake(x,y,2); if(m===CRYS){ glimmer++; cyVeinPx(x,y); }
+  const col=termAt(x,y), M=MAT[m]; if(RF&&RF.arm) rfNote(i,m); /* rockfall */ mask[i]=0; if(fire[i]) fire[i]=0; if(F2) Fire2.clearPx(x,y); if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.wake(x,y,2); if(m===CRYS){ glimmer++; cyVeinPx(x,y); }
   if(parts.length>5000) return;
   if(M.shatter){ // glass and crystal: bright shards that fly and fade, never pile up
     if(Math.random()<.6){ const a=Math.random()*Math.PI*2, sp=40+Math.random()*120; parts.push({x:x+.5,y:y+.5,vx:vx*.5+Math.cos(a)*sp,vy:vy*.5+Math.sin(a)*sp-40,life:.4+Math.random()*.6,max:1,c:unpackCss(packc(M.tones[2+(Math.random()<.5?1:0)])),glow:true,shard:true}); }
@@ -52985,10 +52985,10 @@ function explode(x,y,RK){ vlScare(x,y,(RK|0)+85,'boom'); evHook('blast',{x,y,r:R
   if(typeof Critters!=='undefined') Critters.disturb(x,y,60);
   if(typeof Mobs!=='undefined') Mobs.hit(x,y,Math.round(18*VH/270),3,Math.sign(x-player.x)||1);
   x=Math.round(x); y=Math.round(y); const R=(RK|0)+Math.round(15*VH/270);
-  ubBlast(x,y,R); /* unitbreak */
+  ubBlast(x,y,R); /* unitbreak */ if(RF) RF.arm=1; /* rockfall */
   for(let dy=-R-3;dy<=R+3;dy++) for(let dx=-R-3;dx<=R+3;dx++){ const xx=x+dx, yy=y+dy; if(xx<0||yy<0||xx>=W||yy>=H) continue; const d=Math.hypot(dx,dy);
     if((d<=R||(d<=R+3&&Math.random()<.5))&&!ubKeep(yy*W+xx)){ const a=Math.atan2(dy,dx), sp=60+Math.random()*140; removePx(xx,yy,Math.random()<.22,true,Math.cos(a)*sp,Math.sin(a)*sp-60); } }
-  markDirty(x-R-4,y-R-4,x+R+4,y+R+4);
+  if(RF) RF.arm=0; /* rockfall */ markDirty(x-R-4,y-R-4,x+R+4,y+R+4);
   if(typeof Fire2!=='undefined') Fire2.ignite(x,y,R+6); else for(let dy=-R-6;dy<=R+6;dy++) for(let dx=-R-6;dx<=R+6;dx++){ const xx=x+dx, yy=y+dy; if(xx<0||yy<0||xx>=W||yy>=H) continue; if(Math.hypot(dx,dy)<=R+6&&Math.random()<.6) ignite(yy*W+xx); }
   torches=torches.filter(t=>Math.hypot(t.x-x,t.y-y)>R+2);
   for(let k=0;k<40;k++){ const a=Math.random()*Math.PI*2, sp=40+Math.random()*160; parts.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-30,life:.3+Math.random()*.5,max:.8,c:Math.random()<.5?'#ffd27a':'#ff7a3d',glow:true}); }
@@ -53614,7 +53614,7 @@ function carveArc(a0,a1){ if(tlAxeArc(a0,a1)) return;
   if(!MNX){ const ax=mx-pcx, ay=my-pcy, al=Math.hypot(ax,ay)||1, ux=ax/al, uy=ay/al, R=Math.ceil(player.h/2)+2;
     for(let k=0;k<=12;k+=2){ const j1=noise(k*.4+time*3,mx*.1)-.5, j2=noise(k*.4+9,time*3+my*.1)-.5, rr=R*(.72+.32*noise(k*.7+time*5,3)), cx=pcx+ux*k+j1*4, cy=pcy+uy*k+j2*3;
       for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox*1.5+oy*oy>rr*rr*(.85+.3*hash2(ox+k,oy))) continue; const x=Math.floor(cx+ox), y=Math.floor(cy+oy); if(x<0||y<0||x>=W||y>=H) continue; hit.add(y*W+x); } } }
-  cyArc(hit,a0);
+  cyArc(hit,a0); if(RF) RF.arm=1; /* rockfall */
   let n2=0,lastM=0,hard=false,x0=W,y0=H,x1=0,y1=0;
   ubArcOpen(a0); /* unitbreak */ const mnP=mnPace(a0); /* mining */
   const dir=Math.sign(a1-a0)||-1;
@@ -53627,7 +53627,7 @@ function carveArc(a0,a1){ if(tlAxeArc(a0,a1)) return;
   const ubR=MNX?mnUnitsEnd():ubArcEnd(); /* mining: per-unit swipe damage */ if(ubR.n){ n2+=ubR.n; lastM=ubR.m; x0=Math.min(x0,ubR.x0); y0=Math.min(y0,ubR.y0); x1=Math.max(x1,ubR.x1); y1=Math.max(y1,ubR.y1); } else if(ubR.hit&&!n2) lastM=ubR.m; /* unitbreak */
   if(n2){ markDirty(x0-3,y0-3,x1+3,y1+3);
     torches=torches.filter(t=>{ if(t.x>=x0-1&&t.x<=x1+1&&t.y-4>=y0-2&&t.y-4<=y1+2){ if(!t.lamp) torchCount++; return false; } return true; }); }
-  itemsDug(n2,x0,y0,x1,y1,lastM); collectMined(); if(MNX) mnAfter(n2,hard,ubR); /* mining: swipe feel */
+  if(RF) RF.arm=0; /* rockfall */ itemsDug(n2,x0,y0,x1,y1,lastM); collectMined(); if(MNX) mnAfter(n2,hard,ubR); /* mining: swipe feel */
   if((n2||hard||ubR.hit)){ S.tick-=1;
     if(!S.hit){ S.hit=true; hitstop=.04; shake=Math.max(shake,2.2); rig.dip=.12;
       { const Ma=MAT[lastM]||{}; snd(!n2&&hard?'dig_stone':Ma.shatter?'glass':Ma.splinter?'dig_wood':Ma.leafy?'rustle':lastM===DIRT?'dig_dirt':'dig_stone',1,rig.tip.x,rig.tip.y,!n2&&hard?{pitch:1.25}:null); }
@@ -54344,7 +54344,7 @@ function shatterBody(b,impact){
   for(const p of b.pix){ let best=0,bd=1e9; for(let k=0;k<K;k++){ const dx=p.x-seeds[k][0], dy=(p.y-seeds[k][1])*1.25, d=dx*dx+dy*dy+Math.random()*6; if(d<bd){ bd=d; best=k; } } seeds[best][2].push(p); }
   const ca=Math.cos(b.ang), sa=Math.sin(b.ang);
   for(const s of seeds){ if(s[2].length<4){ for(const p of s[2]) dustAt(...bodyWorld(b,p),p.c,1); continue; }
-    const ch=makeBody(s[2],{gen:b.gen+1});
+    const ch=makeBody(s[2],{gen:b.gen+1,rf:b.rf,hitP:b.hitP}); /* rockfall */
     // place the chunk where it sits inside the rotated parent, inheriting the spin
     let sx=0,sy=0; for(const p of s[2]){ sx+=p.x; sy+=p.y; } sx=sx/s[2].length+.5; sy=sy/s[2].length+.5;
     const lx=sx-b.x0-b.lpx, ly=sy-b.y0-b.lpy; ch.x=b.x+lx*ca-ly*sa; ch.y=b.y+lx*sa+ly*ca; ch.ang=b.ang;
@@ -54362,7 +54362,7 @@ function settleBody(b){
   X0=Math.max(0,Math.floor(X0)-1); Y0=Math.max(0,Math.floor(Y0)-1); X1=Math.min(W-1,Math.ceil(X1)+1); Y1=Math.min(H-4,Math.ceil(Y1)+1);
   for(let y=Y0;y<=Y1;y++) for(let x=X0;x<=X1;x++){ const dx=x+.5-b.x, dy=y+.5-b.y, lx=Math.floor(dx*ca+dy*sa+b.lpx), ly=Math.floor(-dx*sa+dy*ca+b.lpy);
     if(lx<0||ly<0||lx>=b.bw||ly>=b.bh) continue; const k=b.grid[ly*b.bw+lx]; if(k<0) continue; const p=b.pix[k], i=y*W+x; if(mask[i]) continue;
-    if(p.m&&p.m!==LAMP){ mask[i]=p.m; treeCol[i]=p.tc||0; } }
+    if(p.m&&p.m!==LAMP){ if(rfInPl(x,y)){ rfPlDust(x,y,p.c); continue; } /* rockfall */ mask[i]=p.m; treeCol[i]=p.tc||0; } }
   markDirty(X0-2,Y0-2,X1+2,Y1+2);
   snd('thud',.4,b.x,b.y,{pitch:1.2});
 }
@@ -66808,6 +66808,201 @@ window.__fl={FL,
   at:(x,y)=>flAt(y*W+x), hit:(x,y,dmg)=>{ const k=flAt(y*W+x); return k==null?null:flHit(k,dmg||1); },
 };
 // @@FALLENLOG end
+// @@ROCKFALL begin
+// ---------- rockfall: undercut cliffs and cut-loose rock crack, tip over and fall; loose crumbs trickle down ----------
+// Feedback 20261202-161937 ("check this digging effect ... make it behave like that. and break a cliff would collapse it"),
+// docs/rockfall.md. After a pickaxe swing or a blast breaks natural ground (removePx while RF.arm), rfUpdate checks a box
+// around the hole once:
+//   - support: two 0-cost-vertical searches from the box edges and bedrock, one that may only step right (support from the
+//     left) and one that may only step left. A horizontal step costs round(RF.sc / sqrt(column thickness)) (1..24): a
+//     cantilever's stress grows with length^2 / thickness, so thick rock reaches further and thin ledges little. A natural pixel holds when one side reaches it within its material limit
+//     (RF.lim: px at thickness 12, x8; sand/snow 3 px, dirt 12, stone 21, deep rock 30...), or when BOTH sides reach it
+//     at any cost (a beam: tunnel and cave ceilings never fall). Built pixels carry support but never fall.
+//   - the same search with the broken pixels put back = the "before". Only pixels that held before and not now trigger
+//     (or that are cut loose now and were attached before: a blast can take exactly the part that still held);
+//     the whole unsupported piece they belong to goes (so an old overhang falls once you cut its root).
+//   - a piece of <= RF.grN px trickles down as grains; a bigger one cracks (dark crack line along where it tears, dust
+//     trickling from its underside, creak, rumble) for RF.warn s, then lifts into a rigid body of collapse.js: it tips
+//     over the edge that still holds (or drops), shatters on impact into chunks that settle as rubble. A falling piece
+//     that lands on the player hurts (1, 2 for big ones).
+//   - crumbs: thin bits the swing left (<= 1 solid neighbour, air below) and sand/snow with air under it fall as grains;
+//     grains slide off like sand and settle as terrain of their material.
+// Probes: __rockfall.state() / .set(o) / .run(x0,y0,x1,y1) (check a box now) / .cut(x,y,w,h) (remove a rect the way a dig
+// does) / .grains().
+var RF={on:true, hurt:true, crumbs:true, arm:0, brk:[], bb:[1e9,1e9,-1e9,-1e9], pend:[], gr:[], pset:new Set(),
+  mx:96, up:110, dn:50, maxArea:170000, cap:9000, grN:10, grMax:360, crMax:48, warn:.55, sc:28, jit:6,
+  lim:null, nat:null, W:0, H:0, ms:0,
+  stat:{runs:0, ms:0, maxMs:0, coll:0, lift:0, grains:0, crumbs:0, hitP:0, skipBig:0}, warm:0};
+function rfTables(){ if(RF.lim&&RF.W===W&&RF.H===H) return; RF.W=W; RF.H=H; RF.pend.length=0; RF.gr.length=0; RF.pset.clear(); RF.brk.length=0;
+  const nat=sgNat(), L=new Uint16Array(256); RF.nat=nat;
+  for(let m=1;m<256;m++){ if(!nat[m]||m===BED) continue; const hp=(MN.hp&&MN.hp[m])||MN.hpDef; let px=Math.max(4,Math.min(42,15*hp-3));
+    if(m===44||m===42) px=3; else if(m===35) px=5;   // sand, snow, packed snow: loose
+    L[m]=Math.round(px*8); }
+  RF.lim=L; }
+// removePx hook: remember natural pixels a swing / blast breaks
+function rfNote(i,m){ if(!RF.on||RF.brk.length>=12000) return; rfTables(); if(!RF.nat[m]||m===BED) return; RF.brk.push(i,m);
+  const x=i%W, y=(i/W)|0, b=RF.bb; if(x<b[0])b[0]=x; if(y<b[1])b[1]=y; if(x>b[2])b[2]=x; if(y>b[3])b[3]=y; }
+let RF_G=null, RF_SC=null;
+function rfSc(){ RF_SC=new Uint8Array(256); for(let t=0;t<256;t++) RF_SC[t]=Math.min(24,Math.max(1,Math.round(RF.sc/Math.sqrt(Math.max(1,t))))); }
+function rfGrid(n){ let g=RF_G; if(!g||g.cls.length<n){ const k=Math.ceil(n*1.25); g=RF_G={cls:new Uint8Array(k),run:new Uint8Array(k),cl:new Uint16Array(k),cr:new Uint16Array(k),
+  b0:new Uint8Array(k),q:new Int32Array(k),mk:new Uint8Array(k),bk:Array.from({length:25},()=>[])}; } return g; }
+// one directional search: support may step only toward +dir; vertical moves are free
+function rfPass(g,bw,bh,dir,out){ const INF=65535, cls=g.cls, run=g.run, B=g.bk, n=bw*bh; out.fill(INF,0,n);
+  for(const b of B) b.length=0;
+  for(let y=0;y<bh;y++) for(let x=0;x<bw;x++){ const li=y*bw+x; if(!cls[li]) continue;
+    if(x===0||y===0||x===bw-1||y===bh-1||cls[li]===2){ out[li]=0; B[0].push(li); } }
+  let cur=0, left=B[0].length, idle=0;
+  while(left>0&&idle<26){ const bk=B[cur%25]; if(!bk.length){ cur++; idle++; continue; } idle=0;
+    const li=bk.pop(); left--; const d=out[li]; if(d!==cur) continue;
+    const x=li%bw;
+    // vertical: free
+    if(li>=bw){ const u=li-bw; if(cls[u]&&out[u]>d){ out[u]=d; B[cur%25].push(u); left++; } }
+    if(li+bw<n){ const u=li+bw; if(cls[u]&&out[u]>d){ out[u]=d; B[cur%25].push(u); left++; } }
+    // horizontal: one way, costs by the thickness of the column it steps into
+    const nx=x+dir; if(nx>=0&&nx<bw){ const u=li+dir; if(cls[u]){ const nd=d+RF_SC[run[u]];
+      if(nd<out[u]&&nd<60000){ out[u]=nd; B[nd%25].push(u); left++; } } } }
+}
+// vertical solid run length per cell (cap 255)
+function rfRuns(g,bw,bh){ const cls=g.cls, run=g.run;
+  for(let x=0;x<bw;x++){ let y=0; while(y<bh){ if(!cls[y*bw+x]){ run[y*bw+x]=0; y++; continue; } let e=y; while(e<bh&&cls[e*bw+x]) e++; const L=Math.min(255,e-y); for(let k=y;k<e;k++) run[k*bw+x]=L; y=e; } } }
+function rfHold(g,li,m,x,y){ const lim=RF.lim[m]; if(!lim) return true; const j=((Math.imul(x*73856093^y*19349663,0x9E3779B1)>>>27)%(2*RF.jit+1))-RF.jit, L=Math.max(8,lim+j*8);
+  const a=g.cl[li], b=g.cr[li]; return a<=L||b<=L||(a<65535&&b<65535); }
+// support state of a box: fills g.b0 (1 = natural pixel that does NOT hold) for the current mask, with `restore` pixels put back
+function rfSolve(g,x0,y0,bw,bh,restore){ const n=bw*bh, cls=g.cls, nat=RF.nat;
+  for(let y=0;y<bh;y++){ const r=(y0+y)*W+x0, o=y*bw; for(let x=0;x<bw;x++){ const m=mask[r+x]; let c=0;
+    if(m&&!PASS[m]){ if(m===BED) c=2; else if(nat[m]&&!(treeOwn&&treeOwn[r+x])) c=1; else c=3; }
+    if(c&&y0+y>=H-4) c=2; cls[o+x]=c; } }
+  if(restore) for(let k=0;k<restore.length;k+=2){ const i=restore[k], x=i%W-x0, y=((i/W)|0)-y0; if(x>=0&&y>=0&&x<bw&&y<bh) cls[y*bw+x]=1; }
+  if(!RF_SC) rfSc(); rfRuns(g,bw,bh); rfPass(g,bw,bh,1,g.cl); rfPass(g,bw,bh,-1,g.cr);
+}
+function rfRun(x0,y0,x1,y1,restore,dry){ rfTables(); const t0=performance.now();
+  let bx0=Math.max(0,x0-RF.mx), bx1=Math.min(W-1,x1+RF.mx), by0=Math.max(0,y0-RF.up), by1=Math.min(H-1,y1+RF.dn);
+  let bw=bx1-bx0+1, bh=by1-by0+1; if(bw<3||bh<3) return 0;
+  if(bw*bh>RF.maxArea){ const cx=(x0+x1)>>1, cy=(y0+y1)>>1, hw=Math.min(bw>>1,260), hh=Math.min(bh>>1,Math.floor(RF.maxArea/(2*hw)/2)); bx0=Math.max(0,cx-hw); bx1=Math.min(W-1,cx+hw); by0=Math.max(0,cy-hh); by1=Math.min(H-1,cy+hh); bw=bx1-bx0+1; bh=by1-by0+1; }
+  const n=bw*bh, g=rfGrid(n), cls=g.cls;
+  // now: which natural pixels fail (mk 2). Most swings: none, and the "before" search is skipped
+  rfSolve(g,bx0,by0,bw,bh,null);
+  const mk=g.mk; mk.fill(0,0,n); let nNew=0;
+  const det=g.b0;
+  for(let li=0;li<n;li++){ if(cls[li]!==1) continue; const x=bx0+li%bw, y=by0+((li/bw)|0); if(rfHold(g,li,mask[y*W+x],x,y)) continue; mk[li]=2; nNew++; det[li]=g.cl[li]===65535&&g.cr[li]===65535?1:0; }
+  // before (the broken pixels back in place): failures that already failed then are old (mk 1)
+  if(nNew&&restore&&restore.length){ rfSolve(g,bx0,by0,bw,bh,restore);
+    for(let li=0;li<n;li++) if(mk[li]===2){ const x=bx0+li%bw, y=by0+((li/bw)|0); if(rfHold(g,li,mask[y*W+x],x,y)) continue;
+      if(det[li]&&(g.cl[li]<65535||g.cr[li]<65535)) continue;   // cut loose now, attached before: new (a blast took the part that held)
+      mk[li]=1; nNew--; } }
+  if(dry) nNew=0;
+  let made=0;
+  if(nNew){ const q=g.q;
+    for(let s=0;s<n;s++){ if(mk[s]!==2) continue;
+      // the whole unsupported piece this new failure belongs to
+      let qn=0, cn=0; q[qn++]=s; mk[s]=3; const comp=[];
+      while(qn>0){ const li=q[--qn]; comp.push(li); const x=li%bw;
+        if(x>0&&mk[li-1]&&mk[li-1]<3){ mk[li-1]=3; q[qn++]=li-1; } if(x<bw-1&&mk[li+1]&&mk[li+1]<3){ mk[li+1]=3; q[qn++]=li+1; }
+        if(li>=bw&&mk[li-bw]&&mk[li-bw]<3){ mk[li-bw]=3; q[qn++]=li-bw; } if(li+bw<n&&mk[li+bw]&&mk[li+bw]<3){ mk[li+bw]=3; q[qn++]=li+bw; } }
+      cn=comp.length; const idx=new Int32Array(cn); for(let k=0;k<cn;k++){ const li=comp[k]; idx[k]=(by0+((li/bw)|0))*W+bx0+li%bw; }
+      let loose=0; for(let k=0;k<cn;k++){ const m=mask[idx[k]]; if(m===44||m===42) loose++; }
+      if(cn<=RF.grN||(loose>cn*.6&&cn<=RF.grMax-RF.gr.length)){ rfGrains(idx,0); made++; continue; }   // sand and snow pour
+      if(cn>RF.cap){ RF.stat.skipBig++; continue; }
+      let skip=false; for(let k=0;k<cn;k+=7) if(RF.pset.has(idx[k])){ skip=true; break; } if(skip) continue;
+      // which side still holds: cells next to the piece that hold (cl reached = support from the left)
+      let sl=0, sr=0; const isS=j=>{ const m=mask[j]; return !!(m&&!PASS[m]); };
+      for(const li of comp){ const x=li%bw, i=(by0+((li/bw)|0))*W+bx0+x; if(x>0&&mk[li-1]!==3&&isS(i-1)) sl++; if(x<bw-1&&mk[li+1]!==3&&isS(i+1)) sr++; }
+      rfQueue(idx,sl,sr); made++; } }
+  const ms=performance.now()-t0; RF.stat.runs++; RF.stat.ms=ms; if(ms>RF.stat.maxMs) RF.stat.maxMs=ms; RF.ms=ms; return made;
+}
+// a piece that will fall: crack + dust for RF.warn s, then lift
+function rfQueue(idx,sl,sr){ const cells=idx; let X0=W,Y0=H,X1=0,Y1=0, sx=0, sy=0; const crack=[], under=[]; const set=new Set(cells);
+  for(const i of cells){ const x=i%W, y=(i/W)|0; if(x<X0)X0=x; if(x>X1)X1=x; if(y<Y0)Y0=y; if(y>Y1)Y1=y; sx+=x; sy+=y; RF.pset.add(i);
+    for(const j of [i-1,i+1,i-W,i+W]){ if(set.has(j)) continue; const mm=mask[j]; if(mm&&!PASS[mm]){ crack.push(i); break; } }
+    if(!mask[i+W]||PASS[mask[i+W]]) under.push(i); }
+  crack.sort((a,b)=>((b/W)|0)-((a/W)|0));
+  const dir=sl>sr+2?1:sr>sl+2?-1:0, n=cells.length;
+  RF.pend.push({cells,set,crack,under,dir,t:0,dur:RF.warn*(n>1500?1.25:n<120?.6:1),bb:[X0,Y0,X1,Y1],cx:sx/n,cy:sy/n,dT:0});
+  RF.stat.coll++; snd('creak',Math.min(1,.45+n/900),sx/n,sy/n,{gap:0});
+}
+function rfLift(P){ const pix=[]; let X0=W,Y0=H,X1=0,Y1=0; const nat=RF.nat;
+  for(const i of P.cells){ RF.pset.delete(i); const m=mask[i]; if(!m||PASS[m]||!nat[m]||m===BED) continue; const x=i%W, y=(i/W)|0;
+    const c=termAt(x,y)||packc(MAT[m].tones[2]); pix.push({x,y,m,c,tc:0});
+    // plants standing on it go with it
+    if(!P.set.has(i-W)) for(let k=1,j=i-W;k<=8&&j>=0;k++,j-=W){ const pm=mask[j]; if(!pm||!PASS[pm]) break; pix.push({x,y:y-k,m:pm,c:termAt(x,y-k)||packc(MAT[pm].tones[2]),tc:treeCol[j]}); }
+  }
+  if(pix.length<6){ return; }
+  for(const p of pix){ const i=p.y*W+p.x; mask[i]=0; if(fire[i]) fire[i]=0; if(p.x<X0)X0=p.x; if(p.x>X1)X1=p.x; if(p.y<Y0)Y0=p.y; if(p.y>Y1)Y1=p.y; if(MN.D&&MN.D.size) MN.D.delete(i); }
+  for(const p of pix){ const i=p.y*W+p.x; if(PASS[p.m]) treeCol[i]=0; else if(bg[i]&&bg[i]!==6) bg[i]=0; }   // its back wall goes with it
+  markDirty(X0-2,Y0-2,X1+2,Y1+2);
+  let b;
+  if(P.dir){ // tip over the edge that still holds: pivot at the lowest crack pixel on that side
+    let px=P.dir>0?X0:X1, py=Y1; let best=-1;
+    for(const i of P.crack){ const x=i%W, y=(i/W)|0; if(P.dir>0?x<=X0+((X1-X0)>>1):x>=X0+((X1-X0)>>1)){ if(y>best){ best=y; px=x; py=y; } } }
+    b=makeBody(pix,{mode:'tip',px:P.dir>0?px-.2:px+1.2,py:py+1,dir:P.dir,av:P.dir*.35});
+  } else b=makeBody(pix,{vy:6,av:(Math.random()-.5)*.5});
+  b.rf=1; RF.stat.lift++;
+  sfx(40,1.1,'sawtooth',.05,25); sfx(70+Math.random()*30,.5,'triangle',.04,40); shake=Math.max(shake,2.5+Math.min(4,pix.length/500));
+  if(typeof Critters!=='undefined') Critters.disturb(b.x,b.y,90);
+  if(typeof Fluids!=='undefined'&&Fluids.count&&Fluids.count()) Fluids.wake(Math.round(b.x),Math.round(b.y),Math.max(b.bw,b.bh));
+}
+// grains: single pixels that fall, slide off like sand and settle as terrain
+function rfGrains(idx,kind){ const nat=RF.nat; for(const i of idx){ if(RF.gr.length>=RF.grMax) break; const m=mask[i]; if(!m||PASS[m]||!nat[m]||m===BED) continue; const x=i%W, y=(i/W)|0;
+    const c=termAt(x,y)||packc(MAT[m].tones[2]); mask[i]=0; if(fire[i]) fire[i]=0; if(MN.D&&MN.D.size) MN.D.delete(i); markDirty(x-1,y-1,x+1,y+1);
+    RF.gr.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*8,vy:kind?0:-Math.random()*10,m,c,css:unpackCss(c),t:0}); if(kind) RF.stat.crumbs++; else RF.stat.grains++; } }
+// thin crumbs the hole left, and loose sand/snow undercut by it
+function rfCrumbs(x0,y0,x1,y1){ if(!RF.crumbs) return; const nat=RF.nat, out=[]; const isS=(x,y)=>{ if(x<0||y<0||x>=W||y>=H) return true; const m=mask[y*W+x]; return !!(m&&!PASS[m]); };
+  const X0=Math.max(1,x0-3), X1=Math.min(W-2,x1+3), Y0=Math.max(1,y0-14), Y1=Math.min(H-5,y1+3);
+  for(let y=Y1;y>=Y0&&out.length<RF.crMax;y--) for(let x=X0;x<=X1&&out.length<RF.crMax;x++){ const i=y*W+x, m=mask[i]; if(!m||PASS[m]||!nat[m]||m===BED||(treeOwn&&treeOwn[i])) continue;
+    if(isS(x,y+1)) continue; const loose=m===44||m===42;
+    const nb=(isS(x-1,y)?1:0)+(isS(x+1,y)?1:0)+(isS(x,y-1)?1:0);
+    if(nb<=1||(loose&&!(isS(x-1,y+1)&&isS(x+1,y+1)&&nb>=2))) out.push(i); }
+  if(out.length) rfGrains(out,1); }
+function rfUpdate(dt){ if(!RF.on){ RF.brk.length=0; return; } rfTables();
+  // warm the solver up once, a few seconds in (the first run pays JIT + buffers, ~30 ms), on a box around the player
+  if(!RF.warm&&time>3){ RF.warm=1; const px=Math.round(player.x), py=Math.round(player.y); rfRun(px-60,py-20,px+60,py+40,null,true); RF.stat.warmMs=+RF.ms.toFixed(1); }
+  if(RF.brk.length&&!RF.arm){ const b=RF.bb, L=RF.brk; RF.brk=[]; RF.bb=[1e9,1e9,-1e9,-1e9];
+    rfCrumbs(b[0],b[1],b[2],b[3]); rfRun(b[0],b[1],b[2],b[3],L); }
+  // pieces about to go: the crack runs up, dust trickles, rumble
+  for(let k=RF.pend.length-1;k>=0;k--){ const P=RF.pend[k]; P.t+=dt; P.dT-=dt;
+    if(P.dT<=0&&P.under.length){ P.dT=.045; for(let r=0;r<2;r++){ const i=P.under[(Math.random()*P.under.length)|0], x=i%W, y=(i/W)|0; if(!mask[i]) continue; const c=termAt(x,y); if(c) parts.push({x:x+.5,y:y+1,vx:(Math.random()-.5)*6,vy:8+Math.random()*20,life:.5+Math.random()*.6,max:1.1,c:unpackCss(c),glow:false,bounce:true}); } }
+    shake=Math.max(shake,.5+P.t/P.dur*1.2);
+    if(P.t>=P.dur){ RF.pend.splice(k,1); rfLift(P); } }
+  // grains
+  if(RF.gr.length){ let dx0=1e9,dy0=1e9,dx1=-1e9,dy1=-1e9; const pl=player, px0=pl.x-1, px1=pl.x+pl.w+1, py0=pl.y-1, py1=pl.y+pl.h+1;
+    const isS=(x,y)=>{ if(x<0||x>=W) return true; if(y>=H-3) return true; if(y<0) return false; const m=mask[y*W+x]; return !!(m&&!PASS[m]); };
+    for(let k=RF.gr.length-1;k>=0;k--){ const q=RF.gr[k]; q.t+=dt; q.vy=Math.min(q.vy+420*dt,240); let cx=Math.floor(q.x), cy=Math.floor(q.y); const ny=q.y+q.vy*dt; let landed=false;
+      q.x+=q.vx*dt; q.vx*=.9; const nx=Math.floor(q.x); if(nx!==cx){ if(isS(nx,cy)){ q.x=cx+.5; q.vx=0; } else cx=nx; }
+      for(let yy=cy;yy<Math.floor(ny);yy++){ if(isS(cx,yy+1)){ q.y=yy+.5; landed=true; break; } q.y=yy+1.5; }
+      if(!landed){ q.y=Math.max(q.y,ny); if(isS(cx,Math.floor(q.y)+1)&&q.vy>0){ landed=true; q.y=Math.floor(q.y)+.5; } }
+      if(q.y>H){ RF.gr.splice(k,1); continue; }
+      if(!landed) continue;
+      cy=Math.floor(q.y);
+      // slide off a peak (sand-like); every grain gets one try, loose ones keep rolling
+      const loose=q.m===44||q.m===42; if((loose||!q.rl)&&q.t<4){ const s=Math.random()<.5?-1:1; for(const d of [s,-s]){ if(!isS(cx+d,cy)&&!isS(cx+d,cy+1)){ q.x=cx+d+.5; q.vy=Math.min(q.vy*.3,40); q.rl=1; landed=false; break; } } if(!landed) continue; }
+      RF.gr.splice(k,1);
+      if(cx+.5>=px0&&cx+.5<=px1&&cy+.5>=py0&&cy+.5<=py1){ continue; }   // never inside the player: crumbles away
+      let y=cy; while(y>0&&isS(cx,y)&&cy-y<6) y--; if(isS(cx,y)) continue; const i=y*W+cx; if(mask[i]&&PASS[mask[i]]) treeCol[i]=0;
+      mask[i]=q.m; if(cx<dx0)dx0=cx; if(cx>dx1)dx1=cx; if(y<dy0)dy0=y; if(y>dy1)dy1=y; }
+    if(dx1>=dx0) markDirty(dx0-1,dy0-1,dx1+1,dy1+1); }
+  // a falling piece that lands on the player hurts
+  if(RF.hurt&&bodies.length){ const pl=player; for(const b of bodies){ if(!b.rf||b.done||b.hitP||b.mode!=='free'||b.vy<70) continue;
+    if(b.x+b.bw<pl.x-4||b.x-b.bw>pl.x+pl.w+4||b.y+b.bh<pl.y-4||b.y-b.bh>pl.y+pl.h+4) continue;
+    const st=Math.max(1,Math.floor(b.pix.length/60)); for(let k=0;k<b.pix.length;k+=st){ const [wx,wy]=bodyWorld(b,b.pix[k]); if(wx>=pl.x&&wx<=pl.x+pl.w&&wy>=pl.y&&wy<=pl.y+pl.h){ b.hitP=1; RF.stat.hitP++;
+      if(b.pix.length<150){ b.hitP=1; break; } const d=b.pix.length>800?2:1; if(typeof cbEvent==='function') cbEvent({type:'hitPlayer',dmg:d,x:b.x,y:b.y}); else player.hp=Math.max(0,player.hp-d); shake=Math.max(shake,4); break; } } } }
+}
+// settleBody hook: a falling piece (any body, also house rubble) never settles inside the player (it would pop them out on top); those pixels crumble
+function rfInPl(x,y){ const p=player; return x>=p.x-1&&x<=p.x+p.w&&y>=p.y-1&&y<=p.y+p.h; }
+function rfPlDust(x,y,c){ if(Math.random()<.5) parts.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*40,vy:-Math.random()*30,life:.5+Math.random()*.5,max:1,c:unpackCss(c),glow:false,bounce:true}); }
+// world layer (lit like the rock): the crack opening up, and the grains
+function rfDraw(){ if(!RF.pend.length&&!RF.gr.length) return; const g=nctx;
+  if(RF.pend.length){ g.fillStyle='#120a06';
+    for(const P of RF.pend){ const k=Math.min(1,P.t/(P.dur*.8)), n=Math.ceil(P.crack.length*k); g.globalAlpha=.55+.3*k;
+      for(let j=0;j<n;j++){ const i=P.crack[j]; if(!mask[i]) continue; g.fillRect(i%W,(i/W)|0,1,1); } }
+    g.globalAlpha=1; }
+  for(const q of RF.gr){ g.fillStyle=q.css; g.fillRect(Math.floor(q.x),Math.floor(q.y),1,1); }
+}
+window.__rockfall={ state:()=>({on:RF.on,pend:RF.pend.map(P=>({n:P.cells.length,t:+P.t.toFixed(2),dir:P.dir,bb:P.bb})),grains:RF.gr.length,bodies:bodies.filter(b=>b.rf&&!b.done).length,ms:+RF.ms.toFixed(2),stat:{...RF.stat}}),
+  set:o=>{ Object.assign(RF,o); RF.lim=null; RF_SC=null; return true; },
+  run:(x0,y0,x1,y1)=>rfRun(x0,y0,x1,y1,null),
+  cut:(x,y,w,h)=>{ RF.arm=1; for(let yy=y;yy<y+h;yy++) for(let xx=x;xx<x+w;xx++) if(xx>=0&&yy>=0&&xx<W&&yy<H) removePx(xx,yy,false,false); RF.arm=0; markDirty(x-2,y-2,x+w+2,y+h+2); return RF.brk.length/2; },
+  grains:()=>RF.gr.length };
+// @@ROCKFALL end
 // @@DEPTHLOOK begin
 // ---------- depthlook: per-layer underground looks (tools/depthlook_glue.js; data + sprites in tools/depthlook.js, docs/depth.md "Layer looks") ----------
 // Rock + back-wall patterns per layer (baked into the tile shading: free per frame), blended layer transitions, layer
@@ -70832,7 +71027,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   else if(pal.star>.6&&Math.random()<dt*.08) shoot={x:Math.random()*W*.7,y:Math.random()*H*.2,vx:180+Math.random()*80,vy:50+Math.random()*30,life:.7};
   for(const f of flies){ f.p+=dt; f.vx+=(Math.sin(f.p*1.3)*12-f.vx)*dt; f.vy+=(Math.cos(f.p*.9)*8-f.vy)*dt; f.x+=f.vx*dt; f.y+=f.vy*dt;
     const sx=clamp(f.x|0,0,W-1); if(f.y>surf[sx]-4) f.vy-=40*dt; if(f.y<surf[sx]-45) f.vy+=30*dt; if(f.x<camX) f.x+=VW; if(f.x>=camX+VW) f.x-=VW; }
-  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); if(typeof natUpdate==='function') natUpdate(dt); updateBushes(dt); checkStructures(dt); updateBodies(dt); vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
+  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); if(typeof natUpdate==='function') natUpdate(dt); updateBushes(dt); checkStructures(dt); updateBodies(dt); rfUpdate(dt); /* rockfall */ vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
   shake=Math.max(0,shake-dt*25);
 }
 
@@ -71068,7 +71263,7 @@ function render(){
   evDrawFront(); nctx.setTransform(1,0,0,1,0,0); if(typeof Weather2!=='undefined') Weather2.drawWorld(nctx); else { nctx.setTransform(1,0,0,1,-CX,-CY); drawRain(); nctx.setTransform(1,0,0,1,0,0); }
   bidDrawPrints(nctx); if(typeof VFX!=='undefined') VFX.drawWorld(nctx);
   nctx.setTransform(1,0,0,1,-CX,-CY);
-  jcDrawWorld(); mnDrawWorld(); /* mining */
+  jcDrawWorld(); mnDrawWorld(); /* mining */ rfDraw(); /* rockfall */
   const h=rig.torch;
   for(let _k=0,_A=parts,q=_A[0];_k<_A.length;q=_A[++_k]) if(!q.glow){ nctx.fillStyle=q.c; nctx.globalAlpha=q.settle?1:q.smoke?Math.min(.55,q.life*.4):Math.min(1,q.life*3); nctx.fillRect(q.x|0,q.y|0,1,1); } nctx.globalAlpha=1;
   nctx.setTransform(1,0,0,1,0,0);
