@@ -24461,12 +24461,17 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // Tiers (cheapest last). dpr: backing pixels per CSS px (the game caps at 2; each tier keeps whole device px per art
   // px). light: light map every Nth frame (never skipped across a light-window move). fwd/bwd: GPU rock-bleed steps
   // (desktop 112/64). bd: backdrop + sky redrawn every Nth frame while the camera is still. cap: frame cap (fps).
+  // mobperf_2: bdm: backdrop every Nth frame while the camera moves. nosmoke: no chimney smoke in the near backdrop.
+  // glows: decorative additive glows off. rate: systems updated every Nth frame with the summed dt (tools/mobperf_glue.js).
+  // bdlite: far backdrop without aurora, mist banks, heat haze, shafts and one far hill layer.
+  // fol: plant pixels re-rastered every Nth frame (shifted by the camera in between). sb: terrain streaming ms per frame.
+  const R1 = { bst: 4, ev: 2 }, R2 = { rig: 2, amb: 3, door: 2, ev: 2, vl: 2, bst: 4, crit: 2, cdeco: 2, fol: 2 }, R3 = { rig: 2, amb: 3, door: 3, ev: 3, vl: 2, bst: 6, crit: 3, cdeco: 3, fol: 3 }, R30 = { amb: 2, ev: 2, door: 2, bst: 4, cdeco: 2, crit: 2 };
   const TIERS = {
-    high:   { name: 'High',   dpr: 0,    light: 1, fwd: 0,  bwd: 0,  rays: null,  glow: false, weather: 1,   shafts: true,  xray: true,  bd: 1, hud: 1, reflect: true,  cap: 60 },
-    medium: { name: 'Medium', dpr: 1.5,  light: 2, fwd: 48, bwd: 24, rays: false, glow: true,  weather: .6,  shafts: true,  xray: true,  bd: 1, hud: 1, reflect: true,  cap: 60 },
-    low:    { name: 'Low',    dpr: 1,    light: 2, fwd: 24, bwd: 12, rays: false, glow: true,  weather: .3,  shafts: false, xray: false, bd: 2, hud: 2, reflect: false, cap: 60 },
-    min:    { name: 'Min',    dpr: .67,  light: 3, fwd: 16, bwd: 8,  rays: false, glow: true,  weather: .15, shafts: false, xray: false, bd: 3, hud: 2, reflect: false, cap: 60 },
-    min30:  { name: 'Min 30', dpr: .67,  light: 2, fwd: 16, bwd: 8,  rays: false, glow: true,  weather: .15, shafts: false, xray: false, bd: 2, hud: 1, reflect: false, cap: 30 },
+    high:   { name: 'High',   dpr: 0,    light: 1, fwd: 0,  bwd: 0,  rays: null,  glow: false, weather: 1,   shafts: true,  xray: true,  bd: 1, bdm: 1, hud: 1, reflect: true,  cap: 60, nosmoke: false, glows: 0, rate: null, fol: 0, sb: 0, rm: 0, bdlite: false },
+    medium: { name: 'Medium', dpr: 1.5,  light: 2, fwd: 48, bwd: 24, rays: false, glow: true,  weather: .6,  shafts: true,  xray: true,  bd: 2, bdm: 2, hud: 2, reflect: true,  cap: 60, nosmoke: false, glows: 0, rate: R1, fol: 0, sb: 1.5, rm: 0, bdlite: false },
+    low:    { name: 'Low',    dpr: 1,    light: 3, fwd: 24, bwd: 12, rays: false, glow: true,  weather: .3,  shafts: false, xray: false, bd: 3, bdm: 3, hud: 3, reflect: false, cap: 60, nosmoke: true, glows: 1, rate: R2, fol: 2, sb: 1.2, rm: 40, bdlite: true },
+    min:    { name: 'Min',    dpr: .67,  light: 3, fwd: 16, bwd: 8,  rays: false, glow: true,  weather: .15, shafts: false, xray: false, bd: 4, bdm: 3, hud: 3, reflect: false, cap: 60, nosmoke: true, glows: 1, rate: R3, fol: 3, sb: 1, rm: 32, bdlite: true },
+    min30:  { name: 'Min 30', dpr: .67,  light: 2, fwd: 16, bwd: 8,  rays: false, glow: true,  weather: .15, shafts: false, xray: false, bd: 2, bdm: 2, hud: 2, reflect: false, cap: 30, nosmoke: true, glows: 1, rate: R30, fol: 2, sb: 1.5, rm: 40, bdlite: true },
   };
   const ORDER = ['high', 'medium', 'low', 'min', 'min30'];
   const MP = window.MobPerf = { mobile, TIERS, ORDER, tier: 'high', auto: true, cap: 0, log: [], fps: 0, work: 0, frames: 0, skipped: 0, on: false };
@@ -24474,7 +24479,11 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   const sv = (p, d) => { try { const s = S(); const v = s ? s.v(p) : undefined; return v === undefined ? d : v; } catch (_) { return d; } };
   // smaller default world for a new world on a phone (6x3 screens instead of 8x3; a phone screen is already ~1.2x
   // wider in world cells than a desktop one at the touch zoom). A save keeps its own size; the player's choice wins.
-  try { if (mobile && !Q.has('w') && !localStorage.getItem('glimmerdeep.world')) localStorage.setItem('glimmerdeep.world', JSON.stringify({ w: 6, h: 3 })); } catch (_) {}
+  // mobperf_2: 5x2 (the world is half the cells of 6x3: faster generation, less to stream and simulate). Round 1 wrote
+  // 6x3 here by itself; that value (and only that one, once) moves to 5x2. A size the player picked is never changed.
+  try { if (mobile && !Q.has('w')) { const cur = localStorage.getItem('glimmerdeep.world');
+      if (!cur || (cur === '{"w":6,"h":3}' && !localStorage.getItem('gd_mobworld'))) localStorage.setItem('glimmerdeep.world', JSON.stringify({ w: 5, h: 2 }));
+      localStorage.setItem('gd_mobworld', '2'); } } catch (_) {}
 
   function startTier() {
     const q = Q.get('quality'); if (q && TIERS[q]) return { t: q, auto: false };
@@ -24545,7 +24554,9 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     gov.good = 0; if (++gov.slow < 2) return; gov.slow = 0;
     if (i < 0 || i >= ORDER.length - 1) return;
     if (gov.raised) { gov.bounce = (gov.bounce | 0) + 1; gov.raised = 0; }
-    apply(ORDER[i + 1], 'auto'); gov.wait = 4000; // let the new tier settle (canvas resize, caches)
+    // mobperf_2: far below the cap (under 60 %): a 60 fps tier will not make it, go straight to the steady 30 fps tier
+    const to = MP.fps < MP.cap * .6 && MP.cap > 30 ? ORDER.length - 1 : i + 1;
+    apply(ORDER[to], 'auto'); gov.wait = 4000; // let the new tier settle (canvas resize, caches)
   };
 
   // ---- cached glows (the Glow sprites = Cached behaviour, without changing the saved setting) ----
@@ -43877,8 +43888,10 @@ function skyLayer(g,v){ if(!skyC||skyC.width!==VW||skyC.height!==VH){ skyC=docum
   const yb=Math.min(VH,Math.max(1,layerY(0,v)+TOP[0]+2)); g.drawImage(skyC,0,0,VW,yb,0,0,VW,yb); }
 const PT={prep:0,lay:0,fall:0,mist:0,fx:0}; let pt0=0; const tk=k=>{ const n=performance.now(); PT[k]+=n-pt0; pt0=n; };
 function render(g,v){ const t0=performance.now(); pt0=t0; prep(v); tk('prep');
-  g.save(); g.imageSmoothingEnabled=true; aurora(g,v); g.restore(); g.imageSmoothingEnabled=false; skyLayer(g,v); tk('fx');
-  for(let d=0;d<NL-1;d++){ drawLayer(g,d,v,0,v.time); tk('lay'); if(d>=2){ drawFalls(g,d,v); tk('fall'); }
+  const LITE=!!(self.BD_LITE&&self.BD_LITE()); // mobperf_3: phone tiers: no aurora, mist banks, heat haze or shafts, one far hill layer fewer
+  if(!LITE){ g.save(); g.imageSmoothingEnabled=true; aurora(g,v); g.restore(); } g.imageSmoothingEnabled=false; skyLayer(g,v); tk('fx');
+  for(let d=0;d<NL-1;d++){ if(LITE&&d===1&&NL>4) continue; drawLayer(g,d,v,0,v.time); tk('lay'); if(d>=2){ drawFalls(g,d,v); tk('fall'); }
+    if(LITE) continue;
     if(d>=1&&d<=2){ mistBanks(g,d,v); tk('mist'); }
     if(d===1){ heat(g,v); tk('fx'); }
     if(d===3){ g.save(); g.imageSmoothingEnabled=true; shafts(g,v,bioOf(3,v)); g.restore(); tk('fx'); } }
@@ -57231,6 +57244,9 @@ function drFramePaint(g,e,iron,roofed,t0){
       for(let y=t0;y<e.y;y++){ const r=e.y-1-y; for(let x=e.x-(roofed?0:1);x<e.x+e.w+(roofed?0:1);x++){ if(x<0||x>=W||mask[y*W+x]) continue; g.fillStyle=!roofed?(x<e.x||x>=e.x+e.w?'#1a0c05':iron?'#7c8496':'#8c5a32'):r===0?'#1a0c05':r===1?(iron?'#7c8496':'#a8723f'):r===2?(iron?'#4a505c':'#6e4426'):(y-e.top)%3===2?'#2a1609':(x+y)%5===0?'#4e2c16':'#5e3820'; g.fillRect(x,y,1,1); } }
       for(const x of [e.x-1,e.x+e.w]) for(let y=t0;y<e.y+e.h;y++){ if(x<0||x>=W||mask[y*W+x]) continue; g.fillStyle=x<e.x?'#2e1a0c':'#24140a'; g.fillRect(x,y,1,1); }
 }
+// mobperf_3: a mirrored copy of a door / gate art canvas (drawn once), so flipped leaves stay on GL2D's fast path
+const DRMIR=new WeakMap();
+function drMir(c){ let m=DRMIR.get(c); if(m&&m.width===c.width&&m.height===c.height) return m; m=document.createElement('canvas'); m.width=c.width; m.height=c.height; const x=m.getContext('2d'); x.translate(c.width,0); x.scale(-1,1); x.drawImage(c,0,0); DRMIR.set(c,m); return m; }
 function drDraw(){
   if(!DR.list.length&&!drGhostOn()) return; const CX=camX, CY=camY, g=nctx;
   for(const e of DR.list){ if(e.x+e.w<CX-4||e.x>CX+VW+4||e.y>CY+VH+4||e.y+e.h<CY-40) continue;
@@ -57247,11 +57263,11 @@ function drDraw(){
       for(let k=0;k<2;k++){ const hh=Math.round(e.h*(.25+.3*hash2(e.id,k))); g.drawImage(c,Math.min(c.width-1,k),c.height-hh,1,hh,e.x+hx+k,Y+e.h-hh,1,hh); } continue; }
     if(e.k==='port'){ const c=drPortArt(e.w,e.h), cov=Math.max(3,Math.round(e.h*(1-e.a))); g.drawImage(c,0,e.h-cov,e.w,cov,X,Y,e.w,cov); g.fillStyle='#22202a'; g.fillRect(X-1,Y-1,e.w+2,1); continue; }
     if(e.k==='gate'){ const lw=e.w>>1, c=drGateArt(lw,e.h), cw=Math.max(1,Math.round(lw*(1-.85*e.a)));
-      g.drawImage(c,X,Y,cw,e.h); g.save(); g.translate(X+e.w,Y); g.scale(-1,1); g.drawImage(c,0,0,cw,e.h); g.restore();
+      g.drawImage(c,X,Y,cw,e.h); g.drawImage(drMir(c),X+e.w-cw,Y,cw,e.h); /*mobperf_3: mirrored copy, no scale(-1,1) (GL2D slow path)*/
       if(e.a>0){ g.fillStyle='rgba(10,6,4,'+(.35*e.a).toFixed(2)+')'; g.fillRect(X,Y,cw,e.h); g.fillRect(X+e.w-cw,Y,cw,e.h); }
       const cr=drCracks(e); if(cr&&e.a<.2) g.drawImage(cr,X,Y); continue; }
     const c=drLeafArt(e.k,e.w,e.h,e.old), cw=Math.max(1,Math.round(e.w*(1-.8*e.a))), hx=e.hinge>0?X+e.w-cw:X;
-    if(e.hinge>0){ g.save(); g.translate(hx+cw,Y); g.scale(-1,1); g.drawImage(c,0,0,cw,e.h); g.restore(); } else g.drawImage(c,hx,Y,cw,e.h);
+    g.drawImage(e.hinge>0?drMir(c):c,hx,Y,cw,e.h); /*mobperf_3*/
     if(e.a>0){ g.fillStyle='rgba(10,6,4,'+(.4*e.a).toFixed(2)+')'; g.fillRect(hx,Y,cw,e.h); }
     const cr=drCracks(e); if(cr&&e.a<.2) g.drawImage(cr,X,Y); }
 }
@@ -67187,15 +67203,21 @@ window.__brHere=(x,st)=>brHere(x==null?Math.round(camX+VW/2):x,st);
 // @@MOBPERF-GLUE begin
 // Mobile performance glue (tools/mobperf.js, docs/mobileperf.md). Inside the game IIFE before `// ---------- update`.
 // The only bridge from MobPerf to game locals. Every hook is a no-op while MobPerf.on is false (desktop, Quality High).
+let mpFN=0; // rendered frames (phone tiers): the phase clock of the rate dividers below
 window.__MPG={
   st:()=>({paused, map:mapOpen, menu:typeof cmpHold==='function'&&!!cmpHold(), dpr, cv:[cv.width,cv.height], S}),
   zoom:()=>typeof SZ!=='undefined'&&SZ?SZ:3,
   resize:()=>{ if(!(window.MobPerf&&MobPerf.on)||!(S>0)||!(VW>0)||cv.width!==Math.round(VW*S*dpr)) return; /* only once setup() has sized the view */ stgResize(); const dR=window.devicePixelRatio||1; cv.style.imageRendering=dpr<dR-.01?'pixelated':''; },
+  // mobperf_2: Foliage pixels (fxC, view-sized) are re-rastered every 2nd frame on phone tiers; in between the last
+  // raster is drawn shifted by the camera move (returns [dx,dy]) or null = raster now
+  fol:null, stat:{rate:{}, folReuse:0, glowSkip:0, bdSkip:0},
 };
-{ const MPF=()=>window.MobPerf&&MobPerf.on?MobPerf:null;
-  // frame pacing (cap 60, or 30 at the last tier) + the governor's frame clock
-  const F0=frame; frame=function(now){ const M=MPF(); if(!M) return F0(now);
+{ const MPF=()=>window.MobPerf&&MobPerf.on?MobPerf:null, ST=window.__MPG.stat;
+  // frame pacing (cap 60, or 30 at the last tier) + the governor's frame clock; the streaming budget follows the tier
+  let SB0=null; // STREAM is declared after this glue: read it lazily
+  const F0=frame; frame=function(now){ const M=MPF(); if(SB0===null) SB0=STREAM.budget; if(!M){ if(STREAM.budget!==SB0) STREAM.budget=SB0; return F0(now); }
     if(M.skip(now)){ requestAnimationFrame(frame); return; }
+    mpFN++; STREAM.budget=M.t.sb||SB0;
     const t=performance.now(); F0(now); M.frameDone(now,performance.now()-t); };
   // light map every Nth frame; never across a light-window move (the stale map would sit 32 px off)
   let mpLF=0, mpLX=NaN, mpLY=NaN;
@@ -67207,16 +67229,69 @@ window.__MPG={
   // x-ray outlines of things behind terrain
   const XG0=xrayGlow; xrayGlow=function(c,Sd){ const M=MPF(); if(M&&!M.t.xray) return; return XG0(c,Sd); };
   const XF0=typeof xrayFol==='function'?xrayFol:null; if(XF0) xrayFol=function(a,b){ const M=MPF(); if(M&&!M.t.xray){ XR.ents.length=0; XR.U=null; return; } return XF0(a,b); };
-  // backdrop + sky into backC (the far panorama, 0.15x parallax): every Nth frame; while the camera moves, at most
-  // every 2nd frame (the far layers move ~1/3 art px per skipped frame at a walk), and at once after a jump of the view
-  let mpBN=0, mpBX=NaN, mpBY=NaN; const RB0=renderBackdrop; renderBackdrop=function(P){ const M=MPF();
-    if(M&&M.t.bd>1&&sky2Ready){ const still=camX===mpBX&&camY===mpBY, near=Math.abs(camX-mpBX)<48&&Math.abs(camY-mpBY)<48;
-      if(near&&((++mpBN)%(still?M.t.bd:2))!==0){ BD2.P0=P; return; } }
-    mpBN=0; mpBX=camX; mpBY=camY; return RB0(P); };
+  // backdrop + sky into backC (the far panorama, 0.15x parallax) AND the sky overlays drawn on it after (campSky's
+  // additive moon glow, evSky, hlSky): skipped together (mobperf_2: skipping only renderBackdrop let the overlays add up
+  // on the reused backdrop, a pulsing moon glow). Every bd-th frame while still, every bdm-th while the camera moves,
+  // at once after a jump of the view. Hooks fkBdSkip (the fake-it pass's call-line switch).
+  let mpBN=0, mpBX=NaN, mpBY=NaN;
+  if(typeof fkBdSkip==='function'){ const FB0=fkBdSkip; fkBdSkip=function(P){ const M=MPF(); if(!M||M.t.bd<=1) return FB0(P);
+      if(sky2Ready){ const still=camX===mpBX&&camY===mpBY, near=Math.abs(camX-mpBX)<48&&Math.abs(camY-mpBY)<48;
+        if(near&&((++mpBN)%(still?M.t.bd:(M.t.bdm||2)))!==0){ BD2.P0=P; ST.bdSkip++; return true; } }
+      mpBN=0; mpBX=camX; mpBY=camY; return false; }; }
+  else { const RB0=renderBackdrop; renderBackdrop=function(P){ const M=MPF(); // older builds without fkBdSkip
+      if(M&&M.t.bd>1&&sky2Ready){ const still=camX===mpBX&&camY===mpBY, near=Math.abs(camX-mpBX)<48&&Math.abs(camY-mpBY)<48;
+        if(near&&((++mpBN)%(still?M.t.bd:2))!==0){ BD2.P0=P; return; } }
+      mpBN=0; mpBX=camX; mpBY=camY; return RB0(P); }; }
+  self.BD_LITE=()=>{ const M=MPF(); return !!(M&&M.t.bdlite); }; // mobperf_3: read by Backdrop2.render (tools/backdrop.js)
+  // near backdrop layer (on the screen every frame): no chimney smoke on phone tiers (its sprite path was ~1/3 of it)
+  if(typeof Backdrop2!=='undefined'&&Backdrop2.drawNear&&Backdrop2.landmarks){ const DN0=Backdrop2.drawNear, NOS=[];
+    Backdrop2.drawNear=function(){ const M=MPF(); if(!M||!M.t.nosmoke) return DN0.apply(this,arguments);
+      const L=Backdrop2.landmarks, sv=[]; for(let i=0;i<L.length;i++){ sv.push(L[i].smoke); if(L[i].smoke) L[i].smoke=NOS; }
+      try{ return DN0.apply(this,arguments); } finally{ for(let i=0;i<L.length;i++) L[i].smoke=sv[i]; } }; }
   // HUD (DOM) every Nth frame
   let mpHN=0; const HU0=hud; hud=function(){ const M=MPF(); if(M&&M.t.hud>1&&((++mpHN)%M.t.hud)!==0) return; return HU0.apply(this,arguments); };
   // water reflections
   if(typeof WaterLook!=='undefined'&&WaterLook.reflect){ const WR0=WaterLook.reflect; WaterLook.reflect=function(){ const M=MPF(); if(M&&!M.t.reflect) return; return WR0.apply(this,arguments); }; }
+  // mobperf_2: decorative additive glows off on phone tiers (t.glows=1). Torch halos, flames, fire, lava, the wand and
+  // the camp glow stay (they carry the light the player reads); the lighting itself is unchanged.
+  const off=(nm,get,set)=>{ try{ const f=get(); if(typeof f!=='function') return; set(function(){ const M=MPF(); if(M&&M.t.glows){ ST.glowSkip++; return; } return f.apply(this,arguments); }); }catch(e){} };
+  off('amb',()=>drawAmbGlow,v=>{ drawAmbGlow=v; });
+  off('cy',()=>cyDrawGlow,v=>{ cyDrawGlow=v; });
+  off('ef',()=>efGlow,v=>{ efGlow=v; });
+  off('depth',()=>depthGlow,v=>{ depthGlow=v; });
+  off('ts',()=>tsGlow,v=>{ tsGlow=v; });
+  off('bid',()=>bidGlow,v=>{ bidGlow=v; });
+  off('hl',()=>hlGlow,v=>{ hlGlow=v; });
+  off('mvf',()=>mvfGlow,v=>{ mvfGlow=v; });
+  if(typeof CaveDeco!=='undefined') off('cd',()=>CaveDeco.drawGlow,v=>{ CaveDeco.drawGlow=v; });
+  if(typeof Critters!=='undefined') off('crit',()=>Critters.drawGlow,v=>{ Critters.drawGlow=v; });
+  if(typeof Mobs!=='undefined') off('mob',()=>Mobs.drawGlow,v=>{ Mobs.drawGlow=v; });
+  off('jgsteam',()=>jgSteam,v=>{ jgSteam=v; }); // mobperf_3: the jungle's rising steam veil (a fog field)
+  // mobperf_2: systems updated at a lower rate on phone tiers (t.rate[key] = every Nth rendered frame, with the summed dt;
+  // the phases are staggered so the skipped work does not land on the same frame). Physics of the player and mobs, fluids,
+  // fire and combat stay per frame.
+  const rate=(key,ph,get,set)=>{ try{ const f=get(); if(typeof f!=='function') return; let acc=0; ST.rate[key]=0;
+    set(function(dt){ const M=MPF(), k=M&&M.t.rate?(M.t.rate[key]|0):0;
+      if(k<=1){ if(acc){ arguments[0]=dt+acc; acc=0; } return f.apply(this,arguments); }
+      acc+=dt; if((mpFN+ph)%k!==0){ ST.rate[key]++; return; } arguments[0]=Math.min(acc,.1); acc=0; return f.apply(this,arguments); }); }catch(e){} };
+  rate('rig',0,()=>updateRig,v=>{ updateRig=v; });          // player rig pose + its pixel raster (Rig3D)
+  rate('amb',1,()=>updateAmb,v=>{ updateAmb=v; });          // petals, fireflies, Weather2 fields (fog, wet, haze)
+  rate('door',1,()=>drUpdate,v=>{ drUpdate=v; });           // doors, chests, furnaces, gates
+  rate('ev',0,()=>evUpdate,v=>{ evUpdate=v; });             // world events + speech bubble placement
+  rate('vl',1,()=>vlUpdate,v=>{ vlUpdate=v; });             // villagers
+  rate('bst',2,()=>bstUpdate,v=>{ bstUpdate=v; });          // bestiary scan
+  if(typeof Critters!=='undefined') rate('crit',0,()=>Critters.update,v=>{ Critters.update=v; });
+  if(typeof CaveDeco!=='undefined') rate('cdeco',1,()=>CaveDeco.update,v=>{ CaveDeco.update=v; });
+  if(typeof Foliage!=='undefined') rate('fol',0,()=>Foliage.update,v=>{ Foliage.update=v; }); // plant sway
+  // mobperf_3: terrain prefetch margins (streamFrame): full margin ahead, a short one behind and above / below (the
+  // vertical one is t.rm px). A tile the view reaches before it was prefetched is still shaded at once (as before).
+  window.__MPG.rm=(look)=>{ const M=MPF(); if(!M||!M.t.rm) return null; const v=M.t.rm;
+    return look>8?[32,RM,v]:look<-8?[RM,32,v]:[64,64,v]; };
+  // Foliage raster reuse (render(): `const _mr=__MPG.fol(CX,CY)`)
+  let mfX=NaN, mfY=NaN, mfN=0;
+  window.__MPG.fol=(CX,CY)=>{ const M=MPF(); if(M&&M.t.fol&&mfN<M.t.fol-1){ const dx=mfX-CX, dy=mfY-CY;
+      if(Math.abs(dx)<=6&&Math.abs(dy)<=6){ mfN++; ST.folReuse++; return [dx,dy]; } }
+    mfN=0; mfX=CX; mfY=CY; return null; };
   if(window.MobPerf) setTimeout(()=>{ try{ MobPerf.ready(); }catch(e){} },0);
 }
 // @@MOBPERF-GLUE end
@@ -67441,7 +67516,7 @@ function render(){
   drawRig(); cbPreRig(); mvfDrawRig(Math.round(player.x+player.w/2),Math.round(player.y+player.h+(player.hfVy||0))); cbPostRig();
   if(typeof Mobs!=='undefined') Mobs.draw(nctx);
   if(typeof Critters!=='undefined'){ nctx.setTransform(1,0,0,1,CRX-CX,CRY-CY); Critters.draw(nctx); nctx.setTransform(1,0,0,1,-CX,-CY); } if(typeof dsDrawWorld==='function') dsDrawWorld(nctx); if(typeof jgDrawWorld==='function') jgDrawWorld(nctx); bidDrawWorld(nctx);
-  if(typeof Foliage!=='undefined'){ fx32.fill(0); if(Foliage.view) Foliage.view(CX,CY,VW,VH); Foliage.draw(fx32); snaFol(CX,CY); if(typeof xrayFol==='function') xrayFol(CX,CY); fxctx.putImageData(fxImg,0,0); nctx.setTransform(1,0,0,1,0,0); nctx.drawImage(fxC,0,0); nctx.setTransform(1,0,0,1,-CX,-CY); } else drawGrass(lastDt); tlDrawFront(); if(typeof WaterLook!=='undefined'){ try{ WaterLook.drawFront(nctx,CX,CY); }catch(e){ console.warn(e); } nctx.setTransform(1,0,0,1,-CX,-CY); } nctx.setTransform(1,0,0,1,-CX,-CY); bidDrawFront(nctx); efDraw(nctx,CX,CY);
+  if(typeof Foliage!=='undefined'){ const _mr=window.__MPG&&__MPG.fol?__MPG.fol(CX,CY):null; /*mobperf_2*/ if(!_mr){ fx32.fill(0); if(Foliage.view) Foliage.view(CX,CY,VW,VH); Foliage.draw(fx32); snaFol(CX,CY); if(typeof xrayFol==='function') xrayFol(CX,CY); fxctx.putImageData(fxImg,0,0); } nctx.setTransform(1,0,0,1,0,0); nctx.drawImage(fxC,_mr?_mr[0]:0,_mr?_mr[1]:0); nctx.setTransform(1,0,0,1,-CX,-CY); } else drawGrass(lastDt); tlDrawFront(); if(typeof WaterLook!=='undefined'){ try{ WaterLook.drawFront(nctx,CX,CY); }catch(e){ console.warn(e); } nctx.setTransform(1,0,0,1,-CX,-CY); } nctx.setTransform(1,0,0,1,-CX,-CY); bidDrawFront(nctx); efDraw(nctx,CX,CY);
   evDrawFront(); nctx.setTransform(1,0,0,1,0,0); if(typeof Weather2!=='undefined') Weather2.drawWorld(nctx); else { nctx.setTransform(1,0,0,1,-CX,-CY); drawRain(); nctx.setTransform(1,0,0,1,0,0); }
   bidDrawPrints(nctx); if(typeof VFX!=='undefined') VFX.drawWorld(nctx);
   nctx.setTransform(1,0,0,1,-CX,-CY);
@@ -69753,7 +69828,7 @@ function streamFrame(sync){
   if(!late()){ const a=Math.max(0,Math.floor((Math.min(camX,camX+look)-VW*.5)/64)), b=Math.min(stripF.length-1,Math.floor((Math.max(camX,camX+look)+VW*1.5)/64));
     const order=[]; for(let s=a;s<=b;s++) if(stripF[s]!==3) order.push(s); order.sort((p,q)=>Math.abs(p*64+32-lx)-Math.abs(q*64+32-lx));
     sjRun(order,late,tEnd); } /*perf7: was one whole strip part per call*/
-  if(!late()){ const px0=Math.max(0,(camX-RM)>>6), px1=Math.min(tilesX-1,(camX+VW+RM)>>6), py0=Math.max(0,(camY-RM)>>6), py1=Math.min(tilesY-1,(camY+VH+RM)>>6);
+  if(!late()){ const _rm=window.__MPG&&__MPG.rm?__MPG.rm(look):null, px0=Math.max(0,(camX-(_rm?_rm[0]:RM))>>6), px1=Math.min(tilesX-1,(camX+VW+(_rm?_rm[1]:RM))>>6), py0=Math.max(0,(camY-(_rm?_rm[2]:RM))>>6), py1=Math.min(tilesY-1,(camY+VH+(_rm?_rm[2]:RM))>>6); /*mobperf_3*/
     const need=[]; for(let ty=py0;ty<=py1;ty++) for(let tx=px0;tx<=px1;tx++) if(!tileRes(tx,ty)) need.push([tx,ty,Math.abs(tx*TS+32-lx)+Math.abs(ty*TS+32-ly)*1.3]);
     need.sort((p,q)=>p[2]-q[2]); for(const t of need){ if(late()) break; shadeTile(t[0],t[1]); } }
   // 3. let go of what is far behind
