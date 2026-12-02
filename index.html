@@ -47716,6 +47716,232 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 /* @@CRAFTDOCK end */
 </script>
 <script>
+/* @@FEEDBACK begin */
+// In-game feedback (docs/feedback.md, tools/patch_feedback*.py). Global `Feedback`.
+// F8, pause menu > Feedback, a small HUD button (touch: a top-bar icon) open a panel: text (Hebrew/English, dir=auto),
+// a screenshot of the game view taken the moment it opens, Send / Cancel. Reports go to tools/feedback_server.py
+// (POST /feedback): same origin when the page is served by it (the tunnel), else Settings > Gameplay > Feedback server.
+(function () {
+  'use strict';
+  const FB = window.Feedback = { open: false, ver: 1, errors: [], log: [] };
+  const now = () => Math.round(performance.now());
+  const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n) + '…' : s; };
+  const str = a => { try { return typeof a === 'string' ? a : a instanceof Error ? (a.stack || a.message) : JSON.stringify(a); } catch (_) { return String(a); } };
+
+  // ---------------------------------------------------------------- error / console ring (cheap: only when something logs)
+  const RING = 200;
+  function push(k, m) { const L = FB.log; L.push({ t: now(), k, m: clip(m, 400) }); if (L.length > RING) L.splice(0, L.length - RING);
+    if (k !== 'warn') { FB.errors.push({ t: now(), k, m: clip(m, 300) }); if (FB.errors.length > 20) FB.errors.shift(); } }
+  for (const k of ['warn', 'error']) { const o = console[k]; if (typeof o !== 'function') continue;
+    console[k] = function () { try { push(k, Array.prototype.map.call(arguments, str).join(' ')); } catch (_) {} return o.apply(this, arguments); }; }
+  addEventListener('error', e => { if (e && e.target && e.target !== window && e.target.tagName) { push('resource', (e.target.tagName || '') + ' ' + (e.target.src || e.target.href || '')); return; }
+    push('pageerror', (e.message || 'error') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno + ':' + e.colno : '') + (e.error && e.error.stack ? '\n' + e.error.stack : '')); }, true);
+  addEventListener('unhandledrejection', e => push('rejection', str(e && e.reason)));
+  addEventListener('webglcontextlost', e => push('webgl', 'context lost on ' + ((e.target && (e.target.id || e.target.className)) || 'canvas')), true);
+  addEventListener('webglcontextrestored', e => push('webgl', 'context restored on ' + ((e.target && (e.target.id || e.target.className)) || 'canvas')), true);
+
+  // ---------------------------------------------------------------- settings: Gameplay > Feedback server
+  const local = /^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.)/.test(location.hostname);
+  const DEF_URL = local ? 'http://127.0.0.1:8793' : '';
+  const OPT = [[DEF_URL, DEF_URL || 'Same site only']];
+  function url() { try { return window.Settings ? String(Settings.get('gameplay.fbServer') || '') : (localStorage.getItem('gd_fb_url') || DEF_URL); } catch (_) { return DEF_URL; } }
+  function setUrl(v) { v = String(v || '').trim().replace(/\/+$/, ''); OPT[0] = [v, v || 'Same site only']; try { localStorage.setItem('gd_fb_url', v); } catch (_) {} if (window.Settings) Settings.set('gameplay.fbServer', v); base = null; }
+  function hookSettings() {
+    if (!window.Settings || !Settings.addOption) return;
+    Settings.addOption('gameplay', 'fbServer', DEF_URL, ['choice', 'Feedback server', OPT,
+      'Where F8 reports go when the game is not served by the feedback server itself. Empty: same site only. Type a URL like http://127.0.0.1:8793 or your tunnel address.']);
+    const v = url(); OPT[0] = [v, v || 'Same site only'];
+    // the row gets a real text box (the Settings cycler only knows fixed choices)
+    new MutationObserver(() => { const list = document.querySelector('.stg .list'); if (!list) return;
+      for (const row of list.querySelectorAll('.row')) { const lb = row.querySelector('.lb'); if (!lb || lb.textContent !== 'Feedback server' || row.querySelector('.fbu')) continue;
+        const c = row.querySelector('.cyc'); if (c) c.style.display = 'none';
+        const i = document.createElement('input'); i.className = 'fbu fr-thin'; i.type = 'url'; i.dir = 'ltr'; i.spellcheck = false; i.setAttribute('data-typing', '1');
+        i.placeholder = 'same site only'; i.value = url(); i.addEventListener('change', () => setUrl(i.value)); i.addEventListener('blur', () => setUrl(i.value));
+        i.addEventListener('keydown', e => { if (e.key === 'Enter') i.blur(); });
+        i.addEventListener('pointerdown', e => e.stopPropagation()); row.appendChild(i); } }).observe(document.body, { childList: true, subtree: true });
+  }
+
+  // ---------------------------------------------------------------- screenshot (the composited game view)
+  function gameCanvas() { try { if (window.GL2D && GL2D.canvas) { const c = GL2D.canvas(); if (c && c.width) return c; } } catch (_) {} return document.getElementById('game'); }
+  function capture() {
+    const src = gameCanvas(); if (!src || !src.width) return null;
+    const vw = innerWidth, vh = innerHeight, k = Math.min(1, 1600 / src.width);
+    const c = document.createElement('canvas'); c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = k < 1; g.drawImage(src, 0, 0, c.width, c.height);
+    // HUD: its small canvases (hearts, hotbar icons, chips, dial) at their screen spots; DOM text is not drawn
+    try { const sx = c.width / vw, sy = c.height / vh;
+      for (const h of document.querySelectorAll('.h2 canvas, .h2 img')) { if (h === src) continue; const r = h.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > vw || r.top > vh) continue;
+        const cs = getComputedStyle(h); if (cs.visibility === 'hidden' || +cs.opacity === 0) continue; if (h.tagName === 'IMG' && !h.complete) continue;
+        try { g.drawImage(h, r.left * sx, r.top * sy, r.width * sx, r.height * sy); } catch (_) {} } } catch (_) {}
+    let d = ''; try { d = c.toDataURL('image/jpeg', .85); } catch (e) { push('error', 'feedback capture: ' + e); return null; }
+    return { url: d, w: c.width, h: c.height };
+  }
+
+  // ---------------------------------------------------------------- meta (no personal data)
+  function meta() {
+    const m = { v: FB.ver, at: new Date().toISOString(), url: location.href.split('#')[0], ua: navigator.userAgent,
+      screen: { w: screen.width, h: screen.height, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio || 1 }, touch: !!(window.Touch2 && Touch2.on), build: build() };
+    try { Object.assign(m, window.__FBG ? __FBG.meta() : {}); } catch (_) {}
+    try { if (window.MobPerf) { const i = MobPerf.info(); m.quality = { tier: i.tier, auto: i.auto, fps: i.fps, work: i.work, gl2d: i.gl2d, light: i.light, gpu: i.gpu, log: i.log }; } } catch (_) {}
+    try { m.fps = fpsNow(); } catch (_) {}
+    try { m.gl2d = window.GL2D ? { ok: GL2D.ok, on: GL2D.on, why: GL2D.why } : null; } catch (_) {}
+    try { if (window.Settings && Settings.snapshot) { const s = Settings.snapshot(); delete s.keys; m.settings = s; } } catch (_) {}
+    m.errors = FB.errors.slice(-5);
+    return m;
+  }
+  let buildId = '';
+  function build() { if (buildId) return buildId; let h = 0x811c9dc5, n = 0;
+    for (const s of document.scripts) { const t = s.text || ''; n += t.length; for (let i = 0; i < t.length; i += 61) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } }
+    return (buildId = (h >>> 0).toString(16).padStart(8, '0') + '-' + n); }
+  // fps from rAF stamps (measured only while the panel is not open; ~3 us a frame)
+  const FR = new Float32Array(120); let frI = 0, frL = 0;
+  function fpsNow() { let s = 0, n = 0; for (let i = 0; i < FR.length; i++) if (FR[i] > 0) { s += FR[i]; n++; } return n ? +(1000 / (s / n)).toFixed(1) : null; }
+  (function tick(t) { if (frL && !FB.open) { FR[frI] = t - frL; frI = (frI + 1) % FR.length; } frL = t; requestAnimationFrame(tick); })(0);
+
+  // ---------------------------------------------------------------- sending
+  let base = null; // the working server origin this session
+  async function ping(b, ms) { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), ms || 3000);
+    try { const r = await fetch(b + '/feedback/ping', { cache: 'no-store', signal: ac.signal }); if (!r.ok) return false; const j = await r.json(); return !!(j && j.ok); } catch (_) { return false; } finally { clearTimeout(tm); } }
+  async function resolve() {
+    if (base && await ping(base, 2500)) return base;
+    const c = []; if (/^https?:/.test(location.protocol)) c.push(location.origin); const u = url(); if (u && !c.includes(u)) c.push(u);
+    for (const b of c) if (await ping(b, 2500)) return (base = b);
+    return null;
+  }
+  async function post(b, body) {
+    for (let tries = 0; tries < 3; tries++) {
+      const r = await fetch(b + '/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      if (r.status === 429) { await new Promise(res => setTimeout(res, 3200)); continue; }
+      let j = null; try { j = await r.json(); } catch (_) {}
+      if (r.ok && j && j.ok) return j; throw new Error((j && j.err) || ('HTTP ' + r.status));
+    }
+    throw new Error('server busy');
+  }
+  FB.send = async function (rep) { const b = await resolve(); if (!b) { const e = new Error('offline'); e.offline = true; throw e; } return post(b, JSON.stringify(rep)); };
+
+  // ---------------------------------------------------------------- UI
+  const ICON = (() => { const P = ['..XXXXXXX..', '.XWWWWWWWX.', 'XWWWWAWWWWX', 'XWWWWAWWWWX', 'XWWWWAWWWWX', 'XWWWWWWWWWX', 'XWWWWAWWWWX', '.XWWWWWWWX.', '..XXWXXXX..', '...XWX.....', '...XX......'];
+    const c = document.createElement('canvas'); c.width = c.height = 11; const g = c.getContext('2d'); const col = { X: '#1e1418', W: '#f6ecd8', A: '#c0301e' };
+    P.forEach((r, y) => [...r].forEach((ch, x) => { if (col[ch]) { g.fillStyle = col[ch]; g.fillRect(x, y, 1, 1); } })); return c.toDataURL(); })();
+  const CSS = `
+.fb-host{position:fixed;inset:0;pointer-events:none;z-index:61}
+.fb-hb{position:absolute;right:calc(var(--u)*4);bottom:calc(var(--u)*4);width:calc(var(--u)*15);height:calc(var(--u)*15);padding:0;pointer-events:auto;cursor:pointer;opacity:.4;display:grid;place-items:center;appearance:none;background:none}
+.fb-hb:hover{opacity:1}
+.fb-hb i,.t2t .tb.fb i{display:block;background:url(${ICON}) center/contain no-repeat;image-rendering:pixelated}
+.fb-hb i{width:calc(var(--u)*9);height:calc(var(--u)*9)}
+.fb-host.touch .fb-hb,.fb-host.open .fb-hb,.fb-host.hide .fb-hb{display:none}
+.fbk{position:absolute;inset:0;display:none;place-items:center;pointer-events:auto;background:rgba(14,9,16,.42) var(--dither);background-size:calc(var(--u)*2) calc(var(--u)*2);image-rendering:pixelated}
+.fb-host.open .fbk{display:grid}
+.fbk .box{width:min(calc(var(--u)*300),94vw);max-height:94vh;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr auto auto;gap:calc(var(--u)*4) calc(var(--u)*6);padding:calc(var(--u)*6) calc(var(--u)*8) calc(var(--u)*7);background-clip:padding-box;color:#f6ecd8}
+.fbk .hd{grid-column:1/3;color:var(--t-title,#ffd47e);display:flex;justify-content:space-between;align-items:baseline;gap:calc(var(--u)*4)}
+.fbk .hd small{color:var(--t-dim,#c4ae90)}
+.fbk textarea{grid-column:1;min-height:calc(var(--u)*60);resize:none;box-sizing:border-box;width:100%;padding:calc(var(--u)*3) calc(var(--u)*4);background:rgba(20,14,18,.75);color:#f6ecd8;border:0;outline:none;font-family:'GDRound',system-ui,sans-serif;line-height:1.35;user-select:text;-webkit-user-select:text;touch-action:auto}
+.fbk textarea::placeholder{color:#8f7a64}
+.fbk .shot{grid-column:2;display:grid;gap:calc(var(--u)*2);align-content:start;justify-items:center;width:calc(var(--u)*88)}
+.fbk .shot img{width:100%;image-rendering:auto;box-shadow:0 0 0 var(--u) #1e1418,0 0 0 calc(var(--u)*2) #9c6428;background:#000}
+.fbk .shot .none{width:100%;height:calc(var(--u)*50);display:grid;place-items:center;color:#8f7a64;background:rgba(20,14,18,.6)}
+.fbk label{display:flex;align-items:center;gap:calc(var(--u)*2);color:var(--t-label,#d9b46a);cursor:pointer;white-space:nowrap}
+.fbk input[type=checkbox]{appearance:none;margin:0;width:calc(var(--u)*7);height:calc(var(--u)*7);background:#140e12;box-shadow:0 0 0 var(--u) #9c6428;cursor:pointer}
+.fbk input[type=checkbox]:checked{background:#e8b250;box-shadow:0 0 0 var(--u) #9c6428,inset 0 0 0 var(--u) #140e12}
+.fbk .st{grid-column:1/3;min-height:calc(var(--u)*10);color:var(--t-dim,#c4ae90)}
+.fbk .st.ok{color:#c6e88a}.fbk .st.bad{color:#ff9a7a}
+.fbk .ft{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*6)}
+.fbk button.b{appearance:none;background:none;margin:0;padding:0 calc(var(--u)*3);outline:none;cursor:pointer;font:inherit;color:#f6ecd8;height:calc(var(--u)*16);display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*2);white-space:nowrap}
+.fbk button.b.fr-btnOn{color:#2e1a10}
+.fbk button.b[disabled]{opacity:.5;cursor:default}
+.stg .fbu{width:calc(var(--u)*130);height:calc(var(--u)*13);box-sizing:border-box;padding:0 calc(var(--u)*3);background:rgba(20,14,18,.75);color:#ffd47e;border:0;outline:none;font:inherit;user-select:text;-webkit-user-select:text}
+@media (max-height:460px){ .fbk .box{grid-template-rows:auto 1fr auto auto;padding:calc(var(--u)*4) calc(var(--u)*6) calc(var(--u)*5);gap:calc(var(--u)*3) calc(var(--u)*5)} .fbk textarea{min-height:calc(var(--u)*40)} .fbk .shot{width:calc(var(--u)*70)} }
+`;
+  const el = {};
+  function hudRoot() { return document.querySelector('.h2:not(.stg-host):not(.fb-host)'); }
+  function syncVars() { const hr = hudRoot(); if (!hr || !el.host) return; for (const v of ['--u', '--dither', '--panelSolid']) { const x = hr.style.getPropertyValue(v); if (x) el.host.style.setProperty(v, x); } }
+  function mount() {
+    if (el.host) return true; if (!hudRoot()) return false;
+    const st = document.createElement('style'); st.id = 'fb-style'; st.textContent = CSS; document.head.appendChild(st);
+    const h = el.host = document.createElement('div'); h.className = 'h2 fb-host'; document.body.appendChild(h); syncVars(); addEventListener('resize', syncVars);
+    h.innerHTML = `<button class="fb-hb fr-btn" type="button" title="Send feedback (F8)"><i></i></button>
+<div class="fbk" data-typing="1"><div class="box fr-panel tx">
+ <div class="hd"><span>Feedback</span><small>bug, idea, anything · F8</small></div>
+ <textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened? What would you like?  ·  מה קרה? מה היית רוצה?" data-typing="1"></textarea>
+ <div class="shot"><img alt=""><div class="none">no screenshot</div><label><input type="checkbox" class="cs" checked> attach screenshot</label></div>
+ <div class="st"></div>
+ <div class="ft"><button class="b fr-btn cancel" type="button">Cancel <small>Esc</small></button><button class="b fr-btnOn send" type="button">Send <small>Ctrl+Enter</small></button></div>
+</div></div>`;
+    el.hb = h.querySelector('.fb-hb'); el.bk = h.querySelector('.fbk'); el.ta = h.querySelector('textarea'); el.img = h.querySelector('.shot img'); el.none = h.querySelector('.shot .none');
+    el.cs = h.querySelector('.cs'); el.st = h.querySelector('.st'); el.send = h.querySelector('.send'); el.cancel = h.querySelector('.cancel');
+    for (const t of ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'contextmenu']) { el.bk.addEventListener(t, e => e.stopPropagation(), { passive: t !== 'contextmenu' }); el.hb.addEventListener(t, e => e.stopPropagation(), { passive: true }); }
+    el.bk.addEventListener('pointerdown', e => { if (e.target === el.bk && !busy) close(); });
+    el.hb.addEventListener('click', e => { e.stopPropagation(); toggle(); });
+    el.send.addEventListener('click', e => { e.stopPropagation(); submit(); });
+    el.cancel.addEventListener('click', e => { e.stopPropagation(); close(); });
+    el.cs.addEventListener('change', () => showShot());
+    touchBtn(); return true;
+  }
+  function touchBtn() {
+    const top = document.querySelector('.t2t'); if (!(window.Touch2 && Touch2.on) || !top || top.querySelector('.tb.fb')) return;
+    el.host.classList.add('touch');
+    const b = document.createElement('div'); b.className = 'tb fb'; b.title = 'Feedback'; b.appendChild(document.createElement('i'));
+    b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); b.classList.add('dn'); });
+    b.addEventListener('pointerup', e => { e.preventDefault(); e.stopPropagation(); b.classList.remove('dn'); toggle(); });
+    b.addEventListener('pointercancel', () => b.classList.remove('dn'));
+    const p = [...top.children].find(c => /Pause/.test(c.title || '')); top.insertBefore(b, p || null);
+  }
+  let shot = null, busy = false, held = false, prevKey = null;
+  function showShot() { const on = !!(shot && el.cs.checked); el.img.style.display = on ? '' : 'none'; el.none.style.display = on ? 'none' : ''; el.none.textContent = shot ? 'not attached' : 'no screenshot'; }
+  function status(t, cls) { el.st.textContent = t || ''; el.st.className = 'st' + (cls ? ' ' + cls : ''); }
+  function open() {
+    if (FB.open) return; shot = capture();               // before anything of ours is drawn
+    if (!mount()) return; syncVars();
+    FB.open = true; el.host.classList.add('open');
+    if (shot) el.img.src = shot.url; el.cs.checked = true; showShot(); status(''); el.send.disabled = false; busy = false;
+    const G = window.__FBG; held = false; if (G && !G.isPaused()) { G.hold(true); held = true; }
+    prevKey = window.__ctxKey; window.__ctxKey = e => { if (FB.open && e.target && e.target.closest && e.target.closest('.fbk')) return key(e); if (prevKey) try { prevKey(e); } catch (_) {} };
+    setTimeout(() => { try { el.ta.focus({ preventScroll: true }); } catch (_) {} }, 30);
+    try { if (window.Audio2 && Audio2.play) Audio2.play('ui_open'); } catch (_) {}
+  }
+  function close() {
+    if (!FB.open) return; FB.open = false; el.host.classList.remove('open'); try { el.ta.blur(); } catch (_) {}
+    window.__ctxKey = prevKey || undefined; prevKey = null;
+    if (held && window.__FBG) __FBG.hold(false); held = false; shot = null; el.img.removeAttribute('src');
+    try { if (window.Audio2 && Audio2.play) Audio2.play('ui_click'); } catch (_) {}
+  }
+  function toggle() { if (FB.open) { if (!busy) close(); } else open(); }
+  function key(e) {
+    if (e.type !== 'keydown') return;
+    if (e.code === 'Escape' || e.code === 'F8') { e.preventDefault(); if (!busy) close(); }
+    else if (e.code === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+  }
+  async function submit() {
+    if (busy) return; const text = el.ta.value.trim();
+    if (!text && !(shot && el.cs.checked)) { status('Write a few words first.', 'bad'); el.ta.focus(); return; }
+    busy = true; el.send.disabled = true; status('Sending…');
+    const rep = { text, image: shot && el.cs.checked ? shot.url : '', meta: meta() };
+    try { const r = await FB.send(rep); status('Sent ✓  thank you!', 'ok'); el.ta.value = ''; setTimeout(() => { busy = false; close(); }, 1100); FB.last = r; }
+    catch (e) { busy = false; el.send.disabled = false;
+      status(e && e.offline ? 'Feedback server offline. Check Settings › Gameplay › Feedback server, then try again.' : 'Could not send: ' + clip(e && e.message || e, 80) + '. Try again.', 'bad'); }
+  }
+  FB.openPanel = open; FB.close = close; FB.capture = capture; FB.meta = meta; FB.resolve = resolve; FB.url = url; FB.setUrl = setUrl;
+
+  // ---------------------------------------------------------------- entry points: F8, pause menu, HUD button
+  addEventListener('keydown', e => { if (e.code !== 'F8' || e.repeat) return; e.preventDefault(); toggle(); });
+  function hookPause() {
+    const H = window.HUD2; if (!H || !H.config) return;
+    const cur = H.config.pauseItems; if (cur && cur._fb) return;
+    const prev = typeof cur === 'function' ? cur : null;
+    const f = (b, snd) => { const L = prev ? prev(b, snd) : b.slice(); if (L.some(i => i[0] === 'feedback')) return L; const k = L.findIndex(i => i[0] === 'sound'); const it = ['feedback', 'Feedback', 'F8']; if (k >= 0) L.splice(k, 0, it); else L.push(it); return L; };
+    f._fb = 1; H.config.pauseItems = f;
+  }
+  addEventListener('hud2', e => { if (e.detail && e.detail.action === 'feedback') open(); });
+  function boot() {
+    hookSettings(); hookPause();
+    const H = window.HUD2; if (H && H.showPause && !H.showPause._fb) { const sp = H.showPause; H.showPause = function () { hookPause(); return sp.apply(this, arguments); }; H.showPause._fb = 1; }
+    let n = 0; const t = setInterval(() => { if (mount() || ++n > 60) { clearInterval(t); if (el.host) touchBtn(); } }, 500);
+  }
+  if (document.readyState === 'complete') setTimeout(boot, 0); else addEventListener('load', () => setTimeout(boot, 0));
+})();
+/* @@FEEDBACK end */
+</script>
+<script>
 (() => {
 'use strict';
 const cv=document.getElementById('game'), ctx=cv.getContext('2d'); if(window.GL2D&&GL2D.want) GL2D.install(cv,ctx);
@@ -67330,6 +67556,25 @@ if(typeof Critters!=='undefined'&&Critters.update){ const CU=Critters.update; Cr
 let fkHN=0;
 { const HU1=hud; hud=function(){ if(FK.hud&&fkTickFrame()&&fkHN<2){ fkHN++; FK.st.hudSkip++; return; } fkHN=0; return HU1.apply(this,arguments); }; }
 // @@FAKEIT-GLUE end
+// @@FEEDBACK-GLUE begin
+// In-game feedback glue (tools/patch_feedback*.py, docs/feedback.md). Inside the game IIFE before the last
+// `// ---------- update ----------`. The only bridge from window.Feedback (tools/feedback.js) to game locals.
+window.__FBG={
+  meta(){ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefined) o[k]=v; }catch(_){} };
+    T('seed',()=>TG.seed); T('world',()=>({W,H})); T('worldSize',()=>{ try{ return JSON.parse(localStorage.getItem('glimmerdeep.world')||'null'); }catch(_){ return null; } });
+    T('mode',()=>typeof Campaign!=='undefined'&&Campaign.story?'story':'open');
+    T('player',()=>({x:Math.round(player.x),y:Math.round(player.y),hp:player.hp}));
+    T('biome',()=>typeof biomeAt==='function'?biomeAt(player.x):null);
+    T('depth',()=>{ const L=layerAt(player.x,player.y); return {layer:L,name:Depth.LAYERS[L]&&Depth.LAYERS[L].name}; });
+    T('tod',()=>+tod.toFixed(3));
+    T('item',()=>{ const st=itSel(); return st?{id:st.id,n:st.n,name:Items.name(st)}:null; });
+    T('cam',()=>({x:Math.round(camX),y:Math.round(camY),S,zoom:typeof SZ!=='undefined'?SZ:null,dpr,cv:[cv.width,cv.height]}));
+    T('state',()=>({paused,map:mapOpen}));
+    return o; },
+  isPaused:()=>paused,
+  hold(v){ paused=!!v; for(const k in keys) keys[k]=false; },   // freeze the world without the pause menu
+};
+// @@FEEDBACK-GLUE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
