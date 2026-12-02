@@ -768,6 +768,16 @@ body{background:var(--ink);overflow:hidden;user-select:none;-webkit-user-select:
 @keyframes glSheen{to{transform:translateX(400px)}}
 #gdLoad .gl-s{font-size:10px;letter-spacing:.16em;color:#c4ae90;min-height:1em;text-shadow:0 1px 0 #000}
 @media (prefers-reduced-motion:reduce){#gdLoad .gl-gem,#gdLoad .gl-fill::after{animation:none}}
+/* @@MAINMENU-LOAD */
+#gdLoad{background:radial-gradient(ellipse 80% 60% at 62% 70%,#6a3a52 0%,#3a2648 38%,#1b1426 72%,#100c18 100%)}
+#gdLoad .gl-in{gap:14px}
+#gdLoad .gl-gem{width:14px;height:14px;box-shadow:0 0 0 3px #1a1012,0 0 0 5px #c98e36,0 0 0 7px #1a1012,0 0 26px 6px rgba(255,200,120,.3);background:linear-gradient(135deg,#fff6d6 0%,#ffd47e 45%,#c98e36 100%)}
+#gdLoad .gl-t{color:#ffd47e;text-shadow:0 3px 0 #3a1e12,0 5px 0 #1a1012,0 0 24px rgba(255,186,90,.4)}
+#gdLoad .gl-bar{height:6px;width:min(280px,56vw);background:#140e12;box-shadow:0 0 0 2px #1a1012,0 0 0 4px #5a3a20,0 0 0 6px #1a1012}
+#gdLoad .gl-fill{background:linear-gradient(90deg,#c98e36,#ffd47e)}
+#gdLoad .gl-s{color:#d8b878;letter-spacing:.3em}
+#gdLoad .gl-new{background:#5e3c24;box-shadow:0 0 0 2px #1a1012,0 0 0 4px #c98e36,0 0 0 6px #1a1012;letter-spacing:.2em}
+#gdLoad .gl-new:hover{background:#704a2c;color:#ffd47e}
 </style>
 <script>
 // fastboot (tools/patch_fastboot.py, docs/perf.md): loading view + staged boot. GDL.stage(text,p) shows a stage and
@@ -5561,6 +5571,20 @@ function lightFoot(e,Rc){
   for(let y=0;y<bh;y++){ const dr=y*bw; let a=0, b=bw-1; while(a<bw&&F[dr+a]===0) a++; while(b>=a&&F[dr+b]===0) b--; SP[2*y]=a; SP[2*y+1]=b; }
   e.SP=SP;
 }
+// @@CAVELIGHT shadow: line-of-sight shadows for one light (the player's torch). V = visibility from the source, cells
+// in Chebyshev rings outward, each takes the interpolated value of the two cells one step toward the source (soft
+// penumbra), opaque cells pass nothing on. The cached footprint is scaled by fl + (1-fl)*V, so the geodesic light that
+// bends round rock keeps a floor and shadows read. O(cells), once per footprint build.
+const SHV=new Float32Array(163*163);
+function shadowFoot(e,sx,sy,fl){ const bw=e.bw, bh=e.bh, F=e.F, V=SHV, B=XBLK, xw=XW, o=(e.y0+XT_)*xw+e.x0+XS_, k1=1-fl;
+  if(sx<0||sy<0||sx>=bw||sy>=bh||!B) return; V[sy*bw+sx]=1; const R=Math.max(sx,bw-1-sx,sy,bh-1-sy);
+  for(let r=1;r<=R;r++){ const ya=sy-r<0?0:sy-r, yb=sy+r>bh-1?bh-1:sy+r;
+    for(let y=ya;y<=yb;y++){ const dy=y-sy, ady=dy<0?-dy:dy, full=ady===r;
+      for(let x=full?(sx-r<0?0:sx-r):sx-r, xe=sx+r>bw-1?bw-1:sx+r; x<=xe; x+=(full?1:2*r)){ if(x<0) continue;
+        const dx=x-sx, adx=dx<0?-dx:dx; let v;
+        if(adx>=ady){ const px=x-(dx>0?1:-1), t=dy*(adx-1)/adx, fy=Math.floor(t), f=t-fy, q=(sy+fy)*bw+px; v=f>0?V[q]*(1-f)+V[q+bw]*f:V[q]; }
+        else { const py=y-(dy>0?1:-1), t=dx*(ady-1)/ady, fx=Math.floor(t), f=t-fx, q=py*bw+sx+fx; v=f>0?V[q]*(1-f)+V[q+1]*f:V[q]; }
+        const i=y*bw+x; V[i]=B[o+y*xw+x]?0:v; if(F[i]!==0) F[i]*=fl+k1*v; } } } }
 function addFoot(F,SP,bw,bh,x0,y0,r,g,b){ addFootK(SR,SG,SB,LW,F,SP,bw,bh,x0,y0,r,g,b); }
 function addFootK(SR,SG,SB,LW,F,SP,bw,bh,x0,y0,r,g,b){
   for(let y=0;y<bh;y++){ const gr=(y+y0)*LW+x0, dr=y*bw, xe=SP[2*y+1];
@@ -5665,14 +5689,14 @@ function compute(o){
     // cells under it (opacity, house rooms) are unchanged, so window moves neither rebuild nor shift it
     const ocx=WOX>>1, ocy=WOY>>1, x0=Math.max(-XS_,cx-Rc), y0=Math.max(-XT_,cy-Rc), x1=Math.min(LW+XS_-1,cx+Rc), y1=Math.min(LH+XD_-1,cy+Rc), bw=x1-x0+1, bh=y1-y0+1;
     if((x1<0||y1<0||x0>=LW||y0>=LH)&&!cfg.farFoot) continue; // perfarch3: the footprint lands on the window only: one wholly outside adds nothing
-    const key=((cy+ocy+4096)*65536+(cx+ocx+4096))*128+Rc; let e=LCACHE.get(key);
+    const key=(((cy+ocy+4096)*65536+(cx+ocx+4096))*128+Rc)*(L.shadow?-1:1); /*@@CAVELIGHT shadow key*/ let e=LCACHE.get(key);
     if(e&&(e.xv!==XVER||e.wx0!==x0+ocx||e.wy0!==y0+ocy||e.bw!==bw||e.bh!==bh)){ if(e.wx0===x0+ocx&&e.wy0===y0+ocy&&e.bw===bw&&e.bh===bh&&(xClean(e.xv,x0+XS_,y0+XT_,x0+XS_+bw-1,y0+XT_+bh-1)?(cfg.mvCheck&&(STAT.fpChecks=(STAT.fpChecks|0)+1,footSig(x0,y0,bw,bh)!==e.sig)&&(STAT.fpBad=(STAT.fpBad|0)+1),++STAT.footSkip):(++STAT.footSig,FSK=key,(FSG=footSig(x0,y0,bw,bh))===e.sig))) e.xv=XVER; else e.xv=-1; } /*perf6: xClean*/
     if(!e||e.xv!==XVER){
       const n=bw*bh; LD.fill(INF,0,n); const src=(cy-y0)*bw+(cx-x0); LD[src]=0;
       let rin=false; if(XROOMN) for(let y=0;y<bh&&!rin;y++){ const o2=(y+y0+XT_)*XW+x0+XS_; for(let x=0;x<bw;x++) if(XROOM[o2+x]){ rin=true; break; } }
       if(rin) chamferLX(LD,x0,y0,bw,bh,Rc>12?2:1,src,XROOM[(cy+XT_)*XW+cx+XS_]?cfg.outCost:1); else chamferX(LD,x0,y0,bw,bh,Rc>12?2:1,src);
       const F=(e&&e.F.length>=n)?e.F:new Float32Array(n);
-      e={xv:XVER,sig:FSK===key?FSG:footSig(x0,y0,bw,bh),wx0:x0+ocx,wy0:y0+ocy,x0,y0,bw,bh,F,SP:e?e.SP:null,used:frame}; lightFoot(e,Rc); LCACHE.set(key,e);
+      e={xv:XVER,sig:FSK===key?FSG:footSig(x0,y0,bw,bh),wx0:x0+ocx,wy0:y0+ocy,x0,y0,bw,bh,F,SP:e?e.SP:null,used:frame}; lightFoot(e,Rc); if(L.shadow) shadowFoot(e,cx-x0,cy-y0,+L.shadow); LCACHE.set(key,e);
     }
     FSK=-1; e.used=frame; e.x0=e.wx0-ocx; e.y0=e.wy0-ocy;
     const lx=L.x+WOX, ly=L.y+WOY; // flicker phase from the world position (a window move must not change it)
@@ -12854,7 +12878,7 @@ function createEngine(ctx, seed, opt) {
     for (const k in ST) ST[k] += (TG[k] - ST[k]) * (1 - Math.exp(-dt / TAUS[k]));
     ambTick(n, dt); musicTick(n);
   };
-  E.setMuted = (b, t) => mute.gain.setTargetAtTime(b ? 0 : 1, t != null ? t : now(), .05);
+  E.setMuted = (b, t, tc) => mute.gain.setTargetAtTime(b ? 0 : 1, t != null ? t : now(), tc || .05);   // @@BGMUTE tc: fade time constant
   // user volume per bus; v = slider position 0..1, gain = v^2 (perceptual), 1 = the mix as designed
   E.setVolume = function (bus, v, t) { if (!(bus in UV)) return; v = clamp(+v || 0, 0, 1); UV[bus] = v; const g = v * v, at = t != null ? t : now(), sm = n => n.gain.setTargetAtTime(g, at, .04);
     if (bus === 'master') sm(uMaster); else if (bus === 'music') sm(uMusic);
@@ -12875,21 +12899,24 @@ function createEngine(ctx, seed, opt) {
 }
 
 // ---------------------------------------------------------------- public API
-const Audio2 = {}; let ctx = null, eng = null, timer = null, muted = false, warmT = null;
+const Audio2 = {}; let ctx = null, eng = null, timer = null, muted = false, warmT = null, bgOff = false;   // @@BGMUTE bgOff: silenced while the game is in the background
 Audio2.start = function () { if (window.__AUTOMATED) return;
   if (eng) { if (ctx.state !== 'running') ctx.resume(); return; }
   try { ctx = new (global.AudioContext || global.webkitAudioContext)({ latencyHint: 'playback' }); } catch (_) { return; }
   eng = createEngine(ctx, (Math.random() * 2 ** 31) | 0, { defer: true });
-  eng.setMuted(muted); for (const k in VOLS) eng.setVolume(k, VOLS[k]); if (pending) { eng.setState(pending, true); pending = null; }
+  eng.setMuted(muted || bgOff); for (const k in VOLS) eng.setVolume(k, VOLS[k]); if (pending) { eng.setState(pending, true); pending = null; }
   timer = setInterval(() => { if (ctx.state === 'running') eng.tick(ctx.currentTime); }, 50);
   const warm = () => { if (eng.prewarm(6)) warmT = setTimeout(warm, 40); }; warmT = setTimeout(warm, 300);
   if (ctx.state !== 'running') ctx.resume();
 };
 let pending = null;
 Audio2.setState = function (s) { if (eng) eng.setState(s); else pending = Object.assign(pending || {}, s); };
-Audio2.play = function (name, opts) { if (eng && !muted && ctx.state === 'running') eng.play(name, opts); };
+Audio2.play = function (name, opts) { if (eng && !muted && !bgOff && ctx.state === 'running') eng.play(name, opts); };
 Audio2.underwater = function (k) { if (eng && eng.underwater) eng.underwater(k); };
-Audio2.setMuted = function (b) { muted = !!b; if (eng) eng.setMuted(muted); };
+Audio2.setMuted = function (b) { muted = !!b; if (eng) eng.setMuted(muted || bgOff); };
+// @@BGMUTE the background gate (tools/bgmute.js): off = silence, tc = fade time constant in s
+Audio2.background = function (off, tc) { off = !!off; if (off === bgOff) return; bgOff = off; if (eng) eng.setMuted(muted || bgOff, null, tc); };
+Audio2.isBackground = function () { return bgOff; };
 const VOLS = { master: 1, music: 1, ambience: 1, sfx: 1 };
 Audio2.setVolume = function (bus, v) { if (!(bus in VOLS)) return; VOLS[bus] = clamp(+v || 0, 0, 1); if (eng) eng.setVolume(bus, VOLS[bus]); };
 Audio2.getVolume = function (bus) { return VOLS[bus]; };
@@ -47128,6 +47155,524 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
 /* @@A11Y end */
 </script>
 <script>
+/* @@UISYS begin */
+// UISys: the design system (docs/ui.md "M. Design system"). One visual language for every menu, panel and HUD chip:
+// tokens (CSS custom properties on :root), pixel-art 9-slice images exposed as variables, a small set of `.ui-*`
+// classes for new UI, and adoption rules that bring the existing surfaces (pause, settings, saves, controls, Journal,
+// feedback, trade, toasts, goal pill, hints, prompts, loading view, chapter card, debug header) onto the same look.
+// The inventory, gear and crafting panels are left alone (another agent is redesigning them); they can adopt the
+// tokens and classes as they are.
+//   UISys.tokens            {name: value} of every token          UISys.img(name) -> data URL of a 9-slice image
+//   UISys.refresh()         re-reads HUD2's pixel (--u) onto :root (called on resize)
+//   UISys.off()/on()        drop / restore the system (html.uis), for before/after comparisons
+// Plain script, its own <script> block right before the campaign menu's block; the CSS is built at once.
+(function (root) {
+  'use strict';
+  const D = document, R = D.documentElement;
+  const U = root.UISys = { tokens: {}, imgs: {} };
+  // ---- palette (direction A "walnut + brass" of UIDesign, the one live) ----
+  const C = {
+    ink: '#1a1012', wood: '#3a2418', woodLo: '#26160f', woodHi: '#5a3a24', face: '#5e3c24', faceHi: '#704a2c',
+    brassLo: '#7a4a1c', brass: '#c98e36', brassHi: '#ffe7a0', gold: '#e8b250', goldFace: '#d9a040', goldFaceHi: '#f0c060',
+    body: '#3b271b', body2: '#36231a', body3: '#412b1e', tray: '#1f1512', tray2: '#251a15', tray3: '#19100d', trayLip: '#4e3424',
+    title: '#ffd47e', label: '#d8b878', text: '#f6ecd8', dim: '#9a8470', good: '#bdf28a', bad: '#ff7a62', key: '#f3e6c8',
+  };
+  // ---- pixel images ----
+  const cv = (w, h) => { const c = D.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mix = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  const hs = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + s * 1442695041) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  const Rr = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  const ring = (g, s, i, t, l, b, r) => { Rr(g, i, i, s - 2 * i, 1, t); Rr(g, i, s - 1 - i, s - 2 * i, 1, b); Rr(g, i, i + 1, 1, s - 2 * i - 2, l); Rr(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, r); };
+  const cut = (g, s) => { for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1); };
+  // panel frame, slice 6: ink, wood bevel, brass trim lit top-left, wood, ink, body edge; brass rivets in the corners
+  function frame() {
+    const s = 18, c = cv(s, s), g = c.getContext('2d');
+    Rr(g, 5, 5, 8, 8, C.body);
+    ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, C.wood, C.wood, C.woodLo, C.woodLo);
+    ring(g, s, 2, C.brassHi, C.brassHi, C.brassLo, C.brassLo); ring(g, s, 3, C.wood, C.wood, C.woodLo, C.wood);
+    ring(g, s, 4, C.ink, C.ink, mix(C.ink, C.body, .5), mix(C.ink, C.body, .5)); ring(g, s, 5, mix(C.body, '#000000', .35), mix(C.body, '#000000', .35), C.body, C.body);
+    cut(g, s); for (const [x, y] of [[1, 1], [s - 2, 1], [1, s - 2], [s - 2, s - 2]]) Rr(g, x, y, 1, 1, C.ink);
+    for (const [x, y] of [[1, 1], [s - 4, 1], [1, s - 4], [s - 4, s - 4]]) { Rr(g, x, y, 3, 3, C.ink); Rr(g, x + 1, y, 1, 3, C.brass); Rr(g, x, y + 1, 3, 1, C.brass); Rr(g, x + 1, y + 1, 1, 1, C.brassHi); }
+    return c;
+  }
+  // body grain tile (32x32)
+  function grain() { const c = cv(32, 32), g = c.getContext('2d'); Rr(g, 0, 0, 32, 32, C.body); for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const r = hs(x >> 3, y, 3) * .7 + hs(x, y, 5) * .3; if (r < .14) Rr(g, x, y, 1, 1, C.body2); else if (r > .9) Rr(g, x, y, 1, 1, C.body3); } return c; }
+  // button, slice 3. kind: sec | pri; state: '', h (hover), d (down)
+  function button(kind, st) {
+    const s = 10, c = cv(s, s), g = c.getContext('2d'), pri = kind === 'pri';
+    const face = pri ? (st === 'h' ? C.goldFaceHi : C.goldFace) : (st === 'h' ? C.faceHi : C.face), lo = pri ? C.brassLo : C.woodLo;
+    const edge = pri ? C.brassHi : (st === 'h' ? C.gold : mix(C.brass, C.wood, .45));
+    Rr(g, 2, 2, 6, 6, face); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink);
+    if (st === 'd') { ring(g, s, 1, lo, lo, face, face); Rr(g, 2, 2, 6, 1, mix(face, '#000000', .3)); }
+    else { ring(g, s, 1, edge, edge, lo, lo); Rr(g, 2, 7, 6, 1, mix(face, '#000000', .22)); }
+    cut(g, s); return c;
+  }
+  // tab (inactive): dark chip with a dim brass top edge; field / tray well: recessed; chip: HUD chip
+  function chip(fill, top, side, bot) { const s = 10, c = cv(s, s), g = c.getContext('2d'); Rr(g, 2, 2, 6, 6, fill); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, top, side, bot, side); cut(g, s); return c; }
+  function well() { const s = 10, c = cv(s, s), g = c.getContext('2d'); Rr(g, 2, 2, 6, 6, C.tray); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, '#0f0907', '#0f0907', C.trayLip, C.trayLip); cut(g, s); return c; }
+  // keycap, slice 3 3 4 3: parchment face, darker base (depth)
+  function keycap() { const w = 8, h = 9, c = cv(w, h), g = c.getContext('2d'); Rr(g, 1, 1, 6, 5, C.key); Rr(g, 1, 1, 6, 1, '#fff8e6'); Rr(g, 1, 6, 6, 2, '#b4946a'); Rr(g, 1, 6, 6, 1, '#cdb08a'); Rr(g, 1, 0, 6, 1, C.ink); Rr(g, 1, h - 1, 6, 1, C.ink); Rr(g, 0, 1, 1, h - 2, C.ink); Rr(g, w - 1, 1, 1, h - 2, C.ink); return c; }
+  // title ornament: a brass rule with a diamond in the middle (61x5)
+  function orn() { const w = 61, h = 5, c = cv(w, h), g = c.getContext('2d'), m = 30;
+    for (let x = 2; x < w - 2; x++) { if (Math.abs(x - m) < 4) continue; const f = 1 - Math.abs(x - m) / (m + 2); Rr(g, x, 2, 1, 1, f > .55 ? C.gold : f > .25 ? C.brass : C.brassLo); }
+    Rr(g, m, 0, 1, 5, C.ink); Rr(g, m - 2, 2, 5, 1, C.ink); Rr(g, m - 1, 1, 3, 3, C.ink); Rr(g, m, 1, 1, 3, C.gold); Rr(g, m - 1, 2, 3, 1, C.gold); Rr(g, m, 2, 1, 1, C.brassHi);
+    for (const x of [m - 6, m + 6]) Rr(g, x, 2, 1, 1, C.brassHi); return c; }
+  // toggle knob track (12x7) off / on
+  function toggle(on) { const w = 13, h = 7, c = cv(w, h), g = c.getContext('2d');
+    Rr(g, 1, 0, w - 2, h, C.ink); Rr(g, 0, 1, w, h - 2, C.ink); Rr(g, 1, 1, w - 2, h - 2, on ? '#6a4a1c' : C.tray); Rr(g, 1, 1, w - 2, 1, on ? '#4e3412' : '#0f0907');
+    const kx = on ? w - 6 : 1; Rr(g, kx, 1, 5, 5, C.ink); Rr(g, kx + 1, 1, 3, 5, on ? C.gold : '#8a6a4a'); Rr(g, kx, 2, 5, 3, on ? C.gold : '#8a6a4a'); Rr(g, kx + 1, 2, 2, 1, on ? C.brassHi : '#b89870'); Rr(g, kx + 1, 2, 1, 2, on ? C.brassHi : '#b89870');
+    return c; }
+
+  // ---- CSS ----
+  function css() {
+    const V = U.cvs = {
+      frame: frame(), grain: grain(), btn: button('sec', ''), btnH: button('sec', 'h'), btnD: button('sec', 'd'), pri: button('pri', ''), priH: button('pri', 'h'), priD: button('pri', 'd'),
+      tab: chip(mix(C.woodLo, '#000000', .2), mix(C.brass, C.woodLo, .35), mix(C.brassLo, C.woodLo, .4), mix(C.brassLo, C.woodLo, .5)),
+      chipImg: chip('rgba(22,14,16,.88)', C.woodHi, C.wood, C.woodLo), well: well(), key: keycap(), orn: orn(), togOff: toggle(false), togOn: toggle(true),
+    };
+    const I = U.imgs = {}; for (const k in V) I[k] = V[k].toDataURL();
+    const u = n => `calc(var(--u,2px)*${n})`;
+    const T = U.tokens = {
+      '--ui-ink': C.ink, '--ui-wood': C.wood, '--ui-wood-lo': C.woodLo, '--ui-brass-lo': C.brassLo, '--ui-brass': C.brass, '--ui-brass-hi': C.brassHi, '--ui-gold': C.gold,
+      '--ui-body': C.body, '--ui-tray': C.tray, '--ui-good': C.good, '--ui-bad': C.bad,
+      '--t-title': C.title, '--t-label': C.label, '--t-text': C.text, '--t-dim': C.dim,
+      '--ui-scrim': 'rgba(12,8,14,.5)', '--ui-glow': 'rgba(255,200,110,.35)', '--ui-shadow': `0 ${u(3)} 0 rgba(10,6,8,.45)`,
+      '--ui-ts': `0 var(--u,2px) 0 ${C.ink}`,
+      '--sp1': u(1), '--sp2': u(2), '--sp3': u(3), '--sp4': u(4), '--sp6': u(6), '--sp8': u(8),
+      '--ui-btn-h': u(16), '--ui-ico': u(20),
+      '--ui-t-hover': '80ms', '--ui-t-open': '200ms', '--ui-t-close': '120ms',
+    };
+    for (const k in I) T['--ui-img-' + k] = `url(${I[k]})`;
+    const H = 'html.uis.uis.uis.uis';
+    const fr = (img, sl, bw, fill) => `border-style:solid;border-width:${u(bw)};border-image:var(--ui-img-${img}) ${sl}${fill ? ' fill' : ''} / ${u(bw)} stretch;image-rendering:pixelated`;
+    const body = `var(--ui-img-grain) 0 0 / ${u(32)} ${u(32)} repeat,${C.body}`;
+    // selectors of existing surfaces (adoption)
+    const PANELS = ['.h2 .pz .box', '.stg .box', '.h2 .jrn .jb', '.fbk .box'].map(s => H + ' ' + s).join(',');
+    const SCRIMS = ['.h2 .pz', '.stg', '.h2 .jrn', '.fbk'].map(s => H + ' ' + s).join(',');
+    const BTN = ['.ui-btn', '.h2 .fr-btn', '.stg .fr-btn', '.fb-host .fr-btn', '.vltr .x'].map(s => H + ' ' + s);
+    const PRI = ['.ui-btn.pri', '.h2 .fr-btnOn', '.stg .fr-btnOn', '.fb-host .fr-btnOn', '.ui-tab.on'].map(s => H + ' ' + s);
+    const on = (L, st) => L.map(s => s + st).join(',');
+    return `
+:root{${Object.entries(T).map(([k, v]) => k + ':' + v).join(';')}}
+/* ===== M. Design system: classes ===== */
+${H} .ui-panel{${fr('frame', 6, 6, 1)};background:${body};background-clip:padding-box;padding:var(--sp6) var(--sp8);color:var(--t-text);box-shadow:var(--ui-shadow);animation:uisIn var(--ui-t-open) steps(4) both}
+${H} .ui-scrim{position:fixed;inset:0;display:grid;place-items:center;background:var(--ui-scrim) var(--dither);background-size:${u(2)} ${u(2)};image-rendering:pixelated;animation:uisFade var(--ui-t-open) steps(3) both}
+${H} .ui-title{margin:0;text-align:center;color:var(--t-title);font-weight:400;letter-spacing:var(--u);text-shadow:${u(0)} var(--u) 0 ${C.ink},0 0 ${u(8)} rgba(255,190,90,.25)}
+${H} .ui-title::after,${H} .h2 .pz h2::after,${H} .stg h2::after{content:'';display:block;width:${u(61)};height:${u(5)};margin:var(--sp2) auto 0;background:var(--ui-img-orn) center/100% 100% no-repeat;image-rendering:pixelated}
+${H} .ui-hd{display:flex;align-items:baseline;gap:var(--sp4);padding-bottom:var(--sp3);margin-bottom:var(--sp1);box-shadow:0 var(--u) 0 ${C.brassLo},0 ${u(2)} 0 ${C.ink};color:var(--t-title)}
+${H} .ui-hd>b,${H} .ui-hd>span{flex:1;font-weight:400}
+${H} .ui-hd small{color:var(--t-dim)}
+${H} .ui-sec{display:flex;align-items:center;gap:var(--sp3);color:var(--t-label);margin:var(--sp3) 0 var(--sp2)}
+${H} .ui-sec::after{content:'';flex:1;height:var(--u);background:linear-gradient(90deg,${C.brassLo},transparent)}
+${H} .ui-btn{appearance:none;margin:0;font:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:var(--sp3);min-height:var(--ui-btn-h);padding:0 var(--sp4);background:none}
+${H} .ui-btn.ico{width:var(--ui-ico);height:var(--ui-ico);padding:0}
+${H} .ui-btn.sm{min-height:${u(12)};padding:0 var(--sp2)}
+${H} .ui-tabs{display:flex;flex-wrap:wrap;gap:var(--sp3)}
+${H} .ui-tab{appearance:none;margin:0;font:inherit;cursor:pointer;min-height:${u(14)};padding:0 var(--sp4);color:var(--t-dim);${fr('tab', 3, 3, 1)};background:none;text-shadow:var(--ui-ts);transition:transform var(--ui-t-hover) steps(2)}
+${H} .ui-tab:hover{color:var(--t-text);transform:translateY(calc(var(--u)*-1))}
+${H} .ui-field,${H} .fbk textarea,${H} .fbk input[type=url],${H} .h2 input[type=text],${H} .h2 input[type=search]{${fr('well', 3, 3, 1)};background:none;color:var(--t-text);outline:none;transition:filter var(--ui-t-hover)}
+${H} .ui-field:focus,${H} .fbk textarea:focus,${H} .fbk input[type=url]:focus,${H} .h2 input[type=text]:focus,${H} .h2 input[type=search]:focus{filter:drop-shadow(0 0 0 ${C.gold}) brightness(1.12);box-shadow:0 0 0 var(--u) ${C.gold}}
+${H} .ui-toggle,${H} .fbk input[type=checkbox]{appearance:none;margin:0;flex:none;width:${u(13)};height:${u(7)};background:var(--ui-img-togOff) center/100% 100% no-repeat;image-rendering:pixelated;box-shadow:none;cursor:pointer;vertical-align:middle}
+${H} .ui-toggle.on,${H} .ui-toggle:checked,${H} .fbk input[type=checkbox]:checked{background-image:var(--ui-img-togOn);box-shadow:none}
+${H} .ui-toggle:focus-visible,${H} .fbk input[type=checkbox]:focus-visible{outline:var(--u) solid ${C.brassHi};outline-offset:var(--u)}
+${H} .ui-slider{appearance:none;background:none;height:${u(11)};cursor:pointer}
+${H} .ui-slider::-webkit-slider-runnable-track{height:${u(4)};background:linear-gradient(${C.brassHi} 0 25%,${C.gold} 25% 60%,${C.brassLo} 60%);box-shadow:0 0 0 var(--u) ${C.ink}}
+${H} .ui-slider::-webkit-slider-thumb{appearance:none;width:${u(5)};height:${u(11)};margin-top:${u(-3.5)};background:${C.gold};box-shadow:inset var(--u) var(--u) 0 ${C.brassHi},inset calc(var(--u)*-1) calc(var(--u)*-1) 0 ${C.brassLo},0 0 0 var(--u) ${C.ink}}
+${H} .ui-tip{${fr('chipImg', 3, 3, 1)};background:none;padding:var(--sp1) var(--sp3);color:var(--t-text);text-shadow:var(--ui-ts);pointer-events:none}
+${H} .ui-kbd{display:inline-grid;place-items:center;min-width:${u(10)};height:${u(13)};padding:0 var(--u);${fr('key', '3 3 4 3', 3, 1)};border-width:${u(3)} ${u(3)} ${u(4)} ${u(3)};background:none;color:#3a2418;text-shadow:none;line-height:1}
+${H} .ui-chip{${fr('chipImg', 3, 3, 1)};background:none;color:var(--t-text);text-shadow:var(--ui-ts)}
+/* buttons: one look for every secondary / primary button; hover lifts, press sinks, focus rings */
+${BTN.join(',')}{${fr('btn', 3, 3, 1)};background:none;color:var(--t-text);text-shadow:var(--ui-ts);transition:transform var(--ui-t-hover) steps(2),color var(--ui-t-hover)}
+${on(BTN, ':hover')}{border-image-source:var(--ui-img-btnH);color:var(--t-title);transform:translateY(calc(var(--u)*-1))}
+${on(BTN, ':active')}{border-image-source:var(--ui-img-btnD);transform:translateY(var(--u))}
+${PRI.join(',')}{${fr('pri', 3, 3, 1)};background:none;color:#2e1a10;text-shadow:0 var(--u) 0 rgba(255,240,190,.45)}
+${on(PRI, ':hover')}{border-image-source:var(--ui-img-priH);color:#2e1a10;transform:translateY(calc(var(--u)*-1))}
+${on(PRI, ':active')}{border-image-source:var(--ui-img-priD);transform:translateY(var(--u))}
+${on(BTN, ':focus-visible')},${on(PRI, ':focus-visible')}{outline:var(--u) solid ${C.brassHi};outline-offset:var(--u)}
+${H} .ui-btn[disabled],${H} .h2 .fr-btn[disabled]{opacity:.5;cursor:default;transform:none}
+${H} .ui-btn small,${H} .h2 .fr-btn small,${H} .stg .fr-btn small{color:var(--t-dim)}
+${H} .h2 .fr-btnOn small,${H} .stg .fr-btnOn small,${H} .ui-btn.pri small{color:#6a4420}
+@keyframes uisIn{0%{opacity:0;transform:translateY(calc(var(--u,2px)*6))}50%{opacity:1}100%{opacity:1;transform:none}}
+@keyframes uisOut{to{opacity:0;transform:translateY(calc(var(--u,2px)*4))}}
+@keyframes uisFade{from{opacity:0}}
+/* ===== adoption: existing surfaces ===== */
+/* panels: one frame, one walnut body, one shadow, one open motion */
+${PANELS}{border-image-source:var(--ui-img-frame);border-image-slice:6 fill;border-width:${u(6)};background:${body};background-clip:padding-box;box-shadow:var(--ui-shadow);animation:uisIn var(--ui-t-open) steps(4) both}
+${SCRIMS}{background:var(--ui-scrim) var(--dither);background-size:${u(2)} ${u(2)}}
+${H} .h2 .pz.on,${H} .h2 .jrn.on{animation:uisFade var(--ui-t-open) steps(3)}
+/* the big titles (PAUSED, SAVES, CONTROLS, SETTINGS) carry the ornament; sub lines are dim */
+${H} .h2 .pz h2,${H} .stg h2{text-shadow:0 var(--u) 0 ${C.ink},0 0 ${u(8)} rgba(255,190,90,.25)}
+${H} .h2 .pz .sub{color:var(--t-dim);margin-top:0}
+/* panel headers (Journal, feedback): title left, hint right, an Esc keycap, a brass rule under it */
+${H} .h2 .jrn .jh,${H} .fbk .hd{align-items:center;padding-bottom:var(--sp3);box-shadow:0 var(--u) 0 ${C.brassLo},0 ${u(2)} 0 ${C.ink};color:var(--t-title)}
+${H} .h2 .jrn .jh b{font-size:inherit!important;line-height:inherit!important;color:var(--t-title)}
+${H} .h2 .jrn .jh button[data-x],${H} .vltr .x{${fr('key', '3 3 4 3', 3, 1)};border-width:${u(3)} ${u(3)} ${u(4)} ${u(3)};height:auto;min-height:${u(13)};padding:0 var(--u);color:#3a2418;text-shadow:none;transform:none}
+${H} .h2 .jrn .jh button[data-x]:hover,${H} .vltr .x:hover{border-image-source:var(--ui-img-key);filter:brightness(1.12);color:#3a2418;transform:translateY(calc(var(--u)*-1))}
+/* Journal tabs: the shared tab look (dim chip; the open tab brass) */
+${H} .h2 .jrn .jt button:not(.fr-btnOn):not(.on){${fr('tab', 3, 3, 1)};background:none;color:var(--t-dim)}
+${H} .h2 .jrn .jt button:not(.fr-btnOn):not(.on):hover{color:var(--t-text);transform:translateY(calc(var(--u)*-1))}
+/* section labels */
+${H} .h2 .jrn .js,${H} .stg .grp{color:var(--t-label)}
+/* settings lists and value boxes: the recessed well */
+${H} .stg .list.fr-thin{border-image-source:var(--ui-img-well)}
+${H} .stg .row.sel{background:rgba(232,178,80,.1);box-shadow:inset var(--u) 0 0 ${C.gold}}
+${H} .stg .cyc .val.fr-thin{border-image-source:var(--ui-img-tab);color:var(--t-title)}
+${H} .stg .cyc .ar{color:${C.gold};transition:transform var(--ui-t-hover) steps(2)}
+${H} .stg .cyc .ar:hover{color:${C.brassHi};transform:scale(1.15)}
+/* feedback: labels as toggles, fields as wells */
+${H} .fbk label{display:flex;align-items:center;gap:var(--sp2);color:var(--t-text)}
+${H} .fbk textarea{padding:var(--sp2) var(--sp3)}
+${H} .fbk .shot img{box-shadow:0 0 0 var(--u) ${C.ink},0 0 0 ${u(2)} ${C.brassLo}}
+/* HUD chips: toasts, hint chip, prompt, goal pill, counters share the dark chip with a wood bevel */
+${H} .h2 .ts.fr-thin,${H} .h2 .prm>div.fr-thin,${H} .h2 .pol-hint.fr-thin{border-image-source:var(--ui-img-chipImg)}
+${H} .h2 .ts{animation-timing-function:steps(4)}
+/* trade: the villager name sits on the shared title tab */
+${H} .vltr .nm b{border-image-source:var(--ui-img-tab)}
+/* chapter card: the title ornament */
+${H} #gdCard .cl{height:${u(5)};background:var(--ui-img-orn) center/100% 100% no-repeat;image-rendering:pixelated;box-shadow:none}
+${H} #gdCard.on .cl{width:${u(61)}}
+${H} #gdCard .ck,${H} #gdCard .cs{color:var(--t-label)}
+/* debug panel header: same wood + brass rule, still compact */
+${H} #dbg .dx-head{box-shadow:0 1px 0 ${C.brassLo},0 2px 0 ${C.ink};margin-bottom:3px}
+${H} #dbg .dx-head h3{color:var(--t-title);letter-spacing:1px}
+${H} #dbg .dx-q{background:${C.tray};box-shadow:inset 1px 1px 0 #0f0907,inset -1px -1px 0 ${C.trayLip};border:1px solid ${C.ink};color:var(--t-text)}
+${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
+@media (prefers-reduced-motion:reduce){${H} .ui-panel,${PANELS},${H} .ui-scrim{animation:none}}
+`;
+  }
+  // ---- apply ----
+  function vars() {
+    const h = D.querySelector('.h2:not(.stg-host)'); if (!h) return;
+    const cs = h.style; for (const v of ['--u', '--ptr', '--dither']) { const x = cs.getPropertyValue(v); if (x) R.style.setProperty(v, x); }
+  }
+  U.refresh = vars;
+  U.img = n => U.imgs[n];
+  // draw a 9-slice image onto a canvas (canvas-drawn UI such as the world map's buttons): k = device px per art px
+  U.nine = function (g, n, x, y, w, h, k, sl) {
+    const c = U.cvs && U.cvs[n]; if (!c) return false; sl = sl || 3; k = Math.max(1, k | 0); const sw = c.width, sh = c.height, b = sl * k;
+    const xs = [[0, sl, x, b], [sl, sw - 2 * sl, x + b, w - 2 * b], [sw - sl, sl, x + w - b, b]], ys = [[0, sl, y, b], [sl, sh - 2 * sl, y + b, h - 2 * b], [sh - sl, sl, y + h - b, b]];
+    const sm = g.imageSmoothingEnabled; g.imageSmoothingEnabled = false;
+    for (const [sx, sW, dx, dW] of xs) for (const [sy, sH, dy, dH] of ys) if (dW > 0 && dH > 0) g.drawImage(c, sx, sy, sW, sH, dx, dy, dW, dH);
+    g.imageSmoothingEnabled = sm; return true;
+  };
+  U.off = () => R.classList.remove('uis'); U.on = () => R.classList.add('uis');
+  // the style goes in at once (the campaign menu shows while the page is still loading); --u follows HUD2 when it mounts
+  let built = false, tries = 0;
+  function boot() {
+    if (!built && D.head) { built = true; const st = D.createElement('style'); st.id = 'uisys-style'; st.textContent = css(); D.head.appendChild(st); R.classList.add('uis'); }
+    vars(); if (!D.querySelector('.h2') && ++tries < 300) setTimeout(boot, 100);
+  }
+  addEventListener('resize', () => { vars(); setTimeout(vars, 120); });
+  boot(); if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot);
+})(window);
+/* @@UISYS end */
+</script>
+<script>
+/* @@MAINMENU begin */
+// MenuScene (docs/campaign.md "Main menu", docs/ui.md "M. Design system"): the title screen's art, used by the campaign
+// menu (tools/campaign.js). Everything is drawn at runtime in pixel art, nothing is loaded:
+//   - an animated parallax scene: Hearthwood at golden hour (sky, sun and clouds, far hills and an island with a
+//     lighthouse, the cove, the ship moored at the pier with a lantern, the forest, the near grass), fireflies, light
+//     shafts, falling leaves, and a slow camera drift. Layers are baked once per size; a frame only blits them.
+//   - the GLIMMERDEEP logo in its own pixel letters (gold, extruded, outlined) with a glimmer star, a light sweep and
+//     twinkles.
+//   - the lantern sprite that marks the hovered menu item.
+//   MenuScene.start(parent) / stop()     the scene canvas (inserted first in parent), its own rAF loop while running
+//   MenuScene.logo() -> {el, start(), stop()}   the logo canvas
+//   MenuScene.lantern                    data URL (10x14 art px)
+//   MenuScene.stats                      {frames, ms (avg draw), w, h, q, fps}
+//   MenuScene.lite                       true on phones / touch / reduced motion: fewer particles, no shafts, 24 fps
+// Own <script> block before the campaign block (the menu shows while the page is still loading).
+(function () {
+  'use strict';
+  const D = document;
+  const MS = window.MenuScene = { stats: { frames: 0, ms: 0 } };
+  const reduce = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+  const touch = (() => { try { return matchMedia('(pointer: coarse)').matches || /[?&]touch=1/.test(location.search); } catch (e) { return false; } })();
+  MS.lite = touch || reduce || Math.min(innerWidth, innerHeight) < 500;
+  const mk = (w, h) => { const c = D.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
+  const rng = s => () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const mix = (a, b, t) => { const A = hx(a), B = hx(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const cl = (v, a, b) => v < a ? a : v > b ? b : v;
+  // 4x4 Bayer for dithered gradients
+  const BY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
+
+  // ------------------------------------------------------------------ palette (golden hour, Hearthwood)
+  const P = {
+    sky: [[0, '#2b2853'], [.22, '#4f3b6e'], [.42, '#97557a'], [.58, '#d77b6a'], [.7, '#f2a974'], [.8, '#ffd596']],
+    sun: '#fff4d2', sunHalo: '#ffe2a2',
+    cloudHi: '#ffc99a', cloudMid: '#e09a8e', cloudLo: '#a8678a', cloudFar: '#8a5f8e',
+    hill1: '#8c6c96', hill1r: '#c98f92', hill2: '#5f4f7c', hill2r: '#b07b88',
+    isle: '#4c3f66', farTree: '#463c62', farTreeR: '#a06f80',
+    water: ['#f0b582', '#c98478', '#7a5574', '#3c2f52', '#221d38'], glint: '#fff0c0',
+    land: '#2c2b38', landTop: '#3c3a3e', tree: '#262a34', treeR: '#e0965e', treeM: '#323848', trunk: '#20202a',
+    wood: '#4a2e20', woodHi: '#8a5a34', woodLo: '#2a1a14',
+    near: '#151418', nearHi: '#2a2a2a', grass: '#1c201e', grassTip: '#4a4a34', flower: ['#e8b250', '#d77b6a', '#f3e6c8'],
+    lantern: '#ffd47e', lanternHi: '#fff6c8', firefly: '#fff0a0', leaf: ['#d9894a', '#b8a040', '#c46a3a'],
+  };
+
+  // ------------------------------------------------------------------ layout + baked layers
+  const S = { run: false, raf: 0, t0: 0, last: 0, W: 0, H: 0, q: 1, s: 1, L: {}, cv: null, g: null, parts: null };
+  function size() {
+    const dpr = devicePixelRatio || 1, dw = Math.round(innerWidth * dpr), dh = Math.round(innerHeight * dpr);
+    const s = Math.max(2, Math.round(dh / 180));                 // device px per art px
+    const q = MS.lite ? 1 : Math.max(1, Math.min(3, Math.floor(s / 2)));   // canvas px per art px (smooth drift)
+    return { W: Math.ceil(dw / s), H: Math.ceil(dh / s), s, q, dpr };
+  }
+  const DRIFT = () => Math.round(S.W * .07);                     // camera drift amplitude, art px
+  const FAC = { cloud: .06, hill: .12, isle: .18, far: .25, water: .32, ship: .42, mid: .52, near: .9 };
+  function layer(f) { const m = Math.ceil(DRIFT() * f) + 2; return { c: mk(S.W + 2 * m, S.H + 6), m, f }; }
+
+  // rim light from the low sun on the right: the outer right edge of a silhouette gets `side`, its top edge `top`
+  function rim(c, side, top) {
+    const g = c.getContext('2d'), w = c.width, h = c.height, im = g.getImageData(0, 0, w, h), d = im.data, A = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(y * w + x) * 4 + 3];
+    const S1 = hx(side), T1 = hx(top), mark = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (A(x, y) < 200) continue; const i = y * w + x;
+      if (!A(x + 1, y) || !A(x + 1, y - 1)) mark[i] = 1; else if (!A(x, y - 1)) mark[i] = 2; }
+    for (let i = 0; i < mark.length; i++) if (mark[i]) { const k = mark[i] === 1 ? S1 : T1, o = i * 4; if (d[o] > 200 && d[o + 1] > 150) continue; d[o] = k[0]; d[o + 1] = k[1]; d[o + 2] = k[2]; }
+    g.putImageData(im, 0, 0);
+  }
+  function bake() {
+    const W = S.W, H = S.H, R = rng(0x6ea7), L = S.L = {};
+    const hor = Math.round(H * .74);                              // the sea's horizon
+    S.hor = hor; S.sun = { x: Math.round(W * .64), y: Math.round(H * .6) };
+    // sky (static): dithered bands + sun glow
+    { const c = mk(W, H), g = c.getContext('2d'), st = P.sky;
+      for (let y = 0; y < hor + 2; y++) { const u = y / hor; let i = 1; while (i < st.length - 1 && u > st[i][0]) i++;
+        const a = st[i - 1], b = st[i], t = cl((u - a[0]) / (b[0] - a[0]), 0, 1);
+        for (let x = 0; x < W; x++) { const k = t > BY[(y & 3) * 4 + (x & 3)] ? b[1] : a[1]; g.fillStyle = k; g.fillRect(x, y, 1, 1); } }
+      const sx = S.sun.x, sy = S.sun.y;
+      for (const [r, a] of [[46, .10], [30, .16], [18, .26]]) { const gr = g.createRadialGradient(sx, sy, 0, sx, sy, r); gr.addColorStop(0, 'rgba(255,226,162,' + a + ')'); gr.addColorStop(1, 'rgba(255,226,162,0)'); g.fillStyle = gr; g.fillRect(sx - r, sy - r, 2 * r, 2 * r); }
+      g.fillStyle = P.sunHalo; for (let y = -8; y <= 8; y++) { const w = Math.round(Math.sqrt(Math.max(0, 64 - y * y))); g.fillRect(sx - w, sy + y, 2 * w + 1, 1); }
+      g.fillStyle = P.sun; for (let y = -6; y <= 6; y++) { const w = Math.round(Math.sqrt(Math.max(0, 36 - y * y))); g.fillRect(sx - w, sy + y, 2 * w + 1, 1); }
+      // a few high streaks
+      g.fillStyle = 'rgba(255,210,170,.18)'; for (let i = 0; i < 7; i++) { const y = Math.round(H * (.12 + R() * .3)), x = Math.round(R() * W), w = 20 + R() * 60; g.fillRect(x, y, w, 1); g.fillRect(x + 6, y + 1, w * .6, 1); }
+      L.sky = c; }
+    // clouds: two wrapping strips (lit from below by the low sun)
+    const cloudStrip = (n, y0, y1, h0, h1, far) => { const w = W * 2, c = mk(w, H), g = c.getContext('2d');
+      for (let i = 0; i < n; i++) { const cx = R() * w, cy = y0 + R() * (y1 - y0), cw = 26 + R() * 50, ch = h0 + R() * (h1 - h0);
+        for (let r = 0; r < ch; r++) { const v = r / ch, ww = cw * Math.sqrt(1 - Math.pow(1 - v, 2)) * (.7 + .3 * Math.sin(i + r)), x0 = Math.round(cx - ww / 2 + Math.sin(r * 1.7 + i) * 2);
+          g.fillStyle = far ? (v > .7 ? P.cloudMid : P.cloudFar) : (v > .78 ? P.cloudHi : v > .45 ? P.cloudMid : P.cloudLo);
+          for (const dx of [0, -w, w]) g.fillRect(x0 + dx, Math.round(cy + r), Math.round(ww), 1); } }
+      return c; };
+    L.cloudFar = cloudStrip(10, H * .1, H * .32, 3, 6, true); L.cloud = cloudStrip(8, H * .3, H * .5, 4, 9, false);
+    // far hills: two ridges
+    { const l = layer(FAC.hill), g = l.c.getContext('2d'), w = l.c.width;
+      const ridge = (base, amp, col, rim, sd) => { for (let x = 0; x < w; x++) { const h = amp * (.55 + .25 * Math.sin(x * .021 + sd) + .15 * Math.sin(x * .057 + sd * 2) + .05 * Math.sin(x * .19 + sd)); const top = Math.round(base - h);
+          g.fillStyle = col; g.fillRect(x, top, 1, hor + 1 - top); g.fillStyle = rim; g.fillRect(x, top, 1, 1); } };
+      ridge(hor + 1, H * .2, P.hill1, P.hill1r, 1.3); ridge(hor + 1, H * .12, P.hill2, P.hill2r, 4.1); L.hill = l; }
+    // the far island with its lighthouse (right)
+    { const l = layer(FAC.isle), g = l.c.getContext('2d'), x0 = l.m + Math.round(W * .8), iw = Math.round(W * .16);
+      g.fillStyle = P.isle; for (let i = 0; i < iw; i++) { const u = i / iw, h = Math.round(H * .05 * Math.pow(Math.sin(Math.PI * u), .6) + (i % 5 === 0 ? 1 : 0)); g.fillRect(x0 + i, hor - h, 1, h + 1); }
+      const lx = x0 + Math.round(iw * .62), ly = hor - Math.round(H * .05) - 6; g.fillStyle = '#d8c8c0'; g.fillRect(lx, ly, 2, 7); g.fillStyle = '#a04040'; g.fillRect(lx, ly + 2, 2, 1); g.fillRect(lx, ly + 5, 2, 1); g.fillStyle = '#3a2a3a'; g.fillRect(lx - 1, ly - 1, 4, 1);
+      S.light = { x: lx + 1 - l.m, y: ly - 2 }; L.isle = l; }
+    // far forest line on the far shore (left half) + water
+    { const l = layer(FAC.far), g = l.c.getContext('2d'), w = l.c.width, end = l.m + Math.round(W * .62);
+      for (let i = 0; i < 90; i++) { const x = R() * end, r = 3 + R() * 6, y = hor - 1 - R() * 3; g.fillStyle = P.farTree;
+        for (let dy = -r; dy <= 0; dy++) { const ww = Math.round(Math.sqrt(r * r - dy * dy)); g.fillRect(Math.round(x - ww), Math.round(y + dy), 2 * ww, 1); }
+        g.fillStyle = P.farTreeR; g.fillRect(Math.round(x + r * .3), Math.round(y - r), Math.round(r * .5), 1); }
+      g.fillStyle = P.farTree; g.fillRect(0, hor - 2, end, 3); L.far = l; }
+    { const l = layer(FAC.water), g = l.c.getContext('2d'), w = l.c.width, cols = P.water, rows = l.c.height - hor;
+      for (let y = 0; y < rows; y++) { const u = y / rows * (cols.length - 1), i = Math.min(cols.length - 2, Math.floor(u)), t = u - i;
+        for (let x = 0; x < w; x++) { g.fillStyle = t > BY[(y & 3) * 4 + (x & 3)] ? cols[i + 1] : cols[i]; g.fillRect(x, hor + y, 1, 1); } }
+      g.fillStyle = 'rgba(255,230,190,.35)'; g.fillRect(0, hor, w, 1); L.water = l; }
+    // the pier, lantern post and the ship (ship from Campaign.ship when it exists)
+    { const l = layer(FAC.ship), g = l.c.getContext('2d'), m = l.m, px0 = m + Math.round(W * .5), px1 = m + Math.round(W * .74), py = hor + Math.round((H - hor) * .28);
+      g.fillStyle = P.woodLo; for (let x = px0; x < px1; x += 7) g.fillRect(x, py + 2, 2, Math.round((H - py) * .5));
+      g.fillStyle = P.wood; g.fillRect(px0, py, px1 - px0, 2); g.fillStyle = P.woodHi; for (let x = px0; x < px1; x += 3) g.fillRect(x, py, 2, 1);
+      S.pier = { x0: px0 - m, x1: px1 - m, y: py }; S.post = { x: px1 - m - 3, y: py - 12 };
+      g.fillStyle = P.woodLo; g.fillRect(px1 - 3, py - 11, 1, 11); g.fillRect(px1 - 5, py - 11, 4, 1);
+      L.pier = l; }
+    // the mid ground: the forest hill on the left, trees rim-lit by the sun
+    { const l = layer(FAC.mid), g = l.c.getContext('2d'), w = l.c.width, m = l.m, shore = m + Math.round(W * .52);
+      const top = x => { const u = x / shore; return Math.round(H * (.6 + .16 * Math.pow(cl(u, 0, 1), 2.2)) + Math.sin(x * .09) * 2); };
+      for (let x = 0; x < shore + 8; x++) { const t = x > shore ? hor + 3 + (x - shore) : top(x); g.fillStyle = P.land; g.fillRect(x, t, 1, H + 6 - t); g.fillStyle = P.landTop; g.fillRect(x, t, 1, 1); }
+      const tree = (x, base, h, kind) => {
+        g.fillStyle = P.trunk; g.fillRect(x, base - Math.round(h * .5), 2, Math.round(h * .5) + 1);
+        if (kind === 'pine') { for (let y = 0; y < h; y++) { const ww = Math.round((y / h) * h * .28) + 1; g.fillStyle = P.tree; g.fillRect(x + 1 - ww - (y % 4 === 3 ? 1 : 0), base - h + y, 2 * ww + (y % 4 === 3 ? 2 : 0), 1); } return; }
+        const r = Math.round(h * .32), cx = x + 1, cy = base - h + r;
+        for (let k = 0; k < 4; k++) { const ox = Math.round((R() - .5) * r * 1.1), oy = Math.round((R() - .5) * r * .6), rr = Math.round(r * (.6 + R() * .4));
+          for (let dy = -rr; dy <= rr; dy++) { const ww = Math.round(Math.sqrt(rr * rr - dy * dy)); g.fillStyle = dy < -rr * .3 ? P.treeM : P.tree; g.fillRect(cx + ox - ww, cy + oy + dy, 2 * ww, 1); } } };
+      for (let i = 0; i < 16; i++) { const x = Math.round(R() * (shore - 10)), base = top(x) + 2; tree(x, base, Math.round(H * (.16 + R() * .2)), R() < .4 ? 'pine' : 'oak'); }
+      // the understory: a bumpy band of shrubs so no sky shows between the trunks
+      for (let x = 0; x < shore - 4; x++) { const f = Math.min(1, (shore - 4 - x) / 30), t = Math.round(top(x) - H * .09 * f - (Math.sin(x * .31) + Math.sin(x * .13 + 1)) * 2.2 * f); g.fillStyle = P.tree; g.fillRect(x, t, 1, top(x) + 2 - t); }
+      // tall pines break the canopy line; a few lighter leaf clumps give it texture
+      for (let i = 0; i < 9; i++) { const x = Math.round((i + .2 + R() * .6) / 9 * (shore * .92)); tree(x, top(x) - Math.round(H * .05), Math.round(H * (.22 + R() * .14)), 'pine'); }
+      for (let i = 0; i < 70; i++) { const x = Math.round(R() * shore * .95), y = Math.round(top(x) - H * (.05 + R() * .22)), r = 1 + Math.round(R() * 2), a = g.getImageData(x, y, 1, 1).data[3]; if (a < 200) continue; g.fillStyle = P.treeM; for (let dy = -r; dy <= 0; dy++) { const ww = Math.round(Math.sqrt(r * r - dy * dy)); g.fillRect(x - ww, y + dy, 2 * ww + 1, 1); } }
+      // a cottage with warm windows near the shore
+      { const cx = m + Math.round(W * .36), base = top(cx) + 1, hw = 9; g.fillStyle = '#2a2230'; g.fillRect(cx - hw, base - 10, 2 * hw, 10);
+        for (let y = 0; y < 7; y++) { g.fillStyle = y === 6 ? '#3a2a2a' : '#30242c'; g.fillRect(cx - hw - 2 + y, base - 17 + y, 2 * (hw + 2 - y), 1); }
+        g.fillStyle = P.treeR; for (let y = 0; y < 7; y++) g.fillRect(cx + hw + 1 - y, base - 11 - y, 1, 1);
+        g.fillStyle = '#ffcf70'; g.fillRect(cx - 5, base - 7, 2, 2); g.fillRect(cx + 3, base - 7, 2, 2); g.fillStyle = '#2a2230'; g.fillRect(cx + 4, base - 21, 2, 5);
+        S.cot = { x: cx - m, y: base - 6 }; }
+      rim(l.c, P.treeR, '#5a4048');
+      L.mid = l; }
+    // the near ground: a dark grassy bank across the bottom and an overhanging branch at the top left
+    { const l = layer(FAC.near), g = l.c.getContext('2d'), w = l.c.width, m = l.m;
+      const by = x => Math.round(H - 10 - 8 * Math.pow(Math.max(0, 1 - x / (W * .45 + m)), 1.5) - Math.sin(x * .13) * 1.5 + (x > w * .7 ? -(x - w * .7) * .06 : 0));
+      for (let x = 0; x < w; x++) { const t = by(x); g.fillStyle = P.near; g.fillRect(x, t, 1, H + 6 - t); g.fillStyle = P.nearHi; g.fillRect(x, t, 1, 1); }
+      S.blades = []; for (let x = 0; x < w; x += 2) if (R() < .7) S.blades.push({ x: x - m, y: by(x), h: 2 + Math.round(R() * 5), p: R() * 6, f: R() < .07 ? P.flower[(R() * 3) | 0] : null });
+      // branch
+      g.fillStyle = P.near; for (let x = 0; x < W * .34 + m; x++) { const y = Math.round(4 + Math.pow(x / (W * .34 + m), 1.6) * H * .16); g.fillRect(x, y - 1, 1, 3); }
+      for (let i = 0; i < 60; i++) { const x = R() * (W * .36 + m), yb = 4 + Math.pow(x / (W * .34 + m), 1.6) * H * .16, y = yb + (R() - .3) * 14, r = 1 + R() * 3; g.fillStyle = R() < .2 ? '#22281e' : P.near;
+        for (let dy = -r; dy <= r; dy++) { const ww = Math.round(Math.sqrt(r * r - dy * dy)); g.fillRect(Math.round(x - ww), Math.round(y + dy), 2 * ww + 1, 1); } }
+      g.fillStyle = P.near; for (let y = 0, yh = Math.round(H * .14); y < yh; y++) g.fillRect(0, y, Math.round((m + 3) * Math.sqrt(1 - y / yh)) + 3, 1);
+      // reeds on the right
+      for (let i = 0; i < 26; i++) { const x = Math.round(w * .8 + R() * w * .2), h = 6 + R() * 14; g.fillStyle = P.near; g.fillRect(x, by(x) - h, 1, h); if (R() < .4) { g.fillStyle = '#2a2018'; g.fillRect(x, by(x) - h - 2, 1, 3); } }
+      L.near = l; }
+    // the ship: tinted towards the backlight
+    { const sh = window.Campaign && Campaign.ship ? Campaign.ship({ hull: 1, fit: 1, mast: 1, rudder: 1, sail: 1 }, { lamp: 1, furled: 1 }) : null;
+      if (sh) { const c = mk(sh.width, sh.height), g = c.getContext('2d'); g.drawImage(sh, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(46,26,44,.5)'; g.fillRect(0, 0, c.width, c.height);
+        const r = mk(sh.width, sh.height), rg = r.getContext('2d'); rg.translate(0, sh.height); rg.scale(1, -1); rg.drawImage(c, 0, 0); rg.setTransform(1, 0, 0, 1, 0, 0); rg.globalCompositeOperation = 'source-atop'; rg.fillStyle = 'rgba(40,30,60,.55)'; rg.fillRect(0, 0, r.width, r.height);
+        L.ship = c; L.shipR = r; } }
+    // sprites: glow
+    { const r = 6, c = mk(2 * r + 1, 2 * r + 1), g = c.getContext('2d'), gr = g.createRadialGradient(r + .5, r + .5, 0, r + .5, r + .5, r); gr.addColorStop(0, 'rgba(255,236,150,.9)'); gr.addColorStop(.35, 'rgba(255,214,120,.35)'); gr.addColorStop(1, 'rgba(255,200,100,0)'); g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height); L.glow = c; }
+    { const r = 16, c = mk(2 * r, 2 * r), g = c.getContext('2d'), gr = g.createRadialGradient(r, r, 0, r, r, r); gr.addColorStop(0, 'rgba(255,210,120,.55)'); gr.addColorStop(.4, 'rgba(255,190,100,.18)'); gr.addColorStop(1, 'rgba(255,180,90,0)'); g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height); L.bigGlow = c; }
+    // particles
+    const PR = rng(77); const nf = MS.lite ? 14 : 38;
+    S.flies = Array.from({ length: nf }, () => ({ x: PR() * W, y: H * (.45 + PR() * .5), p: PR() * 6.28, s: .4 + PR() * .8, f: .5 + PR() * .45 }));
+    S.leaves = Array.from({ length: MS.lite ? 3 : 7 }, () => ({ x: PR() * W, y: PR() * H, v: 3 + PR() * 4, p: PR() * 6, c: P.leaf[(PR() * 3) | 0] }));
+    S.glints = Array.from({ length: MS.lite ? 18 : 40 }, () => ({ x: PR() * W, y: hor + 2 + PR() * (H - hor - 4), w: 1 + ((PR() * 4) | 0), p: PR() * 6 }));
+    S.motes = Array.from({ length: MS.lite ? 0 : 26 }, () => ({ x: PR() * W, y: PR() * H, p: PR() * 6 }));
+  }
+
+  // ------------------------------------------------------------------ frame
+  function draw(now) {
+    const t0 = performance.now(), T = (now - S.t0) / 1000, g = S.g, W = S.W, H = S.H, q = S.q, still = reduce;
+    const tt = still ? 0 : T, dr = DRIFT();
+    const camX = Math.sin(tt * Math.PI * 2 / 70) * dr + Math.sin(tt * Math.PI * 2 / 23) * dr * .12, camY = Math.sin(tt * Math.PI * 2 / 41) * 1.5;
+    const sn = v => Math.round(v * q) / q;
+    g.setTransform(q, 0, 0, q, 0, 0); g.imageSmoothingEnabled = false; g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.drawImage(S.L.sky, 0, 0);
+    const cw = W * 2, cf = (tt * 1.2 + camX * FAC.cloud) % cw, cn = (tt * .5 + camX * FAC.cloud * .6) % cw;
+    g.drawImage(S.L.cloudFar, sn(-cn), 0); g.drawImage(S.L.cloudFar, sn(-cn + cw), 0);
+    g.drawImage(S.L.cloud, sn(-cf), sn(camY * .1)); g.drawImage(S.L.cloud, sn(-cf + cw), sn(camY * .1));
+    const lay = (l, dx, dy) => g.drawImage(l.c, sn(-l.m - camX * l.f + (dx || 0)), sn(-camY * l.f + (dy || 0)));
+    lay(S.L.hill); lay(S.L.isle);
+    // the lighthouse blinks
+    if ((tt % 3.2) < 1.1) { const lx = S.light.x - camX * FAC.isle, ly = S.light.y - camY * FAC.isle; g.globalCompositeOperation = 'lighter'; g.globalAlpha = .7; g.drawImage(S.L.glow, sn(lx - 6), sn(ly - 6)); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff2b0'; g.fillRect(sn(lx), sn(ly), 1, 1); }
+    lay(S.L.far); lay(S.L.water);
+    // water: the sun's path and moving glints
+    { const ox = -camX * FAC.water, oy = -camY * FAC.water, sx = S.sun.x;
+      g.fillStyle = P.glint; for (let y = S.hor + 1; y < H; y += 2) { const k = (y - S.hor) / (H - S.hor), w = Math.round(2 + k * 14 + Math.sin(tt * 2.2 + y * .9) * (2 + k * 4)); g.globalAlpha = .55 * (1 - k * .7); g.fillRect(sn(sx + ox - w / 2 + Math.sin(tt * 1.3 + y) * 1.5), sn(y + oy), w, 1); }
+      g.globalAlpha = 1; for (const gl of S.glints) { const a = .5 + .5 * Math.sin(tt * 1.6 + gl.p); if (a < .55) continue; g.globalAlpha = (a - .5) * 1.4; g.fillStyle = 'rgba(255,236,200,.8)'; g.fillRect(sn(((gl.x + tt * 2 + ox) % W + W) % W), sn(gl.y + oy), gl.w, 1); } g.globalAlpha = 1; }
+    // the ship bobbing at the pier, its reflection, the pier
+    { const l = S.L.pier, ox = -camX * FAC.ship, oy = -camY * FAC.ship;
+      if (S.L.ship) { const sh = S.L.ship, bob = Math.sin(tt * 1.3) * .8, x = Math.round(W * .57) + ox, wl = S.pier.y + 7 + bob + oy;
+        g.globalAlpha = .45; g.drawImage(S.L.shipR, sn(x), sn(wl - 4)); g.globalAlpha = 1;
+        g.drawImage(sh, 0, 0, sh.width, 46, sn(x), sn(wl - 46), sh.width, 46);
+        g.globalCompositeOperation = 'lighter'; g.globalAlpha = .5 + .2 * Math.sin(tt * 7) * Math.sin(tt * 3.1); g.drawImage(S.L.glow, sn(x + 33 - 6), sn(wl - 46 + 20 - 6)); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+      lay(l);
+      // the lantern on its post
+      const lx = S.post.x + ox, ly = S.post.y + oy, fl = .75 + .15 * Math.sin(tt * 9) + .1 * Math.sin(tt * 23);
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = fl; g.drawImage(S.L.bigGlow, sn(lx - 16), sn(ly - 14)); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      g.fillStyle = '#1a1012'; g.fillRect(sn(lx - 2), sn(ly - 1), 5, 6); g.fillStyle = P.lantern; g.fillRect(sn(lx - 1), sn(ly), 3, 4); g.fillStyle = P.lanternHi; g.fillRect(sn(lx), sn(ly + 1), 1, 2);
+      g.fillStyle = 'rgba(255,214,126,.25)'; for (let k = 0; k < 6; k++) g.fillRect(sn(lx - 1 + Math.sin(tt * 2 + k) * 1.5), sn(S.pier.y + 4 + k * 3 + oy), 3, 1); }
+    lay(S.L.mid);
+    { const ox = -camX * FAC.mid, oy = -camY * FAC.mid; g.globalCompositeOperation = 'lighter'; g.globalAlpha = .55 + .1 * Math.sin(tt * 5); g.drawImage(S.L.bigGlow, sn(S.cot.x + ox - 16), sn(S.cot.y + oy - 16)); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+    // light shafts from the sun (screen space, breathing)
+    if (!MS.lite) { g.globalCompositeOperation = 'lighter'; const sx = S.sun.x - camX * .05, sy = S.sun.y;
+      for (let i = 0; i < 4; i++) { const a = 2.5 + i * .2 + Math.sin(tt * .1 + i) * .03, len = W * 1.1, w = .05 + (i % 2) * .03, al = .035 + .02 * Math.sin(tt * .5 + i * 1.7);
+        g.fillStyle = 'rgba(255,214,150,' + al.toFixed(3) + ')'; g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + Math.cos(a - w) * len, sy + Math.sin(a - w) * len); g.lineTo(sx + Math.cos(a + w) * len, sy + Math.sin(a + w) * len); g.closePath(); g.fill(); }
+      g.fillStyle = 'rgba(255,236,190,.5)'; for (const m of S.motes) { const x = ((m.x + tt * 1.5 + Math.sin(tt * .4 + m.p) * 4) % W + W) % W, y = ((m.y - tt * .8) % H + H) % H; if ((tt * .7 + m.p) % 3 < 1.6) g.fillRect(sn(x), sn(y), 1, 1); }
+      g.globalCompositeOperation = 'source-over'; }
+    // fireflies
+    g.globalCompositeOperation = 'lighter';
+    for (const f of S.flies) { const x = f.x + Math.sin(tt * .31 * f.s + f.p) * 18 - camX * f.f, y = f.y + Math.sin(tt * .53 * f.s + f.p * 2) * 7 - camY * f.f, b = .5 + .5 * Math.sin(tt * (1.2 + f.s) + f.p * 3);
+      if (b < .15) continue; const xx = ((x % (W + 20)) + W + 20) % (W + 20) - 10; g.globalAlpha = b * f.f * .75; g.drawImage(S.L.glow, sn(xx - 6), sn(y - 6)); g.fillStyle = P.firefly; g.fillRect(sn(xx), sn(y), 1, 1); }
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    // near ground with swaying grass
+    lay(S.L.near);
+    { const ox = -camX * FAC.near, oy = -camY * FAC.near;
+      for (const b of S.blades) { const x = b.x + ox; if (x < -2 || x > W + 2) continue; const sw = Math.round(Math.sin(tt * 1.4 + b.p + b.x * .05) * 1.2);
+        g.fillStyle = P.grass; g.fillRect(sn(x), sn(b.y - b.h + 1 + oy), 1, b.h); g.fillStyle = P.grassTip; g.fillRect(sn(x + sw), sn(b.y - b.h + oy), 1, 1); if (b.f) { g.fillStyle = b.f; g.fillRect(sn(x + sw), sn(b.y - b.h - 1 + oy), 1, 1); } } }
+    // falling leaves
+    for (const l of S.leaves) { const y = ((l.y + tt * l.v) % (H + 10)) - 5, x = ((l.x + Math.sin(tt * .9 + l.p) * 10 + tt * 2 - camX * .7) % (W + 10) + W + 10) % (W + 10) - 5; g.fillStyle = l.c; g.fillRect(sn(x), sn(y), Math.sin(tt * 3 + l.p) > 0 ? 2 : 1, 1); }
+    const ms = performance.now() - t0, st = MS.stats; st.frames++; st.ms += (ms - st.ms) * .05;
+  }
+  function loop(now) {
+    if (!S.run) return; S.raf = requestAnimationFrame(loop);
+    if (D.hidden) return;
+    const min = MS.lite ? 1000 / 24 : 0; if (now - S.last < min - 1) return;
+    S.fps = S.last ? 1000 / (now - S.last) : 0; S.last = now; draw(now);
+    if (reduce) { cancelAnimationFrame(S.raf); S.run = false; }
+  }
+  function fit() {
+    const z = size(); if (!S.cv) return;
+    if (z.W !== S.W || z.H !== S.H || z.q !== S.q) { S.W = z.W; S.H = z.H; S.q = z.q; S.s = z.s; bake(); S.cv.width = S.W * S.q; S.cv.height = S.H * S.q; S.g = S.cv.getContext('2d', { alpha: false }); }
+    S.cv.style.width = (S.W * z.s / z.dpr) + 'px'; S.cv.style.height = (S.H * z.s / z.dpr) + 'px';
+    Object.assign(MS.stats, { w: S.W, h: S.H, q: S.q, s: S.s });
+    if (!S.run) draw(performance.now());
+  }
+  MS.start = function (parent) {
+    if (!S.cv) { S.cv = mk(1, 1); S.cv.className = 'msc'; S.cv.setAttribute('aria-hidden', 'true'); addEventListener('resize', () => { if (S.cv && S.cv.isConnected) fit(); }); }
+    if (parent && S.cv.parentNode !== parent) parent.insertBefore(S.cv, parent.firstChild);
+    fit(); if (S.run) return; S.run = true; S.t0 = S.t0 || performance.now(); S.last = 0; S.raf = requestAnimationFrame(loop);
+  };
+  MS.stop = function () { S.run = false; cancelAnimationFrame(S.raf); };
+  MS.frame = t => { if (S.cv) draw(t == null ? performance.now() : S.t0 + t * 1000); };   // tests: draw the scene at t seconds
+  MS.rebake = () => { S.W = 0; fit(); };   // after Campaign.ship exists (the ship is drawn when it can be)
+
+  // ------------------------------------------------------------------ the logo
+  const GL = {
+    G: ['.#####.', '#######', '##...##', '##.....', '##.####', '##.####', '##...##', '#######', '.#####.'],
+    L: ['##....', '##....', '##....', '##....', '##....', '##....', '##....', '######', '######'],
+    I: ['##', '##', '##', '##', '##', '##', '##', '##', '##'],
+    M: ['##.....##', '###...###', '####.####', '##.###.##', '##..#..##', '##.....##', '##.....##', '##.....##', '##.....##'],
+    E: ['######', '######', '##....', '##....', '#####.', '##....', '##....', '######', '######'],
+    R: ['######.', '#######', '##...##', '##...##', '######.', '#####..', '##.###.', '##..###', '##...##'],
+    D: ['#####..', '######.', '##..###', '##...##', '##...##', '##...##', '##..###', '######.', '#####..'],
+    P: ['######.', '#######', '##...##', '##...##', '#######', '######.', '##.....', '##.....', '##.....'],
+  };
+  const WORD = 'GLIMMERDEEP', GAP = 2, GH = 9, EX = 2;   // extrusion depth
+  function glyphMask() {
+    let w = 0; for (const ch of WORD) w += GL[ch][0].length + GAP; w -= GAP;
+    const m = []; for (let y = 0; y < GH; y++) m.push(new Uint8Array(w)); let x0 = 0, iX = 0;
+    for (const ch of WORD) { const g = GL[ch]; if (ch === 'I') iX = x0; for (let y = 0; y < GH; y++) for (let x = 0; x < g[y].length; x++) if (g[y][x] === '#') m[y][x0 + x] = 1; x0 += g[0].length + GAP; }
+    return { m, w, iX };
+  }
+  MS.logo = function () {
+    const { m, w, iX } = glyphMask(), pad = 6, CW = w + pad * 2, CH = GH + EX + pad * 2 + 4, top = pad + 4;
+    const base = mk(CW, CH), bg = base.getContext('2d');
+    const at = (x, y) => y >= 0 && y < GH && x >= 0 && x < w && m[y][x];
+    const FILL = ['#fff6d6', '#ffe9a8', '#ffd47e', '#ffd47e', '#f6be5c', '#eeae4c', '#e09a3e', '#cc8434', '#b8742e'];
+    // extrusion (warm brown, deeper = darker), outline, gold body lit from the top, a highlight on the top-left edges
+    const sol = (x, y) => { for (let e = 0; e <= EX; e++) if (at(x, y - e)) return e === 0 ? 1 : 2; return 0; };
+    for (let y = -1; y <= GH + EX; y++) for (let x = -1; x <= w; x++) { const k = sol(x, y);
+      if (k === 2) { bg.fillStyle = at(x, y - 1) ? '#7a4220' : '#3a1e12'; bg.fillRect(pad + x, top + y, 1, 1); }
+      else if (!k && (sol(x + 1, y) || sol(x - 1, y) || sol(x, y + 1) || sol(x, y - 1))) { bg.fillStyle = '#1a1012'; bg.fillRect(pad + x, top + y, 1, 1); } }
+    for (let y = 0; y < GH; y++) for (let x = 0; x < w; x++) if (m[y][x]) { bg.fillStyle = (!at(x, y - 1) || !at(x - 1, y)) && y < 5 ? '#fffbe8' : FILL[y]; bg.fillRect(pad + x, top + y, 1, 1); }
+    const c = mk(CW, CH), g = c.getContext('2d'); c.className = 'mlogo'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Glimmerdeep');
+    const mask = mk(CW, CH), mg = mask.getContext('2d'); mg.fillStyle = '#fff'; for (let y = 0; y < GH; y++) for (let x = 0; x < w; x++) if (m[y][x]) mg.fillRect(pad + x, top + y, 1, 1);
+    const sweep = mk(CW, CH), sg = sweep.getContext('2d');
+    const star = (x, y, r, a) => { g.globalAlpha = a; g.fillStyle = '#fff6d0'; g.fillRect(x, y - r, 1, 2 * r + 1); g.fillRect(x - r, y, 2 * r + 1, 1); if (r > 1) { g.fillStyle = '#ffe9a8'; g.fillRect(x - 1, y - 1, 3, 3); g.fillStyle = '#fffbe8'; g.fillRect(x, y, 1, 1); } g.globalAlpha = 1; };
+    const TW = [[pad + 3, top + 1], [pad + w - 4, top + 2], [pad + Math.round(w * .55), top + GH - 2], [pad + Math.round(w * .3), top + 2]];
+    let raf = 0, run = false, t0 = performance.now();
+    function frame(now) {
+      const T = (now - t0) / 1000; g.clearRect(0, 0, CW, CH); g.drawImage(base, 0, 0);
+      // light sweep: every 6 s a soft diagonal band crosses the letters (masked to them)
+      const ph = (T % 6) / 1.4; if (ph < 1 && !reduce) { sg.clearRect(0, 0, CW, CH); sg.globalCompositeOperation = 'source-over'; sg.drawImage(mask, 0, 0); sg.globalCompositeOperation = 'source-in';
+        const x = -12 + ph * (CW + 24); sg.fillStyle = 'rgba(255,255,240,.85)'; sg.beginPath(); sg.moveTo(x, 0); sg.lineTo(x + 4, 0); sg.lineTo(x - 4 + 4, CH); sg.lineTo(x - 8 + 4, CH); sg.closePath(); sg.fill();
+        sg.fillStyle = 'rgba(255,250,220,.4)'; sg.beginPath(); sg.moveTo(x + 5, 0); sg.lineTo(x + 7, 0); sg.lineTo(x + 3, CH); sg.lineTo(x + 1, CH); sg.closePath(); sg.fill(); g.drawImage(sweep, 0, 0); }
+      // the glimmer: a star over the I that breathes, and small twinkles that come and go
+      const b = reduce ? 1 : .6 + .4 * Math.sin(T * 2.1); star(pad + iX + 1, top - 3, b > .8 ? 2 : 1, .7 + .3 * b);
+      if (!reduce) TW.forEach(([x, y], i) => { const k = (T * .7 + i * .83) % 3.4; if (k < .5) star(x, y, k < .25 ? 1 : 0, 1 - Math.abs(k - .25) * 3); });
+      if (run) raf = requestAnimationFrame(frame);
+    }
+    frame(performance.now());
+    return { el: c, w: CW, h: CH, start() { if (run || reduce) return; run = true; t0 = performance.now() - 4500; raf = requestAnimationFrame(frame); }, stop() { run = false; cancelAnimationFrame(raf); } };
+  };
+
+  // ------------------------------------------------------------------ the lantern that marks the hovered item (10x14)
+  MS.lantern = (() => { const rows = ['....##....', '...#..#...', '..######..', '.#bbbbbb#.', '.#bYYYYb#.', '.#bYWWYb#.', '.#bYWWYb#.', '.#bYYYYb#.', '.#bYYYYb#.', '.#bbbbbb#.', '..######..', '...#bb#...', '....##....', '..........'];
+    const col = { '#': '#1a1012', b: '#c98e36', Y: '#ffd47e', W: '#fff6c8' }, c = mk(10, 14), g = c.getContext('2d');
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (col[ch]) { g.fillStyle = col[ch]; g.fillRect(x, y, 1, 1); } })); return c.toDataURL(); })();
+})();
+/* @@MAINMENU end */
+</script>
+<script>
 /* @@CAMPAIGN-UI begin */
 // campaign.js - Campaign: story mode profiles, the main menu, title cards, the ship art and the voyage cutscene.
 // Own <script> block (tools/patch_campaign*.py), before the game script. No world access: the game glue
@@ -47191,6 +47736,7 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
     if (o.fresh && p) { await C.wipe(p); ssSet('gd_cmp_intro', '1'); C.setSlot(p, { ch: 1, parts: 0, at: Date.now(), name: C.CHAPTERS[0].name, done: 0, seed: 1 + ((Math.random() * 2147483000) | 0) }); }   // @@HEARTHISLE every new story draws its own island seed
     lsSet(PK, p || null);
     if (C.host && C.host.noAutosave) C.host.noAutosave();   // the unload save goes to the old profile; nothing newer to write
+    if (C.menu.fadeOut) await C.menu.fadeOut(true);   // the title scene fades to black before the reload
     LOC.reload();
   };
   // remove a story slot's saves (IndexedDB records, hint, journal); never the open world
@@ -47208,29 +47754,61 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
     });
   };
 
-  // ------------------------------------------------------------------ styles (walnut + brass, docs/ui.md G)
+  // ------------------------------------------------------------------ styles (the design system, docs/ui.md M)
   const css = `
-#gdMenu{position:fixed;inset:0;z-index:2147483100;font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;display:none;pointer-events:auto;user-select:none}
+#gdMenu{position:fixed;inset:0;z-index:2147483100;font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;display:none;pointer-events:auto;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;overflow:hidden;background:#1b1426;--mu:2px}
 #gdMenu.on{display:block}
-#gdMenu .mv{position:absolute;inset:0;background:linear-gradient(90deg,rgba(14,9,16,.86) 0%,rgba(14,9,16,.55) 34%,rgba(14,9,16,0) 62%),linear-gradient(0deg,rgba(14,9,16,.55) 0%,rgba(14,9,16,0) 30%);transition:opacity .6s}
-#gdMenu .mp{position:absolute;left:max(6vw,24px);top:50%;transform:translateY(-50%);display:grid;gap:10px;width:min(480px,86vw)}
-#gdMenu .mt{font-size:clamp(26px,3.6vw,48px);letter-spacing:.24em;color:#ffd47e;text-shadow:0 3px 0 #1e1418,0 0 22px rgba(255,190,90,.35);margin-bottom:2px;white-space:nowrap}
-#gdMenu .ms{font-size:11px;letter-spacing:.3em;color:#c4ae90;margin:-6px 0 18px 2px;text-shadow:0 1px 0 #000}
-#gdMenu button{font:inherit;font-size:13px;letter-spacing:.14em;text-align:left;color:#f6ecd8;background:linear-gradient(#4a2e1e,#3a2418);border:0;padding:10px 16px;cursor:pointer;
-  box-shadow:0 0 0 2px #1e1418,0 0 0 3px #8a6a3a,0 0 0 5px #1e1418,inset 0 1px 0 rgba(255,220,160,.12);transition:transform .08s,background .12s;display:flex;justify-content:space-between;gap:18px;align-items:center}
-#gdMenu button:hover:not(:disabled),#gdMenu button:focus-visible{background:linear-gradient(#5e3a24,#4a2e1e);color:#ffd47e;transform:translateY(-1px);outline:none;box-shadow:0 0 0 2px #1e1418,0 0 0 3px #e8b250,0 0 0 5px #1e1418}
-#gdMenu button:active:not(:disabled){transform:translateY(1px)}
-#gdMenu button:disabled{opacity:.45;cursor:default}
-#gdMenu button.pri{background:linear-gradient(#7a5a24,#5c4018);box-shadow:0 0 0 2px #1e1418,0 0 0 3px #e8b250,0 0 0 5px #1e1418}
-#gdMenu button small{font-size:10px;color:#c4ae90;letter-spacing:.08em}
-#gdMenu button.sm{font-size:10px;padding:6px 10px;justify-content:center}
-#gdMenu .row{display:flex;gap:10px}
-#gdMenu .row>button:first-child{flex:1}
-#gdMenu .hd{font-size:12px;letter-spacing:.24em;color:#e8b250;margin:4px 0 2px}
-#gdMenu .bar{height:4px;background:#120e1c;box-shadow:0 0 0 2px #1e1418;overflow:hidden;margin-top:6px}
-#gdMenu .bar i{display:block;height:100%;width:4%;background:linear-gradient(90deg,#4fb8b0,#ffd47e);transition:width .3s}
-#gdMenu .ld{font-size:10px;letter-spacing:.16em;color:#c4ae90;min-height:1em}
-#gdMenu .ft{position:absolute;right:16px;bottom:12px;font-size:9px;letter-spacing:.14em;color:rgba(196,174,144,.6)}
+#gdMenu.closing{opacity:0;transition:opacity .75s ease;pointer-events:none}
+#gdMenu .msc{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);image-rendering:pixelated;display:block}
+#gdMenu .mv{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 62% 90% at 16% 52%,rgba(18,11,22,.7) 0%,rgba(18,11,22,.35) 45%,rgba(18,11,22,0) 75%),linear-gradient(0deg,rgba(12,8,16,.6) 0%,rgba(12,8,16,0) 24%),linear-gradient(180deg,rgba(12,8,16,.35) 0%,rgba(12,8,16,0) 18%)}
+#gdMenu .mfade{position:absolute;inset:0;background:#07060c;pointer-events:none;opacity:1;transition:opacity 1.1s ease}
+#gdMenu.in .mfade{opacity:0}
+#gdMenu.black .mfade{opacity:1;transition-duration:.6s}
+#gdMenu .mp{position:absolute;left:max(7vw,calc(var(--mu)*12));top:50%;transform:translateY(-50%);display:grid;justify-items:start;width:min(52vw,calc(var(--mu)*300))}
+#gdMenu .mlogo{display:block;image-rendering:pixelated;filter:drop-shadow(0 0 calc(var(--mu)*10) rgba(255,186,90,.32));opacity:0;transform:translateY(calc(var(--mu)*6))}
+#gdMenu.in .mlogo{opacity:1;transform:none;transition:opacity 1.2s ease .35s,transform 1.6s cubic-bezier(.2,.7,.2,1) .35s}
+#gdMenu .msub{display:flex;align-items:center;gap:calc(var(--mu)*4);margin:calc(var(--mu)*3) 0 0 calc(var(--mu)*4);letter-spacing:.42em;color:#d8b878;text-shadow:0 var(--mu) 0 #1a1012;opacity:0;white-space:nowrap}
+#gdMenu .msub::before,#gdMenu .msub::after{content:'';width:calc(var(--mu)*30);height:calc(var(--mu)*5);background:var(--ui-img-orn) right center/calc(var(--mu)*61) 100% no-repeat;image-rendering:pixelated;flex:none}
+#gdMenu .msub::after{background-position:left center}
+#gdMenu.in .msub{opacity:1;transition:opacity 1.2s ease .9s}
+#gdMenu .ml{display:grid;justify-items:start;gap:var(--mu);margin-top:calc(var(--mu)*14);min-width:calc(var(--mu)*130)}
+#gdMenu .mh{display:flex;align-items:center;gap:calc(var(--mu)*4);width:100%;color:#e8b250;letter-spacing:.3em;margin:0 0 calc(var(--mu)*3) calc(var(--mu)*14);text-shadow:0 var(--mu) 0 #1a1012}
+#gdMenu .mh::after{content:'';flex:1;max-width:calc(var(--mu)*60);height:var(--mu);background:linear-gradient(90deg,#c98e36,rgba(201,142,54,0))}
+#gdMenu .mi{appearance:none;background:none;border:0;margin:0;font:inherit;color:#e9dcc4;cursor:pointer;position:relative;display:flex;align-items:baseline;gap:calc(var(--mu)*5);padding:calc(var(--mu)*3) calc(var(--mu)*6) calc(var(--mu)*3) calc(var(--mu)*16);letter-spacing:.22em;text-align:left;white-space:nowrap;text-shadow:0 var(--mu) 0 #1a1012,0 0 calc(var(--mu)*6) rgba(12,8,16,.8);opacity:0;transform:translateX(calc(var(--mu)*-8));transition:transform .2s cubic-bezier(.2,.8,.3,1),color .12s,opacity .2s}
+#gdMenu.in .mi{opacity:1;transform:none;transition:transform .55s cubic-bezier(.2,.8,.3,1) var(--d,0s),opacity .55s ease var(--d,0s),color .12s}
+#gdMenu .mi::before{content:'';position:absolute;left:0;top:50%;width:calc(var(--mu)*10);height:calc(var(--mu)*14);margin-top:calc(var(--mu)*-7.5);background:var(--lan) center/100% 100% no-repeat;image-rendering:pixelated;opacity:0;transform:translateX(calc(var(--mu)*-8));transition:opacity .15s,transform .26s cubic-bezier(.2,.9,.3,1.3);filter:drop-shadow(0 0 calc(var(--mu)*4) rgba(255,200,110,.85))}
+#gdMenu .mi::after{content:'';position:absolute;left:calc(var(--mu)*16);right:calc(var(--mu)*6);bottom:0;height:var(--mu);background:linear-gradient(90deg,rgba(255,212,126,.85),rgba(255,212,126,0));transform:scaleX(0);transform-origin:left;transition:transform .3s ease}
+#gdMenu.in .mi.sel,#gdMenu .mi.sel{color:#ffd47e;transform:translateX(calc(var(--mu)*4));transition:transform .2s cubic-bezier(.2,.8,.3,1),color .12s,opacity .2s}
+#gdMenu .mi.sel::before{opacity:1;transform:none;animation:gdLan 2.6s ease-in-out infinite .3s}
+#gdMenu .mi.sel::after{transform:scaleX(1)}
+#gdMenu .mi:active:not(:disabled){transform:translateX(calc(var(--mu)*4)) translateY(var(--mu))}
+#gdMenu .mi:focus-visible{outline:none}
+#gdMenu .mi:disabled{color:#8a7a6a;cursor:default}
+#gdMenu.in .mi:disabled{opacity:.45}
+#gdMenu .mi small{color:#9a8470;letter-spacing:.08em}
+#gdMenu .mi.sel small{color:#d8b878}
+#gdMenu .mi.pri{color:#fff0c8}
+#gdMenu .row{display:flex;align-items:center;gap:calc(var(--mu)*3)}
+#gdMenu .row .ui-btn{opacity:.75}
+#gdMenu .row .ui-btn:hover,#gdMenu .row .ui-btn.arm{opacity:1}
+#gdMenu .row .ui-btn.arm{color:#ff9a7a}
+@keyframes gdLan{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(calc(var(--mu)*-1)) rotate(3deg)}}
+#gdMenu .mcard{position:absolute;left:calc(100% + var(--mu)*6);top:0;display:grid;gap:calc(var(--mu)*2);width:calc(var(--mu)*104);padding:calc(var(--mu)*3);border-style:solid;border-width:calc(var(--mu)*6);border-image:var(--ui-img-frame) 6 fill / calc(var(--mu)*6) stretch;image-rendering:pixelated;background:none;opacity:0;transform:translateX(calc(var(--mu)*-6));transition:opacity .3s,transform .35s cubic-bezier(.2,.8,.3,1);pointer-events:none}
+#gdMenu.in .mcard{opacity:.72;transform:none;transition-delay:.9s}
+#gdMenu.in .mcard.hot{opacity:1;transition-delay:0s}
+#gdMenu .mcard .th{width:100%;aspect-ratio:16/9;background:#140e12 center/cover no-repeat;box-shadow:0 0 0 var(--mu) #1a1012,0 0 0 calc(var(--mu)*2) #7a4a1c;image-rendering:auto}
+#gdMenu .mcard .th.none{display:grid;place-items:center;color:#6a5a4a;background:#1a1216}
+#gdMenu .mcard b{font-weight:400;color:#ffd47e;letter-spacing:.12em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gdMenu .mcard i{font-style:normal;color:#b8a080;letter-spacing:.06em}
+#gdMenu .mld{display:grid;gap:calc(var(--mu)*2);margin:calc(var(--mu)*8) 0 0 calc(var(--mu)*16);color:#c4ae90;letter-spacing:.16em;width:calc(var(--mu)*110);text-shadow:0 var(--mu) 0 #1a1012}
+#gdMenu .bar{height:calc(var(--mu)*3);background:#140e12;box-shadow:0 0 0 var(--mu) #1a1012,0 0 0 calc(var(--mu)*2) #5a3a20;overflow:hidden}
+#gdMenu .bar i{display:block;height:100%;width:4%;background:linear-gradient(90deg,#c98e36,#ffd47e);transition:width .3s}
+#gdMenu .ft{position:absolute;left:max(7vw,calc(var(--mu)*12));right:max(4vw,calc(var(--mu)*10));bottom:calc(var(--mu)*6 + env(safe-area-inset-bottom,0px));display:flex;justify-content:space-between;gap:calc(var(--mu)*8);color:rgba(216,200,170,.5);letter-spacing:.14em;text-shadow:0 var(--mu) 0 #1a1012;opacity:0;pointer-events:none;white-space:nowrap}
+#gdMenu.in .ft{opacity:1;transition:opacity 1s ease 1.4s}
+#gdMenu .ft span:last-child{overflow:hidden;text-overflow:ellipsis}
+@media (max-width:820px),(max-height:520px){#gdMenu .mcard{display:none}#gdMenu .ft span:last-child{display:none}}
+@media (max-height:460px){#gdMenu .ml{margin-top:calc(var(--mu)*6)}#gdMenu .mi{padding-top:calc(var(--mu)*2);padding-bottom:calc(var(--mu)*2)}#gdMenu .mp{left:max(5vw,calc(var(--mu)*10) + env(safe-area-inset-left,0px))}}
+@media (prefers-reduced-motion:reduce){#gdMenu *,#gdMenu .mfade{transition:none!important;animation:none!important}}
 html.gd-menu #gdLoad .gl-in{opacity:0}
 html.gd-menu body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(script):not(style){visibility:hidden!important}
 html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVoy):not(script):not(style){visibility:hidden!important}
@@ -47255,94 +47833,157 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
   const standalone = () => { try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || !!navigator.standalone; } catch (e) { return false; } };
   const play = (n, o) => { try { if (window.Audio2 && Audio2.play) Audio2.play(n, o); } catch (e) {} };
 
-  // ------------------------------------------------------------------ the main menu
-  const M = { root: null, open: false, sub: 'main', armed: null };
+  // ------------------------------------------------------------------ the main menu (title screen, docs/campaign.md "Main menu")
+  // A cinematic title screen: MenuScene's parallax scene (tools/mainmenu.js), the pixel logo, a vertical list whose
+  // hovered / focused item gets a lantern and a soft tick, Continue with the save's thumbnail and playtime, and the
+  // version and credits at the bottom. While the scene covers the screen the world is not drawn (window.__menuOpaque).
+  const M = { root: null, open: false, sub: 'main', armed: null, sel: -1, tickT: 0 };
+  const MS = () => window.MenuScene;
+  function mu() { const dpr = devicePixelRatio || 1, hd = window.Typo && Typo.hd ? Typo.hd() : Math.max(2, Math.floor(Math.min(innerWidth * dpr / 640, innerHeight * dpr / 360) * 2 / 3)); return hd / dpr; }
+  function sizeVars() { if (!M.root) return; M.root.style.setProperty('--mu', mu() + 'px'); sizeLogo(); }
+  function sizeLogo() { const L = M.logo; if (!L) return; const dpr = devicePixelRatio || 1, dw = innerWidth * dpr, dh = innerHeight * dpr;
+    const k = Math.max(2, Math.floor(Math.min(dw * (dw < 1400 ? .5 : .42) / L.w, dh * .2 / L.h))); L.el.style.width = (L.w * k / dpr) + 'px'; L.el.style.height = (L.h * k / dpr) + 'px'; }
   function build() {
     if (M.root) return M.root;
     const r = el('div', '', D.body); r.id = 'gdMenu'; r.setAttribute('role', 'dialog'); r.setAttribute('aria-label', 'Main menu');
-    el('div', 'mv', r); M.panel = el('div', 'mp', r); M.foot = el('div', 'ft', r);
+    if (MS() && MS().lantern) r.style.setProperty('--lan', 'url(' + MS().lantern + ')');
+    el('div', 'mv', r); M.panel = el('div', 'mp', r); M.foot = el('div', 'ft', r); el('div', 'mfade', r);
+    if (MS() && MS().logo) M.logo = MS().logo();
     r.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); act(b.dataset.a, b); });
+    // hover = selection (mouse); touch selects on press
+    r.addEventListener('pointerover', e => { const b = e.target.closest('.mi'); if (b && !b.disabled) select(b, e.pointerType !== 'touch'); });
+    r.addEventListener('pointerdown', e => { const b = e.target.closest('.mi'); if (b && !b.disabled) select(b, false); });
+    addEventListener('resize', () => { if (M.open) sizeVars(); });
+    const ver = (() => { try { const d = new Date(D.lastModified); return isNaN(d) ? '' : d.getFullYear() + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); } catch (e) { return ''; } })();
+    el('span', '', M.foot, 'Early build' + (ver ? ' ' + ver : ''));
+    el('span', '', M.foot, 'Made with care · Silkscreen by Jason Kottke · music played live');
     M.root = r; return r;
   }
-  function btn(parent, a, label, small, cls) { const b = el('button', cls || '', parent); b.dataset.a = a; el('span', '', b, label); if (small) el('small', '', b, small); return b; }
+  function items() { return [...M.panel.querySelectorAll('.mi:not(:disabled)')]; }
+  function select(b, sound) {
+    const L = [...M.panel.querySelectorAll('.mi')], i = L.indexOf(b); if (i < 0) return;
+    if (M.sel !== i || !b.classList.contains('sel')) { for (const x of L) x.classList.toggle('sel', x === b); M.sel = i;
+      if (M.card) M.card.classList.toggle('hot', b.dataset.a === 'continue');
+      if (sound) { const now = performance.now(); if (now - M.tickT > 70) { M.tickT = now; play('ui_click', { vol: .16, pitch: 1.5 }); } } }
+  }
+  function btn(parent, a, label, small, cls) { const b = el('button', 'mi' + (cls ? ' ' + cls : ''), parent); b.type = 'button'; b.dataset.a = a; el('span', '', b, label); if (small) el('small', '', b, small); b.style.setProperty('--d', (.75 + parent.children.length * .07).toFixed(2) + 's'); return b; }
+  function sbtn(parent, a, label, cls) { const b = el('button', 'ui-btn sm' + (cls ? ' ' + cls : ''), parent, label); b.type = 'button'; b.dataset.a = a; return b; }
+  const playtime = s => { s = s | 0; if (s < 60) return s ? 'under a minute' : ''; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; };
+  function head(P) { if (M.logo) { P.appendChild(M.logo.el); sizeLogo(); } else el('div', 'mt', P, 'GLIMMERDEEP'); el('div', 'msub', P, 'THE LANTERN ISLES'); }
   function render() {
-    const P = M.panel; P.innerHTML = ''; const ready = C.ready;
-    if (M.sub === 'busy') { el('div', 'mt', P, 'GLIMMERDEEP'); el('div', 'ld', P, M.busyText || 'Opening'); const b = el('div', 'bar', P); M.barI = el('i', '', b); M.barI.style.width = '60%'; return; }
+    const P = M.panel; P.innerHTML = ''; const ready = C.ready; M.card = null; M.sel = -1;
+    head(P); const L = el('div', 'ml', P);
+    if (M.sub === 'busy') { const d = el('div', 'mld', L); el('span', '', d, M.busyText || 'Opening'); const b = el('div', 'bar', d); M.barI = el('i', '', b); M.barI.style.width = '60%'; return; }
     if (M.sub === 'main') {
-      el('div', 'mt', P, 'GLIMMERDEEP'); el('div', 'ms', P, 'THE LANTERN ISLES');
-      if (C.hadSave) btn(P, 'continue', 'Continue', C.story ? (C.slots()[C.profile] || {}).name || C.CHAPTERS[0].name : 'Open world', 'pri').disabled = !ready;
-      btn(P, 'story', 'Story', C.story ? null : 'a gentle start').disabled = !ready;
-      btn(P, 'open', 'Open World').disabled = !ready;
-      btn(P, 'load', 'Load').disabled = !ready;
-      btn(P, 'settings', 'Settings').disabled = !ready;
-      if (standalone()) btn(P, 'quit', 'Quit');
-      if (!ready) { el('div', 'ld', P, 'Waking the forest'); const b = el('div', 'bar', P); M.barI = el('i', '', b); }
-      const first = P.querySelector('button:not(:disabled)'); if (first && M.open) setTimeout(() => { try { first.focus({ preventScroll: true }); } catch (e) {} }, 30);
-      return;
-    }
-    if (M.sub === 'story') {
-      el('div', 'hd', P, 'STORY'); const S = C.slots();
+      if (C.hadSave) { const meta = C.meta(C.profile), nm = C.story ? (C.slots()[C.profile] || {}).name || C.CHAPTERS[0].name : 'Open world';
+        const b = btn(L, 'continue', 'Continue', playtime(meta.play) ? null : nm, 'pri'); b.disabled = !ready;
+        const c = M.card = el('div', 'mcard', P); const th = el('div', 'th' + (meta.thumb ? '' : ' none'), c, meta.thumb ? null : '·'); if (meta.thumb) th.style.backgroundImage = 'url(' + meta.thumb + ')';
+        el('b', '', c, nm); el('i', '', c, playtime(meta.play) ? 'Played ' + playtime(meta.play) : 'your last game'); if (meta.at) el('i', '', c, ago(meta.at));
+        requestAnimationFrame(() => { if (M.card && b.isConnected) M.card.style.top = Math.round(b.offsetTop - b.offsetHeight * .5) + 'px'; }); }
+      btn(L, 'story', 'Story', C.story ? null : 'a gentle start').disabled = !ready;
+      btn(L, 'open', 'Open World').disabled = !ready;
+      btn(L, 'load', 'Load').disabled = !ready;
+      btn(L, 'settings', 'Settings').disabled = !ready;
+      if (standalone()) btn(L, 'quit', 'Quit');
+      if (!ready) { const d = el('div', 'mld', L); el('span', '', d, 'Waking the forest'); const b = el('div', 'bar', d); M.barI = el('i', '', b); }
+    } else if (M.sub === 'story') {
+      el('div', 'mh', L, 'STORY'); const S = C.slots();
       for (const p of ['c1', 'c2', 'c3']) {
-        const s = S[p], row = el('div', 'row', P), cur = p === C.profile;
-        if (s) { btn(row, 'slot:' + p, (cur ? '> ' : '') + (s.name || C.CHAPTERS[0].name), (s.ch > 1 ? 'Ch ' + s.ch + ' · ' : '') + (s.done ? 'set sail' : (s.parts | 0) + '/5 parts') + (s.at ? ' · ' + ago(s.at) : ''));
-          btn(row, 'del:' + p, M.armed === p ? 'Sure?' : 'Delete', null, 'sm'); }
+        const s = S[p], row = el('div', 'row', L), cur = p === C.profile;
+        if (s) { const pt = playtime(C.meta(p).play); btn(row, 'slot:' + p, (cur ? '» ' : '') + (s.name || C.CHAPTERS[0].name), (s.ch > 1 ? 'Ch ' + s.ch + ' · ' : '') + (s.done ? 'set sail' : (s.parts | 0) + '/5 parts') + (pt ? ' · ' + pt : '') + (s.at ? ' · ' + ago(s.at) : ''));
+          sbtn(row, 'del:' + p, M.armed === p ? 'Sure?' : 'Delete', M.armed === p ? 'arm' : ''); }
         else btn(row, 'new:' + p, 'New story', 'slot ' + p.slice(1));
       }
-      btn(P, 'back', 'Back', null, 'sm'); return;
+      btn(L, 'back', 'Back');
+    } else if (M.sub === 'open') {
+      el('div', 'mh', L, 'OPEN WORLD');
+      if (hadSave('')) btn(L, 'openGo', 'Continue', C.story ? 'your sandbox world' : 'this world', 'pri');
+      btn(L, 'openNew', M.armed === 'openNew' ? 'Sure? A new world' : 'New world', hadSave('') ? 'the old one is kept as previous' : null);
+      btn(L, 'back', 'Back');
+    } else if (M.sub === 'load') {
+      el('div', 'mh', L, 'LOAD'); const S = C.slots();
+      if (hadSave('')) btn(L, 'openGo', (C.profile === '' ? '» ' : '') + 'Open world', 'sandbox');
+      for (const p of ['c1', 'c2', 'c3']) if (S[p]) btn(L, 'slot:' + p, (p === C.profile ? '» ' : '') + (S[p].name || 'Story'), 'story ' + p.slice(1) + (S[p].at ? ' · ' + ago(S[p].at) : ''));
+      if (!C.story) { btn(L, 'import', 'Import file', '.glim'); btn(L, 'prev', 'Previous world'); btn(L, 'good', 'Restore backup'); }
+      btn(L, 'back', 'Back');
     }
-    if (M.sub === 'open') {
-      el('div', 'hd', P, 'OPEN WORLD');
-      if (hadSave('')) btn(P, 'openGo', 'Continue', C.story ? 'your sandbox world' : 'this world', 'pri');
-      btn(P, 'openNew', M.armed === 'openNew' ? 'Sure? A new world' : 'New world', hadSave('') ? 'the old one is kept as previous' : null);
-      btn(P, 'back', 'Back', null, 'sm'); return;
-    }
-    if (M.sub === 'load') {
-      el('div', 'hd', P, 'LOAD'); const S = C.slots();
-      if (hadSave('')) btn(P, 'openGo', (C.profile === '' ? '> ' : '') + 'Open world', 'sandbox');
-      for (const p of ['c1', 'c2', 'c3']) if (S[p]) btn(P, 'slot:' + p, (p === C.profile ? '> ' : '') + (S[p].name || 'Story'), 'story ' + p.slice(1) + (S[p].at ? ' · ' + ago(S[p].at) : ''));
-      if (!C.story) { btn(P, 'import', 'Import file', '.glim'); btn(P, 'prev', 'Previous world'); btn(P, 'good', 'Restore backup'); }
-      btn(P, 'back', 'Back', null, 'sm'); return;
-    }
+    if (M.open) { const first = items()[0]; if (first) { select(first, false); setTimeout(() => { try { if (M.open && D.activeElement !== first && !M.root.contains(D.activeElement)) first.focus({ preventScroll: true }); } catch (e) {} }, 30); } }
   }
+  // close with a fade into the world (Continue) or to black (a reload follows)
+  function fadeOut(black) {
+    return new Promise(res => { if (!M.root || !M.open) return res();
+      if (black) { M.root.classList.add('black'); setTimeout(res, 620); return; }
+      window.__menuOpaque = false; M.root.classList.add('closing'); setTimeout(() => { C.menu.hide(); res(); }, 760); });
+  }
+  M.fadeOut = fadeOut;
   function act(a, b) {
     play('ui_click', { vol: .5 });
     const host = C.host || {};
     if (a !== 'openNew' && !(a || '').startsWith('del:')) M.armed = null;
-    if (a === 'continue') { ssSet('gd_menu_done', '1'); return C.menu.hide(); }
+    if (a === 'continue') { ssSet('gd_menu_done', '1'); return fadeOut(false); }
     if (a === 'back') { M.sub = 'main'; return render(); }
     if (a === 'story' || a === 'open' || a === 'load') { M.sub = a; return render(); }
-    if (a === 'settings') { if (window.Settings && Settings.open) { M.root.classList.remove('on'); Settings.open(); const iv = setInterval(() => { if (!Settings.isOpen || !Settings.isOpen()) { clearInterval(iv); if (M.open) M.root.classList.add('on'); } }, 200); } return; }
+    if (a === 'settings') { if (window.Settings && Settings.open) {
+      // Settings opens over the title scene: its layer is lifted above the menu while it is open
+      const host2 = D.querySelector('.h2.stg-host'), z0 = host2 ? host2.style.zIndex : ''; if (host2) host2.style.zIndex = '2147483150';
+      Settings.open(); const iv = setInterval(() => { if (!Settings.isOpen || !Settings.isOpen()) { clearInterval(iv); if (host2) host2.style.zIndex = z0; if (M.open) { const f = items()[M.sel] || items()[0]; if (f) try { f.focus({ preventScroll: true }); } catch (e) {} } } }, 200); } return; }
     if (a === 'quit') { try { window.close(); } catch (e) {} return; }
     if (a === 'openGo') return C.go('');
     if (a === 'openNew') { if (M.armed !== 'openNew') { M.armed = 'openNew'; return render(); } M.armed = null; return C.go('', { fresh: true }); }
-    if (a === 'import') { C.menu.hide(); ssSet('gd_menu_done', '1'); if (window.SaveSys && SaveSys.importFile) SaveSys.importFile(); return; }
-    if (a === 'prev' || a === 'good') { C.menu.hide(); ssSet('gd_menu_done', '1'); if (window.SaveSys) (a === 'prev' ? SaveSys.load('auto.prev') : SaveSys.restoreGood()).then(ok => { if (ok && host.resume) host.resume(); }); return; }
+    if (a === 'import') { ssSet('gd_menu_done', '1'); fadeOut(false); if (window.SaveSys && SaveSys.importFile) SaveSys.importFile(); return; }
+    if (a === 'prev' || a === 'good') { ssSet('gd_menu_done', '1'); fadeOut(false); if (window.SaveSys) (a === 'prev' ? SaveSys.load('auto.prev') : SaveSys.restoreGood()).then(ok => { if (ok && host.resume) host.resume(); }); return; }
     if (a.startsWith('slot:')) return C.go(a.slice(5));
     if (a.startsWith('new:')) return C.go(a.slice(4), { fresh: true });
     if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; return render(); } M.armed = null;
-      C.wipe(p).then(() => { C.setSlot(p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); LOC.reload(); } else render(); }); return; }
+      C.wipe(p).then(() => { C.setSlot(p, null); lsSet(DB + '.meta.' + p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); LOC.reload(); } else render(); }); return; }
   }
   M.key = e => {
     if (!M.open) return;
+    if (window.Settings && Settings.isOpen && Settings.isOpen()) return;   // Settings over the menu handles its own keys
     e.stopImmediatePropagation();
-    if (e.code === 'Escape') { e.preventDefault(); if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); } else if (C.ready && C.hadSave) { ssSet('gd_menu_done', '1'); C.menu.hide(); } return; }
-    if (e.code === 'ArrowDown' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyS') { e.preventDefault(); const L = [...M.panel.querySelectorAll('button:not(:disabled)')]; if (!L.length) return; let i = L.indexOf(D.activeElement); i = (e.code === 'ArrowDown' || e.code === 'KeyS') ? (i + 1) % L.length : (i <= 0 ? L.length - 1 : i - 1); L[i].focus(); return; }
-    if (e.code === 'Enter' || e.code === 'Space') { const f = D.activeElement; if (f && M.root.contains(f) && f.tagName === 'BUTTON') { e.preventDefault(); f.click(); } return; }
+    if (e.code === 'Escape') { e.preventDefault(); if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); play('tick', { vol: .3 }); } else if (C.ready && C.hadSave) { ssSet('gd_menu_done', '1'); fadeOut(false); } return; }
+    if (e.code === 'ArrowDown' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyS') { e.preventDefault(); const L = items(); if (!L.length) return; let i = L.indexOf(D.activeElement); if (i < 0) i = L.findIndex(x => x.classList.contains('sel'));
+      i = (e.code === 'ArrowDown' || e.code === 'KeyS') ? (i + 1) % L.length : (i <= 0 ? L.length - 1 : i - 1); L[i].focus({ preventScroll: true }); select(L[i], true); return; }
+    if (e.code === 'Enter' || e.code === 'Space') { const f = D.activeElement && M.root.contains(D.activeElement) && D.activeElement.tagName === 'BUTTON' ? D.activeElement : M.panel.querySelector('.mi.sel'); if (f && !f.disabled) { e.preventDefault(); f.click(); } return; }
   };
-  addEventListener('keydown', M.key, true); addEventListener('keyup', e => { if (M.open) e.stopImmediatePropagation(); }, true);
+  addEventListener('keydown', M.key, true); addEventListener('keyup', e => { if (M.open && !(window.Settings && Settings.isOpen && Settings.isOpen())) e.stopImmediatePropagation(); }, true);
   C.menu = {
-    show(sub) { build(); M.sub = sub || 'main'; M.open = true; M.root.classList.add('on'); R.classList.add('gd-menu'); render(); if (C.host && C.host.menu) C.host.menu(true); },
-    hide() { if (!M.root) return; M.open = false; M.root.classList.remove('on'); R.classList.remove('gd-menu'); if (C.host && C.host.menu) C.host.menu(false); },
+    show(sub) { build(); M.sub = sub || 'main'; M.open = true; M.root.classList.remove('closing', 'black', 'in'); M.root.classList.add('on'); R.classList.add('gd-menu'); sizeVars();
+      if (MS() && MS().start) { MS().start(M.root); window.__menuOpaque = true; } if (M.logo) M.logo.start();
+      render(); void M.root.offsetWidth; requestAnimationFrame(() => { if (M.open) M.root.classList.add('in'); });
+      if (C.host && C.host.menu) C.host.menu(true); },
+    hide() { if (!M.root) return; M.open = false; window.__menuOpaque = false; M.root.classList.remove('on', 'in', 'closing', 'black'); R.classList.remove('gd-menu'); if (MS() && MS().stop) MS().stop(); if (M.logo) M.logo.stop(); if (C.host && C.host.menu) C.host.menu(false); },
     isOpen: () => M.open, busy(t) { M.busyText = t; M.sub = 'busy'; if (M.open) render(); else C.menu.show('busy'); },
-    refresh() { if (M.open) render(); },
+    refresh() { if (M.open) render(); }, fadeOut,
   };
+  // ---- playtime and a thumbnail per profile, for Continue (localStorage <db>.meta.<profile|open>: {play, at, thumb})
+  const MK = p => DB + '.meta.' + (p || 'open');
+  C.meta = p => { try { return JSON.parse(lsGet(MK(p === undefined ? C.profile : p)) || 'null') || {}; } catch (e) { return {}; } };
+  let playAcc = 0, lastTick = 0, sinceSnap = 0, lastThumb = null;
+  // the WebGL canvas (GL2D) only holds its pixels during the frame that drew them: read it in a rAF callback queued after
+  // the game's own, so it runs right after the game drew; flush() stores the last good one (a hidden page gets no rAF)
+  function grab() { requestAnimationFrame(() => { if (M.open || D.hidden) return; const t = snap(); if (t) { lastThumb = t; sinceSnap = 0; } else sinceSnap = -20; }); }
+  function snap() {
+    try { const src = (window.GL2D && GL2D.on && GL2D.canvas && GL2D.canvas()) || D.getElementById('game'); if (!src || !src.width) return null;
+      const w = 192, h = 108, c = D.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), sr = src.width / src.height, dr = w / h;
+      let sw = src.width, sh = src.height, sx = 0, sy = 0; if (sr > dr) { sw = sh * dr; sx = (src.width - sw) / 2; } else { sh = sw / dr; sy = (src.height - sh) / 2; }
+      g.drawImage(src, sx, sy, sw, sh, 0, 0, w, h); const px = g.getImageData(0, 0, w, h).data; let lum = 0; for (let i = 0; i < px.length; i += 64) lum += px[i] + px[i + 1] + px[i + 2];
+      if (lum / (px.length / 64) < 24) return null;   // a black frame (not drawn yet): keep the old one
+      return c.toDataURL('image/jpeg', .72); } catch (e) { return null; } }
+  function flush(thumb) { if (!C.ready) return; const m = C.meta(); m.play = (m.play || 0) + Math.round(playAcc); playAcc = 0; m.at = Date.now(); if (thumb && lastThumb) m.thumb = lastThumb; lsSet(MK(C.profile), JSON.stringify(m)); }
+  C.flushMeta = flush;
+  setInterval(() => { const now = Date.now(), dt = lastTick ? (now - lastTick) / 1000 : 0; lastTick = now;
+    if (!C.ready || M.open || D.hidden || R.classList.contains('gd-cine') || D.querySelector('.h2 .pz.on')) return;
+    playAcc += Math.min(dt, 10); sinceSnap += Math.min(dt, 10); if (!lastThumb ? sinceSnap >= 10 : sinceSnap >= 90) grab(); if (playAcc >= 30) flush(true); }, 5000);
+  D.addEventListener('visibilitychange', () => { if (D.hidden && C.ready && !M.open) flush(true); });
+  addEventListener('pagehide', () => { if (C.ready && !M.open) flush(true); });
   // the loading bar in the menu follows the loading view's own bar
   let barIv = 0;
   C.menuWanted = () => { const m = Q.get('menu'); if (m === 'force') return true; if (m === '0') return false; if (m !== '1' && (!LIVE || /[?&]silent=1(&|$)/.test(LOC.search))) return false; return ssGet('gd_menu_done') !== '1'; };
-  C._ready = function () { if (C.ready) return; C.ready = true; clearInterval(barIv); if (M.open) render(); };
+  C._ready = function () { if (C.ready) return; C.ready = true; clearInterval(barIv); if (M.open) render(); if (MS() && MS().rebake) MS().rebake(); };
   if (C.menuWanted()) {
     const go = () => { C.menu.show('main'); barIv = setInterval(() => { if (C.ready || !M.barI) return; const f = D.querySelector('#gdLoad .gl-fill'); if (!f) return; const m = /scaleX\(([\d.]+)\)/.exec(f.style.transform || ''); if (m) M.barI.style.width = Math.round(+m[1] * 100) + '%'; }, 150); };
-    if (D.body) go(); else addEventListener('DOMContentLoaded', go);
+    if (D.body) Promise.resolve().then(go); else addEventListener('DOMContentLoaded', go);   // after this script ran (Campaign.ship exists)
   }
 
   // ------------------------------------------------------------------ title cards and fades
@@ -47970,7 +48611,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 .gdinv .cdock .cd-st i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:center/calc(var(--u)*8) calc(var(--u)*8) no-repeat;image-rendering:pixelated;opacity:.3;filter:grayscale(1)}
 .gdinv .cdock .cd-st i.on{opacity:1;filter:none}
 .gdinv .cdock .cd-x{${F('btn')}background:none;font:inherit;color:inherit;cursor:pointer;padding:0 calc(var(--u)*2);min-width:calc(var(--u)*10);line-height:1.2}
-.gdinv .cdock .cd-tabs{display:grid;grid-template-columns:repeat(var(--cd-cols,5),var(--slot));gap:var(--u);margin:0 0 calc(var(--u)*3)}
+.gdinv .cdock .hd>span{font-size:0!important;gap:0!important;padding:0 calc(var(--u)*2)!important}
+.gdinv .cdock .cd-tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--u);margin:0 0 calc(var(--u)*3)}
 .gdinv .cdock .cd-tab{height:calc(var(--u)*14);${F('btn')}background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;opacity:.6}
 .gdinv .cdock .cd-tab i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:center/100% 100% no-repeat;image-rendering:pixelated}
 .gdinv .cdock .cd-tab:hover{opacity:1}
@@ -47981,19 +48623,29 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 .gdinv .cdock .cd-can.on{${F('btnOn')}background:none;opacity:1}
 .gdinv .cdock .cd-none{grid-column:1/-1;color:#c4ae90;text-align:center;padding:calc(var(--u)*6) 0;opacity:.8}
 .gdinv .cdock.col .cd-tabs,.gdinv .cdock.col .cd-can{display:none}
-.gdinv .cdock .cd-g{display:grid;grid-template-columns:repeat(var(--cd-cols,5),var(--slot));gap:var(--u);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding-right:var(--u);min-height:0}
-.gdinv .cdock .cd-t{position:relative;width:var(--slot);height:var(--slot);${F('slot')}background:none;cursor:pointer;box-sizing:border-box}
-.gdinv .cdock .cd-t i.ic{position:absolute;left:50%;top:50%;width:var(--isz);height:var(--isz);transform:translate(-50%,-50%);background:center/100% 100% no-repeat;image-rendering:pixelated}
-.gdinv .cdock .cd-t b{position:absolute;right:calc(var(--u)*-1);bottom:calc(var(--u)*-2);font-weight:400;color:#f6ecd8;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out};pointer-events:none}
-.gdinv .cdock .cd-t.ok{box-shadow:0 0 0 var(--u) ${out},0 0 0 calc(var(--u)*2) ${brass}}
-.gdinv .cdock .cd-t.ok:hover{filter:brightness(1.25)}
+/* compact rows: the result square, then tiny ingredient chips (icon + amount, red when short); the name is the tooltip */
+.gdinv .cdock .cd-g{display:grid;grid-template-columns:max-content;gap:calc(var(--u)*2);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:calc(var(--u)*2) var(--u) calc(var(--u)*2) calc(var(--u)*2);min-height:0}
+.gdinv .cdock .cd-t{position:relative;display:flex;align-items:center;gap:calc(var(--u)*3);cursor:pointer;box-sizing:border-box}
+.gdinv .cdock .cd-sq{position:relative;flex:none;width:var(--slot);height:var(--slot);${F('slot')}background:none;box-sizing:border-box}
+.gdinv .cdock .cd-sq i.ic{position:absolute;left:50%;top:50%;width:var(--isz);height:var(--isz);transform:translate(-50%,-50%);background:center/100% 100% no-repeat;image-rendering:pixelated}
+.gdinv .cdock .cd-sq b{position:absolute;right:calc(var(--u)*-1);bottom:calc(var(--u)*-2);font-weight:400;color:#f6ecd8;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out};pointer-events:none}
+.gdinv .cdock .cd-ch{display:flex;flex-wrap:wrap;align-content:center;gap:var(--u) calc(var(--u)*3);width:calc(var(--u)*58)}
+.gdinv .cdock .cd-ch s{display:inline-flex;align-items:center;gap:var(--u);text-decoration:none;color:#e9dcc2;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out}}
+.gdinv .cdock .cd-ch s i{flex:none;width:var(--gci,calc(var(--u)*8));height:var(--gci,calc(var(--u)*8));background:center/100% 100% no-repeat;image-rendering:pixelated}
+.gdinv .cdock .cd-ch s.no{color:#ff8a6e}
+.gdinv .cdock .cd-t.ok .cd-sq{box-shadow:0 0 0 var(--u) ${out},0 0 0 calc(var(--u)*2) ${brass}}
+.gdinv .cdock .cd-t:hover .cd-sq{filter:brightness(1.25)}
+.gdinv .cdock .cd-t:hover .cd-ch{filter:brightness(1.2)}
 .gdinv .cdock .cd-t.miss i.ic{opacity:.42}
+.gdinv .cdock .cd-t.miss .cd-ch{opacity:.75}
 .gdinv .cdock .cd-t.stn i.ic{opacity:.3;filter:grayscale(1)}
-.gdinv .cdock .cd-t.stn::after{content:'';position:absolute;left:calc(var(--u)*-1);top:calc(var(--u)*-1);width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-si) center/100% 100% no-repeat;image-rendering:pixelated}
+.gdinv .cdock .cd-t.stn .cd-ch{opacity:.55}
+.gdinv .cdock .cd-t.stn .cd-sq::after{content:'';position:absolute;left:calc(var(--u)*-1);top:calc(var(--u)*-1);width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-si) center/100% 100% no-repeat;image-rendering:pixelated}
 .gdinv .cdock .cd-t.pop i.ic{animation:umLand .2s steps(1,end)}
-.gdinv .cdock.col .cd-g,.gdinv .cdock.col .cd-st,.gdinv .cdock.col .hd>span{display:none}
-.gdinv .cdock.col{padding-left:calc(var(--u)*2);padding-right:calc(var(--u)*2)}
-.gdinv .cdock.col .cd-x{writing-mode:vertical-rl;padding:calc(var(--u)*3) 0;display:flex;align-items:center;gap:calc(var(--u)*2)}
+/* collapsed: an icon strip (the craftable squares only, click still crafts) under a hammer button */
+.gdinv .cdock.col .cd-st,.gdinv .cdock.col .hd>span,.gdinv .cdock.col .cd-ch{display:none}
+.gdinv .cdock.col .hd{justify-content:center}
+.gdinv .cdock.col .cd-x{display:flex;align-items:center;gap:var(--u);padding:0 calc(var(--u)*2)}
 .gdinv .cdock.col .cd-x::before{content:'';width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-ham) center/100% 100% no-repeat;image-rendering:pixelated}
 .cd-fly{position:fixed;left:0;top:0;z-index:60;pointer-events:none;background:center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(0 calc(var(--u,2px)*2) 0 rgba(10,6,12,.45))}
 .tpx .cd-tl{display:flex;align-items:center;gap:calc(var(--u)*2)}
@@ -48043,24 +48695,25 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     el.can.classList.toggle('on', canOnly);
     const L = all.filter(q => (tab === 'all' || q.t === tab) && shown(q)).sort((a, b) => a.s - b.s || a.k - b.k);
     if (!L.length) { el.g.innerHTML = `<div class="cd-none">${canOnly ? 'Nothing yet' : 'Empty'}</div>`; return; }
-    el.g.innerHTML = L.map(({ r, s }) => `<div class="cd-t ${['ok', 'miss', 'stn'][s]}" data-r="${esc(r.id)}"${s === 2 ? ` style="--cd-si:url(${ic[r.station] || ''})"` : ''}><i class="ic" style="background-image:url(${iconOf(r.gives.item)})"></i>${r.gives.count > 1 ? '<b>' + r.gives.count + '</b>' : ''}</div>`).join('');
+    const chips = r => Object.keys(r.needs).map(k => `<s${have(k) >= r.needs[k] ? '' : ' class="no"'}><i style="background-image:url(${iconOf(k)})"></i>${r.needs[k]}</s>`).join('');
+    el.g.innerHTML = L.map(({ r, s }) => `<div class="cd-t ${['ok', 'miss', 'stn'][s]}" data-r="${esc(r.id)}"${s === 2 ? ` style="--cd-si:url(${ic[r.station] || ''})"` : ''}><span class="cd-sq"><i class="ic" style="background-image:url(${iconOf(r.gives.item)})"></i>${r.gives.count > 1 ? '<b>' + r.gives.count + '</b>' : ''}</span><span class="cd-ch">${chips(r)}</span></div>`).join('');
   }
   function fit() {   // collapse by itself when [craft][pack][gear] do not fit the screen
     if (!el) return; const P = el.P, wrap = P.parentNode; if (!wrap) return;
     const want = userCol != null ? userCol : false;
-    P.classList.toggle('col', want); el.x.textContent = want ? 'Craft' : '<';
+    P.classList.toggle('col', want); el.x.textContent = want ? '>' : '<';
     autoCol = false;
     if (!want && window.InvPoe && InvPoe.on && InvPoe.on() && InvPoe.colW()) {   // @@INVPOE the dock sits left of the right-hand column
       const room = innerWidth - InvPoe.colW() - 8; P.style.removeProperty('--cd-cols'); el.g.style.maxHeight = '';
-      if (P.getBoundingClientRect().width > room) { P.style.setProperty('--cd-cols', '3');
-        if (P.getBoundingClientRect().width > room) { P.style.removeProperty('--cd-cols'); P.classList.add('col'); el.x.textContent = 'Craft'; autoCol = true; } }
+      if (P.getBoundingClientRect().width > room) { P.classList.add('col'); el.x.textContent = '>'; autoCol = true; }   // no room: the icon strip
+      if (InvPoe.repan) InvPoe.repan();
       return;
     }
     if (!want) {
       let w = 0; for (const c of wrap.children) if (c.offsetParent !== null && c.classList.contains('pnl')) w += c.getBoundingClientRect().width;
       const gap = parseFloat(getComputedStyle(wrap).columnGap) || 0, n = [...wrap.children].filter(c => c.offsetParent !== null && c.classList.contains('pnl')).length;
       if (w + gap * (n - 1) > innerWidth - 8) { P.style.setProperty('--cd-cols', '3'); w = 0; for (const c of wrap.children) if (c.offsetParent !== null && c.classList.contains('pnl')) w += c.getBoundingClientRect().width;
-        if (w + gap * (n - 1) > innerWidth - 8) { P.style.removeProperty('--cd-cols'); P.classList.add('col'); el.x.textContent = 'Craft'; autoCol = true; } }
+        if (w + gap * (n - 1) > innerWidth - 8) { P.style.removeProperty('--cd-cols'); P.classList.add('col'); el.x.textContent = '>'; autoCol = true; } }
       else P.style.removeProperty('--cd-cols');
     }
     // the grid is as tall as the pack panel at most
@@ -48070,7 +48723,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   CD.collapse = function (v, user) {
     if (user) { userCol = !!v; try { localStorage.setItem('gd_cdock', v ? '1' : '0'); } catch (_) {} }
     if (!el) return; if (user && !v && autoCol) { userCol = false; }
-    fit(); if (user && !v && el.P.classList.contains('col')) { el.P.classList.remove('col'); el.P.style.setProperty('--cd-cols', '3'); el.x.textContent = '<'; }   // asked for it: show it narrow
+    fit(); if (user && !v && el.P.classList.contains('col')) { el.P.classList.remove('col'); el.x.textContent = '<'; }   // asked for it: show it
+    if (window.InvPoe && InvPoe.repan) InvPoe.repan();
   };
 
   // ---------------------------------------------------------------- crafting + the flight into the pack
@@ -48088,7 +48742,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   };
   function fly(tile, item, i) {
     const dst = i >= 0 ? document.querySelector(`.gdinv .s[data-inv="player"][data-i="${i}"]`) : null; if (!tile || !dst) return;
-    const a = tile.getBoundingClientRect(), b = dst.getBoundingClientRect(), u = (window.HUD2 && HUD2.u) || 2, sz = 16 * u;
+    const sq = tile.querySelector('.cd-sq') || tile, a = sq.getBoundingClientRect(), b = dst.getBoundingClientRect(), u = (window.HUD2 && HUD2.u) || 2, iz = parseFloat(getComputedStyle(dst).getPropertyValue('--isz')), sz = iz > 0 ? iz : 16 * u;
     const f = document.createElement('div'); f.className = 'cd-fly'; f.style.width = f.style.height = sz + 'px'; f.style.backgroundImage = `url(${iconOf(item)})`; document.body.appendChild(f);
     const x0 = a.left + a.width / 2 - sz / 2, y0 = a.top + a.height / 2 - sz / 2, x1 = b.left + b.width / 2 - sz / 2, y1 = b.top + b.height / 2 - sz / 2, lift = Math.min(60, Math.abs(x1 - x0) * .25 + 16);
     const R = devicePixelRatio || 1, K = []; for (let k = 0; k <= 10; k++) { const t = k / 10, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * lift; K.push({ transform: `translate(${Math.round(x * R) / R}px,${Math.round(y * R) / R}px) rotate(${Math.round((1 - t) * 8)}deg)` }); }
@@ -48566,16 +49220,16 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 ${S} .gdinv .wrap{display:block!important;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ipz:2}
 ${S} .gdinv .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
 /* the right-hand column: one ornate frame behind the gear and the pack */
-${S} .gdinv .wrap::before{content:'';position:absolute;right:0;top:0;bottom:0;width:var(--ipw);${frameCSS};
+${S} .gdinv .wrap::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${frameCSS};
   box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);pointer-events:auto}
 ${S} .gdinv .wrap > .pnl.gp,${S} .gdinv .wrap > .pnl.ipk{position:absolute!important;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
-/* top: the paper doll, it takes what the pack leaves */
-${S} .gdinv .wrap > .pnl.gp{display:flex!important;flex-direction:column;align-items:center;top:0;bottom:var(--ipph);order:0;
-  padding:calc(var(--u)*14) calc(var(--u)*12) calc(var(--u)*4)!important;align-self:auto}
-${S} .gdinv .gp .hd{align-self:stretch;flex:none}
+/* top: the paper doll, as tall as it needs (the slots hug the character) */
+${S} .gdinv .wrap > .pnl.gp{display:flex!important;flex-direction:column;align-items:center;top:0;bottom:auto;order:0;
+  padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*3)!important;align-self:auto}
+${S} .gdinv .gp .hd{align-self:stretch;flex:none;margin-bottom:calc(var(--u)*3)}
 ${S} .gdinv .gp .gdoll{display:grid!important;flex:none;margin:auto 0;grid-template-columns:auto auto auto;grid-template-rows:auto auto auto auto;
-  grid-template-areas:". hd ." "bo pv ch" "ba pv ch" ". ft .";column-gap:calc(var(--u)*6);row-gap:calc(var(--u)*3);align-items:center;justify-items:center;
-  padding:calc(var(--u)*5) calc(var(--u)*7)!important;
+  grid-template-areas:". hd ." "bo pv ch" "ba pv ch" ". ft .";column-gap:calc(var(--u)*3);row-gap:calc(var(--u)*2);align-items:center;justify-items:center;
+  padding:calc(var(--u)*3) calc(var(--u)*4)!important;
   background:radial-gradient(ellipse 34% 40% at 50% 50%,rgba(255,196,120,.13),transparent 75%),url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${T.tray[0]}!important}
 ${S} .gdinv .gp .gcol{display:contents}
 ${S} .gdinv .gp .s[data-inv="gear"][data-i="0"]{grid-area:hd}
@@ -48586,20 +49240,34 @@ ${S} .gdinv .gp .gch{grid-area:ch;align-self:center}
 ${S} .gdinv .wrap.ipoe-flat .gp .gdoll{grid-template-columns:auto auto auto auto;grid-template-rows:auto auto;grid-template-areas:"hd bo pv ch" "ft ba pv ch";margin:auto 0}
 ${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="0"]{align-self:end}
 ${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="2"]{align-self:start}
-${S} .gdinv .gp .gpv{grid-area:pv;width:calc(var(--u)*(26 * var(--ipz) + 8))!important;height:calc(var(--u)*(32 * var(--ipz) + 10))!important;align-self:stretch}
+${S} .gdinv .gp .gpv{grid-area:pv;width:calc(var(--u)*(26 * var(--ipz) + 6))!important;height:calc(var(--u)*(32 * var(--ipz) + 6))!important;align-self:center}
 ${S} .gdinv .gp .gpv canvas{width:calc(var(--u)*26 * var(--ipz))!important;height:calc(var(--u)*32 * var(--ipz))!important}
-${S} .gdinv .gp .gft{flex:0 1 auto;align-self:stretch;min-height:0;overflow-y:auto;scrollbar-width:thin;margin-top:calc(var(--u)*4)}
-${S} .gdinv .gp .gft:empty{display:none}
+${S} .gdinv .gp .gft{display:none!important}   /* the worn-gear lines: the slot tooltips say the same */
 /* bottom: the pack, the hotbar and the trash; a brass divider carries its title tab */
-${S} .gdinv .wrap > .pnl.ipk{display:flex;flex-direction:column;align-items:center;bottom:0;top:auto;padding:calc(var(--u)*12) calc(var(--u)*12) calc(var(--u)*11)!important}
+${S} .gdinv .wrap > .pnl.ipk{display:flex;flex-direction:column;align-items:center;top:var(--ipgh,auto);bottom:auto;padding:calc(var(--u)*9) calc(var(--u)*10) calc(var(--u)*10)!important}
+/* bigger item squares (the size comes from lay(): --slot / --isz on .gdinv); the pack and hotbar reflow into --ipc columns */
+${S} .gdinv .ipk > .grid{grid-template-columns:repeat(var(--ipc,9),var(--slot))}
+${S} .gdinv .wrap.ipoe-g .ipk .hrow{display:grid;grid-template-columns:repeat(var(--ipc,9),var(--slot));gap:var(--u)}
+${S} .gdinv .wrap.ipoe-g .ipk .hrow > .grid{display:contents}
+${S} .gdinv .wrap.ipoe-g .ipk .hrow > .trash{grid-column:-2/-1}
+${S} .gdinv .ipk .sep{margin:calc(var(--u)*7) 0 calc(var(--u)*5)}
+${S} .gdinv .ipk .foot{margin-top:calc(var(--u)*3)}
+${S} .gdinv .ipk .hd,${S} .gdinv .cp .hd{margin-bottom:calc(var(--u)*3)}
+/* the HUD hotbar and the trader's offers use the same bigger icons (--gi / --ghs on <html>, desktop) */
+html.gslot:not(.t2on) body .h2 .hs{width:var(--ghs);height:var(--ghs)}
+html.gslot:not(.t2on) body .h2 .hs img.i{width:var(--gi)!important;height:var(--gi)!important}   /* hud2 sets 16 HUD px inline */
+html.gslot body .vltr .of .it{width:var(--gi)!important;height:var(--gi)!important}
+html.gslot body .vltr .pnl{width:min(calc(var(--u,2px)*176 + var(--gi)*2 - var(--u,2px)*32),calc(100vw - 16px))!important}
+/* with a side panel open the HUD's bottom bar centres on the world left in view (as the camera does) */
+html.ipoe-pan body .h2 .bot{left:var(--ipL,0px);right:var(--ipR,0px)}
 ${S} .gdinv .wrap > .pnl.ipk::before{content:'';display:block!important;position:absolute;left:calc(var(--u)*8);right:calc(var(--u)*8);top:calc(var(--u)*-1);height:calc(var(--u)*7);border:0;pointer-events:none;image-rendering:pixelated;
   background:url(${D}) center / calc(var(--u)*13) calc(var(--u)*7) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*2) / 100% var(--u) no-repeat,linear-gradient(${th},${th}) 0 calc(var(--u)*3) / 100% var(--u) no-repeat,linear-gradient(${tl},${tl}) 0 calc(var(--u)*4) / 100% var(--u) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*5) / 100% var(--u) no-repeat}
 ${S} .gdinv .ipk .hd{align-self:stretch}
 ${S} .gdinv .ipk .foot{align-self:stretch}
 /* the craft dock docks against the column's left side, full height */
-${S} .gdinv .wrap > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:0;max-height:none;margin:0;align-self:stretch;${frameCSS};padding:calc(var(--u)*12) calc(var(--u)*6) calc(var(--u)*6);
+${S} .gdinv .wrap > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*5) calc(var(--u)*5);
   box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.4)}
-${S} .gdinv .wrap > .pnl.cdock.col{bottom:auto;align-self:start}
+${S} .gdinv .wrap > .pnl.cdock.col{padding-left:calc(var(--u)*4);padding-right:calc(var(--u)*4)}
 ${S} .gdinv .cdock .cd-g{max-height:none!important;flex:1 1 auto;align-content:start}
 html.ipoe.ipoe-t2 body .t2t{left:var(--ipt2x)!important;right:auto!important;transform:none!important;margin-left:0!important}
 html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cp,html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cdock{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
@@ -48607,7 +49275,7 @@ html.ipoe.ipoe-t2low body .vltr > .pnl{padding-top:calc(var(--ipt2b) + var(--u)*
 /* tooltips at the right edge: the rarity line wraps under the name instead of running past the box */
 html.ipoe body .tpx .hb{flex-wrap:wrap}
 /* a chest: the stash on the LEFT edge, full height; the dock stays hidden as before */
-${S} .gdinv .wrap > .pnl.cp{position:absolute;left:0;top:0;bottom:0;margin:0;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*12) calc(var(--u)*8);
+${S} .gdinv .wrap > .pnl.cp{position:absolute;left:0;top:0;bottom:auto;max-height:100%;margin:0;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*8);
   box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);display:flex;flex-direction:column;align-items:center}
 ${S} .gdinv .wrap > .pnl.cp[hidden]{display:none}
 ${S} .gdinv .cp .hd{align-self:stretch;gap:calc(var(--u)*6)}
@@ -48648,34 +49316,78 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
     return !!pk;
   }
   const open = () => { const r = document.querySelector('.gdinv'); return !!(r && r.classList.contains('open')); };
+  // item square sizes: an icon is 16 art px drawn at a WHOLE number of device px per art px (ik), so it stays crisp.
+  // Desktop: ik = round(1.5 K) (K = HUD2.s device px per HUD px): 1.5x the old 16 HUD px icons at K=2/4, 1.67x at K=3.
+  // A slot is the icon + 3 HUD px of frame on each side. The HUD hotbar and the trader use it too (desktop only).
+  const dprOf = () => root.devicePixelRatio || 1;
+  const Kof = () => Math.max(1, Math.round((root.HUD2 && HUD2.K) || U() * dprOf()));
+  const hiOf = K => touch() ? K : Math.max(K, Math.round(K * 1.5));
+  function sizes() {
+    if (IP.off) { H.classList.remove('gslot'); return; }
+    const u = U(), d = dprOf(), gi = 16 * hiOf(Kof()) / d;
+    H.style.setProperty('--gi', gi + 'px'); H.style.setProperty('--ghs', (gi + 2 * u) + 'px'); H.classList.add('gslot');
+    H.style.setProperty('--gci', 16 * Math.max(1, Math.floor(Kof() / 2)) / d + 'px');   // tiny chips (craft dock ingredients): 1 device px per art px at K=2/3
+  }
+  IP.sizes = sizes;
   let laying = false;
   function lay() {
     if (laying || !IP.on() || !parts()) return; laying = true;
     try {
       IP.stats.lays++;
-      const u = U(), W = innerWidth, Hh = innerHeight;
-      const pg = pk.querySelector('.grid'), hr = pk.querySelector('.hrow');
-      let need = 0;
-      if (pg) need = Math.max(need, pg.offsetWidth);
-      if (hr) { let w = 0; const g = parseFloat(getComputedStyle(hr).columnGap) || 0, kids = [...hr.children].filter(c => c.offsetParent !== null); for (const c of kids) w += c.offsetWidth; need = Math.max(need, w + g * Math.max(0, kids.length - 1)); }
-      need += 24 * u + 4;                                   // the frame (8u) + the padding (4u) on both sides
-      const share = (touch() || W < 1000) ? .42 : .33;
-      const ipw = Math.round(Math.min(W - 8, Math.max(need, W * share)));
+      const u = U(), W = innerWidth, Hh = innerHeight, d = dprOf(), K = Kof(), hi = hiOf(K), T = touch();
+      const inv = wrapEl.parentNode, gp = wrapEl.querySelector('.gp');
+      const pg = pk.querySelector(':scope > .grid'), hr = pk.querySelector('.hrow'), dl = gp && gp.querySelector('.gdoll');
+      // candidates, best first: the biggest squares in a slim 6-wide column; then 7 wide; then smaller squares; 9 wide last.
+      // Each one is measured for real (the column's natural height must fit the screen, its width a share of it).
+      const C = [];
+      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of (T || Hh < 560 ? [9] : [6, 7, 9])) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [2])) C.push({ ik, c, flat, z });
+      const share = c => (T || W < 1000) ? .46 : c === 6 ? .29 : c === 7 ? .38 : .44;
+      let pick = null, m = null;
+      const apply = q => {
+        const isz = 16 * q.ik / d, slot = isz + 6 * u;
+        inv.style.setProperty('--isz', isz + 'px'); inv.style.setProperty('--slot', slot + 'px');
+        wrapEl.style.setProperty('--ipc', q.c); wrapEl.classList.toggle('ipoe-g', q.c < 9);
+        wrapEl.classList.toggle('ipoe-flat', q.flat); wrapEl.style.setProperty('--ipz', q.z);
+        let w = 0;
+        if (pg) w = Math.max(w, pg.offsetWidth);
+        if (hr) w = Math.max(w, hr.offsetWidth);
+        if (dl) w = Math.max(w, dl.offsetWidth);
+        const ipw = Math.ceil(w + 20 * u + 2), h = (gp ? gp.offsetHeight : 0) + pk.offsetHeight;
+        return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
+      };
+      for (const q of C) { m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
+      if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
+      const ipw = Math.round(Math.min(W - 8, m.ipw));
       wrapEl.style.setProperty('--ipw', ipw + 'px');
-      const ph = pk.offsetHeight; wrapEl.style.setProperty('--ipph', ph + 'px');
-      // the doll: the character at 3x when the space above the pack allows it, else 2x (whole multiples stay crisp);
-      // a short screen (phone) lays the slots flat beside the character (Head/Feet | Body/Back | character | Charms)
-      const gp = wrapEl.querySelector('.gp'); let z = 2, flat = false;
-      if (gp) {
-        const hd = gp.querySelector('.hd'), avail = (Hh - ph) / u - 14 - ((hd ? hd.offsetHeight : 14 * u) / u - 6) - 4 - 2;
-        if (avail >= 169) z = 3; else if (avail >= 137) z = 2; else if (avail >= 84) { z = 2; flat = true; } else { z = 1; flat = true; }
-      }
-      wrapEl.classList.toggle('ipoe-flat', flat);
-      wrapEl.style.setProperty('--ipz', z);
-      IP.z = z; IP.w = ipw; IP.ph = ph; IP.flat = flat;
+      wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (m.gh + m.ph) + 'px');
+      IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.cols = pick.c; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
       t2(ipw);
+      repan();
     } finally { laying = false; }
   }
+  // ------------------------------------------------------------------ camera: the player centred in the world left in view
+  // pan = (screen centre - centre of the uncovered strip) in CSS px, eased over 250 ms; the game adds pan / S to camX
+  // (camClamp). Panels covering the sides: chest / trader on the left, the craft dock + this column on the right.
+  const PAN = { from: 0, to: 0, t0: 0 };
+  const rm = () => (root.UIMotion && UIMotion.off) || (root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function panVal(now) { const t = rm() ? 1 : Math.max(0, Math.min(1, (now - PAN.t0) / 250)), e = t * t * (3 - 2 * t); return PAN.from + (PAN.to - PAN.from) * e; }
+  function strip() {
+    let L = 0, R = innerWidth;
+    if (!IP.on() || !open() || !wrapEl) return null;
+    R = innerWidth - (IP.w || 0);
+    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden && cp.offsetParent) L = Math.max(L, cp.offsetLeft + cp.offsetWidth);
+    const tp = document.querySelector('.vltr.open > .pnl'); if (tp && tp.offsetParent) L = Math.max(L, tp.offsetLeft + tp.offsetWidth);
+    const dk = wrapEl.querySelector('.cdock'); if (dk && dk.offsetParent && getComputedStyle(dk).display !== 'none') R = Math.min(R, dk.offsetLeft);
+    return R - L > 40 ? [L, R] : null;
+  }
+  function repan() {
+    const s = strip(), v = s ? Math.round(innerWidth / 2 - (s[0] + s[1]) / 2) : 0;
+    if (s) { H.style.setProperty('--ipL', s[0] + 'px'); H.style.setProperty('--ipR', (innerWidth - s[1]) + 'px'); H.classList.add('ipoe-pan'); } else H.classList.remove('ipoe-pan');
+    if (v === PAN.to) return; const now = performance.now(); PAN.from = panVal(now); PAN.to = v; PAN.t0 = now;
+  }
+  IP.repan = repan;
+  IP.panPx = () => panVal(performance.now());
+  IP.pan = S => { if (!PAN.to && !PAN.from) return 0; const v = panVal(performance.now()); if (v === PAN.to) PAN.from = v; return v / (S || 1); };   // world px for camX
   // touch: the top button bar (.t2t, centred) would sit on the dock / the gear title; while the inventory is open it
   // moves into the free strip of world between the left panel (chest / trader) and the dock or the column
   function t2(ipw) {
@@ -48705,24 +49417,26 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
         H.classList.add('ipoe-trade');
         if (!Inventory.isOpen()) { tradeInv = true; Inventory.toggle(); }
       }
+      requestAnimationFrame(() => { if (open()) lay(); else repan(); });
       return r;
     };
     V.trade.close = function () {
       const was = V.trade.isOpen(), r = c.apply(this, arguments);
-      if (was) { H.classList.remove('ipoe-trade'); if (tradeInv && root.Inventory && Inventory.isOpen()) Inventory.close(); tradeInv = false; }
+      if (was) { H.classList.remove('ipoe-trade'); if (tradeInv && root.Inventory && Inventory.isOpen()) Inventory.close(); tradeInv = false; requestAnimationFrame(() => { if (open()) lay(); else repan(); }); }
       return r;
     };
     V.trade._ipoe = true; return true;
   }
   function onInvClass() {
     if (open()) { requestAnimationFrame(lay); lay(); }
-    else { H.classList.remove('ipoe-t2'); H.classList.remove('ipoe-t2low'); }
+    else { H.classList.remove('ipoe-t2'); H.classList.remove('ipoe-t2low'); repan(); }
     if (!open() && H.classList.contains('ipoe-trade') && root.Villagers && Villagers.trade.isOpen()) Villagers.trade.close();   // Esc / I closed the inventory: the trade goes too
   }
 
   IP.apply = function () {
     H.classList.toggle('ipoe', !IP.off);
-    if (IP.off) H.classList.remove('ipoe-trade');
+    if (IP.off) { H.classList.remove('ipoe-trade'); const g = document.querySelector('.gdinv'); if (g) { g.style.removeProperty('--slot'); g.style.removeProperty('--isz'); } repan(); }
+    sizes();
     if (root.CraftDock && CraftDock.render && open()) { try { CraftDock.collapse(undefined); } catch (_) {} }
     lay();
   };
@@ -48733,12 +49447,56 @@ html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
     new MutationObserver(onInvClass).observe(r, { attributes: true, attributeFilter: ['class'] });
     const cp = r.querySelector('.cp'); if (cp) new MutationObserver(() => { if (open()) lay(); }).observe(cp, { attributes: true, attributeFilter: ['hidden'] });
     (function wt(k) { if (!wrapTrade() && k < 60) setTimeout(() => wt(k + 1), 500); })(0);
-    addEventListener('resize', () => { if (open()) lay(); });
+    addEventListener('resize', () => { sizes(); if (open()) lay(); });
     IP.ready = true;
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot(0)); else setTimeout(() => boot(0), 0);
 })(window);
 /* @@INVPOE end */
+</script>
+<script>
+/* @@BGMUTE begin */
+// BgMute (docs/settings.md "Mute when in background"): Settings > Audio > "Mute when in background" (default On).
+// While it is on, every sound fades out when the page is hidden (minimised, another tab: visibilitychange) or the
+// window loses focus (blur), and fades back in when you return (focus / visible). It uses Audio2.background(), a
+// separate gate on Audio2's mute node, so the M key, Settings > Mute and the volume sliders are never touched.
+//   BgMute.away     true while the game is silenced for being in the background
+//   BgMute.state()  {away, enabled, hidden, focused, log}
+(function () {
+  'use strict';
+  const BG = window.BgMute = { away: false, log: [] };
+  const D = document;
+  let focused = true; try { focused = D.hasFocus(); } catch (e) {}
+  function enabled() { try { const S = window.Settings; const v = S && S.v ? S.v('audio.bgMute') : undefined; return v !== false; } catch (e) { return true; } }
+  function update(why) {
+    const away = enabled() && (D.hidden || !focused), A = window.Audio2;
+    if (away === BG.away) return;
+    BG.away = away; BG.log.push([why, away ? 'mute' : 'resume', Math.round(performance.now())]); if (BG.log.length > 20) BG.log.shift();
+    // out: quick (time constant 60 ms, silent in ~0.25 s); in: a short fade (180 ms, ~0.55 s to full)
+    if (A && A.background) A.background(away, away ? 0.06 : 0.18);
+  }
+  BG.update = update;
+  BG.state = () => ({ away: BG.away, enabled: enabled(), hidden: D.hidden, focused, log: BG.log.slice() });
+  D.addEventListener('visibilitychange', () => { if (!D.hidden) { try { focused = D.hasFocus(); } catch (e) { focused = true; } } update(D.hidden ? 'hidden' : 'visible'); });
+  addEventListener('blur', () => { focused = false; update('blur'); });
+  addEventListener('focus', () => { focused = true; update('focus'); });
+  addEventListener('pagehide', () => update('pagehide'));
+  addEventListener('pageshow', () => { focused = true; update('pageshow'); });
+  // any input means the window has focus (covers a focus event that never arrived)
+  addEventListener('pointerdown', () => { if (!focused) { focused = true; update('input'); } }, true);
+  addEventListener('keydown', () => { if (!focused) { focused = true; update('input'); } }, true);
+  // the Settings row (Audio tab, after Mute)
+  let tries = 0;
+  (function reg() {
+    const S = window.Settings;
+    if (!S || !S.addOption) { if (++tries < 80) setTimeout(reg, 100); return; }
+    S.addOption('audio', 'bgMute', true, ['choice', 'Mute when in background', [[true, 'On'], [false, 'Off']],
+      'Silence the game while it is minimised, in another tab or behind another window. It fades back in when you return.']);
+    if (S.onChange) S.onChange(p => { if (p === 'audio.bgMute') update('setting'); });
+    update('boot');
+  })();
+})();
+/* @@BGMUTE end */
 </script>
 <script>
 (() => {
@@ -49003,7 +49761,7 @@ function generate(){
   try{ dfStage('ch'); }catch(e){ console.warn('dbgfeat',e); } try{ if(typeof ugRooms==='function') ugRooms(); }catch(e){ console.warn('ugrooms',e); } try{ dfStage('ug'); }catch(e){ console.warn('dbgfeat',e); } /* @@DBGFEAT */ tm('ugrooms');
   try{ gqTerrainClean(); }catch(e){ console.warn('genqa clean',e); } tm('genqa'); try{ lfFinish(); }catch(e){ console.warn('landforms finish',e); } tm('lfFinish');
   if(typeof cmpFinish==='function') cmpFinish(); /* @@CAMPAIGN */
-  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */
+  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */
   treesPrepare();
   colTopW=new Int16Array(W); colTopUpd(0,W-1);
   ringInit(); lightInit(); critWinInit(); stripsReset(); dlist=[]; mapInit();
@@ -50262,7 +51020,7 @@ var crysRow=null, crysRowOf=null; // perfrender: non-zero crysCell count per lig
 function collectLights(P){
   const L=[], add=(x,y,r,g,b,rad)=>L.push({x,y,r,g,b,radius:rad||12});
   for(const t of torches){ if(t.bp) add(t.x,t.y-4,2.2,1.35,.62,70); else if(t.slamp) add(t.x,t.y-4,1.25,.8,.4,40); else if(t.lamp) add(t.x,t.y-4,1.8,1.3,.7,70); else L.push({x:t.x,y:t.y-4,r:2.1,g:1.38,b:.62,radius:92,flicker:true}); }
-  if(!CAMP.noTorch) L.push({x:rig.torch.x,y:rig.torch.y-2,r:1.6,g:1.0,b:.52,radius:64,flicker:true}); if(typeof Outfit!=='undefined') for(const l of Outfit.lights(rig.frame,L2W)) L.push(l); gearLights(L);
+  if(!CAMP.noTorch) L.push(clTorchLight(rig.torch.x,rig.torch.y-2)); clLights(L); /* @@CAVELIGHT torch */ if(typeof Outfit!=='undefined') for(const l of Outfit.lights(rig.frame,L2W)) L.push(l); gearLights(L);
   for(const pr of projs) add(pr.x|0,pr.y|0,2,.85,.55,30);
   for(const f of flashes){ const k=f.life/f.max; add(f.x|0,f.y|0,3*k,1.8*k,1.1*k,60); }
   if(typeof Fluids2!=='undefined') for(const fl of Fluids2.lights(fluidView())) L.push(fl);
@@ -51738,7 +52496,7 @@ function lightAmb(add){
 function daylight01(){ return clamp((pal.light[0]+pal.light[1]+pal.light[2])/3,0,1); }
 function drawAmbGlow(Sd,glow){
   const day=daylight01(), night=1-day;
-  if(L2){ ctx.save(); ctx.translate(LX0*Sd,LY0*Sd); Lighting2.drawRays(ctx,Sd,{tod,day,rain:weather.rain,time}); ctx.restore(); } else drawShafts(Sd,day); ldWedges(Sd);
+  if(L2){ ctx.save(); ctx.translate(LX0*Sd,LY0*Sd); Lighting2.drawRays(ctx,Sd,{tod,day,rain:weather.rain,time}); ctx.restore(); } else drawShafts(Sd,day); ldWedges(Sd); clBeams(Sd); /* @@CAVELIGHT beams */
   // petals drift through daylight air
   for(const q of petals){ const a=.25+.6*day; if(q.y<0||q.hide||clPetalHide(q)) continue; ctx.globalAlpha=a; ctx.fillStyle=q.c; const fl=Math.sin(q.p*4)>0; ctx.fillRect((q.x|0)*Sd,(q.y|0)*Sd,(fl?2:1)*Sd,(fl?1:2)*Sd); }
   ctx.globalAlpha=1;
@@ -58638,9 +59396,10 @@ function mfComp(cw,ch){
   // corner buttons, right to left: ? (help), recentre, +, -
   const qs=Math.round(L.fs*1.5), gap=Math.round(3*d), y=L.fy+Math.round(6*d); let x=L.fx+L.fw-Math.round(10*d)-qs; MF.btn={};
   for(const id of ['help','home','zin','zout']){ MF.btn[id]=[x,y,qs,qs];
-    g.fillStyle='rgba(58,36,24,.12)'; g.fillRect(x,y,qs,qs); g.strokeStyle='rgba(58,36,24,.45)'; g.lineWidth=Math.max(1,Math.round(d)); g.strokeRect(x+.5,y+.5,qs-1,qs-1);
-    g.fillStyle='rgba(58,36,24,.8)';
-    if(id==='home'){ const u=Math.max(1,Math.round(qs/10)), c=Math.round(qs/2); g.fillRect(x+c-u*3,y+c-Math.floor(u/2),u*6,u); g.fillRect(x+c-Math.floor(u/2),y+c-u*3,u,u*6); g.clearRect(x+c-Math.floor(u/2),y+c-Math.floor(u/2),u,u); g.fillStyle='rgba(58,36,24,.12)'; g.fillRect(x+c-Math.floor(u/2),y+c-Math.floor(u/2),u,u); }
+    const uiB=!!(window.UISys&&UISys.nine&&UISys.nine(g,'btn',x,y,qs,qs,Math.max(1,Math.round(qs/10)),3)); /* @@UISYS-MAPBTN the design system's button */
+    if(!uiB){ g.fillStyle='rgba(58,36,24,.12)'; g.fillRect(x,y,qs,qs); g.strokeStyle='rgba(58,36,24,.45)'; g.lineWidth=Math.max(1,Math.round(d)); g.strokeRect(x+.5,y+.5,qs-1,qs-1); }
+    g.fillStyle=uiB?'#f6ecd8':'rgba(58,36,24,.8)';
+    if(id==='home'){ const u=Math.max(1,Math.round(qs/10)), c=Math.round(qs/2); g.fillRect(x+c-u*3,y+c-Math.floor(u/2),u*6,u); g.fillRect(x+c-Math.floor(u/2),y+c-u*3,u,u*6); g.clearRect(x+c-Math.floor(u/2),y+c-Math.floor(u/2),u,u); g.fillStyle=uiB?'#5e3c24':'rgba(58,36,24,.12)'; g.fillRect(x+c-Math.floor(u/2),y+c-Math.floor(u/2),u,u); }
     else { g.font=`${L.fs}px Silkscreen, monospace`; g.textBaseline='middle'; g.textAlign='center'; g.fillText(id==='help'?'?':id==='zin'?'+':'-',x+qs/2,y+qs/2+1); g.textAlign='left'; g.textBaseline='top'; }
     x-=qs+gap; }
   MF.qR=MF.btn.help;
@@ -68559,6 +69318,199 @@ function ffkFrame(dt){ FFK.tc+=dt; FFK.tq+=dt; FFK.tm+=dt;
   if(FFK.tm>=.5&&FFK.mb){ FFK.tm=0; const m=FFK.mb; FFK.mb=null; try{ mapUpd(m[0],m[1],m[2],m[3]); }catch(e){} } }
 window.__firefake=()=>Object.assign({on:FFK.on,q:FFK.Q.length/5,p:FFK.P.length},FFK.st);
 // @@FIREFAKE end
+// @@CAVELIGHT begin
+// Cave light (tools/patch_cavelight*.py, docs/lookdev.md "Cave light"). Runs inside the game IIFE, before the last
+// `// ---------- update ----------` (between // @@CAVELIGHT begin/end). User reports 2026-12-02: "Kyora's cracks and
+// lighting underground" and "a held torch should shine farther, cast shadows, more light around the character".
+//  1. sky cracks: world generation opens thin jagged cracks + small holes in the natural BACK WALL of caves near the
+//     surface (cover <= cfg.maxCover px). Only back-wall pixels of cave AIR are cleared (mask untouched: walk-safe by
+//     construction); the existing sky-window path (HOLEWIN) then shows the sky through them and Lighting2 seeds sky
+//     light there. Deterministic (hash2 with the world seed, no rnd() draws); re-applied after a save load (idempotent),
+//     so old worlds get them too.
+//  2. beams: one cached art-resolution sprite per crack (soft slanted beam at the Lighting2 sun/moon slant, stopped per
+//     line by rock, bloom round the opening), drawn 'screen' after Lighting2's shafts + a few dust motes; a soft light
+//     where the beam lands. Day/night aware (moon beams dimmer). Off with the god-ray setting (phones: Medium/Low/Min).
+//  3. torch: the player's torch light is larger and warmer (+69 %, +81 % with the torch item selected; intensity x1.3) and casts
+//     line-of-sight shadows (Lighting2 light.shadow -> shadowFoot); a small soft body glow keeps the player readable.
+//  4. wall texture: thin dark crack lines + warm-brown variation baked into the back-wall and rock shading.
+const CVL={sites:[],ver:0,stat:{gen:0,genMs:0,beams:0,motes:0,build:0,buildMs:0},
+  cfg:{on:true,gen:true,beams:true,motes:true,torch:true,glow:true,tex:true,
+    minCover:7,maxCover:84,minH:12,gap:34,p:.38,           // crack sites: cover (px of rock to the surface), cave height, spacing, chance
+    beamLen:96,beamA:.6,moonA:.42,moteN:4,landA:.55,      // beams: length, alpha by day, night share (x moon phase), motes per beam, landing light
+    torchR:108,torchRHeld:114,torchK:1.75,shadow:.26,snap:3, // player torch radius (was 64: +69 %, +78 % held), intensity, shadow floor, footprint snap (px)
+    glowR:40,glowK:.45,                                     // body glow (only without a torch light: the torch already lights the body)
+    crackK:.42,crackK2:.74,rimK:1.14,warm:.28,plate:17}};  // wall/rock crevice darkening, lip shade, top-rim light, warm variation, plate size (px)
+const clSs=(a,b,v)=>{ const t=Math.max(0,Math.min(1,(v-a)/(b-a))); return t*t*(3-2*t); };
+const clNat=k=>k>=1&&k<=3; // natural cave back walls (1 dirt, 2 stone, 3 deep)
+function clHouseAt(x){ for(const t of trees) if(t.bb&&x>t.bb[0]-10&&x<t.bb[1]+10) return true; return false; }
+// one crack: a jagged opening + 2-4 zig-zag fissures + tiny satellite holes; returns the cleared pixel list (not applied)
+function clCrack(cx,cy,maxD){
+  const P=[], seen=new Set(), ok=(x,y)=>{ if(x<1||y<1||x>=W-1||y>=H-1) return false; const i=y*W+x; if(mask[i]||!clNat(bg[i])) return false; const d=y-surf[x]; return d>3&&d<=maxD; },
+    put=(x,y)=>{ x|=0; y|=0; const i=y*W+x; if(seen.has(i)||!ok(x,y)) return; seen.add(i); P.push(i); }, h=(a)=>hash2(cx*7+a*131,cy*13+a*71);
+  // opening: an irregular, slightly elongated hole with a jagged rim (radius 1.6-5.4 px)
+  const r0=1.6+h(1)*3.8, el=.6+h(2)*.8, ta=(h(3)-.5)*1.6, ca=Math.cos(ta), sa=Math.sin(ta), R=Math.ceil(r0*Math.max(el,1/el)*1.5)+1;
+  let hx0=1e9,hx1=-1e9,hy0=1e9,hy1=-1e9;
+  for(let y=-R;y<=R;y++) for(let x=-R;x<=R;x++){ const u=(x*ca+y*sa)/el, v=(-x*sa+y*ca)*el, d=Math.hypot(u,v), a=Math.atan2(v,u);
+    const rr=r0*(.62+.5*noise(a*1.3+cx*.01+3.3,cy*.01+h(4)*9))-(hash2(cx+x,cy+y)<.18?.9:0);
+    if(d<rr){ const n=P.length; put(cx+x,cy+y); if(P.length>n){ if(cx+x<hx0) hx0=cx+x; if(cx+x>hx1) hx1=cx+x; if(cy+y<hy0) hy0=cy+y; if(cy+y>hy1) hy1=cy+y; } } }
+  const hole=P.length;
+  // fissures: zig-zag walks out of the rim, 2 px wide near the hole, 1 px further out; some fork
+  const walk=(x,y,a,len,w,depth,salt)=>{ let seg=0;
+    for(let s=0;s<len;s++){ if(seg<=0){ a+=(hash2(salt,s)-.5)*1.5; seg=2+Math.floor(hash2(salt+5,s)*5); } seg--;
+      x+=Math.cos(a); y+=Math.sin(a); put(x,y); if(w>1&&s<len*.35){ put(x+(Math.abs(Math.sin(a))>.7?1:0),y+(Math.abs(Math.sin(a))>.7?0:1)); }
+      if(depth<1&&s>3&&hash2(salt+9,s)<.07) walk(x,y,a+(hash2(salt+3,s)<.5?-.9:.9),Math.floor(len*.45),1,depth+1,salt*3+s); } };
+  const nb=2+Math.floor(h(5)*3);
+  for(let b=0;b<nb;b++){ const a=(b/nb)*Math.PI*2+h(6+b)*1.2-.3, len=Math.round((7+h(10+b)*18)*(.8+.4*(r0/5)));
+    walk(cx+Math.cos(a)*r0*.8,cy+Math.sin(a)*r0*.8,a,len,r0>3?2:1,0,(cx*31+cy*17+b*7)|0); }
+  // satellites
+  const ns=Math.floor(h(20)*3);
+  for(let k=0;k<ns;k++){ const a=h(21+k)*Math.PI*2, d=r0+4+h(25+k)*8, sx=Math.round(cx+Math.cos(a)*d), sy=Math.round(cy+Math.sin(a)*d*.8), sr=.8+h(29+k)*1.3;
+    for(let y=-2;y<=2;y++) for(let x=-2;x<=2;x++) if(Math.hypot(x,y*1.2)<sr+(hash2(sx+x,sy+y)-.5)*.8) put(sx+x,sy+y); }
+  return {P,hole,hx0,hx1,hy0,hy1};
+}
+// generation (also after a load): finds crack sites, clears their back-wall pixels, lists them in CVL.sites
+function clGen(){
+  const t0=performance.now(); CVL.sites=[]; CVL.ver++; CVL.BS=new Map(); if(!CVL.cfg.on||!CVL.cfg.gen||!mask||!bg||!surf) return 0;
+  const C=CVL.cfg; let last=-1e9, n=0;
+  for(let x=8;x<W-8;x+=3){ if(x-last<C.gap) continue; const s=surf[x]; let y=s+3; while(y<H-4&&mask[y*W+x]) y++; if(y>=H-4) continue;
+    const cover=y-s; if(cover<C.minCover||cover>C.maxCover) continue;
+    let h=0; while(y+h<H-2&&h<90&&!mask[(y+h)*W+x]) h++; if(h<C.minH) continue;
+    if(!clNat(bg[(y+2)*W+x])||clHouseAt(x)) continue;
+    if(hash2(x*3+11,977)>C.p) continue;
+    const ay=y+2+Math.floor(hash2(x,991)*Math.max(1,Math.min(11,h*.35)-2));
+    const c=clCrack(x,ay,C.maxCover+24); if(c.hole<5||c.P.length<14) continue;
+    for(const i of c.P) bg[i]=0; n+=c.P.length;
+    CVL.sites.push(clSite(x,ay,cover,c.hx0,c.hx1,c.hy0,c.hy1));
+    last=x; }
+  CVL.stat.gen=n; CVL.stat.genMs=+(performance.now()-t0).toFixed(1); return n;
+}
+function clSite(x,y,cover,hx0,hx1,hy0,hy1){ return {x,y,cover,hx0,hx1,hy0,hy1,cx:(hx0+hx1)/2,cy:(hy0+hy1)/2,hw:Math.max(1.5,(hx1-hx0+1)/2),bx0:x-40,bx1:x+40,by0:hy0-40,by1:hy1+40,key:'',spr:null}; }
+// saves keep the site list (the cleared back-wall pixels are in the saved bg). A save from before this patch has none:
+// the pass runs once on its pixels (old worlds get cracks too), then the next save stores them.
+function clAfterLoad(d){ try{
+  if(d&&Array.isArray(d.s)){ CVL.sites=d.s.map(a=>clSite(a[0],a[1],a[2],a[3],a[4],a[5],a[6])); CVL.ver++; return; }
+  clGen(); for(const s of CVL.sites) markDirty(Math.max(0,s.hx0-40),Math.max(0,s.hy0-40),Math.min(W-1,s.hx1+40),Math.min(H-1,s.hy1+40)); }catch(e){ console.warn('cavelight load',e); } }
+try{ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('cavelight',{order:5,defaults:{v:0},save:()=>({v:1,s:CVL.sites.map(t=>[t.x,t.y,t.cover,t.hx0,t.hx1,t.hy0,t.hy1])}),load:d=>clAfterLoad(d),reset:()=>{}}); }catch(e){}
+
+// ---------- beams ----------
+const CVLB={K:.3,col:[220,232,255],str:0,moon:0,day:1};
+function clBeamState(){ const ri=window.Lighting2&&Lighting2.rayInfo?Lighting2.rayInfo:null, day=daylight01(), rain=Math.min(1,weather.rain||0);
+  const ph=window.__moonPhase!=null?+window.__moonPhase:4, lit=(1-Math.cos(ph/8*2*Math.PI))/2;
+  CVLB.K=ri&&ri.K?ri.K:.3; CVLB.day=day;
+  const c=ri&&ri.col?ri.col:[255,240,210], cool=day>.5?[205,226,255]:[140,170,250];
+  CVLB.col=[(c[0]+cool[0])/2,(c[1]+cool[1])/2,(c[2]+cool[2])/2];
+  CVLB.str=CVL.cfg.beamA*(clSs(.05,.6,day)+(1-clSs(.05,.6,day))*CVL.cfg.moonA*lit)*(1-.75*rain)*(1-Math.min(1,weather.flash||0)*.5); }
+// per line u across the beam: rows until the beam meets rock
+function clBeamHits(s,K,L,U){ const H2=new Int16Array(2*U+1);
+  for(let u=-U;u<=U;u++){ let t=0; for(;t<L;t++){ const x=Math.round(s.cx+u+K*t), y=Math.round(s.hy1+1+t); if(x<0||y<0||x>=W||y>=H){ break; } const m=mask[y*W+x]; if(m&&!PASS[m]) break; } H2[u+U]=t; }
+  return H2; }
+function clBeamSprite(s,K,ck,col){
+  const t0=performance.now(), L=CVL.cfg.beamLen, hw=s.hw+1.5, U=Math.ceil(hw*1.7), HT=clBeamHits(s,K,L,U), oy=s.hy0-6, by=s.hy1+1;
+  const xa=Math.floor(Math.min(s.hx0-6,s.cx-U+Math.min(0,K*L))), xb=Math.ceil(Math.max(s.hx1+6,s.cx+U+Math.max(0,K*L))), w=xb-xa+1, h=by+L-oy+1;
+  const c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h), d=im.data, br=Math.max(3,s.hw*1.4+3);
+  const deep=1-.45*clSs(20,90,s.cover), cr=col[0]|0, cg=col[1]|0, cb=col[2]|0;
+  for(let y=0;y<h;y++){ const wy=oy+y, t=wy-by;
+    for(let x=0;x<w;x++){ const wx=xa+x; let a=0;
+      if(t>=0){ const u=wx-(s.cx+K*t), au=Math.abs(u); if(au<=U){ const ht=HT[Math.round(u)+U]; if(t<=ht+1){
+        const along=Math.pow(1-t/L,1.35)*clSs(-1,5,t), lat=1-clSs(hw*.55,hw*1.7,au), streak=.62+.38*noise(u*.55+s.x*.13,7.7);
+        a=along*lat*streak*(t>=ht-1?1.35:1); } } }
+      // bloom round the opening (cool sky glow on the wall)
+      const dx=wx-s.cx, dy=(wy-s.cy)*1.2, dd=Math.hypot(dx,dy); if(dd<br) a=Math.max(a,.45*(1-dd/br));
+      if(a<=0) continue; a*=deep; const q=Math.floor(Math.min(1,a)*10+BAY[(wy&3)*4+(wx&3)])/10; if(q<=0) continue; // 10 flat steps, ordered dither
+      const o=(y*w+x)*4; d[o]=cr; d[o+1]=cg; d[o+2]=cb; d[o+3]=Math.min(255,q*255)|0; } }
+  g.putImageData(im,0,0); CVL.stat.build++; CVL.stat.buildMs+=performance.now()-t0;
+  return {c,x:xa,y:oy,w,h,HT,U,by,ck,tv:terrainVer}; }
+function clVisible(s,K){ const L=CVL.cfg.beamLen, x0=Math.min(s.bx0,s.cx+K*L-20), x1=Math.max(s.bx1,s.cx+K*L+20);
+  return x1>=camX-8&&x0<=camX+VW+8&&s.by1+L>=camY-8&&s.by0<=camY+VH+8; }
+function clBeams(Sd){
+  CVL.stat.beams=0; if(!CVL.cfg.on||!CVL.cfg.beams||!CVL.sites.length) return; if(window.Lighting2&&Lighting2.cfg&&Lighting2.cfg.noRays) return;
+  clBeamState(); const A=CVLB.str; if(A<.015) return;
+  const Kb=Math.round(Math.max(-.7,Math.min(.7,CVLB.K))*16)/16, col=CVLB.col.map(v=>Math.round(v/16)*16), ck=Kb+'|'+col.join(',');
+  let nb=0, nm=0, built=0; ctx.save(); ctx.globalCompositeOperation='screen'; ctx.imageSmoothingEnabled=false;
+  for(const s of CVL.sites){ if(!clVisible(s,Kb)) continue;
+    let e=s.spr; let stale=!e||e.ck!==ck||(e.tv!==terrainVer&&time-e.t>.35);
+    // a terrain edit elsewhere: re-march only the beam's stop rows (cheap); rebuild the sprite only if they changed
+    if(stale&&e&&e.ck===ck){ const HT=clBeamHits(s,Kb,CVL.cfg.beamLen,e.U); let same=HT.length===e.HT.length; for(let q=0;same&&q<HT.length;q++) if(HT[q]!==e.HT[q]) same=false;
+      if(same){ e.tv=terrainVer; e.t=time; stale=false; } }
+    if(stale&&!built){ built=1; e=s.spr=clBeamSprite(s,Kb,ck,col); e.t=time; } // at most one sprite (re)built per frame
+    if(!e) continue; nb++;
+    ctx.globalAlpha=Math.min(1,A*(.93+.07*Math.sin(time*.7+s.x)));
+    ctx.drawImage(e.c,e.x*Sd,e.y*Sd,e.w*Sd,e.h*Sd);
+    if(CVL.cfg.motes){ ctx.fillStyle='rgb('+Math.min(255,col[0]+40)+','+Math.min(255,col[1]+30)+','+Math.min(255,col[2]+20)+')';
+      for(let k=0;k<CVL.cfg.moteN&&nm<12;k++){ const ph=hash2(s.x+k*17,431), sp=.025+hash2(s.x,k+77)*.03, u0=(hash2(k*5+s.x,433)-.5)*e.U*1.4;
+        const f=(ph+time*sp)%1, ht=e.HT[Math.max(0,Math.min(2*e.U,Math.round(u0)+e.U))], t=f*Math.max(4,ht-1), u=u0+Math.sin(time*.6+k*2.1)*1.2;
+        const tw=.5+.5*Math.sin(time*(1.3+k*.37)+ph*6.28), a=A*1.6*(1-t/CVL.cfg.beamLen)*tw*clSs(0,.12,f)*(1-clSs(.88,1,f)); if(a<.04) continue;
+        ctx.globalAlpha=Math.min(1,a); ctx.fillRect(Math.round(s.cx+u+Kb*t)*Sd,Math.round(e.by+t)*Sd,Sd,Sd); nm++; } } }
+  ctx.restore(); CVL.stat.beams=nb; CVL.stat.motes=nm; }
+// where the middle of the beam lands (cached per site and slant bucket)
+function clLand(s,K){ const Kb=Math.round(K*16)/16; if(s.land&&s.land.K===Kb&&s.land.tv===terrainVer) return s.land.t; const t=clBeamHits(s,Kb,CVL.cfg.beamLen,0)[0]; s.land={K:Kb,tv:terrainVer,t}; return t; }
+
+// ---------- lights: player torch, body glow, beam landing ----------
+function clHeldTorch(){ try{ const st=typeof itSel==='function'?itSel():null; return !!(st&&st.id==='torch'); }catch(_){ return false; } }
+// phone tiers (MobPerf, docs/mobileperf.md): Medium keeps the bigger torch without shadows; Low/Min also a smaller one
+function clTier(){ const M=window.MobPerf; return M&&M.tier&&M.tier!=='high'?M.tier:'high'; }
+// fake it (perf_budget.md): the torch footprint (geodesic + shadow pass, ~0.3-0.5 ms for r 108) is rebuilt only when the
+// torch moved >= cfg.snap px from where it was built (hysteresis), not at every 2 px light cell; the halo sprite follows exactly
+const CVLQ={x:-1e9,y:-1e9};
+function clTorchLight(x,y){ const C=CVL.cfg; if(!CVL.cfg.on||!C.torch) return {x,y,r:1.6,g:1.0,b:.52,radius:64,flicker:true};
+  if(Math.abs(x-CVLQ.x)>=C.snap||Math.abs(y-CVLQ.y)>=C.snap){ CVLQ.x=x; CVLQ.y=y; }
+  const held=clHeldTorch(), k=C.torchK*(held?1.08:1), t=clTier(), lo=t==='low'||t==='min'||t==='min30';
+  return {x:CVLQ.x,y:CVLQ.y,r:1.62*k,g:1.08*k,b:.52*k,radius:Math.round((held?C.torchRHeld:C.torchR)*(lo?.8:1)),flicker:true,shadow:t==='high'?C.shadow:0}; }
+function clHaloR(){ return CVL.cfg.on&&CVL.cfg.torch?(clHeldTorch()?20:18):15; }
+function clLights(L){ if(!CVL.cfg.on) return;
+  if(CVL.cfg.glow&&((typeof CAMP!=='undefined'&&CAMP.noTorch)||!CVL.cfg.torch)){ const k=CVL.cfg.glowK; L.push({x:Math.round(player.x+player.w/2),y:Math.round(player.y+player.h*.45),r:.95*k,g:.88*k,b:.8*k,radius:CVL.cfg.glowR}); }
+  if(!CVL.sites.length||CVL.cfg.landA<=0) return; if(!(CVLB.str>.015)) clBeamState(); const A=CVLB.str; if(A<.015) return;
+  const K=CVLB.K, c=CVLB.col;
+  for(const s of CVL.sites){ if(s.cx<camX-90||s.cx>camX+VW+90||s.cy<camY-120||s.cy>camY+VH+40) continue;
+    const t=clLand(s,K); if(t>=CVL.cfg.beamLen) continue; const k=A*CVL.cfg.landA*(1-.45*clSs(20,90,s.cover))/255;
+    L.push({x:Math.round(s.cx+K*t),y:Math.round(s.hy1+t-1),r:c[0]*k,g:c[1]*k,b:c[2]*k,radius:44}); } }
+
+// ---------- wall and rock texture: thin crack lines + warm-brown variation (baked into the tile shading) ----------
+let CVLT=null;
+// Kyora-like rock: a tiling 512 px map of rock plates (jittered Voronoi, warped so the seams run jagged), a seam network
+// that is only partly drawn (some plates fuse), 1 px dark crevice + a shade lip below it + a lit rim on the plate top.
+// T: 0 none, 1 lip shade, 2 crevice, 3 top rim. Baked once (~40 ms), lazily on first shade.
+function clTexBake(){ const TS=512, N=TS*TS, T=new Uint8Array(N), WM=new Uint8Array(N); let seed=0x51ab7e;
+  const R=()=>{ seed=(seed+0x6D2B79F5)|0; let t=seed; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; };
+  const vn=(cw)=>{ const n=Math.round(TS/cw), s=TS/n, G=new Float32Array(n*n); for(let k=0;k<G.length;k++) G[k]=R(); const out=new Float32Array(N);
+    for(let y=0;y<TS;y++){ const fy=y/s, j=Math.floor(fy), v0=fy-j, v=v0*v0*(3-2*v0), j0=(j%n)*n, j1=((j+1)%n)*n;
+      for(let x=0;x<TS;x++){ const fx=x/s, i=Math.floor(fx), u0=fx-i, u=u0*u0*(3-2*u0), i0=i%n, i1=(i+1)%n; const a=G[j0+i0],b=G[j0+i1],c=G[j1+i0],d=G[j1+i1];
+        out[y*TS+x]=a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v; } } return out; };
+  const n=Math.max(8,Math.round(TS/CVL.cfg.plate)), CS=TS/n, SX=new Float32Array(n*n), SY=new Float32Array(n*n), ON=new Float32Array(n*n);
+  for(let k=0;k<n*n;k++){ SX[k]=(k%n+.12+R()*.76)*CS; SY[k]=(Math.floor(k/n)+.12+R()*.76)*CS; ON[k]=R(); }
+  const wx=vn(40), wy=vn(40), jx=vn(8), jy=vn(8), msk=vn(110), warm=vn(80), warm2=vn(24), ID=new Int32Array(N), E=new Float32Array(N), UP=new Uint8Array(N);
+  for(let y=0;y<TS;y++) for(let x=0;x<TS;x++){ const i=y*TS+x, px=x+(wx[i]-.5)*9+(jx[i]-.5)*2.6, py=y+(wy[i]-.5)*9+(jy[i]-.5)*2.6, ci=Math.floor(px/CS), cj=Math.floor(py/CS);
+    let d1=1e9, d2=1e9, k1=0, k2=0;
+    for(let dj=-1;dj<=1;dj++) for(let di=-1;di<=1;di++){ const ii=ci+di, jj=cj+dj, k=(((jj%n)+n)%n)*n+(((ii%n)+n)%n), sx=SX[k]+(ii-(((ii%n)+n)%n))*CS, sy=SY[k]+(jj-(((jj%n)+n)%n))*CS;
+      const d=(px-sx)*(px-sx)+(py-sy)*(py-sy); if(d<d1){ d2=d1; k2=k1; d1=d; k1=k; } else if(d<d2){ d2=d; k2=k; } }
+    ID[i]=k1; E[i]=Math.sqrt(d2)-Math.sqrt(d1);
+    // the other plate is above me -> I am this plate's top edge (light from the top-left)
+    const sy1=SY[k1], sy2=SY[k2], sx1=SX[k1], sx2=SX[k2]; let ddy=sy2-sy1, ddx=sx2-sx1; if(ddy>TS/2) ddy-=TS; if(ddy<-TS/2) ddy+=TS; if(ddx>TS/2) ddx-=TS; if(ddx<-TS/2) ddx+=TS;
+    UP[i]=(ddy+ddx*.4<0)?1:0;
+    // seam drawn where both plates' "fuse" values say so, thinned by a large-scale mask (bare patches between crack fields)
+    const m=msk[i], keep=m>.3&&(ON[k1]+ON[k2])*.5+(m-.5)*.6>.32;
+    let c=0; if(keep){ if(E[i]<1.05) c=2; else if(E[i]<2.4) c=UP[i]?3:1; } T[i]=c;
+    WM[i]=Math.max(0,Math.min(3,Math.floor((warm[i]*.75+warm2[i]*.25-.22)*6.5))); }
+  CVLT={T,WM}; }
+const CVLV=new Map();
+function clVar(col,lvl,wm,wk){ const key=(col[0]<<16|col[1]<<8|col[2])*64+lvl*8+wm*2+(wk?1:0); let v=CVLV.get(key); if(v) return v;
+  const C=CVL.cfg; let r=col[0], g=col[1], b=col[2];
+  if(wk&&wm){ const w=C.warm*wm/3; r=r*(1+w); g=g*(1+w*.3); b=b*(1-w*.8); }
+  const k=lvl===2?C.crackK:lvl===1?C.crackK2:lvl===3?C.rimK:1; r*=k; g*=k; b*=k*(lvl===1||lvl===2?1.04:1);
+  v=[Math.min(255,Math.round(r)),Math.min(255,Math.round(g)),Math.max(0,Math.round(b))]; if(CVLV.size<20000) CVLV.set(key,v); return v; }
+if(typeof caveWallPixel!=='undefined'){ const cwC=caveWallPixel;
+  window.caveWallPixel=function(info,a,b,c){ const col=cwC(info,a,b,c); if(!CVL.cfg.on||!CVL.cfg.tex||!col) return col; if(!CVLT) clTexBake();
+    const x=info.x, y=info.y, i=((y&511)<<9)|(x&511), lv=info.ds<=1?0:CVLT.T[i], L=typeof layerAt==='function'?layerAt(x,y):0, wk=L<=1, wm=wk?CVLT.WM[i]:0;
+    return lv||wm?clVar(col,lv,wm,wk):col; }; }
+if(typeof terrainPixel!=='undefined'){ const tpC=terrainPixel, RK=new Uint8Array(256); for(const m of [1,2,3,50,51,52,53]) RK[m]=1;
+  window.terrainPixel=function(info,a,b,c){ const col=tpC(info,a,b,c); if(!CVL.cfg.on||!CVL.cfg.tex||!col||!RK[info.m]||info.da<4||info.top<5) return col; if(!CVLT) clTexBake();
+    const x=info.x, y=info.y, i=(((y+91)&511)<<9)|((x+173)&511), lv=CVLT.T[i]; return lv?clVar(col,lv,0,false):col; }; }
+
+window.__cavelight=()=>({sites:CVL.sites.length,stat:CVL.stat,cfg:CVL.cfg,beam:{K:CVLB.K,str:+CVLB.str.toFixed(3),col:CVLB.col.map(v=>v|0)},
+  list:CVL.sites.slice(0,40).map(s=>({x:s.x,y:s.y,cover:s.cover,hole:[s.hx0,s.hy0,s.hx1,s.hy1]}))});
+window.__clSet=o=>{ Object.assign(CVL.cfg,o||{}); for(const s of CVL.sites) s.spr=null; return CVL.cfg; };
+window.__clReshade=()=>{ CVLT=null; CVLV.clear(); markDirty(Math.max(0,camX-64|0),Math.max(0,camY-64|0),Math.min(W-1,(camX+VW+64)|0),Math.min(H-1,(camY+VH+64)|0)); return 'ok'; };
+// @@CAVELIGHT end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
@@ -68770,7 +69722,7 @@ function render(){
   ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; blitRing(ctx,emisC,Sd,0,0); WT();
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
-  if(!CAMP.noTorch) ldHalo(h.x+.5,h.y-1,15,'torch',(.6+.035*Math.sin(time*13)+.015*Math.sin(time*31+1.7)),'rgba(255,150,60,.5)',glow,.5);
+  if(!CAMP.noTorch) ldHalo(h.x+.5,h.y-1,clHaloR(),'torch',(.6+.035*Math.sin(time*13)+.015*Math.sin(time*31+1.7)),'rgba(255,150,60,.5)',glow,.5);
   for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ glow(q.x,q.y,10,'rgba(255,110,70,.9)',1); }
   for(let _k=0,_A=flashes,f=_A[0];_k<_A.length;f=_A[++_k]) glow(f.x,f.y,40,'rgba(255,170,90,.8)',f.life/f.max);
   if(typeof Critters==='undefined'&&pal.star>.25) for(let _k=0,_A=flies,f=_A[0];_k<_A.length;f=_A[++_k]){ const a=pal.star*(.5+.5*Math.sin(time*3+f.p*5)); glow(f.x,f.y,5,'rgba(200,255,120,.7)',a); ctx.fillStyle=`rgba(230,255,160,${a})`; ctx.fillRect((f.x|0)*Sd,(f.y|0)*Sd,Sd,Sd); }
@@ -70840,7 +71792,7 @@ function vbSnap(a,f,pp,mx){ const S_=VBS[a]; let c=Math.round(f);
   if(a===1&&S_.f!==null&&S_.c!==null&&c!==S_.c&&((c-S_.c)*(f-S_.f)<=0||(Math.abs(S_.c-f)<.5&&Math.abs(f-S_.f)<.15))&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;
   if(a===0&&S_.f!==null&&S_.c!==null&&c!==S_.c&&(c-S_.c)*(f-S_.f)<0&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;   // @@RENV-003 x: never step against the float camera's motion (walk/jump start shook the world)   // y: never step against the float camera's motion, nor while a slow float (<.15 px/frame, a landing dip turning round) is still within half a pixel of the view: a bump or a dip must not bob the world
   S_.f=f; S_.c=c; return c; }
-function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
+function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx+(window.InvPoe&&InvPoe.pan?InvPoe.pan(S):0)/*@@INVSLIM pan*/,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
 function updateCamera(dt,snap){
   const p=player, pcx=p.x+p.w/2, pcy=p.y+p.h/2;
   const lk=clamp(mvfLook(p)*.42,-VW*.16,VW*.16); camLook=snap?lk:polLook(lk,dt);
@@ -71368,7 +72320,8 @@ function ftsRateOK(now){ if(!FTS.auto) return true; const d=FTS.lr?now-FTS.lr:0;
   if(!FTS.slow){ if(FTS.rr>1000/75){ if(++FTS.rn>30){ FTS.slow=true; FTS.rn=0; if(FTS.pend){ try{ ftsB(); }catch(e){ console.warn(e); } } FTS.acc=0; } } else FTS.rn=0; }
   else { if(FTS.rr&&FTS.rr<1000/95){ if(++FTS.rn>60){ FTS.slow=false; FTS.rn=0; FTS.acc=0; FTS.tick++; FTS.cp=FTS.cc=null; FTS.lit=true; } } else FTS.rn=0; }
   return !FTS.slow; }
-function frame(now){ if(FTS.on&&!FTS.bypass&&ftsRateOK(now)) return ftsFrame(now);
+function frame(now){ if(window.__menuOpaque&&typeof cmpHold==='function'&&cmpHold()){ last=now; requestAnimationFrame(frame); return; } /* @@MAINMENU the title scene covers the world: nothing to draw */
+  if(FTS.on&&!FTS.bypass&&ftsRateOK(now)) return ftsFrame(now);
   const dt=Math.min(.033,(now-last)/1000); last=now;
   const cmpH=typeof cmpHold==='function'&&cmpHold(); /* @@CAMPAIGN the main menu holds the world still and draws it at half rate */
   lastDt=(paused||cmpH)?0:dt; if(!paused&&!cmpH){ update(hitstop>0?0:dt); hitstop=Math.max(0,hitstop-dt); } if(typeof cmpFrame==='function') cmpFrame(lastDt);
