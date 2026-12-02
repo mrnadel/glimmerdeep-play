@@ -6449,7 +6449,9 @@ const Critters={
     census-=dt; if(census<=0){ census=1.1; censusStep(c,false); }
     if(D>.35){ flockTimer-=dt; if(flockTimer<=0){ flockTimer=R(14,30); spawnFlock(c,false); } }
     farTimer-=dt; if(farTimer<=0){ farTimer=R(9,20); if(D>.25) spawnFlock(c,true); }
-    for(const e of list){
+    const CV=window.__fkCritView, dt0=dt; let li=0; /*fakeit: off-view critters step every ~3rd tick*/
+    for(const e of list){ let dt=dt0; li++;
+      if(CV&&CV.on&&e.type!=='flock'&&e.type!=='farflock'){ const ex=e.x+OX, ey=e.y+OY; if(ex<CV.x0||ex>CV.x1||ey<CV.y0||ey>CV.y1){ if(e._lk==null) e._lk=(li%3)*.0167; e._lk+=dt0; if(e._lk<.045) continue; dt=Math.min(.05,e._lk); e._lk=0; } else e._lk=null; }
       e.st+=dt; e.anim+=dt;
       if(e.alpha<1&&e.type!=='rabbit') e.alpha=Math.min(1,e.alpha+dt*1.5);
       switch(e.type){
@@ -10727,7 +10729,7 @@ F.draw=function(out,ow,oh,time,lightFn,rect){
 };
 
 F.snapshot=function(){ return cnt?{W,H,w}:null; };
-F.restore=function(o){ if(!o||o.W!==W||o.H!==H) return false; F.clear(); WVER++;
+F.restore=function(o){ if(o&&!o.w&&o.m&&root.FluidsLODpix) o={W:o.W,H:o.H,w:root.FluidsLODpix(o)}; if(!o||!o.w||o.W!==W||o.H!==H) return false; F.clear(); WVER++;
   for(let i=0;i<N;i++){ const v=o.w[i]; if(!v) continue; w[i]=v; vy[i]=1; st[i]=2; dm[i]=(i&1)?1:-1; cnt++; hasW[chunkOf(i%W,(i/W)|0)]++; }
   solDirty.fill(1); for(let c=0;c<NC;c++) if(hasW[c]) flag[c]=1; return true; };
 // world: bounding box (local) of the chunks that hold water, plus droplets; null when dry
@@ -10750,6 +10752,321 @@ root.Fluids=F;
 F.raw=function(){ return {w:w,st:st,hasW:hasW,W:W,H:H,CW:CW,NC:NC,ox:typeof OX!=='undefined'?OX:0,oy:typeof OY!=='undefined'?OY:0}; };
 })(typeof window!=='undefined'?window:globalThis);
 
+</script>
+<script>
+// @@WATERLOD begin
+// fluidslod.js — WATER LOD: the water simulation runs on a coarse grid of cells (4x4 world px by default, 2x2 with
+// ?waterlod=2) with a fill amount per cell; the per-pixel water layer that everything else reads (Fluids.at, raw(),
+// _in() for WaterLook, swim, drowning, fire, plants, critters, eternal falls, weather) is DERIVED from the cells.
+// docs/fluids.md "Water LOD". Off with ?waterlod=0 (or localStorage gd_waterlod='0'): the old per-pixel Fluids runs.
+//
+// Cells
+//   * geometry per cell from the terrain: the open pixels of its largest 4-connected component (`msk`), their count
+//     per row (`rc`) and in total (`cap`). Ports to the right / down neighbour = pixel pairs open on both sides of the
+//     edge (both in the main components), so a 1-px crack between cells still passes water, slowly (rate ~ port width).
+//   * mass `m` in pixels of water (0..cap). The surface of a cell = where `m` pixels fill its rows from the bottom.
+// Simulation (only chunks that are awake, like before: 16x16 px chunks + a 1-chunk ring)
+//   * fall: mass moves down through the bottom port (1 cell per frame), streams keep a column (`sx`);
+//   * spread: a supported cell evens its surface with its side neighbours, or spills over a ledge;
+//   * pressure: an incremental flood fill over connected water cells moves mass from the highest free surface to the
+//     lowest open cell that holds water (U-tubes, tunnels filling from below, long lakes levelling);
+//   * settle: a body whose surfaces are within 1.5 px gets one exact level and stops changing, so its chunks sleep:
+//     a lake at rest costs nothing until a wake (terrain edit, inflow, remove, lava) touches it.
+// Pixels: a cell's wet pixels are its main-component pixels below the surface, which is interpolated between
+// neighbouring cells per column; falling cells draw as a stream (st=2, vy=4) so WaterLook paints falling water.
+(function(root){
+'use strict';
+const OLD=root.Fluids;
+function qv(){ try{ const q=new URLSearchParams(location.search).get('waterlod'); if(q!==null) return q; }catch(_){}
+  try{ const v=localStorage.getItem('gd_waterlod'); if(v!==null) return v; }catch(_){} return '1'; }
+const QV=qv();
+const F={}; F.lod=true; F._old=OLD; F.onSplash=null;
+const C=QV==='2'?2:4, CC=C*C, CPC=16/C;   // cell size (px), pixels per cell, cells per chunk side
+const CS=16, CSH=4;
+const EPS=0.004, MINF=0.006, VF=C*1.5, SPD=C*1.2, PTH=0.6, FLATR=1.5, P_BUDGET=6000, P_CAP=8192, P_MOVES=96, P_VOL=160;
+let W=0,H=0,N=0,CW=0,CH=0,NC=0,GW=0,GH=0,NG=0;
+let w,sol,vy,st,foam,dep,fl,bg,hasW;                         // per pixel (derived layer + WaterLook scratch)
+let rsY,rsL,rsR,rsS,m,m0,cap,msk,opn,rc,rtop,rbot,pr,prl,pd,pdx,bot,sx,fal,strm,rdn,rdl,rdN=0;   // per cell
+let solDirty,flag,inP,rowChunks,rowN,foamC,gOK;              // per chunk
+let cnt=0,nonEmpty=0,frame=0,lastMs=0,Pn=0,WVER=0,OX=0,OY=0,isS=null,isSW=null,rr=0,parts=[];
+let MAIN=null, GEON=0, RASN=0, rowS=null; const ROWB=new Uint8Array(CS);                                               // main component per open mask (C*C bits)
+const LVW={w:1};
+
+function mainTable(){ if(MAIN) return; const n=1<<CC; MAIN=new Uint16Array(n); const comp=new Int8Array(CC), q=new Int8Array(CC);
+  for(let o=1;o<n;o++){ comp.fill(-1); let best=0,bestN=0,bestB=-1,nc=0;
+    for(let s=0;s<CC;s++){ if(!(o>>s&1)||comp[s]>=0) continue; let h=0,t=0,bits=0,cn=0,bb=0; q[t++]=s; comp[s]=nc;
+      while(h<t){ const k=q[h++]; bits|=1<<k; cn++; const r=(k/C)|0, u=k-r*C; if(r>bb) bb=r;
+        if(u>0&&(o>>(k-1)&1)&&comp[k-1]<0){ comp[k-1]=nc; q[t++]=k-1; } if(u<C-1&&(o>>(k+1)&1)&&comp[k+1]<0){ comp[k+1]=nc; q[t++]=k+1; }
+        if(r>0&&(o>>(k-C)&1)&&comp[k-C]<0){ comp[k-C]=nc; q[t++]=k-C; } if(r<C-1&&(o>>(k+C)&1)&&comp[k+C]<0){ comp[k+C]=nc; q[t++]=k+C; } }
+      nc++; if(cn>bestN||(cn===bestN&&bb>bestB)){ best=bits; bestN=cn; bestB=bb; } }
+    MAIN[o]=best; } }
+
+F.init=function(width,height){ WVER++; mainTable();
+  W=width|0; H=height|0; N=W*H; CW=(W+CS-1)>>CSH; CH=(H+CS-1)>>CSH; NC=CW*CH; GW=Math.ceil(W/C); GH=Math.ceil(H/C); NG=GW*GH;
+  w=new Uint8Array(N); sol=new Uint8Array(N); vy=new Float32Array(N); st=new Uint8Array(N); foam=new Float32Array(N); dep=new Uint16Array(N); fl=new Uint8Array(N); bg=new Uint32Array(N);
+  hasW=new Uint16Array(NC); solDirty=new Uint8Array(NC).fill(1); flag=new Uint8Array(NC); inP=new Uint8Array(NC); rowChunks=new Int32Array(NC); rowN=new Int32Array(CH); foamC=new Uint8Array(NC); gOK=new Uint8Array(NC);
+  m=new Float32Array(NG); m0=new Float32Array(NG); cap=new Uint8Array(NG); msk=new Uint16Array(NG); opn=new Uint16Array(NG); rc=new Uint8Array(NG*C); rtop=new Uint8Array(NG); rbot=new Uint8Array(NG);
+  pr=new Uint8Array(NG); prl=new Uint8Array(NG); pd=new Uint8Array(NG); pdx=new Uint8Array(NG); bot=new Uint8Array(NG); sx=new Uint8Array(NG).fill(C>>1); fal=new Uint8Array(NG); strm=new Uint8Array(NG);
+  rdn=new Uint8Array(NG); rdl=new Int32Array(NG); rdN=0; rsY=new Float32Array(NG); rsL=new Float32Array(NG); rsR=new Float32Array(NG); rsS=new Int16Array(NG).fill(-1); cnt=0; nonEmpty=0; parts=[]; pA=false; pSeed=0;
+  if(!pq){ pq=new Int32Array(P_CAP*4); }
+  pvis=new Uint32Array(NG); pStamp=1; };
+
+// ---------------------------------------------------------------- geometry
+const chunkOfCell=c=>{ const gy=(c/GW)|0, gx=c-gy*GW; return ((gy*C)>>CSH)*CW+((gx*C)>>CSH); };
+function cellGeom(c){ // open mask from sol -> main component, row counts (sol of the cell's pixels must be current)
+  const gy=(c/GW)|0, gx=c-gy*GW, x0=gx*C, y0=gy*C; let o=0;
+  for(let r=0;r<C;r++){ const y=y0+r; if(y>=H) continue; let i=y*W+x0; for(let u=0;u<C;u++,i++){ if(x0+u<W&&!sol[i]) o|=1<<(r*C+u); } }
+  const mm=o?MAIN[o]:0, old=msk[c]; msk[c]=mm; const oldO=opn[c]; opn[c]=o; let n=0,t=255,b=0; const ro=c*C;
+  for(let r=0;r<C;r++){ let k=0; for(let u=0;u<C;u++) if(mm>>(r*C+u)&1) k++; rc[ro+r]=k; n+=k; if(k){ if(t===255) t=r; b=r; } }
+  cap[c]=n; rtop[c]=t===255?0:t; rbot[c]=b; let bb=0; if(n) for(let u=0;u<C;u++) if(mm>>((C-1)*C+u)&1) bb++; bot[c]=bb;
+  return old!==mm||oldO!==o; }
+function ports(c){ const gy=(c/GW)|0, gx=c-gy*GW, a=msk[c];
+  if(gx<GW-1){ const b=msk[c+1]; let n=0,lo=255; for(let r=0;r<C;r++) if((a>>(r*C+C-1)&1)&&(b>>(r*C)&1)){ n++; lo=r; } pr[c]=n; prl[c]=lo; } else { pr[c]=0; prl[c]=255; }
+  if(gy<GH-1){ const b=msk[c+GW]; let n=0,s=0; for(let u=0;u<C;u++) if((a>>((C-1)*C+u)&1)&&(b>>u&1)){ n++; s+=u; } pd[c]=n; pdx[c]=n?Math.round(s/n):C>>1; } else { pd[c]=0; } }
+function geomChunk(k){ // terrain of a 16x16 chunk -> sol, cell geometry, ports (also the ports into it from the left / above)
+  if(!isS) return false; const was=gOK[k]; solDirty[k]=0; gOK[k]=1; GEON++;
+  const kx=k%CW, ky=(k/CW)|0, x0=kx<<CSH, y0=ky<<CSH, x1=Math.min(W,x0+CS), y1=Math.min(H,y0+CS); let chg=false, sc=0;
+  if(rowS){ const n=x1-x0; for(let y=y0;y<y1;y++){ rowS(x0+OX,y+OY,n,ROWB,0); let i=y*W+x0; for(let k=0;k<n;k++,i++){ const v=ROWB[k]; if(v!==sol[i]){ sol[i]=v; sc=1; } } } }
+  else for(let y=y0;y<y1;y++){ let i=y*W+x0; for(let x=x0;x<x1;x++,i++){ const v=isS(x,y)?1:0; if(v!==sol[i]){ sol[i]=v; sc=1; } } }
+  if(was&&!sc) return false;   // terrain unchanged: the cells and ports are still right
+  const gx0=x0/C, gy0=y0/C, gx1=Math.min(GW,gx0+CPC), gy1=Math.min(GH,gy0+CPC);
+  for(let gy=gy0;gy<gy1;gy++) for(let gx=gx0;gx<gx1;gx++){ const c=gy*GW+gx; if(cellGeom(c)){ chg=true; rsS[c]=-1; mark(c); } }
+  for(let gy=gy0;gy<gy1;gy++){ for(let gx=gx0;gx<gx1;gx++) ports(gy*GW+gx); if(gx0>0) ports(gy*GW+gx0-1); }
+  if(gy0>0) for(let gx=gx0;gx<gx1;gx++) ports((gy0-1)*GW+gx);
+  // water inside new rock: push the excess up (or lose it)
+  if(chg) for(let gy=gy0;gy<gy1;gy++) for(let gx=gx0;gx<gx1;gx++){ const c=gy*GW+gx; let ex=m[c]-cap[c]; if(ex<=EPS) continue; setM(c,cap[c]);
+    for(let up=c-GW,k2=0;ex>EPS&&up>=0&&k2<4;up-=GW,k2++){ const room=cap[up]-m[up]; if(room<=0) continue; const a=Math.min(room,ex); setM(up,m[up]+a); ex-=a; mark(up); wakeCell(up); } }
+  return chg; }
+let GCMS=0;
+function ensure(k){ if(solDirty[k]||!gOK[k]){ const t=performance.now(); geomChunk(k); GCMS+=performance.now()-t; } }
+
+// ---------------------------------------------------------------- mass bookkeeping
+function setM(c,v){ const was=m[c]>EPS; if(v<EPS) v=0; m[c]=v; const is=v>EPS; if(was!==is) nonEmpty+=is?1:-1; }
+function mark(c){ if(!rdn[c]){ rdn[c]=1; rdl[rdN++]=c; } }
+function markN(c){ mark(c); const gx=c%GW; if(gx>0) mark(c-1); if(gx<GW-1) mark(c+1); const u=c-GW, d=c+GW; if(u>=0&&opn[u]!==msk[u]) mark(u); if(d<NG&&opn[d]!==msk[d]) mark(d); }
+function wakeCell(c){ flag[chunkOfCell(c)]=1; }
+function lev(c){ // local-window y of the surface in cell c (top of the component when full, bottom when empty); LVW.w = row width
+  const ro=c*C, y0=((c/GW)|0)*C; let rem=m[c], started=false, lastN=1;
+  for(let r=C-1;r>=0;r--){ const n=rc[ro+r]; if(!n){ if(started) break; continue; } started=true; lastN=n;
+    if(rem<n-1e-6){ LVW.w=n; return y0+r+1-rem/n; } rem-=n; }
+  LVW.w=lastN; return y0+rtop[c]; }
+function massAt(c,Y){ const ro=c*C, y0=((c/GW)|0)*C; let s=0;
+  for(let r=0;r<C;r++){ const n=rc[ro+r]; if(!n) continue; const top=y0+r; if(top>=Y) s+=n; else if(top+1>Y) s+=n*(top+1-Y); } return s; }
+const supported=c=>{ if(!pd[c]) return true; const b=c+GW; return m[b]>=cap[b]-EPS||pd[c]<bot[c]; };
+
+// ---------------------------------------------------------------- public API (same as tools/fluids.js)
+function wakeR(x,y,r,geo){ if(!N) return; x-=OX; y-=OY; r=(r||1)+1; const x0=Math.max(0,(x-r)|0)>>CSH, x1=Math.min(W-1,(x+r)|0)>>CSH, y0=Math.max(0,(y-r)|0)>>CSH, y1=Math.min(H-1,(y+r)|0)>>CSH;
+  for(let cy=y0;cy<=y1;cy++) for(let cx=x0;cx<=x1;cx++) flag[cy*CW+cx]=1;
+  if(geo){ const g=r-1, a0=Math.max(0,Math.floor(x-g+.5))>>CSH, a1=Math.min(W-1,Math.floor(x+g-.5))>>CSH, b0=Math.max(0,Math.floor(y-g+.5))>>CSH, b1=Math.min(H-1,Math.floor(y+g-.5))>>CSH;   // only the chunks the rect really covers
+    for(let cy=b0;cy<=b1;cy++) for(let cx=a0;cx<=a1;cx++) solDirty[cy*CW+cx]=1; } }
+F.wake=function(x,y,r){ wakeR(x,y,r,true); };   // a terrain edit: re-read the terrain there
+F.add=function(x,y,r){ if(!N) return; x-=OX; y-=OY; r=r||0; const r2=r*r+r*.8;
+  for(let yy=Math.floor(y-r);yy<=y+r;yy++) for(let xx=Math.floor(x-r);xx<=x+r;xx++){ if(xx<0||yy<0||xx>=W||yy>=H) continue; const dx=xx-x,dy=yy-y; if(dx*dx+dy*dy>r2) continue;
+    const k=(yy>>CSH)*CW+(xx>>CSH); ensure(k); const i=yy*W+xx; if(sol[i]||w[i]) continue;
+    const c=((yy/C)|0)*GW+((xx/C)|0), cp=isS?cap[c]:CC; if(m[c]>=cp-.5) continue; setM(c,m[c]+1); sx[c]=xx%C; mark(c); flag[k]=1; WVER++; }
+  wakeR(x+OX,y+OY,r,false); };
+F.remove=function(x,y,r){ if(!N) return; flush(); x-=OX; y-=OY; r=r||0; const r2=r*r+r*.8;
+  for(let yy=Math.floor(y-r);yy<=y+r;yy++) for(let xx=Math.floor(x-r);xx<=x+r;xx++){ if(xx<0||yy<0||xx>=W||yy>=H) continue; const dx=xx-x,dy=yy-y; if(dx*dx+dy*dy>r2) continue;
+    const i=yy*W+xx; if(!w[i]) continue; const c=((yy/C)|0)*GW+((xx/C)|0); setM(c,Math.max(0,m[c]-1)); markN(c); w[i]=0; foam[i]=0; cnt--; hasW[(yy>>CSH)*CW+(xx>>CSH)]--; WVER++; }
+  wakeR(x+OX,y+OY,r+1,false); };
+F.clear=function(){ if(!N) return; WVER++; rsS.fill(-1); w.fill(0); foam.fill(0); hasW.fill(0); m.fill(0); fal.fill(0); strm.fill(0); parts=[]; cnt=0; nonEmpty=0; for(let k=0;k<rdN;k++) rdn[rdl[k]]=0; rdN=0; pA=false; };
+F.at=function(x,y){ if(rdN) flush(); x=(x-OX)|0; y=(y-OY)|0; return (x<0||y<0||x>=W||y>=H)?0:w[y*W+x]; };
+F.count=function(){ if(rdN) flush(); return cnt||(nonEmpty?1:0); };
+F.ver=function(){ return WVER; };
+F.stats=function(){ const r={awakeChunks:Pn, stepMs:lastMs, particles:parts.length, lod:C, cells:nonEmpty, geo:GEON, ras:RASN}; GEON=0; RASN=0; return r; };
+F.playerBuoyancy=function(x,y,ww,hh){ if(rdN) flush(); x=(x-OX)|0; y=(y-OY)|0; ww=Math.max(1,ww|0); hh=Math.max(1,hh|0); let s=0,n=0;
+  for(let yy=y;yy<y+hh;yy++){ if(yy<0||yy>=H) continue; for(let xx=x;xx<x+ww;xx++){ if(xx<0||xx>=W) continue; n++; s+=w[yy*W+xx]; } }
+  return n?s/n:0; };
+F.setSolid=function(fn,row){ isSW=fn; isS=fn?((x,y)=>fn(x+OX,y+OY)):null; if(row!==undefined) rowS=row||null; };   // row(x0,y,n,out,o): the same answer for n pixels of a row (fast path)
+
+// ---------------------------------------------------------------- simulation
+function impact(c,b,amt){ // a stream lands on resting water: foam + a splash hook
+  const s=Math.min(1.3,amt/(C*2.2)); if(s<.12) return; const gx=c%GW, x=gx*C+sx[c], Y=Math.round(lev(b)); if(Y<0||Y>=H) return;
+  const i=Y*W+x; for(let k=-3;k<=3;k++){ const xx=x+k; if(xx<0||xx>=W) continue; const j=i+k; foam[j]=Math.min(1.3,foam[j]+s*.5*(1-Math.abs(k)/4)); if(Y+1<H) foam[j+W]=Math.min(1.3,foam[j+W]+s*.3*(1-Math.abs(k)/4)); }
+  foamC[(Y>>CSH)*CW+(x>>CSH)]=1;
+  if(F.onSplash&&s>.25&&(frame+x)%12===0) F.onSplash(x+OX,Y+OY,Math.min(1,s));
+  const WL=root.WaterLook; if(WL&&WL.on&&WL.rainHit&&hitN<24){ hitN++; try{ WL.rainHit(x+OX,Y+OY,.6+s); }catch(_){} } }
+let hitN=0;
+function mv(a,b,amt){ setM(a,m[a]-amt); setM(b,m[b]+amt); markN(a); markN(b); wakeCell(a); wakeCell(b); }
+function cell(c,ltr){
+  let mc=m[c]; if(mc<=EPS){ if(mc>0) setM(c,0); return; } if(!cap[c]) return;
+  let bud=Math.min(m0[c],mc); const gy=(c/GW)|0, gx=c-gy*GW;
+  // fall through the bottom port
+  if(pd[c]&&bud>MINF){ const b=c+GW, room=cap[b]-m[b];
+    if(room>MINF){ const hadW=m[b]>EPS&&!strm[b]&&!fal[b]; const a=Math.min(bud,room,pd[c]*VF); mv(c,b,a); bud-=a; fal[c]=1; if(!(hadW&&supported(b))) fal[b]=1; if(!fal[b]||m[b]<cap[b]*.6) sx[b]=Math.min(C-1,pdx[c]+(sx[c]>pdx[c]&&pd[c]>1?1:0));
+      if(hadW&&supported(b)) impact(c,b,a); } }
+  if(bud<=MINF||!supported(c)) return;
+  // spread sideways (supported cells only): even the surface with a neighbour, or spill over a ledge
+  let Yc=lev(c); const wc=LVW.w, y0=gy*C;
+  for(let t=0;t<2&&bud>MINF;t++){ const right=(t===0)===ltr; let n,port,plo;
+    if(right){ if(gx>=GW-1) continue; n=c+1; port=pr[c]; plo=prl[c]; } else { if(gx<=0) continue; n=c-1; port=pr[n]; plo=prl[n]; }
+    if(!port) continue; const pY=y0+plo+1; if(Yc>=pY-1e-4) continue;   // surface below the opening
+    let a;
+    if(!supported(n)){ a=Math.min(bud,port*SPD,(pY-Yc)*wc*.55,cap[n]-m[n]); if(a>MINF){ mv(c,n,a); bud-=a; sx[n]=right?0:C-1; Yc=lev(c); } continue; }
+    const Yn=lev(n), wn=LVW.w; if(Yn<=Yc+.04) continue;
+    a=Math.min(bud,port*SPD,(Math.min(Yn,pY)-Yc)*Math.min(wc,wn)*.42,cap[n]-m[n]);
+    if(a>MINF){ mv(c,n,a); bud-=a; Yc=lev(c); } } }
+
+// ---- pressure: connected water moves mass from its highest free surface to its lowest open cell; settled bodies get
+// one exact level (then nothing changes and their chunks sleep)
+let pA=false, pSeed=0, pq=null, pqh=0, pqt=0, pvis=null, pStamp=1, tN=0, lN=0, bodyFall=0;
+const tI=new Int32Array(P_CAP), lI=new Int32Array(P_CAP), tK=new Float64Array(P_CAP), lK=new Float64Array(P_CAP);
+function pushNb(n){ if(pvis[n]===pStamp) return; const mn=m[n];
+  if(mn>EPS){ if(strm[n]){ bodyFall=1; return; } pvis[n]=pStamp; if(pqt<pq.length) pq[pqt++]=n; return; }
+  pvis[n]=pStamp; if(cap[n]&&supported(n)&&lN<P_CAP) lI[lN++]=n; }
+function pressureStep(budget){
+  while(budget>0){
+    if(!pA){ let found=-1;
+      while(pSeed<NC&&found<0){ const k=pSeed++; if(!inP[k]||!hasW[k]) continue; budget-=8;
+        const gx0=(k%CW)*CPC, gy0=((k/CW)|0)*CPC; for(let gy=gy0;gy<gy0+CPC&&gy<GH&&found<0;gy++) for(let gx=gx0;gx<gx0+CPC&&gx<GW;gx++){ const c=gy*GW+gx; if(m[c]>EPS&&!strm[c]&&pvis[c]!==pStamp){ found=c; break; } }
+        if(found>=0){ pSeed--; break; } if(budget<=0) return; }
+      if(found<0){ pSeed=0; pStamp++; if(pStamp>4e9){ pvis.fill(0); pStamp=1; } return; }
+      pqh=0; pqt=0; pq[pqt++]=found; pvis[found]=pStamp; tN=0; lN=0; bodyFall=0; pA=true; }
+    while(pqh<pqt&&budget>0){ const c=pq[pqh++]; budget--; const gy=(c/GW)|0, gx=c-gy*GW;
+      const full=m[c]>=cap[c]-EPS, up=gy>0?c-GW:-1, upOpen=up>=0&&pd[up]>0;
+      if(!full||(upOpen&&m[up]<=EPS)){ if(tN<P_CAP) tI[tN++]=c; }
+      if(!full&&supported(c)&&lN<P_CAP) lI[lN++]=c;
+      if(fal[c]) bodyFall=1;
+      if(gx<GW-1&&pr[c]) pushNb(c+1); if(gx>0&&pr[c-1]) pushNb(c-1); if(gy<GH-1&&pd[c]) pushNb(c+GW); if(upOpen) pushNb(up); }
+    if(pqh<pqt) return;
+    pA=false; if(!tN||!lN) continue;
+    // keys: surface y of the tops (smallest = highest) and of the open cells (largest = lowest)
+    let minT=1e9, maxT=-1e9; for(let k=0;k<tN;k++){ const c=tI[k], Y=lev(c); tK[k]=Y; if(m[c]<cap[c]-EPS){ if(Y<minT) minT=Y; if(Y>maxT) maxT=Y; } }
+    for(let k=0;k<lN;k++) lK[k]=lev(lI[k]);
+    let moves=0, vol=0;
+    for(;moves<P_MOVES&&vol<P_VOL;){ let ti=-1, li=-1, bt=1e9, bl=-1e9;
+      for(let k=0;k<tN;k++) if(tK[k]<bt&&m[tI[k]]>EPS){ bt=tK[k]; ti=k; }
+      for(let k=0;k<lN;k++) if(lK[k]>bl&&m[lI[k]]<cap[lI[k]]-EPS){ bl=lK[k]; li=k; }
+      if(ti<0||li<0||bl-bt<PTH) break; const a=tI[ti], b=lI[li]; if(a===b) break;
+      lev(a); const wa=LVW.w; lev(b); const wb=LVW.w; const amt=Math.min(m[a],cap[b]-m[b],(bl-bt)*Math.min(wa,wb)*.45,CC,P_VOL-vol);
+      if(amt<=MINF) break; mv(a,b,amt); vol+=amt; tK[ti]=lev(a); lK[li]=lev(b); for(let k=0;k<tN;k++) if(tI[k]===b) tK[k]=lK[li]; for(let k=0;k<lN;k++) if(lI[k]===a) lK[k]=tK[ti]; moves++; }
+    if(!moves&&!bodyFall&&maxT-minT>.02&&maxT-minT<FLATR) flatten(minT,maxT);
+  }
+}
+function flatten(){ // one exact level for the partial surface cells of a quiet body (volume kept)
+  let vol=0,wid=0; for(let k=0;k<tN;k++){ const c=tI[k]; if(m[c]>=cap[c]-EPS) continue; vol+=m[c]; lev(c); wid+=LVW.w; }
+  if(wid<=0) return; let Y=0, ws=0; for(let k=0;k<tN;k++){ const c=tI[k]; if(m[c]>=cap[c]-EPS) continue; const y=lev(c); Y+=y*LVW.w; ws+=LVW.w; } Y/=ws;
+  for(let it=0;it<3;it++){ let s=0; for(let k=0;k<tN;k++){ const c=tI[k]; if(m[c]>=cap[c]-EPS) continue; s+=Math.min(cap[c],massAt(c,Y)); } const d=vol-s; if(Math.abs(d)<1e-3) break; Y-=d/wid; }
+  for(let k=0;k<tN;k++){ const c=tI[k]; if(m[c]>=cap[c]-EPS) continue; const v=Math.min(cap[c],Math.max(0,massAt(c,Y))); if(Math.abs(v-m[c])>1e-4){ setM(c,v); markN(c); wakeCell(c); } } }
+
+const PROF={gc:0,cells:0,strm:0,press:0,foam:0,flush:0}; F.prof=PROF;
+F.step=function(isSolid,dt){
+  if(!N) return; if(isSolid!==isSW) F.setSolid(isSolid,null);
+  const t0=performance.now(); frame++; hitN=0; let tp=t0; GCMS=0; const lap=k=>{ const t=performance.now(); PROF[k]=t-tp; tp=t; };
+  // slow re-check of one chunk with water per frame: only a real terrain change wakes it
+  for(let k=0;k<2;k++){ rr=(rr+1)%NC; if(hasW[rr]&&gOK[rr]&&!flag[rr]){ if(geomChunk(rr)) flag[rr]=1; } }
+  inP.fill(0); Pn=0; rowN.fill(0);
+  for(let c=0;c<NC;c++){ if(!flag[c]) continue; const cx=c%CW, cy=(c/CW)|0;
+    for(let oy=-1;oy<=1;oy++){ const yy=cy+oy; if(yy<0||yy>=CH) continue; for(let ox=-1;ox<=1;ox++){ const xx=cx+ox; if(xx<0||xx>=CW) continue; inP[yy*CW+xx]=1; } } }
+  flag.fill(0);
+  for(let k=0;k<NC;k++){ if(!inP[k]) continue; Pn++; const r=(k/CW)|0; rowChunks[r*CW+rowN[r]++]=k; ensure(k);
+    const gx0=(k%CW)*CPC, gy0=r*CPC; for(let gy=gy0;gy<gy0+CPC&&gy<GH;gy++){ let c=gy*GW+gx0; for(let gx=gx0;gx<gx0+CPC&&gx<GW;gx++,c++){ m0[c]=m[c]; if(fal[c]){ fal[c]=0; mark(c); } } } }
+  lap('geo');
+  const ltr=(frame&1)===0;
+  for(let r=CH-1;r>=0;r--){ const n=rowN[r]; if(!n) continue; const gy0=r*CPC;
+    for(let gy=Math.min(GH-1,gy0+CPC-1);gy>=gy0;gy--){
+      for(let a=0;a<n;a++){ const k=rowChunks[r*CW+(ltr?a:n-1-a)]; const gx0=(k%CW)*CPC, gx1=Math.min(GW,gx0+CPC);
+        if(ltr){ for(let gx=gx0,c=gy*GW+gx0;gx<gx1;gx++,c++) if(m[c]>0) cell(c,ltr); }
+        else { for(let gx=gx1-1,c=gy*GW+gx1-1;gx>=gx0;gx--,c--) if(m[c]>0) cell(c,ltr); } } } }
+  lap('cells');
+  // stream flag: a falling cell that is not part of a pool
+  for(let k=0;k<NC;k++){ if(!inP[k]) continue; const gx0=(k%CW)*CPC, gy0=((k/CW)|0)*CPC;
+    for(let gy=gy0;gy<gy0+CPC&&gy<GH;gy++){ let c=gy*GW+gx0; for(let gx=gx0;gx<gx0+CPC&&gx<GW;gx++,c++){ let s=0;
+      if(fal[c]&&m[c]>EPS&&(m[c]<cap[c]*.6||!supported(c))){ s=1; if(gx>0&&pr[c-1]&&m[c-1]>EPS&&!fal[c-1]&&supported(c-1)) s=0; else if(gx<GW-1&&pr[c]&&m[c+1]>EPS&&!fal[c+1]&&supported(c+1)) s=0; }
+      if(s!==strm[c]){ strm[c]=s; mark(c); } } } }
+  lap('strm'); pressureStep(P_BUDGET); lap('press');
+  if((frame&3)===0) for(let k=0;k<NC;k++){ if(!foamC[k]) continue; let any=0; const x0=(k%CW)<<CSH, y0=((k/CW)|0)<<CSH, x1=Math.min(W,x0+CS), y1=Math.min(H,y0+CS);
+    for(let y=y0;y<y1;y++){ let i=y*W+x0; for(let x=x0;x<x1;x++,i++){ const f=foam[i]; if(f>0){ foam[i]=f<0.03||!w[i]?0:f*0.88; any=1; } } } if(!any) foamC[k]=0; }
+  lap('foam'); flush(); lap('flush'); PROF.gc=GCMS; PROF.rowS=rowS?1:0;
+  lastMs=performance.now()-t0;
+};
+
+// ---------------------------------------------------------------- cells -> pixels
+function nbLev(n,Y){ // neighbour's surface for interpolation, or Y when it is not a comparable resting surface
+  if(m[n]<=EPS||strm[n]) return Y; const Yn=lev(n); return Math.abs(Yn-Y)<C?Yn:Y; }
+function raster(c){
+  const gy=(c/GW)|0, gx=c-gy*GW, x0=gx*C, y0=gy*C, mm=msk[c], mc=m[c];
+  if(solDirty[chunkOfCell(c)]&&isS) ensure(chunkOfCell(c));
+  const stream=strm[c]===1&&mc>EPS; let Y=y0+C, YL=0, YR=0, part=false, sc=0, n=0;
+  if(stream){ n=Math.min(cap[c],Math.round(mc)); sc=sx[c]; }
+  else if(mc>EPS){ Y=lev(c); part=mc<cap[c]-EPS; YL=YR=Y; if(part){ if(gx>0&&pr[c-1]) YL=nbLev(c-1,Y); if(gx<GW-1&&pr[c]) YR=nbLev(c+1,Y); } }
+  const minor=opn[c]&~mm;
+  { const sg=stream?2+n*4+sc*256:mc>EPS?1:0;   // same picture as the last raster: nothing to do
+    if(!minor&&sg===rsS[c]&&(sg!==1||(Math.abs(Y-rsY[c])<.01&&Math.abs(YL-rsL[c])<.01&&Math.abs(YR-rsR[c])<.01))) return;
+    rsS[c]=sg; rsY[c]=Y; rsL[c]=YL; rsR[c]=YR; }
+  RASN++;
+  let fillCols=0; if(stream){ fillCols=Math.max(1,Math.ceil(n/C)); }
+  let mY=null; if(minor) mY=minorLev(c,minor,gx,gy);
+  for(let r=0;r<C;r++){ const y=y0+r; if(y>=H) break; let i=y*W+x0;
+    for(let u=0;u<C;u++,i++){ if(x0+u>=W) break; let wet=0;
+      if(mm>>(r*C+u)&1){
+        if(stream){ const du=Math.abs(u-sc); if(du*2<fillCols+(u>sc?0:1)){ const rowsFull=Math.floor(n/fillCols), extra=n-rowsFull*fillCols; const need=rowsFull+(du<extra?1:0); if(C-1-r<need) wet=1; } }
+        else if(mc>EPS){ let Yu=Y; if(part){ const t=(u-(C-1)/2)/C; Yu=t<0?Y+(YL-Y)*(-t):Y+(YR-Y)*t; } if(y+.5>Yu) wet=1; } }
+      else if(mY&&(minor>>(r*C+u)&1)&&y+.5>mY[r*C+u]) wet=1;
+      if(wet!==w[i]){ w[i]=wet; WVER++; const k=(y>>CSH)*CW+((x0+u)>>CSH); if(wet){ cnt++; hasW[k]++; } else { cnt--; hasW[k]--; foam[i]=0; } }
+      if(wet){ const sv=stream?2:0; if(st[i]!==sv){ st[i]=sv; vy[i]=stream?4:0; WVER++; } } } } }
+const MYB=new Float32Array(64), MQ=new Int8Array(64);
+function minorLev(c,minor,gx,gy){ // per minor-component pixel: the highest water level of a neighbour cell its component touches (1e9: dry)
+  let rem=minor, any=false; const y0=gy*C;
+  while(rem){ let s0=0; while(!(rem>>s0&1)) s0++; let h=0,t=0,bits=0; MQ[t++]=s0; rem&=~(1<<s0);
+    while(h<t){ const k=MQ[h++]; bits|=1<<k; const r=(k/C)|0, u=k-r*C;
+      for(const [ok,j] of [[u>0,k-1],[u<C-1,k+1],[r>0,k-C],[r<C-1,k+C]]) if(ok&&(rem>>j&1)){ rem&=~(1<<j); MQ[t++]=j; } }
+    let Y=1e9;
+    for(let k=0;k<CC;k++){ if(!(bits>>k&1)) continue; const r=(k/C)|0, u=k-r*C;
+      if(u===0&&gx>0){ const n=c-1; if(m[n]>EPS&&!strm[n]&&(msk[n]>>(r*C+C-1)&1)){ const v=lev(n); if(v<Y) Y=v; } }
+      if(u===C-1&&gx<GW-1){ const n=c+1; if(m[n]>EPS&&!strm[n]&&(msk[n]>>(r*C)&1)){ const v=lev(n); if(v<Y) Y=v; } }
+      if(r===C-1&&gy<GH-1){ const n=c+GW; if(m[n]>EPS&&!strm[n]&&(msk[n]>>u&1)){ const v=lev(n); if(v<Y) Y=v; } }
+      if(r===0&&gy>0){ const n=c-GW; if(m[n]>EPS&&!strm[n]&&(msk[n]>>((C-1)*C+u)&1)&&lev(n)<y0) Y=Math.min(Y,y0-1); } }
+    for(let k=0;k<CC;k++) if(bits>>k&1){ MYB[k]=Y; if(Y<1e9) any=true; } }
+  return any?MYB:null; }
+function flush(){ if(!rdN) return; for(let k=0;k<rdN;k++){ const c=rdl[k]; rdn[c]=0; raster(c); } rdN=0; }
+
+// ---------------------------------------------------------------- draw / save / window
+F.draw=function(out,ow,oh,time,lightFn,rect){ flush();
+  if(root.WaterLook&&root.WaterLook.on){ try{ if(root.WaterLook.draw(out,ow,oh,time,lightFn,rect,F._in())) return; }catch(e){ root.WaterLook.on=false; console.warn('WaterLook off:',e); } }
+  // plain fallback: depth tint
+  const x0=rect?Math.max(0,rect[0]):0, y0=rect?Math.max(0,rect[1]):0, x1=rect?Math.min(W-1,rect[2]):W-1, y1=rect?Math.min(H-1,rect[3]):H-1;
+  for(let x=x0;x<=x1;x++){ let d=0; for(let y=0;y<=y1;y++){ const i=y*W+x; if(!w[i]){ d=0; continue; } d++; if(y<y0) continue;
+    const s=out[i], a=d===1?.85:Math.min(.9,.5+d*.012), r=d===1?190:40, g=d===1?240:120, b=d===1?255:190;
+    out[i]=(255<<24|((((s>>16)&255)+(b-((s>>16)&255))*a)&255)<<16|((((s>>8)&255)+(g-((s>>8)&255))*a)&255)<<8|(((s&255)+(r-(s&255))*a)&255))>>>0; } } };
+F.tint=function(){};
+const SCL=Math.floor(255/CC);
+F.snapshot=function(){ if(!N||!nonEmpty) return null; const q=new Uint8Array(NG); for(let c=0;c<NG;c++){ const v=m[c]; if(v>EPS) q[c]=Math.max(1,Math.min(255,Math.round(v*SCL))); } return {W,H,lod:C,sc:SCL,m:q}; };
+F.restore=function(o){ if(!o||o.W!==W||o.H!==H) return false; F.clear(); WVER++;
+  if(o.m&&o.lod===C){ const s=o.sc||SCL; for(let c=0;c<NG&&c<o.m.length;c++) if(o.m[c]) setM(c,o.m[c]/s); }
+  else { const px=o.w||pixelsOf(o); if(!px) return false; for(let i=0;i<N;i++) if(px[i]){ const y=(i/W)|0, x=i-y*W, c=((y/C)|0)*GW+((x/C)|0); setM(c,m[c]+1); } }
+  solDirty.fill(1); gOK.fill(0); for(let c=0;c<NG;c++) if(m[c]>EPS){ mark(c); wakeCell(c); } return true; };
+// a cell save as pixels (for the old per-pixel module and for a save made with another cell size): each cell filled from the bottom
+function pixelsOf(o){ if(!o||!o.m||!o.lod) return null; const L=o.lod, s=o.sc||Math.floor(255/(L*L)), gw=Math.ceil(o.W/L), px=new Uint8Array(o.W*o.H);
+  for(let c=0;c<o.m.length;c++){ let v=Math.round(o.m[c]/s); if(!v) continue; const gy=(c/gw)|0, gx=c-gy*gw;
+    for(let r=L-1;r>=0&&v>0;r--) for(let u=0;u<L&&v>0;u++){ const x=gx*L+u, y=gy*L+r; if(x<o.W&&y<o.H){ px[y*o.W+x]=1; v--; } } }
+  return px; }
+root.FluidsLODpix=pixelsOf;
+F.bbox=function(){ if(!N) return null; if(rdN) flush(); let x0=1e9,y0=1e9,x1=-1,y1=-1;
+  for(let c=0;c<NC;c++){ if(!hasW[c]) continue; const cx=(c%CW)<<CSH, cy=((c/CW)|0)<<CSH; if(cx<x0)x0=cx; if(cy<y0)y0=cy; if(cx+CS-1>x1)x1=cx+CS-1; if(cy+CS-1>y1)y1=cy+CS-1; }
+  if(x1<0) return null; return [Math.max(0,x0),Math.max(0,y0-CS),Math.min(W-1,x1),Math.min(H-1,y1)]; };
+F.origin=function(ox,oy,park,unpark){ ox|=0; oy|=0; const dx=ox-OX, dy=oy-OY; if(!dx&&!dy) return; WVER++; if(!N){ OX=ox; OY=oy; if(isSW) F.setSolid(isSW); return; }
+  flush(); const gdx=Math.round(dx/C), gdy=Math.round(dy/C);
+  if(cnt>0&&park) for(let i=0;i<N;i++){ if(!w[i]) continue; const x=i%W, y=(i/W)|0, nx=x-gdx*C, ny=y-gdy*C; if(nx<0||ny<0||nx>=W||ny>=H) park(x+OX,y+OY); }
+  const nm=new Float32Array(NG), ns=new Uint8Array(NG);
+  for(let gy=0;gy<GH;gy++) for(let gx=0;gx<GW;gx++){ const c=gy*GW+gx; if(m[c]<=EPS) continue; const nx=gx-gdx, ny=gy-gdy; if(nx<0||ny<0||nx>=GW||ny>=GH) continue; nm[ny*GW+nx]=m[c]; ns[ny*GW+nx]=sx[c]; }
+  rsS.fill(-1); w.fill(0); foam.fill(0); vy.fill(0); st.fill(0); hasW.fill(0); flag.fill(0); foamC.fill(0); sol.fill(0); fal.fill(0); strm.fill(0); cnt=0; nonEmpty=0; m.fill(0);
+  for(let k=0;k<rdN;k++) rdn[rdl[k]]=0; rdN=0; parts=[]; pA=false; pSeed=0; OX=ox; OY=oy; if(isSW) F.setSolid(isSW);
+  solDirty.fill(1); gOK.fill(0); msk.fill(0); cap.fill(0); pr.fill(0); pd.fill(0);
+  for(let c=0;c<NG;c++) if(nm[c]>EPS){ setM(c,nm[c]); sx[c]=ns[c]; mark(c); wakeCell(c); }
+  if(unpark) unpark(OX,OY,W,H,(x,y)=>{ const c=((y/C)|0)*GW+((x/C)|0); setM(c,m[c]+1); mark(c); wakeCell(c); });
+  // geometry for the cells with water now (their mass may need clamping), then pixels
+  for(let k=0;k<rdN;k++){ ensure(chunkOfCell(rdl[k])); }
+};
+F._in=function(){ if(rdN) flush(); return {w,sol,vy,st,foam,dep,fl,bg,hasW,parts,W,H,CW,CH,NC,OX,OY,ver:WVER}; };
+F.raw=function(){ if(rdN) flush(); return {w:w,st:st,hasW:hasW,W:W,H:H,CW:CW,NC:NC,ox:OX,oy:OY}; };
+F._cells=function(){ return {C,GW,GH,m,cap,msk,pr,pd,fal,strm,inP,flag,OX,OY}; };   // probes
+F._lev=c=>lev(c);
+F._rowCheck=function(n){ if(!rowS||!isS) return null; let bad=0; for(let k=0;k<n;k++){ const x=(Math.random()*(W-16))|0, y=(Math.random()*H)|0; rowS(x+OX,y+OY,16,ROWB,0); for(let u=0;u<16;u++) if(ROWB[u]!==(isS(x+u,y)?1:0)) bad++; } return {px:n*16,bad}; };
+if(QV!=='0'&&OLD){ root.Fluids=F; }
+root.FluidsLOD=F;
+})(typeof window!=='undefined'?window:globalThis);
+// @@WATERLOD end
 </script>
 <script>
 // Weather2 — foreground weather for Glimmerdeep: parallax rain, splashes, drips, puddles, snow + accumulation,
@@ -14537,7 +14854,7 @@ function slotCount(){ try{ return clamp((host&&host.slots&&host.slots())||9,1,9)
 // ======================================================================== settings model
 const DEF={
   audio:{master:1,music:1,ambience:1,sfx:1,muted:false},
-  video:{dpr:'auto',lightRate:'full',glow:'exact',rays:true,weather:1,shake:1,fps:false,char:'rig'},
+  video:{dpr:'auto',lightRate:'full',glow:'exact',rays:true,weather:1,shake:1,fps:false,char:'rig',ts:true},
   gameplay:{magnet:1,levelToasts:true,peaceful:false,dayLen:10,hints:true},
 };
 const S=JSON.parse(JSON.stringify(DEF));
@@ -14592,6 +14909,7 @@ function apply(path){
     case 'video.rays': if(window.Lighting2) Lighting2.cfg.noRays=!S.video.rays; break;
     case 'video.weather': if(window.Weather2) Weather2.density=S.video.weather; break;
     case 'video.fps': fps.show(S.video.fps); break;
+    case 'video.ts': if(window.__ts&&__ts.pref) __ts.pref(S.video.ts); break;   // fixed 60 Hz simulation (docs/timestep.md)
     case 'video.glow': if(S.video.glow!=='cached') GC.clear(); break;
   }
 }
@@ -14664,6 +14982,7 @@ const ROWS={
     ['choice','video.weather','Weather particles',[[1,'Full'],[.6,'Medium'],[.3,'Low']],'Rain drops, splashes and snow flakes. Fewer drops = fewer splashes to simulate and draw.'],
     ['slider','video.shake','Screen shake',[0,1,.1],'How hard explosions, falls and hits shake the view.'],
     ['choice','video.char','Character renderer',[['classic','Classic'],['rig','New rig']],'Classic: the hand-drawn sprite sheet. New rig: a 3D skeleton posed by animation curves and rendered to pixel art (smoother motion, scarf and hood physics).'],
+    ['choice','video.ts','Fixed timestep',[[true,'On'],[false,'Off']],'On: the world updates 60 times a second and every frame you see is smoothly interpolated between updates, so 120 Hz+ screens get smooth motion at a lower cost per frame. Off: one world update per displayed frame (the old loop).'],
     ['choice','video.fps','Show FPS',[[false,'Off'],[true,'On']],'Frame rate counter at the top of the screen.'],
   ],
   gameplay:[
@@ -16280,6 +16599,7 @@ S.addLava=function(x,y,r){ if(!N) return; M=host.mask(); WR=wraw(); r=r||0; cons
     const i=yy*W+xx; if(M[i]||waterAt(xx,yy)) continue; lput(i); } };
 S.removeLava=function(x,y,r){ if(!N||!lavaN) return; r=r||0; const r2=r*r+r*.8;
   for(let yy=Math.floor(y-r);yy<=y+r;yy++) for(let xx=Math.floor(x-r);xx<=x+r;xx++){ if(xx<0||yy<0||xx>=W||yy>=H) continue; const dx=xx-x,dy=yy-y; if(dx*dx+dy*dy>r2) continue; ldel(yy*W+xx); } };
+S._lava=function(){ return lavaN?L:null; }; // lava cells (water LOD's terrain rows, FluidsW)
 S.lavaAt=function(x,y){ if(!lavaN) return 0; x|=0; y|=0; return (x<0||y<0||x>=W||y>=H)?0:L[y*W+x]; };
 S.lavaRaw=function(){ return L; }; S.lavaVer=function(){ return LVER; }; /*perfhaze: lava change counter*/ // perfweather: the lava grid (W*H, read only), for scans that test many pixels; lavaAt is L[y*W+x] while lavaCount()>0
 S.fillPool=function(pix){ if(!N) return 0; M=host.mask(); let n=0; for(const i of pix) if(!M[i]&&lput(i)) n++;
@@ -41711,7 +42031,7 @@ let parts=[]; const ENT=new Map();
 let lastT=0, rainAcc=0, lapT=1, rwT=0, simAcc=0, lastStroke=-1;
 const PAL=ST.map(S=>'rgb('+S.rim.join(',')+')');
 
-let lastWA=null;
+let lastWA=null; const DC={v:-1,w:null,x0:0,x1:-1,y1:-1};   // waterlod: dep/fl cache key
 function sync(J){ I=J; if(J.w!==lastWA){ lastWA=J.w; colCX=-1e9; }
   if(J.W!==W||J.H!==H||!rH){ W=J.W; H=J.H; CW=J.CW; CH=Math.ceil(H/16); nb=CH;
     rH=new Float32Array(nb*W); rV=new Float32Array(nb*W); rM=new Uint8Array(nb*W); sfo=new Float32Array(nb*W); bAct=new Float32Array(nb);
@@ -41735,7 +42055,9 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
   { const a=Math.max(0,y0-1)*W, b=Math.min(H,y1+3)*W; bg.set(out.subarray(a,b),a); }
   // ---- depth below the free surface + falling flag (visible columns, from the top of the water down)
   const cx0=x0>>4, cx1=x1>>4, cy1=y1>>4;
-  for(let cy=0;cy<=cy1;cy++) for(let cx=cx0;cx<=cx1;cx++){ if(!hasW[cy*CW+cx]) continue; const xa=Math.max(x0,cx<<4), xb=Math.min(x1,(cx<<4)+15), ya=cy<<4, yb=Math.min(H-1,ya+15);
+  // waterlod: the water layer did not change since the last frame (a lake at rest) and this rect was covered: dep/fl are still valid
+  const dOK=J.ver!==undefined&&J.ver===DC.v&&J.w===DC.w&&cx0>=DC.x0&&cx1<=DC.x1&&cy1<=DC.y1; if(!dOK){ DC.v=J.ver; DC.w=J.w; DC.x0=cx0; DC.x1=cx1; DC.y1=cy1; }
+  if(!dOK) for(let cy=0;cy<=cy1;cy++) for(let cx=cx0;cx<=cx1;cx++){ if(!hasW[cy*CW+cx]) continue; const xa=Math.max(x0,cx<<4), xb=Math.min(x1,(cx<<4)+15), ya=cy<<4, yb=Math.min(H-1,ya+15);
     for(let y=ya;y<=yb;y++){ let i=y*W+xa; for(let x=xa;x<=xb;x++,i++){ if(!w[i]){ dep[i]=0; fl[i]=0; continue; }
       fl[i]=(st[i]===2&&(vy[i]>1.6||y>=H-1||!w[i+W]||(x>0&&!w[i-1]&&!sol[i-1])||(x<W-1&&!w[i+1]&&!sol[i+1])))?1:0;
       dep[i]=(y>0&&w[i-W]&&!fl[i-W])?Math.min(60000,dep[i-W]+1):0; } } }
@@ -51638,6 +51960,9 @@ if(window.Settings) Settings.attach({keys, setMuted:stgMute, getMuted:()=>muted,
 
 // ---------- fluids2: lava, mud, obsidian, fluid <-> material interactions (tools/fluids2.js) ----------
 const fluidSolid=(x,y)=>solid(x,y)||(typeof Fluids2!=='undefined'&&Fluids2.lavaAt(x,y)===1);
+if(typeof Fluids!=='undefined'&&Fluids.setSolid) Fluids.setSolid(fluidSolid,(x0,y,n,out,o)=>{ // waterlod: the cells know the terrain before the first step; one row of fluidSolid at once
+  if(y<0||y>=H){ out.fill(y<0?0:1,o,o+n); return; } const L=typeof Fluids2!=='undefined'&&Fluids2._lava?Fluids2._lava():null, dr=DRM===mask; let i=y*W+x0;
+  for(let k=0;k<n;k++,i++){ const x=x0+k; let v=1; if(x>=0&&x<W){ const m=mask[i]; v=(m!==0&&!PASS[m])||(dr&&DRB[i]===1)||(L!==null&&L[i]===1)?1:0; } out[o+k]=v; } });
 const fluidView=()=>typeof camX!=='undefined'?[camX,camY,VW,VH]:[0,0,W,H];
 function mudUnder(p){ return mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]===MUD; }
 function drawLavaLayer(){ if(typeof Fluids2!=='undefined') Fluids2.drawWorld(nctx,time,fluidView()); }
@@ -66894,6 +67219,41 @@ window.__MPG={
   if(window.MobPerf) setTimeout(()=>{ try{ MobPerf.ready(); }catch(e){} },0);
 }
 // @@MOBPERF-GLUE end
+// @@FAKEIT-GLUE begin (tools/patch_fakeit*.py, docs/perf_fakeit.md). Runs inside the game IIFE before `// ---------- update ----------`.
+// "Fake it" pass: work that does not have to be exact. Switches: FK.on (all), FK.bd, FK.xr; ?fakeit=0 or
+// localStorage gd_fakeit='0' turns everything off.
+// Fixed-step pacing (docs/perf_fakeit.md): at 120 Hz+ the fixed 60 Hz step (FTS) alternates tick frames (update + render)
+// and off-tick frames (wfB + lighting + render). Tick frames are the heavy ones, so render-side work whose output barely
+// changes in half a tick is done on the off-tick frame and reused (camera-shifted) on the tick frame.
+const FK={ on:(()=>{ try{ if(new URLSearchParams(location.search).get('fakeit')==='0') return false; return localStorage.getItem('gd_fakeit')!=='0'; }catch(_){ return true; } })(),
+  bd:true, xr:true, lod:true, hud:true, st:{bdSkip:0,bdRun:0,xrSkip:0,xrRun:0,hudSkip:0} };
+window.__fakeit=FK;
+// high-rate fixed-step mode and this is a tick frame
+function fkTickFrame(){ return FK.on&&typeof FTS!=='undefined'&&FTS.on&&!FTS.slow&&!FTS.bypass&&FTS.n>0; }
+// --- backdrop + sky (+ the sky overlays drawn on bctx after it) on off-tick frames only; the far panorama moves <0.1 art px in half a tick
+let fkBX=NaN, fkBY=NaN, fkBS=0;
+function fkBdSkip(P){
+  if(!FK.bd||!fkTickFrame()||typeof sky2Ready==='undefined'||!sky2Ready||fkBS>=2||!(Math.abs(camX-fkBX)<24&&Math.abs(camY-fkBY)<24)){ fkBS=0; fkBX=camX; fkBY=camY; FK.st.bdRun++; return false; }
+  fkBS++; FK.st.bdSkip++; BD2.P0=P; return true; }
+// --- x-ray outlines: rastered on off-tick frames; a tick frame redraws the last output shifted by the camera move
+let fkXS=false, fkXL=null, fkXN=0;
+if(typeof xrayFol==='function'&&typeof xrayGlow==='function'){
+  const XF1=xrayFol, XG1=xrayGlow;
+  xrayFol=function(CX,CY){ fkXS=!!(FK.xr&&fkTickFrame()&&fkXL&&fkXN<2&&Math.abs(CX-fkXL[4])<8&&Math.abs(CY-fkXL[5])<8);
+    if(fkXS){ fkXN++; FK.st.xrSkip++; return; } fkXN=0; FK.st.xrRun++; return XF1.apply(this,arguments); };
+  xrayGlow=function(c,Sd){
+    if(fkXS){ const L=fkXL; if(L&&XOC&&XOD){ const dx=L[4]-camX, dy=L[5]-camY; c.save(); c.imageSmoothingEnabled=false; c.globalCompositeOperation='source-over'; c.globalAlpha=1;
+        c.drawImage(XOC.c,L[0],L[1],L[2],L[3],(L[0]+dx)*Sd,(L[1]+dy)*Sd,L[2]*Sd,L[3]*Sd); c.restore(); } return; }
+    const r=XG1.apply(this,arguments); fkXL=(XOD&&XR.n)?[XOD[0],XOD[1],XOD[2]-XOD[0],XOD[3]-XOD[1],camX,camY]:null; return r; };
+}
+// --- critters LOD: outside the view + 64 px a critter steps every ~3rd tick with the summed dt (<= .05 s, the module's own
+// clamp); flocks stay exact. The module reads window.__fkCritView (tools/critters.js, patch_fakeit_3).
+const FKCV=window.__fkCritView={on:false,x0:0,y0:0,x1:0,y1:0};
+if(typeof Critters!=='undefined'&&Critters.update){ const CU=Critters.update; Critters.update=function(){ const V=FKCV; V.on=FK.on&&FK.lod; V.x0=camX-64; V.x1=camX+VW+64; V.y0=camY-64; V.y1=camY+VH+64; return CU.apply(this,arguments); }; }
+// --- HUD (DOM) on off-tick frames only at 120 Hz+ (its state changes per tick)
+let fkHN=0;
+{ const HU1=hud; hud=function(){ if(FK.hud&&fkTickFrame()&&fkHN<2){ fkHN++; FK.st.hudSkip++; return; } fkHN=0; return HU1.apply(this,arguments); }; }
+// @@FAKEIT-GLUE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
@@ -67057,7 +67417,7 @@ function watOut(o32,ow,x0,y0,x1,y1){
 function render(){
   if(typeof WaterLook!=='undefined'){ try{ WaterLook.grab(ctx); }catch(e){} }
   pal=palette(tod); hlPal(pal); /* @@HEARTHLOOK */ applyWeather(pal);
-  renderBackdrop(pal); campSky(); evSky(); hlSky(); /* @@HEARTHLOOK */
+  if(!fkBdSkip(pal)){ renderBackdrop(pal); campSky(); evSky(); hlSky(); /* @@HEARTHLOOK */ } /* @@FAKEIT bd */
   const CX=camX, CY=camY, inV=(x,y,m)=>x>CX-m&&x<CX+VW+m&&y>CY-m&&y<CY+VH+m;
   if(window.GL2D&&GL2D.natFrame) GL2D.natFrame(!(typeof WaterLook!=='undefined'&&WaterLook.under>.05)); // perfarch6: nat in GL2D's FBO this frame (the lit pass samples it)
   nctx.setTransform(1,0,0,1,0,0); nctx.clearRect(0,0,VW,VH); nctx.setTransform(1,0,0,1,-CX,-CY);
@@ -69605,7 +69965,7 @@ FTS.track('villagers',()=>typeof VL!=='undefined'?VL.list:null);
 FTS.track('projs',()=>projs);
 FTS.track('pickups',()=>typeof pickups!=='undefined'?pickups:null);
 const FTSRIG=['sh','hand','tip','torch'];
-function ftsLightOK(){ return !FTS.on||FTS.bypass||FTS.lit; }
+function ftsLightOK(){ return !FTS.on||FTS.bypass||FTS.lit||FTS.slow; }
 // before each tick: remember where everything is (the "previous" state of the interpolation)
 function ftsPre(){
   const k=++FTS.tick, p=player; FTS.tp=time; FTS.ppx=p.x; FTS.ppy=p.y;
@@ -69681,7 +70041,7 @@ function ftsFrame(now){
   if(FTS.pend&&(n===0||!FTS.split||FTS.acc+FTS.R>=FTS.STEP-FTS.EPS)) ftsB();
   FTS.st.frames++;
   if(mapOpen){ drawMap(); if(window.GL2D) GL2D.endFrame(); if(n){ lmbPressed=false; jumpPressed=false; } requestAnimationFrame(frame); return; }
-  lastDt=fd; if(FTS.lit) FTS.st.lit++;
+  lastDt=fd; FTS.n=n; /*fakeit: ticks this frame*/ if(FTS.lit) FTS.st.lit++;
   const MR=Math.random; Math.random=FTS.rnd;
   try{ ftsApply(FTS.alpha); render(); if(window.GL2D) GL2D.endFrame(); }
   finally{ ftsRestore(); Math.random=MR; FTS.lit=false; }
@@ -69691,12 +70051,19 @@ function ftsFrame(now){
   requestAnimationFrame(frame);
 }
 // switch: ?ts=1 / ?ts=0, else Settings > Video > Fixed timestep (video.ts), else localStorage gd_ts
-(()=>{ let on=FTS.on; try{ const q=new URLSearchParams(location.search).get('ts'); if(q!==null) on=q!=='0';
+(()=>{ let on=true; /*timestep_2: on by default*/ try{ const q=new URLSearchParams(location.search).get('ts'); if(q!==null) on=q!=='0';
   else if(window.Settings&&Settings.v&&Settings.v('video.ts')!==undefined) on=!!Settings.v('video.ts');
   else { const l=localStorage.getItem('gd_ts'); if(l!==null) on=l==='1'; } }catch(_){} if(on) setTimeout(()=>ftsSet(true),0); })();
-window.__ts={set:v=>ftsSet(v), get on(){ return FTS.on; }, FTS, stats:()=>{ const s={...FTS.st,R:+(1/FTS.R).toFixed(1),alpha:+FTS.alpha.toFixed(3),acc:+FTS.acc.toFixed(5),tick:FTS.tick};
+window.__ts={pref:v=>{ try{ if(new URLSearchParams(location.search).get('ts')!==null) return FTS.on; }catch(_){} return ftsSet(v); }, set:v=>ftsSet(v), get on(){ return FTS.on; }, FTS, stats:()=>{ const s={...FTS.st,R:+(1/FTS.R).toFixed(1),alpha:+FTS.alpha.toFixed(3),acc:+FTS.acc.toFixed(5),tick:FTS.tick};
   if(FTS.ft){ const m=Math.min(600,FTS.fn), a=[],b=[]; for(let i=0;i<m;i++)(FTS.fk[i]?a:b).push(FTS.ft[i]); const md=x=>{ x.sort((p,q)=>p-q); return x.length?+x[x.length>>1].toFixed(2):null; }; s.tickFrameMs=md(a); s.offFrameMs=md(b); } return s; }};
-function frame(now){ if(FTS.on&&!FTS.bypass) return ftsFrame(now);
+// fakeit: the fixed step only pays at high frame rates; below ~75 fps fall back to one update per frame
+FTS.auto=(()=>{ try{ return new URLSearchParams(location.search).get('tsauto')!=='0'; }catch(_){ return true; } })(); FTS.slow=false; FTS.rr=0; FTS.lr=0; FTS.rn=0;
+function ftsRateOK(now){ if(!FTS.auto) return true; const d=FTS.lr?now-FTS.lr:0; FTS.lr=now;
+  if(d>0&&d<250) FTS.rr=FTS.rr?FTS.rr+(d-FTS.rr)*.06:d;
+  if(!FTS.slow){ if(FTS.rr>1000/75){ if(++FTS.rn>30){ FTS.slow=true; FTS.rn=0; if(FTS.pend){ try{ ftsB(); }catch(e){ console.warn(e); } } FTS.acc=0; } } else FTS.rn=0; }
+  else { if(FTS.rr&&FTS.rr<1000/95){ if(++FTS.rn>60){ FTS.slow=false; FTS.rn=0; FTS.acc=0; FTS.tick++; FTS.cp=FTS.cc=null; FTS.lit=true; } } else FTS.rn=0; }
+  return !FTS.slow; }
+function frame(now){ if(FTS.on&&!FTS.bypass&&ftsRateOK(now)) return ftsFrame(now);
   const dt=Math.min(.033,(now-last)/1000); last=now;
   const cmpH=typeof cmpHold==='function'&&cmpHold(); /* @@CAMPAIGN the main menu holds the world still and draws it at half rate */
   lastDt=(paused||cmpH)?0:dt; if(!paused&&!cmpH){ update(hitstop>0?0:dt); hitstop=Math.max(0,hitstop-dt); } if(typeof cmpFrame==='function') cmpFrame(lastDt);
