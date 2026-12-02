@@ -54754,8 +54754,13 @@ function hfColRoom(x,fy){ const r=hfCol(x,fy,63); return r<0?r:HF_COLF[63]-HF_CO
 function hfHeadroom(d){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x), w=Math.max(1,Math.floor(p.x+p.w-.001)-x0+1);
   const ah=d?Math.min(40,Math.round(HF_SL.lookMin+Math.abs(p.vx)*HF_SL.look)):0, bk=d?HF_SL.back:0;
   const lo=d<0?x0-ah:x0-bk, hi=d<0?x0+w-1+bk:x0+w-1+ah, n=hi-lo+1, F=HF_COLF, C=HF_COLC, K=HF_COLK;
-  for(let i=0;i<n;i++){ K[i]=hfCol(lo+i,fy,i); if(K[i]===1&&F[i]-C[i]-1<HF_LOW) K[i]=-1; }
-  const a=x0-lo, b=a+w-1; let L=a, R=b; while(L>0&&K[L-1]!==-1) L--; while(R<n-1&&K[R+1]!==-1) R++;
+  const a=x0-lo, b=a+w-1;
+  // (slouchfix) the body's columns from the feet row; beyond the body each column from its neighbour's floor, so the
+  // look-ahead follows the floor contour down / up a slope (a column 5+ px below the feet used to read as a pit)
+  for(let i=a;i<=b;i++) K[i]=hfCol(lo+i,fy,i);
+  let rf=fy; for(let i=b;i>=a;i--) if(K[i]===1){ rf=F[i]; break; } for(let i=b+1;i<n;i++){ K[i]=hfCol(lo+i,rf,i); if(K[i]===1) rf=F[i]; }
+  rf=fy; for(let i=a;i<=b;i++) if(K[i]===1){ rf=F[i]; break; } for(let i=a-1;i>=0;i--){ K[i]=hfCol(lo+i,rf,i); if(K[i]===1) rf=F[i]; }
+  for(let i=0;i<n;i++) if(K[i]===1&&F[i]-C[i]-1<HF_LOW) K[i]=-1; let L=a, R=b; while(L>0&&K[L-1]!==-1) L--; while(R<n-1&&K[R+1]!==-1) R++;
   let room=99;
   for(let j=L;j+w-1<=R;j++){ let ft=1e9, tp=-1e9, any=false; for(let k=j;k<j+w;k++){ if(K[k]!==1) continue; any=true; if(F[k]<ft) ft=F[k]; if(C[k]>tp) tp=C[k]; }
     if(any){ const r=ft-tp-1; if(r<room) room=r; } }
@@ -54769,12 +54774,13 @@ function hfCrouchStep(dt){ const p=player; dt=dt||0; hfEase(dt); if(typeof DBG!=
   let T=HF_STAND;
   if(p.onGround){ const room=hfHeadroom(d); T=room>=HF_STAND+1?HF_STAND:Math.max(HF_LOW,Math.min(HF_STAND,room-HF_SL.margin)); /* half a px under the ceiling: the box (ceil) fills the room */ }
   p.hfRoomT=T;
-  if(!p.onGround){ p.hfT=HF_STAND; p.hfUpT=0; p.hfUpMin=99; }
+  if(p.onGround) p.hfAirT=0; else p.hfAirT=(p.hfAirT||0)+dt;
+  if(!p.onGround&&(p.vy<0||p.hfAirT>.2)){ p.hfT=HF_STAND; p.hfUpT=0; p.hfUpMin=99; } else if(!p.onGround){ p.hfUpT=0; } /*slouchfix: a short drop keeps the posture*/
   else if(T<p.hfT){ p.hfT=T; p.hfUpT=0; p.hfUpMin=99; }
   else if(T>p.hfT){ p.hfUpT=(p.hfUpT||0)+dt; p.hfUpMin=Math.min(p.hfUpMin==null?99:p.hfUpMin,T); if(p.hfUpT>=HF_SL.raiseT){ p.hfT=p.hfUpMin; p.hfUpT=0; p.hfUpMin=99; } }
   else { p.hfUpT=0; p.hfUpMin=99; }
   // 2. the visual height eases toward it (exponential, rate-limited)
-  const S=HF_STAND-HF_LOW; let vh=HF_STAND-(p.hfCrA||0)*S; const tg=p.hfT, df=tg-vh;
+  const S=HF_STAND-HF_LOW; let vh=HF_STAND-(p.hfCrA||0)*S; let tg=p.hfT; if(p.hfPeekT>0){ p.hfPeekT-=dt; if(p.onGround) tg=Math.min(tg,Math.max(HF_LOW,p.h-2.5)); } /*slouchfix: too-low tell*/ const df=tg-vh;
   if(Math.abs(df)<.02) vh=tg; else { const k=1-Math.exp(-dt/(df<0?HF_SL.tauDn:HF_SL.tauUp)); let st=df*k; const mx=HF_SL.maxV*dt; if(st>mx) st=mx; else if(st<-mx) st=-mx; vh+=st; }
   // 3. the hitbox follows the visual: down only while the target is lower than the box, up while there is room
   const was=p.h, need=Math.max(HF_LOW,Math.min(HF_STAND,Math.ceil(vh-.15)));
@@ -54789,11 +54795,20 @@ function hfCrouchStep(dt){ const p=player; dt=dt||0; hfEase(dt); if(typeof DBG!=
 function hfPoseT(){ const a=player.hfCrA||0; return a<.05?0:Math.min(1,Math.max(.1,Math.round(a*10)/10)); }
 // walking into an opening lower than the box (the look-ahead missed it, e.g. at dash speed): shrink the box just
 // enough (with the usual small step-up); the body is pulled down to within 1 px of it
-function hfAutoCrouch(s){ const p=player; if(!p.onGround||p.vy<0||p.h<=HF_LOW) return false; const feet=p.y+p.h;
-  for(let h=p.h-1;h>=HF_LOW;h--) for(let up=0;up<=4;up++) if(boxFree(p.x+s,feet-h-up,p.w,h)){
-    p.h=h; p.y=feet-h-up; p.x+=s; p.crouch=true; p.hfT=Math.min(p.hfT==null?HF_STAND:p.hfT,h); p.hfUpT=0;
+function hfAutoCrouch(s){ const p=player; if(!p.onGround||p.vy<0) return false; const feet=p.y+p.h;
+  // (slouchfix) every lower posture, each at the level, one step down (1-4 px: a descending floor) or up (1-4 px)
+  if(p.h>HF_LOW) for(let h=p.h-1;h>=HF_LOW;h--) for(let k=0;k<=8;k++){ const dy=k?((k&1)?(k+1)>>1:-(k>>1)):0, up=-dy;
+    if(!boxFree(p.x+s,feet-h+dy,p.w,h)) continue;
+    if(dy>0){ const q={x:p.x+s,y:feet-h,w:p.w,h}; let pl=false; for(let j=1;j<=dy&&!pl;j++) if(platAt(q,j)) pl=true; if(pl) continue; }
+    p.h=h; p.y=feet-h-up; p.x+=s; if(dy>0) p.hfVy=Math.max(-6,(p.hfVy||0)-dy); p.crouch=true; p.hfT=Math.min(p.hfT==null?HF_STAND:p.hfT,h); p.hfUpT=0;
     const need=(HF_STAND-h-1)/(HF_STAND-HF_LOW); if((p.hfCrA||0)<need){ p.hfPops=(p.hfPops||0)+1; p.hfCrA=need; } return true; }
-  return false; }
+  hfTooLow(s); return false; }
+// (slouchfix) blocked by an opening lower than prone (3-11 px) right ahead: the head dips while pushing (the box stays)
+// and at most every 0.9 s a pinch of grit falls from the lip with a low rustle. A plain wall gives nothing.
+function hfTooLow(s){ const p=player, fy=Math.round(p.y+p.h), x=s>0?Math.floor(p.x+p.w-.001)+1:Math.floor(p.x)-1, r=hfColRoom(x,fy);
+  if(!(r>=3&&r<HF_LOW)) return false; p.hfPeekT=.25; if(time-(p.hfTellT==null?-9:p.hfTellT)<.9) return true; p.hfTellT=time; window.__slTell=(window.__slTell||0)+1;
+  const cy=HF_COLC[63]+1; try{ if(typeof VFX!=='undefined') VFX.emit('dust_step',x+.5,cy,{dir:Math.PI/2,power:.3}); }catch(_){}
+  try{ if(typeof Audio2!=='undefined'&&Audio2.play) Audio2.play('rustle',{vol:.16,pitch:.62}); }catch(_){} return true; }
 // jump: stand up first when there is room; from a slouch / crouch-walk (box >= 15 px) it also leaves with a little
 // room overhead (3 px), and the box grows back in the air
 function hfJumpOk(){ const p=player; if(!p.crouch) return true; if(hfSetCrouch(false)) return true;
