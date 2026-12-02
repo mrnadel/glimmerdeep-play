@@ -18803,9 +18803,9 @@ window.SWAMP_HOUSES = [
 // All per-pixel work (tint, pick) is meant for generation / shading time; nothing here runs per frame per pixel.
 (function(root){
 'use strict';
-const IDS=['forest','swamp','snow','autumn','desert','jungle'];
-const NAME={forest:'Glimmerwood Forest',swamp:'Whisperbog Swamp',snow:'Frostpine Tundra',autumn:'Amberfall Woods',desert:'Sunscorch Dunes',jungle:'Vinecrown Jungle'};
-const BAND={forest:'#5fa83e',swamp:'#3f9a86',snow:'#dfeaf8',autumn:'#e8822e',desert:'#e9c46a',jungle:'#1fb86a'};
+const IDS=['forest','swamp','snow','autumn','desert','jungle','futuristic'];   // futuristic (patch_city.py): index 6, only on purpose (island 5, Whole world)
+const NAME={forest:'Glimmerwood Forest',swamp:'Whisperbog Swamp',snow:'Frostpine Tundra',autumn:'Amberfall Woods',desert:'Sunscorch Dunes',jungle:'Vinecrown Jungle',futuristic:'Ancestor City'};
+const BAND={forest:'#5fa83e',swamp:'#3f9a86',snow:'#dfeaf8',autumn:'#e8822e',desert:'#e9c46a',jungle:'#1fb86a',futuristic:'#7fe8ff'};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 let ONLY=-1, W=1, VW=1, SEED=1, ON=true, BA=new Uint8Array(1), BB=new Uint8Array(1), BW=new Float32Array(1), segs=[{x0:0,x1:1,b:0}];
 
@@ -18860,7 +18860,7 @@ const cx=x=>x<0?0:x>=W?W-1:x|0;
 function idx(x){ return BA[cx(x)]; }
 function at(x){ return IDS[BA[cx(x)]]; }
 function w(x,k){ x=cx(x); const a=BA[x]===k?1-BW[x]:0, b=BB[x]===k&&BB[x]!==BA[x]?BW[x]:0; return a+b; }
-function weights(x,out){ out=out||[0,0,0,0,0,0]; for(let k=0;k<out.length;k++) out[k]=0; x=cx(x); out[BA[x]]+=1-BW[x]; out[BB[x]]+=BW[x]; return out; }
+function weights(x,out){ out=out||[0,0,0,0,0,0,0]; for(let k=0;k<out.length;k++) out[k]=0; x=cx(x); out[BA[x]]+=1-BW[x]; out[BB[x]]+=BW[x]; return out; }
 function pick(x,y){ x=cx(x); const t=BW[x]; if(t<=0) return BA[x]; const v=ih(x>>1,y>>1)*.6+BAY[((y&3)<<2)|(x&3)]*.4; return v<t?BB[x]:BA[x]; }
 function pickCol(x){ x=cx(x); const t=BW[x]; if(t<=0) return BA[x]; return ih(x>>2,77)*.7+BAY[x&15]*.3<t?BB[x]:BA[x]; }
 function segments(){ return segs.map(g=>({x0:g.x0,x1:g.x1,id:IDS[g.b]})); }
@@ -18892,9 +18892,13 @@ function xform(k,c){
     const m=mixc(c,[70,44,32],.26); return [m[0],Math.round(m[1]*1.04),m[2]]; }
   if(k===6){ // frozen ground under snow: no green, darker and cooler (tint index 6: 4 is the desert biome, 5 the jungle)
     const m=green?mixc(c,[58,58,72],.88):mixc(c,[72,74,94],.34); return [Math.round(m[0]*.86),Math.round(m[1]*.86),Math.round(m[2]*.9)]; }
+  if(k===7){ // futuristic (patch_city.py, biome index 6 -> tint index 7): fresh cool spring grass, clean grey-blue earth and stone
+    if(green) return hsl2rgb(h+10,Math.min(1,s*1.02),Math.min(.86,l*1.03));
+    return mixc(c,[104,110,124],.3); }
   return c;
 }
-const TC=[null,new Map(),new Map(),new Map(),new Map(),new Map(),new Map()];
+const TC=[null,new Map(),new Map(),new Map(),new Map(),new Map(),new Map(),new Map()];
+const tk=k=>k===6?7:k;   // biome index -> tint index (tint 6 is the frozen ground)
 function tint(k,c){ if(!k||!c) return c; const m=TC[k]; let v=m.get(c); if(v===undefined){ v=xform(k,c); if(m.size<2048) m.set(c,v); } return v; }
 
 // backdrop: multiplicative tints of the painted panorama layers + a lift toward a haze colour
@@ -18904,14 +18908,15 @@ const SKY={
   3:{far:[1.08,.96,.86],near:[1.14,.92,.76],forest:[1.3,.9,.6],bot:[1.08,.98,.86],top:[1.02,.98,.94],cl:[1.04,.98,.92],lift:[240,170,110],lv:.06},
   4:{far:[1.22,1.04,.76],near:[1.32,1.04,.66],forest:[1.5,1.08,.52],bot:[1.18,1.06,.82],top:[1.08,1.02,.84],cl:[1.1,1.03,.88],lift:[255,210,140],lv:.3},
   5:{far:[.84,1.02,.9],near:[.76,1,.82],forest:[.58,.98,.66],bot:[.96,1.05,.95],top:[.94,1.01,.97],cl:[.98,1.03,.98],lift:[176,214,166],lv:.16},   // jungle: humid green haze
+  6:{far:[.94,1,1.1],near:[.92,1,1.08],forest:[.86,1.02,1.04],bot:[1,1.02,1.08],top:[.96,1,1.06],cl:[1,1.01,1.05],lift:[200,214,246],lv:.12},   // futuristic: clean, cool, a lavender-cyan lift
 };
-const WT=[0,0,0,0,0,0]; let skyKey='', skyOut=null, skyIn=null;
+const WT=[0,0,0,0,0,0,0]; let skyKey='', skyOut=null, skyIn=null;
 function sky(P,x){
-  weights(x,WT); const q=v=>Math.round(v*32)/32; const w1=q(WT[1]),w2=q(WT[2]),w3=q(WT[3]),w4=q(WT[4]),w5=q(WT[5]);
-  if(!(w1||w2||w3||w4||w5)) return P;
-  const key=w1+'|'+w2+'|'+w3+'|'+w4+'|'+w5; if(skyIn===P&&key===skyKey&&skyOut) return skyOut;
+  weights(x,WT); const q=v=>Math.round(v*32)/32; const w1=q(WT[1]),w2=q(WT[2]),w3=q(WT[3]),w4=q(WT[4]),w5=q(WT[5]),w6=q(WT[6]||0);
+  if(!(w1||w2||w3||w4||w5||w6)) return P;
+  const key=w1+'|'+w2+'|'+w3+'|'+w4+'|'+w5+'|'+w6; if(skyIn===P&&key===skyKey&&skyOut) return skyOut;
   const o=Object.assign({},P);
-  for(const [k,wk] of [[1,w1],[2,w2],[3,w3],[4,w4],[5,w5]]){ if(!wk) continue; const T=SKY[k];
+  for(const [k,wk] of [[1,w1],[2,w2],[3,w3],[4,w4],[5,w5],[6,w6]]){ if(!wk) continue; const T=SKY[k];
     for(const n of ['far','near','forest','bot','top','cl']){ const c=o[n]; if(!Array.isArray(c)) continue; const m=T[n];
       let r=c[0]*(1+(m[0]-1)*wk), g=c[1]*(1+(m[1]-1)*wk), b=c[2]*(1+(m[2]-1)*wk);
       if(n!=='top'){ const lv=T.lv*wk; r+=(T.lift[0]*(c[0]/255+.25)-r)*lv; g+=(T.lift[1]*(c[1]/255+.25)-g)*lv; b+=(T.lift[2]*(c[2]/255+.25)-b)*lv; }
@@ -18919,7 +18924,7 @@ function sky(P,x){
   skyIn=P; skyKey=key; skyOut=o; return o;
 }
 function weather(x,rain){ weights(x,WT); const s=WT[2], m=WT[1], d=WT[4], j=WT[5];
-  return {rain:rain*Math.max(0,1-s-d), snow:s*(.16+rain*.84), fog:m*.32+s*.05+j*.14, desert:d, jungle:j}; }
+  const f=WT[6]||0; return {rain:rain*Math.max(0,1-s-d)*(1-f*.4), snow:s*(.16+rain*.84), fog:m*.32+s*.05+j*.14+f*.03, desert:d, jungle:j, futuristic:f}; }
 
 // ---------------------------------------------------------------- plants
 const FL={daisy:1,tulip:1,bell:1,bulb:1};
@@ -18976,6 +18981,8 @@ const LEAF_FROST=[['#1d2a2b','#3a4f4c','#5f7a72','#9db3a8','#d8e4e0'],['#1a2a2e'
 const LEAF_SWAMP=[['#14261e','#24442e','#3e6a3c','#6e9448','#a6bf62'],['#10241e','#1e3e32','#34604a','#5c8a52','#94b46c'],['#1a2618','#33461f','#53692c','#7d8e3c','#b0b45c']];
 const LEAF_GOLD=[['#3a2a16','#6c4c1b','#b08a22','#dec03a','#f5ea7c'],['#3a2412','#704014','#b8701e','#e8a832','#f8dc72']];
 const LEAF_JUNGLE=[['#05201a','#0c3d2a','#15633a','#2c9a3e','#86d04a'],['#08241a','#124f30','#1d7a3a','#43a83c','#a6e05a'],['#061f1f','#0e4036','#186a46','#2e9a52','#7ed07a']];   // jungle (patch_jungle.py)
+const LEAF_SAKURA=[['#5a2440','#9c3f6e','#d9709e','#f4a6c6','#ffe0ee'],['#4e2238','#8e3a64','#cc6694','#ef9cbe','#fdd8ea']];   // futuristic (patch_city.py)
+const LEAF_PARK=[['#0f2a1c','#1c4a2c','#2f7a3a','#58a84a','#a6dc6e'],['#10281e','#1d4630','#317440','#5ea256','#acd87e']];
 const LEAF_MAPLE=[['#30121f','#631c27','#a12f2a','#d6552f','#f09a4c'],['#3a1416','#76201c','#b8381e','#e46a2a','#f8b45a']];
 function tree(x,seed,giant){
   const k=pickCol(x), h=ih(seed,11), h2=ih(seed,29), p=a=>a[Math.floor(ih(seed,47)*a.length)];
@@ -18991,6 +18998,7 @@ function tree(x,seed,giant){
     if(k===2) return {style:Object.assign(G,{leafPalette:p(LEAF_PINE)}),hMul:1,skip:0};
     if(k===3) return {style:Object.assign(G,{leafPalette:p(h<.5?LEAF_MAPLE:LEAF_GOLD)}),hMul:1,skip:0};
     if(k===5) return {style:Object.assign(G,{leafPalette:p(LEAF_JUNGLE),drape:1}),hMul:1,skip:0};   // the jungle giant: a kapok draped in lianas
+    if(k===6) return {style:Object.assign(G,{leafPalette:p(LEAF_SAKURA)}),hMul:1,skip:0};   // the city's giant: a great sakura
     return {style:G,hMul:1,skip:0}; }
   if(k===1){ // swamp: drooping willows, mangrove-ish jungle trees, the odd dead snag
     if(h<.55) return {style:{kind:'willow',variant:'weeping',leafPalette:p(LEAF_SWAMP),density:.8},hMul:.9,skip:.25};
@@ -19006,6 +19014,11 @@ function tree(x,seed,giant){
     if(h<.8) return {style:{kind:'birch',leafPalette:p(LEAF_GOLD)},hMul:1,skip:0};
     return {style:{kind:'oak',variant:h2<.5?'round':'umbrella',leafPalette:p(LEAF_MAPLE)},hMul:1,skip:0};
   }
+  if(k===6){ // futuristic (patch_city.py): park trees: sakura, fresh round crowns, slim cypresses; the city glue keeps streets clear
+    if(h<.38) return {style:{kind:'oak',variant:'round',leafPalette:p(LEAF_SAKURA),density:1},hMul:.8,skip:.2};
+    if(h<.78) return {style:{kind:'oak',variant:'round',leafPalette:p(LEAF_PARK),density:.95},hMul:.85,skip:.2};
+    return {style:{kind:'pine',leafPalette:p(LEAF_PARK),density:1},hMul:.9,skip:.2};
+  }
   if(k===5&&!giant&&typeof root.JG_TREE==='function'){ const r=root.JG_TREE(x,seed,h,h2); if(r) return r; }   // jungle round 2 (patch_jungle_7.py): new species
   if(k===5){ // jungle: kapok emergents towering over a dense canopy of jungle trees and broad crowns (palms and bananas: the glue)
     if(h<.26) return {style:{kind:'jungle',leafPalette:p(LEAF_JUNGLE),density:1,clumpSize:1.3,jg:'kapok'},hMul:1.75,skip:0};
@@ -19016,9 +19029,9 @@ function tree(x,seed,giant){
 }
 
 // ---------------------------------------------------------------- small helpers for the game
-const PETALS={0:['#ffd6ec','#ffffff','#cfe4ff','#ffc0d4','#e8d8ff'],1:null,2:null,3:['#e8781e','#c8401c','#f2b13a','#a8301a','#f6d25a'],4:null,5:['#ff5a8a','#ffd04a','#ff8a3a','#f4f0ff','#c070e0']};
+const PETALS={0:['#ffd6ec','#ffffff','#cfe4ff','#ffc0d4','#e8d8ff'],1:null,2:null,3:['#e8781e','#c8401c','#f2b13a','#a8301a','#f6d25a'],4:null,5:['#ff5a8a','#ffd04a','#ff8a3a','#f4f0ff','#c070e0'],6:['#ffc6dc','#ffe4ee','#f49ac0','#ffffff','#ffb0d0']};
 
-root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,tint,sky,weather,foliage,tree,hash:ih,get on(){ return ON; }, get only(){ return ONLY>=0?IDS[ONLY]:''; }};
+root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,tint,tk,sky,weather,foliage,tree,hash:ih,get on(){ return ON; }, get only(){ return ONLY>=0?IDS[ONLY]:''; }};
 })(typeof window!=='undefined'?window:globalThis);
 </script>
 <script>
@@ -19730,8 +19743,15 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     // soft ground shadow, then the live character (always facing right)
     g.fillStyle = 'rgba(14,9,16,.45)'; g.fillRect(7, 30, 12, 1); g.fillRect(9, 31, 8, 1);
     const RX = G.RCX - 13, RY = G.RCY - 31;
+    // @@PERFDOLL: copy from the rig's CPU pixels (rigImg) into a tiny CPU canvas. Drawing rigC itself here made every
+    // rigG.putImageData wait on the GPU (2-7 ms a frame while the inventory was open, feedback 20261202-202233).
+    let src = G.rigC, sx = RX + (G.face < 0 ? 1 : 0), sy = RY;
+    if (G.rigImg) {
+      if (!ui.sc) { ui.sc = document.createElement('canvas'); ui.sc.width = 26; ui.sc.height = 32; ui.sg = ui.sc.getContext('2d', { willReadFrequently: true }); }
+      ui.sg.clearRect(0, 0, 26, 32); ui.sg.putImageData(G.rigImg, -sx, -sy, sx, sy, 26, 32); src = ui.sc; sx = 0; sy = 0;
+    }
     g.save(); if (G.face < 0) { g.translate(26, 0); g.scale(-1, 1); }
-    g.imageSmoothingEnabled = false; g.drawImage(G.rigC, RX + (G.face < 0 ? 1 : 0), RY, 26, 32, 0, 0, 26, 32); g.restore();
+    g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, 26, 32, 0, 0, 26, 32); g.restore();
   }
 
   // ------------------------------------------------------------------ save
@@ -42228,6 +42248,11 @@ function causFrame(f){ // Voronoi edges of drifting points on a torus: thin brig
     const e=Math.sqrt(d2)-Math.sqrt(d1); CAt[o+y*CT+x]=e<.85?2:e<1.9?1:0; } }
 // (caustics) sun patches: slow bright bands drifting along the water, 0.7 .. 1.75x on the column light (caustics + rays)
 function cauB(wx,T){ const v=Math.sin(wx*.011+T*.23)+.7*Math.sin(wx*.027-T*.31+2)+.5*Math.sin(T*.05+wx*.002); const u=v<.55?0:v>1.7?1:(v-.55)/1.15; return .7+1.05*u*u*(3-2*u); }
+// (caustics_2) the shader's cauG for the CPU path: two drifting webs, cross-faded frames, brighter where they cross
+function cauG(wx,wy,T){ if(!CA) return 0; const ft=T*7.5, f0=(ft|0)%CTF, f1=(f0+1)%CTF, g0=(f0+7)%CTF, g1=(g0+1)%CTF, u=ft-Math.floor(ft), N=CT*CT;
+  const k1=((wy+((T*1.3)|0))&63)*CT+((wx+((T*3)|0))&63), k2=((((wy+((T*.7)|0)+17)*3)>>2)&63)*CT+((((wx-((T*2.3)|0)+29)*3)>>2)&63);
+  const a=(CA[f0*N+k1]*(1-u)+CA[f1*N+k1]*u)*.5, b=(CA[g0*N+k2]*(1-u)+CA[g1*N+k2]*u)*.5;
+  return (Math.max(a,b)+a*b*1.5)*(.78+.22*Math.sin(T*4.7+wx*.61+wy*1.27)); }
 function causStep(){ if(CA) return; causFrame(caK++); if(caK>=CTF) CA=CAt; } // one frame per draw until ready (~0.3 ms each)
 const NZ=new Uint8Array(CT*CT); { const G=new Float32Array(64); let s=777; for(let k=0;k<64;k++){ s=(s*1103515245+12345)&0x7fffffff; G[k]=s/0x7fffffff; }
   for(let y=0;y<CT;y++) for(let x=0;x<CT;x++){ const fx=x/8, fy=y/8, ix=fx|0, iy=fy|0, u=fx-ix, v=fy-iy, su=u*u*(3-2*u), sv=v*v*(3-2*v), g=(a,b)=>G[(b&7)*8+(a&7)];
@@ -42408,10 +42433,15 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
         // caustics on the back wall, the bed and the walls of shallow sunlit water
         if(CA&&S.caus>0&&d<=S.causD&&colK[x]>.12){ const fall=(1-d/(S.causD+1))*colK[x]*S.caus;
           const c=CA[cOff+((wy&63)<<6)+((wx+drift)&63)]; if(c){ const k=c*15*fall; r+=k*.9; g+=k; b+=k*.85; }
+          if(dayK>.15){ const cg=cauG(wx,wy,T); if(cg>0){ const ab=Math.min(.34,cg*.13*fall/Math.sqrt(Math.max(.05,colK[x]))*dayK); if(ab*255>2&&!G32[fr+x]) G32[fr+x]=pk(214,255,244,ab*255); } }   // (caustics_2) shine
           if(sol[i+W]){ const c2=CA[cOff+(((wy+1)&63)<<6)+((wx+drift)&63)]; if(c2) addPx(out,i+W,c2*30*fall,1,1,.8);
             for(let k=2;k<=3&&y+k<H;k++){ if(!sol[i+k*W]) break; const ck2=CA[cOff+(((wy+k)&63)<<6)+((wx+drift)&63)]; if(ck2) addPx(out,i+k*W,ck2*(k===2?17:9)*fall,1,1,.8); } }   // (caustics) soak into the bed
           if(x>0&&sol[i-1]){ const c3=CA[cOff+((wy&63)<<6)+((wx-1+drift)&63)]; if(c3) addPx(out,i-1,c3*15*fall,.95,1,.8); }
           if(x<W-1&&sol[i+1]){ const c4=CA[cOff+((wy&63)<<6)+((wx+1+drift)&63)]; if(c4) addPx(out,i+1,c4*15*fall,.95,1,.8); } }
+        // (caustics_3) the floor: where caustics are felt most, so they reach 2.5x causD and fade gently
+        if(CA&&S.caus>0&&dayK>.15&&sol[i+W]&&colK[x]>.12&&d<=S.causD*2.5){ const fb=Math.pow(1-d/(S.causD*2.5+1),.8)*Math.sqrt(colK[x])*S.caus*dayK;
+          for(let k=1;k<=3&&y+k<=y1;k++){ if(!sol[i+k*W]) break; const cb=cauG(wx,wy+k,T), al=Math.min(.95,cb*1.6*(k===1?1:k===2?.55:.3)*fb); if(al*255>2) G32[fr+k*FW+x]=pk(214,255,244,al*255); }
+          for(let k=1;k<=12&&y-k>=y0;k++){ const j=i-k*W; if(!w[j]||sol[j]) break; const cu=cauG(wx,wy-k,T), au=Math.min(.5,cu*.6*(1-(k-1)/12)*Math.pow(Math.max(0,1-d/(S.causD*2.5+1)),.8)*Math.sqrt(colK[x])*S.caus*dayK); if(au*255>2&&au*255>(G32[fr-k*FW+x]>>>24)) G32[fr-k*FW+x]=pk(214,255,244,au*255); } }   // (caustics_3) light pooling on the floor
         if(d>10&&sol[i+W]){ const m=1-Math.min(.55,(d-10)/45); mulPx(out,i+W,m); if(y+2<H&&sol[i+2*W]) mulPx(out,i+2*W,(1+m)/2); } // dark bed in deep water
         const fo=foam[i]+(d===1?sfo[bo+x]*.5:0); let fcol=0;
         if(fo>.04){ const n=hash(wx*3+((T*6)|0),wy*7+((T*4)|0)); if(n<fo*.7){ const k=Math.min(1,fo)*(.55+.45*n); r+=(C_FOAM[0]-r)*k; g+=(C_FOAM[1]-g)*k; b+=(C_FOAM[2]-b)*k; fcol=FOAM2; } }
@@ -42464,6 +42494,12 @@ bool Sb(int x,int y){ return !inS(x,y)||texelFetch(uSo,ivec2(x,y),0).r>0.; }
 bool Fb(int x,int y){ return inS(x,y)&&texelFetch(uFl,ivec2(x,y),0).r>0.; }
 int De(int x,int y){ return inS(x,y)?int(texelFetch(uDe,ivec2(x,y),0).r):0; }
 float NZ(int col,int row){ return texelFetch(uCa,ivec2(col&63,1024+(row&63)),0).r*255.; }
+float CAs(int row,int col,int f){ return floor(texelFetch(uCa,ivec2(col&63,f*64+(row&63)),0).r*255.+.5); }
+// (caustics_2) two drifting webs, cross-faded frames, brighter where they cross: 0 .. ~2.5
+float cauG(int wx,int wy){ if(uCaOn==0) return 0.; float ft=uT*7.5; int f0=int(ft)%16, f1=(f0+1)%16, g0=(f0+7)%16, g1=(g0+1)%16; float u=fract(ft);
+  int r1=wy+int(uT*1.3), c1=wx+int(uT*3.), r2=((wy+int(uT*.7)+17)*3)>>2, c2=((wx-int(uT*2.3)+29)*3)>>2;
+  float a=mix(CAs(r1,c1,f0),CAs(r1,c1,f1),u)*.5, b=mix(CAs(r2,c2,g0),CAs(r2,c2,g1),u)*.5;
+  return (max(a,b)+a*b*1.5)*(.78+.22*sin(uT*4.7+float(wx)*.61+float(wy)*1.27)); }
 float CA(int row,int col){ return uCaOn>0?floor(texelFetch(uCa,ivec2(col&63,uCf*64+(row&63)),0).r*255.+.5):0.; }
 vec4 bgAt(int x,int y){ ivec2 p=ivec2(x,y)+uBo; ivec2 s=textureSize(uBg,0); vec4 v=p.x<0||p.y<0||p.x>=s.x||p.y>=s.y?vec4(0.):texelFetch(uBg,p,0);
   if(v.a<1.){ int n=textureSize(uSk,0).x; v+=texelFetch(uSk,ivec2(clamp(p.y,0,n-1),0),0)*(1.-v.a); } return v; }   // open air: the flat sky colour the CPU compose put behind water
@@ -42537,6 +42573,17 @@ void main(){
     vec4 F=LF(lb+dB(x,y,wx,wy,d)); o=vec4(F.rgb*F.a,F.a); return; }
   // ---------------- glow (screen, lighter): surface line from the CPU + glitter, light rays, dark-water glow
   vec4 g=ov;
+  if(uDay>.15){ vec3 CC=vec3(214.,255.,244.)/255.;   // (caustics_2) shiny caustic light on the bed, the walls and in shallow water
+    if(wv){ if(!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
+        if(S.x>0.&&ck>.12&&float(d)<=S.y*2.5){ int kb=0; for(int k=1;k<=12;k++){ if(Sb(x,y+k)){ kb=k; break; } if(!Wb(x,y+k)) break; }   // (caustics_3) light pooling on the floor
+          if(kb>0){ float c=cauG(wx,wy); if(c>0.){ float a=min(.5,c*.6*(1.-float(kb-1)/12.)*pow(max(0.,1.-float(d+kb)/(S.y*2.5+1.)),.8)*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } }
+        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=cauG(wx,wy); if(c>0.){ float a=min(.34,c*.13*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
+    else if(Sb(x,y)){ float acc=0.;
+      for(int k=1;k<=3;k++){ if(k>1&&!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y-k);
+          if(S.x>0.&&float(d)<=S.y*2.5&&ck>.12) acc+=(k==1?1.:k==2?.55:.3)*pow(1.-float(d)/(S.y*2.5+1.),.8)*sqrt(ck)*S.x; break; } }   // (caustics_3) the floor reaches 2.5x causD
+      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x+k,y);
+          if(S.x>0.&&float(d)<=S.y&&ck>.12) acc=max(acc,.6*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x); } }
+      if(acc>0.){ float c=cauG(wx,wy); if(c>0.){ float a=min(.95,c*1.6*acc*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
   if(wv&&!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
     if(sedK(x,y,wx,d)==0){ bool hit=false;
       if(d<=5&&s!=4&&uGlK>0.&&y<=int(C0(x).z)+1){ float gd=abs(float(wx)-uGlx), gk=uGlK*(gd<30.?1.-gd/30.:0.); int sx=(wx+((wy*7)&15))>>1; int sl=int(uT*2.2+hash(sx,wy)*9.);
@@ -43499,7 +43546,7 @@ const NL=7;
 const F =[.035,.06,.095,.14,.2,.28,.38];    // horizontal parallax per layer (far -> near)
 const PV=[.05,.085,.12,.16,.21,.27,.35];    // vertical parallax per layer
 const BASE=[.50,.535,.57,.605,.64,.68,.73]; // layer baseline as a fraction of the view height (camera at ref)
-const NT=192, NTB=96, NS=6;   // slot 5: jungle (patch_jungle_2.py)   // tones 96..191 mirror 0..95 as lake reflections
+const NT=192, NTB=96, NS=7;   /* slot 6: futuristic (patch_city.py) */   // slot 5: jungle (patch_jungle_2.py)   // tones 96..191 mirror 0..95 as lake reflections
                            // tones, biome slots
 // material ramps (tones 40..95): 8 materials x 7 = deep, shadow, mid, lit, highlight, rim-left, rim-right.
 // Rim tones are baked by side; the LUT lights the side facing the sun (or moon) and darkens the other.
@@ -43596,6 +43643,7 @@ function featSpec(d,b){
     case 2: return d===2?{kinds:['spine'],sp:6*s,sz:5*s,p:.55}:{kinds:SPEC[2][d-3],sp:4.8*s,sz:6*s,p:.95,gap:1};
     case 4: return d===2?{kinds:['spire'],sp:40*s,sz:6*s,p:.35}:{kinds:['cactus','spire','cactus','palm'],sp:22*s,sz:6*s,p:.5};
     case 5: return d===2?{kinds:['oak','palm','oak','willow'],sp:7*s,sz:5.4*s,p:.8}:{kinds:['oak','palm','willow','oak','poplar','palm','oak','bush'],sp:5.2*s,sz:6.2*s,p:.98,gap:1};   // jungle
+    case 6: return d===2?{kinds:['oak','poplar','oak'],sp:10*s,sz:5*s,p:.5}:{kinds:['oak','poplar','bush','oak','poplar','bush'],sp:6.6*s,sz:5.4*s,p:.9,gap:1};   // futuristic: park trees and cypresses
   }
   return null;
 }
@@ -43619,7 +43667,7 @@ function placeLandmarks(){
   for(const d of [1,2,3]) for(let b=0;b<NS;b++){ const cell=Math.round(VW*(d===3?1.2:1.6));
     for(let c=0;c*cell<LW[d];c++){ if(h1(c,d*77+b*13+5)>(d===3?.5:.42)) continue;
       const u=Math.round((c+.15+.7*h1(c,d*77+b*13+6))*cell); if(u<8||u>=LW[d]-8) continue; const r=h1(c,d*77+b*13+7);
-      let type; if(ISLE&&b===0&&d<3&&!(d===1&&r<.55)) continue;   /*@@HEARTHLOOK no castles or ruins (distant falls stay)*/
+      let type; if(ISLE&&b===0&&d<3&&!(d===1&&r<.55)) continue; if(b===6) continue;   /* futuristic: the skyline heroes are the landmarks */   /*@@HEARTHLOOK no castles or ruins (distant falls stay)*/
       if(d===1) type=b===5?'fall':b===4?'ruin':(b!==1&&r<.55)?'fall':'castle';
       else if(d===2) type=b===5?'fall':b===4?'ruin':b===2?'tower':r<.45?'castle':'ruin';
       else type=b===4?'ruin':b===1?'hut':'hamlet';
@@ -43788,9 +43836,9 @@ function drawFeat(put,f,x,gy,d,u0){
 const T_SL=24,T_SM=25,T_SD=26,T_ML=27,T_MD=28,T_BL=29,T_BM=30,T_BD=31,T_CRY=32,T_PL=33,T_PD=34,T_WL=35,T_WD=36,T_IL=37,T_ID=38,T_LAMP=39;
 let CLX0=0, CLX1=1e9; // x clip of the chunk being painted (painters skip columns outside)
 const falls=[]; // {d,sl,u,y0,y1,w,ice}
-const HERO=[['gianttree','gianttree','aqueduct'],['mangrove','sunken','mangrove'],['glacier','cathedral','glacier'],['canyon','temple','canyon'],['statue','sarch','pyramid'],['ziggurat2','canyon','ziggurat2']];
-const FLANKK=[[['aqueduct','colonnade'],['cliff','cliff']],[['sunken','wisptree'],['mangrove','wisptree']],[['icefall','cathedral'],['cliff','icefall']],[['temple','windmill'],['cliff','maple']],[['obelisk','sarch'],['mesa','obelisk']],[['canyon','gianttree'],['cliff','gianttree']]];
-const STRUCT=[['aqueduct','colonnade','cliff','cliff'],['sunken','mangrove','wisptree'],['icefall','cathedral','cliff'],['windmill','temple','cliff','maple'],['obelisk','sarch','mesa'],['canyon','gianttree','cliff']];
+const HERO=[['gianttree','gianttree','aqueduct'],['mangrove','sunken','mangrove'],['glacier','cathedral','glacier'],['canyon','temple','canyon'],['statue','sarch','pyramid'],['ziggurat2','canyon','ziggurat2'],['cityscape','cspire','cityscape']];
+const FLANKK=[[['aqueduct','colonnade'],['cliff','cliff']],[['sunken','wisptree'],['mangrove','wisptree']],[['icefall','cathedral'],['cliff','icefall']],[['temple','windmill'],['cliff','maple']],[['obelisk','sarch'],['mesa','obelisk']],[['canyon','gianttree'],['cliff','gianttree']],[['ctower','blossom'],['blossom','gianttree']]];
+const STRUCT=[['aqueduct','colonnade','cliff','cliff'],['sunken','mangrove','wisptree'],['icefall','cathedral','cliff'],['windmill','temple','cliff','maple'],['obelisk','sarch','mesa'],['canyon','gianttree','cliff'],['blossom','gianttree','blossom','ctower','gianttree']];
 let SEGS=[]; let ISLE=false; /*@@HEARTHLOOK Hearthwood Isle: a round, calm forest (no castles, ruins, aqueducts or conifers)*/ const ISLE0={H:HERO[0],F:FLANKK[0],S:STRUCT[0],P:SPEC[0]};
 function isleSet(on){ ISLE=!!on; HERO[0]=on?['gianttree','blossom','gianttree']:ISLE0.H; FLANKK[0]=on?[['blossom','gianttree'],['blossom','blossom']]:ISLE0.F; STRUCT[0]=on?['blossom','gianttree','blossom']:ISLE0.S; SPEC[0]=on?[['oak','oak','poplar','oak','bush'],['oak','bush','oak','poplar','oak','oak'],['oak','oak','poplar','bush','oak','bush','oak'],['oak','bush','oak','bush','oak']]:ISLE0.P; }
 const HL=[]; // per slot: [{cam (camera x that centres the hero), kind, r, k}]
@@ -43937,6 +43985,20 @@ function gianttree(put,x,gy,s,sl,sd,kind){ const S=n=>Math.round(n*s), big=kind=
     canopy2(put,x,top-S(10),S(26),S(13),sl,m,sd,30,{m2:kind==='blossom'?MAT_LEAF:MAT_LEAF2,alt:kind==='blossom'?.15:.3});
     if(kind==='wisptree'||sl===1) vines(put,x-S(24),x+S(24),top-S(4),sl,12,S(14),sd+6,MAT_MOSS); }
 }
+function ctTower(put,x,gy,s,sl,sd,r,hk){ // futuristic (patch_city.py): a white panel tower with window rows, a glow strip, a dome or fin cap, an antenna
+  const S=n=>Math.round(n*s), w=S(11+6*r), h=S(28+44*hk), x0=Math.round(x-w/2), dome=r<.5;
+  for(let y=gy-h;y<=gy;y++) for(let xx=Math.max(x0,CLX0);xx<=Math.min(x0+w,CLX1);xx++){ const u=(xx-x0)/Math.max(1,w), row=((gy-y)%S(9)+S(9))%S(9);
+    let k=u<.12?K_RL:u>.88?K_RR:u<.5?K_L:K_M; if(row===0) k=K_S; let t=MT(MAT_STONE,k);
+    if(row>=S(3)&&row<=S(5)&&u>.2&&u<.8&&((xx-x0)%S(5))<S(3)) t=T_WIN;
+    if(Math.abs(xx-(x0+Math.round(w*(r<.5?.18:.82))))<Math.max(1,S(.8))&&row>0) t=T_CRY;
+    put(xx,y,sl,t); }
+  if(dome){ const rr=w*.5; for(let j=0;j<=rr;j++){ const hw=Math.sqrt(Math.max(0,rr*rr-j*j)); for(let xx=Math.max(Math.round(x-hw),CLX0);xx<=Math.min(Math.round(x+hw),CLX1);xx++){ const e=hw-Math.abs(xx-x);
+      put(xx,gy-h-j,sl,e<1.2?MT(MAT_STONE,K_H):(xx+j)%S(4)===0?MT(MAT_STONE,K_L):T_CRY); } } }
+  else for(let j=0;j<S(10);j++){ const xa=x0+Math.round(j*w*.06), xb=x0+w-Math.round(j*w*.6/S(10)*10); for(let xx=Math.max(xa,CLX0);xx<=Math.min(xb,CLX1);xx++) put(xx,gy-h-j,sl,xx===xb||j===S(10)-1?MT(MAT_STONE,K_H):T_CRY); }
+  const ax=Math.round(x+(r-.5)*w*.4), ah=S(10+12*h1(3,sd)); for(let j=0;j<ah;j++) put(ax,gy-h-S(dome?w*.5/s:10)-j,sl,j>ah-3?T_CRY:MT(MAT_STONE,K_M));
+}
+function ctRing(put,cx,cy,rx,ry,sl){ for(let i=0;i<360;i++){ const a=i*Math.PI/180, xx=Math.round(cx+Math.cos(a)*rx), yy=Math.round(cy+Math.sin(a)*ry); if(xx<CLX0||xx>CLX1) continue;
+  put(xx,yy,sl,MT(MAT_STONE,Math.sin(a)>0?K_L:K_S)); put(xx,yy+1,sl,i%20<3?T_CRY:MT(MAT_STONE,K_M)); } }
 function paintHero(put,f,x,gy,d,u0){
   const s=f.sz, sl=f.sl, r=f.r, S=n=>Math.round(n*s), sd=f.u|0;
   switch(f.kind){
@@ -44067,6 +44129,21 @@ function paintHero(put,f,x,gy,d,u0){
       for(let k=-S(9);k<=S(9);k++) for(let j=0;j<S(2);j++) put(kx+S(2)+k,gy-S(60)+j,sl,MT(m,j?K_S:K_L));
       if(sl===2) crystals(put,x-S(34),gy,5,sl,s,sd);
       break; }
+    case 'ctower': ctTower(put,x,gy,s,sl,sd,r,1); rockTier(put,x,gy+S(2),S(40),S(5),sl,sd+5,{s,bush:3,bm:MAT_LEAF2}); break;   /* futuristic (patch_city.py) */
+    case 'cityscape': { const n=4+(r*3|0), sp=S(16); rockTier(put,x,gy+S(3),n*sp+S(40),S(8),sl,sd+1,{s,bush:6,bm:MAT_LEAF2});
+      const hs=[]; for(let k=0;k<n;k++){ const c=Math.abs(k-(n-1)/2)/((n-1)/2); hs.push(.45+.55*(1-c)+.25*(h1(k,sd+3)-.5)); }
+      for(let k=0;k<n;k++){ const tx=Math.round(x+(k-(n-1)/2)*sp+(h1(k,sd+4)-.5)*S(5)); ctTower(put,tx,gy-S(4),s*(.65+.5*hs[k]),sl,sd+k*13,h1(k,sd+5),hs[k]); }
+      ctRing(put,x,gy-S(62),S(28),S(6),sl);
+      for(let i=0;i<4;i++) clump(put,x+(i-1.5)*S(26),gy-S(5),S(5+2*h1(i,sd)),sl,i&1?MAT_BLOS:MAT_LEAF2,.2,sd+i,true);
+      break; }
+    case 'cspire': { const h=S(118), w=S(15); rockTier(put,x,gy+S(3),S(96),S(9),sl,sd+1,{s,bush:6,bm:MAT_LEAF2});
+      ctTower(put,x-S(24),gy-S(5),s*.8,sl,sd+3,.3,.55); ctTower(put,x+S(26),gy-S(5),s*.75,sl,sd+7,.7,.5);
+      for(let y=gy-h;y<=gy-S(4);y++){ const t=(y-(gy-h))/h, hw=Math.max(1,w*.5*Math.pow(t,.7)); for(let xx=Math.max(Math.round(x-hw),CLX0);xx<=Math.min(Math.round(x+hw),CLX1);xx++){ const u=(xx+.5-x)/hw;
+        put(xx,y,sl,Math.abs(u)<.16&&t>.12?T_CRY:MT(MAT_STONE,u<-.65?K_RL:u>.65?K_RR:u<0?K_L:K_S)); } }
+      for(let j=0;j<S(14);j++) put(x,gy-h-j,sl,j>S(11)?T_CRY:MT(MAT_STONE,K_H));
+      ctRing(put,x,gy-Math.round(h*.62),S(30),S(6),sl); ctRing(put,x,gy-Math.round(h*.4),S(20),S(4),sl);
+      for(let i=0;i<3;i++) clump(put,x+(i-1)*S(40),gy-S(5),S(6),sl,i===1?MAT_LEAF2:MAT_BLOS,.2,sd+i,true);
+      break; }
     case 'cathedral': { const n=5; for(let k=0;k<n;k++){ const sx=Math.round(x+(k-2)*S(14)), h=S(k===2?90:40+14*(2-Math.abs(k-2))), w=S(k===2?13:9);
         for(let y=gy-h;y<=gy;y++){ const t=(y-(gy-h))/(h*.35), hw=t<1?w*t*.5:w*.5; for(let xx=Math.max(Math.round(sx-hw),CLX0);xx<=Math.min(sx+hw,CLX1);xx++){ const u=(xx+.5-sx)/Math.max(.5,hw), row=((y-gy)%S(6)+S(6))%S(6);
           let k2=u<-.6?K_RL:u>.6?K_RR:u<-.1?K_L:u>.35?K_S:K_M; if(row===0&&t>=1) k2=Math.max(K_D,k2-1); put(xx,y,sl,MT(MAT_STONE,k2)); } }
@@ -44121,28 +44198,29 @@ function paintHero(put,f,x,gy,d,u0){
 
 // ---------------------------------------------------------------- colour
 // Each biome is keyed to one dominant hue (stronger on nearer layers) and one accent glow colour (haze, motes, shafts).
-const HUE=[[46,98,88],[58,92,74],[118,150,196],[176,96,54],[214,126,78],[34,112,70]];
-const GLOW=[[214,242,160],[130,255,206],[196,232,255],[255,192,112],[255,204,150],[186,255,168]];
+const HUE=[[46,98,88],[58,92,74],[118,150,196],[176,96,54],[214,126,78],[34,112,70],[120,160,200]];
+const GLOW=[[214,242,160],[130,255,206],[196,232,255],[255,192,112],[255,204,150],[186,255,168],[150,240,255]];
 const ACC=[[[74,124,72],[46,88,62],[118,162,92],[44,86,76],[30,62,60],[72,114,94]],
            [[88,112,72],[58,80,60],[124,142,90],[60,98,84],[40,70,64],[92,130,106]],
            [[82,108,112],[56,78,92],[112,138,142],[58,88,98],[40,62,80],[86,114,124]],
            [[220,118,50],[162,74,40],[242,172,76],[184,62,46],[130,40,42],[216,102,66]],
            [[128,140,92],[96,106,74],[160,168,110],[96,120,70],[70,90,56],[128,150,88]],
-           [[66,132,70],[38,98,60],[108,172,88],[38,98,74],[24,72,52],[68,128,90]]];
+           [[66,132,70],[38,98,60],[108,172,88],[38,98,74],[24,72,52],[68,128,90]],
+           [[96,150,104],[60,110,92],[150,196,140],[70,120,130],[44,84,100],[110,150,170]]];
 let GLOWC=[214,242,160];
-const STONE=[[150,142,172],[112,130,108],[172,186,210],[200,150,108],[216,160,112],[128,142,112]];
-const MOSS=[[98,152,82],[82,132,92],[156,176,190],[178,132,62],[154,150,92],[92,166,78]];
-const CRY=[[130,228,255],[120,255,200],[190,240,255],[255,204,120],[255,222,150],[150,255,176]];
+const STONE=[[150,142,172],[112,130,108],[172,186,210],[200,150,108],[216,160,112],[128,142,112],[214,222,238]];
+const MOSS=[[98,152,82],[82,132,92],[156,176,190],[178,132,62],[154,150,92],[92,166,78],[112,176,96]];
+const CRY=[[130,228,255],[120,255,200],[190,240,255],[255,204,120],[255,222,150],[150,255,176],[110,236,255]];
 // albedo per material per biome slot (forest, swamp, snow, autumn, desert)
 const ALB=[
-  [[100,158,96],[78,132,96],[70,122,124],[236,132,60],[126,152,84],[64,150,84]],    // leaf   (backdrop4: forest was [96,160,118], minty against the surface foliage)
-  [[48,106,78],[104,132,72],[84,126,136],[198,70,52],[150,158,84],[34,112,78]],    // leaf 2
-  [[246,128,206],[178,128,236],[214,228,255],[252,196,76],[244,156,176],[252,96,140]], // blossom
-  [[150,108,124],[110,98,88],[124,112,124],[138,92,74],[164,118,84],[116,94,76]],  // bark
-  [[176,166,190],[138,150,130],[196,206,226],[214,168,128],[236,186,128],[150,164,130]], // stone
-  [[128,182,84],[104,158,96],[238,244,252],[212,160,64],[246,184,106],[100,178,80]], // moss (snow cover on snow, sand on desert)
-  [[176,214,255],[148,226,206],[200,232,255],[178,214,250],[176,214,250],[150,224,212]], // water
-  [[150,124,140],[104,114,100],[150,162,190],[196,124,84],[214,122,80],[108,124,102]]];  // rock
+  [[100,158,96],[78,132,96],[70,122,124],[236,132,60],[126,152,84],[64,150,84],[96,164,98]],    // leaf   (backdrop4: forest was [96,160,118], minty against the surface foliage)
+  [[48,106,78],[104,132,72],[84,126,136],[198,70,52],[150,158,84],[34,112,78],[50,112,84]],    // leaf 2
+  [[246,128,206],[178,128,236],[214,228,255],[252,196,76],[244,156,176],[252,96,140],[250,168,206]], // blossom
+  [[150,108,124],[110,98,88],[124,112,124],[138,92,74],[164,118,84],[116,94,76],[128,100,108]],  // bark
+  [[176,166,190],[138,150,130],[196,206,226],[214,168,128],[236,186,128],[150,164,130],[226,232,246]], // stone
+  [[128,182,84],[104,158,96],[238,244,252],[212,160,64],[246,184,106],[100,178,80],[118,184,92]], // moss (snow cover on snow, sand on desert)
+  [[176,214,255],[148,226,206],[200,232,255],[178,214,250],[176,214,250],[150,224,212],[170,226,255]], // water
+  [[150,124,140],[104,114,100],[150,162,190],[196,124,84],[214,122,80],[108,124,102],[150,156,178]]];  // rock
 const HZM=[.6,.5,.24,.22,.16,.1,.04];
 const VAL=[1,1,1.04,.92,.8,.68,.56], NV=[1.5,1.45,1.4,1.3,1.2,1.1,1], GM=[MAT_LEAF2,MAT_LEAF2,MAT_MOSS,MAT_LEAF,MAT_MOSS,MAT_LEAF2];
 const RW=[0,.2,.48,.8,1], RI=[.4,.58,.8,1.02,1.18], SHF=[.66,.52,.3], MDEP=[.1,.1,0,.08,.12,.16,.2], MLF=[0,0,0,0,.14,.18,.22]; /*skyclouds: moonlit fill per layer*/
@@ -44414,7 +44492,7 @@ function cbSprite(v,cols){ const key=v+'|'+R+'|'+cols.map(c=>c.map(q=>q>>2).join
   if(!cbM||cbM.R!==R) cbMask(); const M=cbM[v]; if(!o){ o=CB[v]={cv:document.createElement('canvas'),key:''}; } if(o.cv.width!==M.W||o.cv.height!==M.H){ o.cv.width=M.W; o.cv.height=M.H; }   // backdrop4: per-bank width
   const x=o.cv.getContext('2d'), im=x.createImageData(M.W,M.H), u=new Uint32Array(im.data.buffer), pc=cols.map(pk);
   for(let i=0;i<M.m.length;i++) u[i]=M.m[i]?pc[M.m[i]-1]:0; x.putImageData(im,0,0); o.key=key; o.H=M.H; o.W=M.W; return o; }
-function skyBanks(g,v){ const s=sunState(v.tod), P=v.P, night=lum(P.top)<.16, warm=s&&s.sun?1-sstep(.08,.45,s.e):0, sunC=s&&s.sun?mix([255,246,214],[255,150,96],warm):[150,172,232];
+function skyBanks(g,v,yMax){ const s=sunState(v.tod), P=v.P, night=lum(P.top)<.16, warm=s&&s.sun?1-sstep(.08,.45,s.e):0, sunC=s&&s.sun?mix([255,246,214],[255,150,96],warm):[150,172,232];
   for(let b=0;b<2;b++){ const far=b?0:1, hz=mix(P.bot,P.top,.1+.1*b);
     let body=night?mix(P.top,P.cs,.55):mix(P.cs,P.top,.2), midC=night?mix(body,P.cm,.3):mix(P.cs,P.cm,.55), lit=night?mix(midC,[150,172,232],.25):mix(P.cm,P.cl,.6), rim=night?mix(lit,[190,206,250],.35):mix(P.cl,sunC,.35+.3*warm);
     let under=night?sc(body,.9):warm>.05?mix(sc(P.cs,.95),sunC,.25+.55*warm):sc(mix(P.cs,P.top,.15),.94);
@@ -44422,7 +44500,8 @@ function skyBanks(g,v){ const s=sunState(v.tod), P=v.P, night=lum(P.top)<.16, wa
     const cols=[body,midC,lit,under,rim].map(c=>mix(night?mix(c,body,.45):c,hz,.22+far*.25+v.rain*.3));   // backdrop4: at night the banks are soft shapes, little inner contrast
     const o=cbSprite(b,cols), ul=SN(v.camX*(b?.016:.01)+v.time*(b?.9:.5)*R), y=SN(VH*(b?.2:.31)-o.H-(v.camY-v.ref)*(b?.02:.03));
     g.globalAlpha=(1-v.rain*.6)*(night?.55:1); const BW=o.W; let x=-(((ul%BW)+BW)%BW);   // backdrop4: night .75 -> .55
-    for(;x<VW;x+=BW){ const X=SN(x), a=Math.max(0,Math.floor(-X)), bb=Math.min(BW,Math.ceil(VW-X)); if(bb>a) g.drawImage(o.cv,a,0,bb-a,o.H,X+a,y,bb-a,o.H); } }
+    const hh=yMax==null?o.H:Math.min(o.H,Math.floor(yMax-y)); if(hh<=0) continue;   // gl2dclip: crop to yMax instead of g.clip() (GL2D has no clip and switches off for good)
+    for(;x<VW;x+=BW){ const X=SN(x), a=Math.max(0,Math.floor(-X)), bb=Math.min(BW,Math.ceil(VW-X)); if(bb>a) g.drawImage(o.cv,a,0,bb-a,hh,X+a,y,bb-a,hh); } }
   g.globalAlpha=1; }
 let milkC=null;
 function milky(g,v){ const a=v.P.star*(1-v.rain)*(1-v.fog*.7); if(a<.05) return;
@@ -44446,7 +44525,7 @@ function skyLayer(g,v){ if(!skyC||skyC.width!==VW||skyC.height!==VH){ skyC=docum
   if(key!==skyKey){ skyKey=key; skyX.setTransform(1,0,0,1,0,0); skyX.globalAlpha=1; skyX.globalCompositeOperation='source-over'; skyX.clearRect(0,0,VW,VH);
     skyX.imageSmoothingEnabled=true; milky(skyX,v); bloom(skyX,v); skyRays(skyX,v); skyX.imageSmoothingEnabled=false; if(SNP<=1){ const s0=SNP; SNP=1; skyBanks(skyX,v); SNP=s0; } st.sky++; }
   const yb=Math.min(VH,Math.max(1,layerY(0,v)+TOP[0]+2)); g.drawImage(skyC,0,0,VW,yb,0,0,VW,yb);
-  if(SNP>1){ g.save(); g.beginPath(); g.rect(0,0,VW,yb); g.clip(); skyBanks(g,v); g.restore(); } } // camsmooth_2: the banks live, at screen px
+  if(SNP>1) skyBanks(g,v,yb); } // camsmooth_2: the banks live, at screen px
 const PT={prep:0,lay:0,fall:0,mist:0,fx:0}; let pt0=0; const tk=k=>{ const n=performance.now(); PT[k]+=n-pt0; pt0=n; };
 function render(g,v){ const t0=performance.now(); pt0=t0; SNP=v.snap>1?v.snap:1; prep(v); tk('prep');
   const LITE=!!(self.BD_LITE&&self.BD_LITE()); // mobperf_3: phone tiers: no aurora, mist banks, heat haze or shafts, one far hill layer fewer
@@ -51846,7 +51925,7 @@ function shade(rx0,ry0,rx1,ry1){
     else if(m){ const P=MAT[m], da=dA[li]>>1, t=td[li], b=bd[li], tx=TEXT[((y&511)<<9)|(x&511)]; let col, f=1;
       let boundary=false;
       if(da>1){ const pm=PRI[m]; let n=x>0?mask[i-1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=x<W-1?mask[i+1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y>0?mask[i-W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y<H-1?mask[i+W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; } /*perf7: no array per pixel*/
-      if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da; TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(bb,col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
+      if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da; TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(sc?6:Biomes.tk(bb),col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
       else if(P.soft) col=P.fcol(x,y,da,t,tx);
       else if(da<=1) col=(m===DIRT&&t<=1)?P.topOut:P.out;
       else if(boundary) col=(typeof TERRAIN2_PAL!=='undefined'&&TERRAIN2_PAL[m])?TERRAIN2_PAL[m][m===CRYS?0:1]:P.out;
@@ -51868,7 +51947,7 @@ function shade(rx0,ry0,rx1,ry1){
     }
   } }
   // decor: grass blades, flowers, roots, drips (only into air inside the rect)
-  const put=(x,y,c)=>{ if(x<rx0||x>rx1||y<ry0||y>ry1||!RES(x,y)) return; const i=y*W+x; if(!mask[i]) T32[(y%RCH)*RCW+(x%RCW)]=packc(BIO.on?Biomes.tint(Biomes.pick(x,y),c):c); };
+  const put=(x,y,c)=>{ if(x<rx0||x>rx1||y<ry0||y>ry1||!RES(x,y)) return; const i=y*W+x; if(!mask[i]) T32[(y%RCH)*RCW+(x%RCW)]=packc(BIO.on?Biomes.tint(Biomes.tk(Biomes.pick(x,y)),c):c); };
   for(let x=Math.max(0,rx0-2);x<=Math.min(W-1,rx1+2);x++) for(let y=Math.max(1,ry0-20);y<=Math.min(H-2,ry1+7);y++){ const i=y*W+x, m=mask[i]; if(BL&&x>=rx0&&x<=rx1) BL[i]=0; if(!m) continue; /*perf5a: sources 2 px beyond the rect (blades reach 2 px sideways)*/
     if(!mask[i-W]&&m===DIRT&&!(BKF&&(BKF[i]&3)===1)){ for(const sd of [1,-1]){ if(mask[i+sd]||mask[i+sd+W]) continue; const h=2+Math.floor(hash2(x*3+sd,y+5)*5); for(let k=0;k<h;k++) put(x+sd,y+k,k===h-1?DECO.tipB:k===0?DECO.blade:DECO.bladeD); if(h>3) for(let k=0;k<h-2;k++) put(x+sd*2,y+k+1,k===h-3?DECO.tipA:DECO.blade); } }
     if(!mask[i-W]){ const hs=hash2(x,y*7+3);
@@ -56183,7 +56262,7 @@ function gearOk(){ return typeof Gear!=='undefined'&&Gear.ready; }
 function gearBridge(dt){
   if(!GEARG){ const kH=()=>typeof Keys!=='undefined'&&Keys.is;
     GEARG={ p:player, dt:0, k:1, ax:0, sp:52, sub:0, fly:false, time:0, F:null, ctx:null, Sd:1, glow:null,
-      rigC, RCX, RCY, face:1,
+      rigC, rigImg, RCX, RCY, face:1,   // rigImg: CPU pixels for the Gear panel preview (@@PERFDOLL)
       jumpPressed:()=>jumpPressed, eatJump:()=>{ jumpPressed=false; },
       jumpHeld:()=>kH()?Keys.is('jump'):!!(keys.KeyW||keys.Space||keys.ArrowUp),
       flyHeld:()=>kH()&&Keys.has&&Keys.has('fly')?Keys.is('fly'):false,
@@ -72943,6 +73022,14 @@ window.__jungle=()=>({tz:JG.tz,on:JG.on,temples:JG.temples||[],monkeys:JG.mk.len
 window.__jungleTp=f=>{ const d=BIO.segs.filter(s=>s.id==='jungle'); if(!d.length) return null; const s=d[0], x=Math.round(s.x0+(s.x1-s.x0)*(f==null?.5:f)); teleport(x,surf[clamp(x,0,W-1)]-2); return x; };
 window.__jungleRain=v=>{ JG.dbgRain=v===undefined||v===null?undefined:!!v; return JG.dbgRain; };
 // @@JUNGLE-GLUE-END@@
+// @@CITY-GLUE-BEGIN@@
+// ---- Ancestor City (futuristic biome, island 5; docs/city.md) ----
+// Biome index CTI (Biomes.IDS 'futuristic'). The whole city is generated only on purpose: island 5 (story) or the
+// debug "Whole world: Futuristic" choice. Everything here is generation-time or event-time; per-frame work is bounded.
+const CTI=typeof Biomes!=='undefined'?Biomes.IDS.indexOf('futuristic'):-1;
+const CITY={on:false,dist:[],stats:{}};
+window.__city=()=>({on:CITY.on,cti:CTI,only:typeof Biomes!=='undefined'?Biomes.only:'',dist:CITY.dist.map(d=>({x0:d.x0,x1:d.x1,name:d.name,power:d.power})),stats:CITY.stats});
+// @@CITY-GLUE-END@@
 // @@BIOMEID begin
 // ---------- BIOME IDENTITY (tools/biomeid_game.js, docs/biomes.md "Biome identity") ----------
 // Embedded in the game IIFE after the snow-on-everything glue by tools/patch_biomeid*.py. Per surface biome:
