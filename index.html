@@ -10933,12 +10933,14 @@ F.init=function(width,height){ WVER++; mainTable();
 // ---------------------------------------------------------------- geometry
 const chunkOfCell=c=>{ const gy=(c/GW)|0, gx=c-gy*GW; return ((gy*C)>>CSH)*CW+((gx*C)>>CSH); };
 function cellGeom(c){ // open mask from sol -> main component, row counts (sol of the cell's pixels must be current)
-  const gy=(c/GW)|0, gx=c-gy*GW, x0=gx*C, y0=gy*C; let o=0;
-  for(let r=0;r<C;r++){ const y=y0+r; if(y>=H) continue; let i=y*W+x0; for(let u=0;u<C;u++,i++){ if(x0+u<W&&!sol[i]) o|=1<<(r*C+u); } }
-  const mm=o?MAIN[o]:0, old=msk[c]; msk[c]=mm; const oldO=opn[c]; opn[c]=o; let n=0,t=255,b=0; const ro=c*C;
-  for(let r=0;r<C;r++){ let k=0; for(let u=0;u<C;u++) if(mm>>(r*C+u)&1) k++; rc[ro+r]=k; n+=k; if(k){ if(t===255) t=r; b=r; } }
+  const gy=(c/GW)|0, gx=c-gy*GW, x0=gx*C, y0=gy*C, oldC=cap[c]; let o=0;
+  // pierfix: sol 2 (walk-through posts, kit wood / stone) joins the open component, so water flows past a post, but holds
+  // no water (not in rc / cap) and is never drawn wet: mass = wet pixels, so parking, saves and pixel restores keep it
+  let dm=0; for(let r=0;r<C;r++){ const y=y0+r; if(y>=H) continue; let i=y*W+x0; for(let u=0;u<C;u++,i++){ if(x0+u<W){ const v=sol[i]; if(v!==1) o|=1<<(r*C+u); if(!v) dm|=1<<(r*C+u); } } }
+  const mm=o?MAIN[o]:0, old=msk[c]; msk[c]=mm; const oldO=opn[c]; opn[c]=o; let n=0,t=255,b=0; const ro=c*C, mh=mm&dm;
+  for(let r=0;r<C;r++){ let k=0; for(let u=0;u<C;u++) if(mh>>(r*C+u)&1) k++; rc[ro+r]=k; n+=k; if(k){ if(t===255) t=r; b=r; } }
   cap[c]=n; rtop[c]=t===255?0:t; rbot[c]=b; let bb=0; if(n) for(let u=0;u<C;u++) if(mm>>((C-1)*C+u)&1) bb++; bot[c]=bb;
-  return old!==mm||oldO!==o; }
+  return old!==mm||oldO!==o||oldC!==n; }
 function ports(c){ const gy=(c/GW)|0, gx=c-gy*GW, a=msk[c];
   if(gx<GW-1){ const b=msk[c+1]; let n=0,lo=255; for(let r=0;r<C;r++) if((a>>(r*C+C-1)&1)&&(b>>(r*C)&1)){ n++; lo=r; } pr[c]=n; prl[c]=lo; } else { pr[c]=0; prl[c]=255; }
   if(gy<GH-1){ const b=msk[c+GW]; let n=0,s=0; for(let u=0;u<C;u++) if((a>>((C-1)*C+u)&1)&&(b>>u&1)){ n++; s+=u; } pd[c]=n; pdx[c]=n?Math.round(s/n):C>>1; } else { pd[c]=0; } }
@@ -11123,6 +11125,7 @@ function raster(c){
         if(stream){ const du=Math.abs(u-sc); if(du*2<fillCols+(u>sc?0:1)){ const rowsFull=Math.floor(n/fillCols), extra=n-rowsFull*fillCols; const need=rowsFull+(du<extra?1:0); if(C-1-r<need) wet=1; } }
         else if(mc>EPS){ let Yu=Y; if(part){ const t=(u-(C-1)/2)/C; Yu=t<0?Y+(YL-Y)*(-t):Y+(YR-Y)*t; } if(y+.5>Yu) wet=1; } }
       else if(mY&&(minor>>(r*C+u)&1)&&y+.5>mY[r*C+u]) wet=1;
+      if(wet&&sol[i]) wet=0;   // pierfix: a post pixel (sol 2) stays dry: the water flows around it, the post is drawn in front
       if(wet!==w[i]){ w[i]=wet; WVER++; const k=(y>>CSH)*CW+((x0+u)>>CSH); if(wet){ cnt++; hasW[k]++; } else { cnt--; hasW[k]--; foam[i]=0; } }
       if(wet){ const sv=stream?2:0; if(st[i]!==sv){ st[i]=sv; vy[i]=stream?4:0; WVER++; } } } } }
 const MYB=new Float32Array(64), MQ=new Int8Array(64);
@@ -42706,7 +42709,7 @@ WL.drawFront=function(c,camX,camY){
 // ---------------------------------------------------------------- reflections + underwater tint (after lighting)
 // The strips are copied from the PREVIOUS finished frame at the start of render (grab): reading the canvas mid-frame
 // would flush the GPU queue (measured ~6 ms); at frame start the copy is free. One frame of latency is invisible.
-const MS=2.5; let SC=null,SX=null,lastCam=null; const GR=[]; let GRn=0, U=null; for(let k=0;k<8;k++) GR.push({x0:0,x1:0,y:0,s:0,amp:0,R:0,D:0});
+const MS=2.5; let SC=null,SX=null,lastCam=null, RMC=null,RMX=null,RWC=null,RWX=null,RKC=null,RKX=null,RKI=null,RK32=null; /* pierfix: mirror, warm tint and water-mask canvases */ const GR=[]; let GRn=0, U=null; for(let k=0;k<8;k++) GR.push({x0:0,x1:0,y:0,s:0,amp:0,R:0,D:0});
 
 let grabN=0;
 WL.grab=function(ctx){
@@ -42741,6 +42744,12 @@ WL.reflect=function(ctx,Sd,CX,CY,ox,oy,VW,VH){
       // disturbance near this run: ambient waves + ripple energy along it
       let rip=0; { const bb=(G.y-I.OY)>>4; if(bb>=0&&bb<nb){ const o=bb*W; let n=0; for(let xx=G.x0-I.OX;xx<=G.x1-I.OX;xx+=6){ if(xx>=0&&xx<W){ rip+=Math.abs(rH[o+xx]); n++; } } rip=n?rip/n:0; } }
       const dist=.25+G.amp*1.1+rip*2.5, slot=(T*3)|0;
+      // pierfix: the strips go into a mirror canvas at 1 world px per px, then ONE water mask (destination-in) keeps them
+      // only on water pixels: pier / bridge posts and walls inside the span stay solid wood or stone (the mirror used to
+      // paint each scanline from its first to its last water pixel, right over the posts in between)
+      const bw=G.x1-G.x0+1, bh=G.D; if(!RMC){ RMC=document.createElement('canvas'); RMX=RMC.getContext('2d'); RWC=document.createElement('canvas'); RWX=RWC.getContext('2d'); RKC=document.createElement('canvas'); RKX=RKC.getContext('2d'); }
+      if(RMC.width<bw||RMC.height<bh){ for(const c of [RMC,RWC,RKC]){ c.width=Math.max(c.width,bw); c.height=Math.max(c.height,bh); } RKI=null; }
+      RMX.globalAlpha=1; RMX.globalCompositeOperation='source-over'; RMX.imageSmoothingEnabled=false; RMX.clearRect(0,0,bw,bh); let anyM=false, anyW=false;
       // scanline strips: 1 px near the surface, 2 px further down; small x offsets and a few gaps (more when disturbed)
       for(let k0=2;k0<G.D;){ const hS=k0<=8?1:2, k1=Math.min(k0+hS-1,G.D-1); const kk=k0; k0=k1+1;
         const fade=1-kk/G.D, al=str*Math.pow(fade,1.15); if(al<.025) break;   // waterfix: fades over the mirrored WATER rows (was over source rows: the mirror filled the whole depth and stopped hard at the bed)
@@ -42750,11 +42759,21 @@ WL.reflect=function(ctx,Sd,CX,CY,ox,oy,VW,VH){
         const wob=Math.round(sn(kk*1.7+T*1.4+G.x0*.01)*dist*(.5+kk*.04)), n0=b-a+1;
         const srcY=Math.round((uB-1-G.y)/MS)+kk-1; if(srcY<0||srcY+(k1-kk+1)>ch) break;   // flipped + compressed: canvas row j is world row uB-1-j*MS
         let sx=a+I.OX-ux0-wob, dx=a+I.OX, n=n0; if(sx<0){ dx-=sx; n+=sx; sx=0; } if(sx+n>uw) n=uw-sx; if(n<=0) continue;
-        ctx.globalAlpha=al; const hh=k1-kk+1, Y=(G.y+kk-CY)*Sd+oy;
-        if(!gap||n<12) ctx.drawImage(SC,sx,srcY,n,hh,(dx-CX)*Sd+ox,Y,n*Sd,hh*Sd);
+        RMX.globalAlpha=al; const hh=k1-kk+1, lx=dx-G.x0; anyM=true;
+        if(!gap||n<12) RMX.drawImage(SC,sx,srcY,n,hh,lx,kk,n,hh);
         else { const g0=2+((hash(kk,slot+7)*(n-10))|0), gl=Math.min(n-g0-1,4+((hash(kk+3,slot)*22)|0));
-          ctx.drawImage(SC,sx,srcY,g0,hh,(dx-CX)*Sd+ox,Y,g0*Sd,hh*Sd); const r0=g0+gl; if(n-r0>0) ctx.drawImage(SC,sx+r0,srcY,n-r0,hh,(dx+r0-CX)*Sd+ox,Y,(n-r0)*Sd,hh*Sd); }
-        if(warm>.05&&G.s!==4){ ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=.2*warm*Math.pow(fade,1.4); ctx.fillStyle=kk<6?'#ff9a58':'#ff7a3c'; ctx.fillRect((dx-CX)*Sd+ox,Y,n*Sd,hh*Sd); ctx.globalCompositeOperation='source-over'; } } } }
+          RMX.drawImage(SC,sx,srcY,g0,hh,lx,kk,g0,hh); const r0=g0+gl; if(n-r0>0) RMX.drawImage(SC,sx+r0,srcY,n-r0,hh,lx+r0,kk,n-r0,hh); }
+        if(warm>.05&&G.s!==4){ if(!anyW){ anyW=true; RWX.globalAlpha=1; RWX.globalCompositeOperation='source-over'; RWX.clearRect(0,0,bw,bh); } RWX.globalAlpha=.2*warm*Math.pow(fade,1.4); RWX.fillStyle=kk<6?'#ff9a58':'#ff7a3c'; RWX.fillRect(lx,kk,n,hh); } }
+      if(!anyM) continue;
+      // the water mask of the mirror box (opaque where the pixel holds water)
+      if(!RKI||RKI.width<RKC.width||RKI.height<RKC.height){ RKI=RKX.createImageData(RKC.width,RKC.height); RK32=new Uint32Array(RKI.data.buffer); }
+      { const MW=RKI.width; for(let yy=0;yy<bh;yy++){ const ly=G.y+yy-I.OY, o=yy*MW; if(ly<0||ly>=I.H){ RK32.fill(0,o,o+bw); continue; } const row=ly*I.W;
+          for(let xx=0;xx<bw;xx++){ const lx=G.x0+xx-I.OX; RK32[o+xx]=lx>=0&&lx<I.W&&w[row+lx]?0xff000000:0; } } }
+      RKX.putImageData(RKI,0,0,0,0,bw,bh);
+      RMX.globalAlpha=1; RMX.globalCompositeOperation='destination-in'; RMX.drawImage(RKC,0,0,bw,bh,0,0,bw,bh); RMX.globalCompositeOperation='source-over';
+      ctx.globalAlpha=1; ctx.drawImage(RMC,0,0,bw,bh,(G.x0-CX)*Sd+ox,(G.y-CY)*Sd+oy,bw*Sd,bh*Sd);
+      if(anyW){ RWX.globalAlpha=1; RWX.globalCompositeOperation='destination-in'; RWX.drawImage(RKC,0,0,bw,bh,0,0,bw,bh); RWX.globalCompositeOperation='source-over';
+        ctx.globalCompositeOperation='lighter'; ctx.drawImage(RWC,0,0,bw,bh,(G.x0-CX)*Sd+ox,(G.y-CY)*Sd+oy,bw*Sd,bh*Sd); ctx.globalCompositeOperation='source-over'; } } }
   if(gOn&&GI&&fbw>0&&fbh>0&&I&&WL.glow!==false){ GX.putImageData(GI,0,0,fbx,fby,fbw,fbh); ctx.globalAlpha=1; ctx.globalCompositeOperation='lighter';
     ctx.drawImage(GC,fbx,fby,fbw,fbh,(fx0+I.OX+fbx-CX)*Sd+ox,(fy0+I.OY+fby-CY)*Sd+oy,fbw*Sd,fbh*Sd); ctx.globalCompositeOperation='source-over'; gOn=false; }
   if(gpuG){ gpuG=false; if(WL.glow!==false) try{ gpuGlow(ctx,Sd,CX,CY,ox,oy); }catch(e){ console.warn('gpuwater glow',e); } }
@@ -54424,9 +54443,13 @@ if(window.Settings) Settings.attach({keys, setMuted:stgMute, getMuted:()=>muted,
 
 // ---------- fluids2: lava, mud, obsidian, fluid <-> material interactions (tools/fluids2.js) ----------
 const fluidSolid=(x,y)=>solid(x,y)||(typeof Fluids2!=='undefined'&&Fluids2.lavaAt(x,y)===1);
+// pierfix: walk-through structure pixels (kit wood 15 / stone 16, Timber beam 32, Timber platform 39, Stone ledge 58, Rope 59, mine rail 60,
+// ladder 61) are open for the water cells (it flows around bridge posts) but never drawn wet: Fluids LOD sol = 2
+const FLUID_DRY=new Uint8Array(256); for(const m of [15,16,32,39,58,59,60,61]) FLUID_DRY[m]=2;
 if(typeof Fluids!=='undefined'&&Fluids.setSolid) Fluids.setSolid(fluidSolid,(x0,y,n,out,o)=>{ // waterlod: the cells know the terrain before the first step; one row of fluidSolid at once
   if(y<0||y>=H){ out.fill(y<0?0:1,o,o+n); return; } const L=typeof Fluids2!=='undefined'&&Fluids2._lava?Fluids2._lava():null, dr=DRM===mask; let i=y*W+x0;
-  for(let k=0;k<n;k++,i++){ const x=x0+k; let v=1; if(x>=0&&x<W){ const m=mask[i]; v=(m!==0&&!PASS[m])||(dr&&DRB[i]===1)||(L!==null&&L[i]===1)?1:0; } out[o+k]=v; } });
+  for(let k=0;k<n;k++,i++){ const x=x0+k; let v=1; if(x>=0&&x<W){ const m=mask[i]; v=(m!==0&&!PASS[m])||(dr&&DRB[i]===1)||(L!==null&&L[i]===1)?1:FLUID_DRY[m]; } out[o+k]=v; } });
+/* @@PIERFIX */
 const fluidView=()=>typeof camX!=='undefined'?[camX,camY,VW,VH]:[0,0,W,H];
 function mudUnder(p){ return mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]===MUD; }
 function drawLavaLayer(){ if(typeof Fluids2!=='undefined') Fluids2.drawWorld(nctx,time,fluidView()); }
@@ -67988,8 +68011,7 @@ function cmpBuild(){ if(!CMP.on||!CMP.gen) return; const L=CMP.gen; if(L.tpl) re
   const sand=(a,b)=>{ for(let x=Math.max(0,a);x<=Math.min(W-1,b);x++){ const s=surf[x]; for(let y=s;y<s+5&&y<H;y++){ const i=y*W+x; if(mask[i]===DIRT||mask[i]===STONE) mask[i]=SAND; } } };
   sand(0,L.beachL+8); sand(L.cradle-40,W-1);
   // the pier: a plank deck over the east sea on log posts
-  { const dy=L.seaY-4; L.deck=dy; for(let x=L.pier0;x<=L.pier1;x++){ for(let y=dy;y<dy+2;y++){ const i=y*W+x; mask[i]=PLANK; treeCol[i]=0; bg[i]=0; } }
-    for(let x=L.pier0+8;x<=L.pier1;x+=16){ for(let y=dy+2;y<H-3;y++){ const i=y*W+x; if(mask[i]&&y>surf[x]) break; mask[i]=LOG; mask[i+1]=LOG; } } }
+  { L.deck=L.seaY-4; cmpPier(L,false); }   // pierfix: one-way Timber platform deck on walk-through Timber beam posts
   // lantern posts (drawn and lit by the glue)
   L.lamps=[L.vilA-14,L.vilB+12,Math.round(W*.5)-26,L.shopA-14,L.cradle-34,L.pier1-2];
 }
@@ -68215,8 +68237,7 @@ function cmpBuildT(L){ CMP.pick=null; const r=hvRng(WSEED^0x6b756c6c);
   for(const x of [0,1,W-2,W-1]) for(let y=L.seaY-1;y<H-3;y++){ const i=y*W+x; if(!mask[i]){ mask[i]=STONE; treeCol[i]=0; } }
   const sand=(a,b)=>{ for(let x=Math.max(0,a);x<=Math.min(W-1,b);x++){ const s=surf[x]; for(let y=s;y<s+5&&y<H;y++){ const i=y*W+x; if(mask[i]===DIRT||mask[i]===STONE) mask[i]=SAND; } } };
   sand(0,L.beachL+8); sand(L.cradle-40,W-1);
-  { const dy=L.seaY-4; L.deck=dy; for(let x=L.pier0;x<=L.pier1;x++){ for(let y=dy;y<dy+2;y++){ const i=y*W+x; mask[i]=PLANK; treeCol[i]=0; bg[i]=0; } }
-    for(let x=L.pier0+8;x<=L.pier1;x+=16){ for(let y=dy+2;y<H-3;y++){ const i=y*W+x; if(mask[i]&&y>surf[x]) break; mask[i]=LOG; mask[i+1]=LOG; } } }
+  { L.deck=L.seaY-4; cmpPier(L,false); }   // pierfix: one-way Timber platform deck on walk-through Timber beam posts
   L.lamps=[L.vilA-14,L.vilB+12,L.square+22,K.x1+14,L.shopA-14,L.cradle-34,L.pier1-2].filter(x=>!(x>K.x0-2&&x<K.x1+2));
   CMP.surfT=surf.slice();   // the walk line as built: cmpFinish bridges any pit a later generator opens in it
   // foreground framing spots (hearthlook_game.js draws silhouettes there): the lake, the hollow mouth, the hill foot
@@ -68234,12 +68255,35 @@ if(typeof campGen==='function'){ const cg0=campGen; campGen=function(){ if(!cmpC
   CAMP.stats={}; CAMP.spots=[]; CAMP.fires=[]; CAMP.seats=[]; CAMP.disc={}; CAMP.gen=WSEED; CAMP.winC.clear(); try{ campFoliageHook(); }catch(e){} CAMP.ms=0; }; }
 // no sealed vaults or guarded rooms under Hearthwood
 if(typeof ugRooms==='function'){ const ug0=ugRooms; ugRooms=function(){ if(cmpCalm()){ try{ UG.rooms=[]; }catch(e){} return; } return ug0.apply(this,arguments); }; }
+// ---- the pier (pierfix, docs/bugs.md PLAY-pier): a one-way Timber platform deck (39) on walk-through Timber beam posts (32).
+// It was a solid PLANK deck on solid 2 px LOG posts every 16 px down to the sea bed: a swimmer could not pass under it or
+// between the posts, nor get up onto the deck from the water. The posts keep the water out (Fluids: kit wood is drawn dry).
+// old=true converts the pier of a story save made before the fix (PLANK -> platform, LOG posts -> beams; deck pixels that
+// were cut into the hill go back to the ground below them).
+function cmpPier(L,old){ if(!L||L.deck==null||L.pier0==null) return 0; const dy=L.deck, PL=39, BM=32; let n=0;
+  const gnd=k=>{ const m=mask[k]; return m&&!PASS[m]&&m!==PLANK&&m!==LOG; };
+  for(let x=Math.max(0,L.pier0);x<=Math.min(W-1,L.pier1);x++){ const buried=dy>0&&gnd((dy-1)*W+x);
+    for(let y=dy;y<dy+2;y++){ const i=y*W+x, m=mask[i];
+      if(old){ if(m!==PLANK) continue; if(buried){ const mb=mask[(dy+2)*W+x]; mask[i]=gnd((dy+2)*W+x)?mb:DIRT; treeCol[i]=0; n++; continue; } }
+      else if(buried&&gnd(i)) continue;
+      mask[i]=PL; treeCol[i]=0; bg[i]=0; n++; } }
+  for(let x=L.pier0+8;x<=L.pier1&&x<W-1;x+=16){ for(let y=dy+2;y<H-3;y++){ const i=y*W+x;
+      if(old){ if(mask[i]!==LOG&&mask[i+1]!==LOG){ if(y>dy+3) break; continue; } for(const k of [i,i+1]) if(mask[k]===LOG){ mask[k]=BM; treeCol[k]=0; n++; } continue; }
+      if(mask[i]&&y>surf[x]) break; mask[i]=BM; mask[i+1]=BM; treeCol[i]=treeCol[i+1]=0; n++; } }
+  // a ladder down into the sea at the end of the pier (traversal ladder, material 61): W in the water climbs it, its top
+  // rung is level with the deck (a jump from the water onto the deck works too)
+  if(typeof trvBuildLadder==='function'&&L.seaY!=null){ const x0=L.pier1+1, cx=x0+3; if(x0+7<W-1&&mask[dy*W+x0]!==61){ let yb=dy;
+      while(yb<H-5&&yb<L.seaY+10){ const m=mask[(yb+1)*W+cx]; if(m&&!PASS[m]) break; yb++; }
+      if(yb-dy>=6){ trvBuildLadder(x0,dy,yb); n++; } } }
+  return n; }
+function cmpPierFix(){ const L=CMP.L; if(!L||L.deck==null) return 0; let old=false; for(let x=L.pier0;x<=L.pier1&&!old;x++) if(mask[L.deck*W+x]===PLANK||mask[(L.deck+1)*W+x]===PLANK) old=true;
+  if(!old) return 0; const n=cmpPier(L,true); if(n){ try{ markDirty(L.pier0-2,L.deck-2,L.pier1+3,H-1); }catch(e){} try{ if(typeof Fluids!=='undefined'&&Fluids.wake) for(let x=L.pier0;x<=L.pier1;x+=24) Fluids.wake(x,L.deck+60,70); }catch(e){} } return n; }
 // ---- the save part: story state and the island's layout (the layout of the world as it was generated)
 if(cmpOn()&&typeof SaveSys!=='undefined') SaveSys.register('campaign',{order:140,v:1,keep:true,
   defaults:{ch:1,flags:{},parts:{},got:{},launched:0,spirit:null,L:null},
   save:()=>({ch:CMP.ch,flags:Object.assign({},CMP.flags),parts:Object.assign({},CMP.parts),got:Object.assign({},CMP.got),launched:CMP.launched|0,spirit:CMP.spirit?{st:CMP.spirit.st,x:Math.round(CMP.spirit.x),y:Math.round(CMP.spirit.y)}:null,L:CMP.L}),
   load(d){ CMP.loaded=true; CMP.ch=d.ch|0||1; CMP.flags=Object.assign({},d.flags); CMP.parts=Object.assign({},d.parts); CMP.got=Object.assign({},d.got); CMP.launched=d.launched|0;
-    if(d.L&&d.L.W===W&&d.L.H===H) CMP.L=d.L; CMP.spirit=d.spirit?Object.assign({},d.spirit):null; },
+    if(d.L&&d.L.W===W&&d.L.H===H) CMP.L=d.L; CMP.spirit=d.spirit?Object.assign({},d.spirit):null; try{ cmpPierFix(); }catch(e){ console.warn('pierfix',e); } },
   reset(){ CMP.flags={}; CMP.parts={}; CMP.got={}; CMP.launched=0; CMP.spirit=null; } });
 
 // ---- objectives (the goal pill)
