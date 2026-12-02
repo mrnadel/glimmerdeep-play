@@ -12156,6 +12156,26 @@ function createEngine(ctx, seed, opt) {
     step_glass: { v: 6, g: .32, j: 1.2, max: 2, wet: .2, gen(o, r) { nburst(o, SR, r, 0, .02, .4, .0002, .003, 0, 1500); const b = 2300 + r() * 900; modal(o, SR, r, 0, [b, b * 1.53, b * 2.27], [.2, .1, .05], [.03, .02, .012]);
         tone(o, SR, 0, .04, 140, 100, .25, .001, .012); }, len: .14 },
     // @@MVF-SFX end
+    // @@FFL-SFX begin
+    // ---- fast feel (tools/patch_fastfeel*.py, docs/fastfeel.md): roll, slam, parry, crit, bash, spore, bash aim. Same procedural style as SFXDEF.
+    ff_roll: { v: 4, g: .45, j: 1.3, max: 2, wet: .05, gen(o, r) { const n = .22 * SR | 0, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = r() * 2 - 1;
+        sweepBP(x, SR, t => 500 + 1800 * Math.sin(Math.PI * Math.min(1, t * 1.2)), 1.4); for (let i = 0; i < n; i++) { const t = i / n; x[i] *= Math.min(1, t / .05) * Math.pow(1 - t, 1.8); }
+        normalize([x], .45); for (let i = 0; i < n && i < o.length; i++) o[i] += x[i];
+        nburst(o, SR, r, .02, .05, .3, .002, .02, 1800, 200); tone(o, SR, .1, .06, 120, 80, .25, .002, .03); }, len: .26 },
+    ff_slam: { v: 4, g: .7, j: 1.1, max: 2, wet: .12, gen(o, r) { tone(o, SR, 0, .28, 110 + r() * 15, 42, .95, .001, .12); nburst(o, SR, r, 0, .12, .8, .0005, .05, 2600, 90);
+        tone(o, SR, 0, .05, 600, 160, .3, .0005, .02); for (let i = 0; i < 6; i++) nburst(o, SR, r, .04 + r() * .16, .02, .2, .001, .01, 3000, 400); }, len: .4 },
+    ff_parry: { v: 4, g: .55, j: 1.05, max: 2, wet: .3, gen(o, r) { const b = 1900 + r() * 120; modal(o, SR, r, 0, [b, b * 1.51, b * 2.43, b * 3.1], [.42, .25, .14, .08], [.32, .2, .12, .08]);
+        nburst(o, SR, r, 0, .015, .9, .0002, .004, 0, 5000); tone(o, SR, 0, .06, 380, 220, .35, .001, .02); }, len: .45 },
+    ff_crit: { v: 5, g: .55, j: 1.15, max: 3, wet: .08, gen(o, r) { nburst(o, SR, r, 0, .03, .9, .0002, .008, 0, 3200); tone(o, SR, 0, .12, 260 + r() * 30, 70, .7, .001, .05);
+        const b = 2600 + r() * 300; modal(o, SR, r, .004, [b, b * 1.7], [.18, .08], [.05, .03]); }, len: .18 },
+    ff_bash: { v: 4, g: .6, j: 1.1, max: 2, wet: .2, gen(o, r) { tone(o, SR, 0, .18, 180, 60, .7, .001, .08); nburst(o, SR, r, 0, .05, .5, .0004, .02, 2000, 120);
+        const n = .3 * SR | 0, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = r() * 2 - 1; sweepBP(x, SR, t => 900 + 3600 * t, 1.6);
+        for (let i = 0; i < n; i++) { const t = i / n; x[i] *= Math.min(1, t / .03) * Math.pow(1 - t, 1.4); } normalize([x], .5); for (let i = 0; i < n && i + 300 < o.length; i++) o[i + 300] += x[i];
+        const f = 880; tone(o, SR, .02, .25, f, f * 2, .12, .004, .08); }, len: .34 },
+    ff_spore: { v: 4, g: .35, j: 1.3, max: 3, wet: .4, gen(o, r) { const f = 1050 + r() * 150; tone(o, SR, 0, .2, f, f * 1.5, .25, .003, .07); tone(o, SR, .03, .2, f * 1.5, f * 2, .12, .003, .06);
+        nburst(o, SR, r, 0, .03, .3, .001, .01, 6000, 1800); }, len: .26 },
+    ff_aim: { v: 3, g: .3, j: 1.2, max: 1, wet: .35, gen(o, r) { const f = 520; tone(o, SR, 0, .3, f, f * .7, .2, .02, .12); tone(o, SR, 0, .3, f * 2.01, f * 1.4, .07, .02, .12); }, len: .32 },
+    // @@FFL-SFX end
     // @@WATER-SFX begin
     // ---- water look (tools/patch_water.py): small / big splash, shore lapping, rain on water. Same procedural style as SFXDEF.
     splash_s: { v: 1, g: .42, j: 2, max: 4, wet: .1, gen(o, r) { const f = 700 + r() * 500; tone(o, SR, 0, .07, f, f * 2.2, .5, .001, .018); nburst(o, SR, r, 0, .03, .3, .0005, .008, 5000, 900);
@@ -12487,7 +12507,7 @@ Audio2.suspend = function () { if (ctx && ctx.state === 'running') ctx.suspend()
 Audio2.resume = function () { if (ctx && ctx.state !== 'running') ctx.resume(); };
 Audio2.info = function () { return eng ? eng.info() : null; };
 Audio2.skip = function () { if (eng) eng.skip(); };
-Audio2.SFX = ['jc_pop', 'jc_soul', 'jc_thunk', 'mvf_dash', 'mvf_walljump', 'mvf_slide', 'step_snow', 'step_sand', 'step_mud', 'step_glass', 'dig_dirt', 'dig_stone', 'dig_wood', 'glass', 'crystal', 'swing', 'step_grass', 'step_stone', 'step_wood', 'jump', 'land', 'blast', 'fire', 'place', 'pickup', 'chest_open', 'chest_close', 'ui_click', 'ui_open', 'thunder', 'splash', 'creak', 'crash', 'thud', 'rustle', 'chime', 'whoosh', 'tick', 'hiss', 'bubble', 'sizzle', 'jet_loop', 'jet_start', 'jet_stop', 'jet_sputter', 'glide_open', 'glide_fold', 'glide_flap', 'grapple_fire', 'grapple_latch', 'grapple_reel'];
+Audio2.SFX = ['ff_roll', 'ff_slam', 'ff_parry', 'ff_crit', 'ff_bash', 'ff_spore', 'ff_aim', 'jc_pop', 'jc_soul', 'jc_thunk', 'mvf_dash', 'mvf_walljump', 'mvf_slide', 'step_snow', 'step_sand', 'step_mud', 'step_glass', 'dig_dirt', 'dig_stone', 'dig_wood', 'glass', 'crystal', 'swing', 'step_grass', 'step_stone', 'step_wood', 'jump', 'land', 'blast', 'fire', 'place', 'pickup', 'chest_open', 'chest_close', 'ui_click', 'ui_open', 'thunder', 'splash', 'creak', 'crash', 'thud', 'rustle', 'chime', 'whoosh', 'tick', 'hiss', 'bubble', 'sizzle', 'jet_loop', 'jet_start', 'jet_stop', 'jet_sputter', 'glide_open', 'glide_fold', 'glide_flap', 'grapple_fire', 'grapple_latch', 'grapple_reel'];
 // Offline render for testing: events = [{at, sfx, opts} | {at, state}]
 Audio2.renderOffline = async function (o) {
   o = o || {}; const sr = o.sampleRate || 44100, sec = o.seconds || 45, oc = new OfflineAudioContext(2, sr * sec | 0, sr);
@@ -14474,7 +14494,7 @@ ACTIONS.push(['bkShape','Next shape (Shift: back)','Build kit',['KeyZ']],['bkSna
 const RESERVED={Backquote:'Debug menu',F10:'Settings',AltLeft:'Tooltip details (hold)',AltRight:'Tooltip details (hold)'};
 // pairs that may share a key, because they never act at the same moment: W climbs on a ladder and jumps elsewhere;
 // J snaps the Building Kit grid while a block is held and opens the Journal otherwise
-const SHARE={'up|jump':1,'bkSnap|journal':1};
+const SHARE={'up|jump':1,'bkSnap|journal':1,'sprint|roll':1,'attack|journal':1,'attack|bkSnap':1}; // @@FFL roll = tap Shift, attack = J with a weapon
 const shares=(a,b)=>!!(SHARE[a+'|'+b]||SHARE[b+'|'+a]);
 const NAMES={Space:'Space',Escape:'Esc',Tab:'Tab',Enter:'Enter',NumpadEnter:'Enter',ShiftLeft:'LShift',ShiftRight:'RShift',ControlLeft:'LCtrl',ControlRight:'RCtrl',
   AltLeft:'LAlt',AltRight:'RAlt',MetaLeft:'Meta',MetaRight:'Meta',ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Backquote:'`',Minus:'-',Equal:'=',
@@ -14608,13 +14628,13 @@ function wrapToast(){ const H=window.HUD2; if(!H||!H.toast||H.toast._stg) return
 // HUD2's pause > Controls page lists the live bindings
 function syncHudControls(){ const H=window.HUD2; if(!H||!H.config) return;
   const L=a=>Keys.labels(a).slice(0,2).join(' / ')||'-', n=slotCount();
-  H.config.controls=(window.ctlText||(k=>k))(null,[['Stick','Move (to the rim: run)'],['Stick down','Climb down, drop through'],['Jump','Jump (hold: fly, glide)'],['Use','Use tool (hold: dig)'],['Tap world','Use it there'],['Hotbar','Pick tool (tap)'],['Torch','Place torch'],['E','Interact (hold: rest)'],['Top bar','Pack, Craft, Map'],['More','Drop, Wardrobe, Rain'],['Pinch','Zoom'],['Pause','Pause']]) /* @@UIFIX2 UI-018 touch list */||[[`${Keys.label('left')} ${Keys.label('right')}`,'Move'],[L('jump'),'Jump'],[L('down'),'Crawl, climb down'],...(Keys.has('dash')?[[L('dash'),'Dash']]:[]),['LMB','Use tool'],
+  H.config.controls=(window.ctlText||(k=>k))(null,[['Stick','Move (to the rim: run)'],['Stick down','Climb down, drop through'],['Jump','Jump (hold: fly, glide)'],['Roll','Dodge roll'],['Use','Use tool (hold: dig)'],['Tap world','Use it there'],['Hotbar','Pick tool (tap)'],['Torch','Place torch'],['E','Interact (hold: rest)'],['Top bar','Pack, Craft, Map'],['More','Drop, Wardrobe, Rain'],['Pinch','Zoom'],['Pause','Pause']]) /* @@UIFIX2 UI-018 touch list */||[[`${Keys.label('left')} ${Keys.label('right')}`,'Move'],[L('jump'),'Jump'],[L('down'),'Crawl, climb down'],...(Keys.has('dash')?[[L('dash'),'Dash']]:[]),...(typeof window.ffCtl==='function'?window.ffCtl(L):[]),['LMB','Use tool'],
     [n>1?`${Keys.label('slot1')}-${Keys.label('slot'+n)}`:Keys.label('slot1'),'Pick tool'],[L('torch'),'Place torch'],[L('interact'),'Interact'],[L('inventory'),'Inventory'],[L('crafting'),'Crafting'],[L('wardrobe'),'Wardrobe'],...(Keys.has('journal')?[[L('journal'),'Journal']]:[]),
     ...(Keys.has('map')?[[L('map'),'Map']]:[]),[L('passTime'),'Pass time'],[L('rain'),'Rain'],[L('mute'),'Mute'],[L('newWorld'),'New world'],[L('pause'),'Pause'],['F10','Settings']];
   syncHelp(); }
 // @@A11Y keys: the old bottom-left help line (H) follows the bindings too
 function syncHelp(){ const hp=document.getElementById('help'); if(!hp) return; const K=a=>'<b>'+esc(Keys.label(a))+'</b>', J=Keys.labels('jump').slice(0,2).map(esc).join(' / ');
-  hp.innerHTML=`${K('left')} ${K('right')} move · ${K('sprint')} run · <b>${J}</b> jump · ${K('down')} drop through<br><b>LMB</b> use item · <b>1-9</b> / wheel pick slot · ${K('drop')} drop<br>`+
+  hp.innerHTML=`${K('left')} ${K('right')} move · ${K('sprint')} run${Keys.has('roll')?' (tap: roll)':''} · <b>${J}</b> jump · ${K('down')} drop through<br><b>LMB</b> use item · <b>1-9</b> / wheel pick slot · ${K('drop')} drop<br>`+
     `${K('torch')} place torch · hold ${K('passTime')} pass time<br><b>4</b> create: pick a material or a prop · ${K('rain')} rain · <b>\`</b> debug · ${K('pause')} pause · ${K('newWorld')} new world · ${K('help')} hide help · ${K('mute')} mute`; }
 
 // ======================================================================== host (game glue)
@@ -64106,6 +64126,7 @@ const onrKeyJ=e=>typeof Keys!=='undefined'&&Keys.has&&Keys.has('journal')?Keys.i
 addEventListener('keydown',e=>{ if(!onrOK()||(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return; const jk=onrKeyJ(e);
   if(Onramp.journal.isOpen()&&(e.code==='Escape'||jk)){ e.preventDefault(); e.stopImmediatePropagation(); onrJournal(false); return; }
   if(!jk||e.repeat||paused||mapOpen||(typeof DBG!=='undefined'&&DBG.open)) return;
+  if(typeof ffAtkKey==='function'&&ffAtkKey(e)) return; /* @@FFL J attacks with a weapon */
   if(typeof bkitHeldMat==='function'&&bkitHeldMat()) return;   // the Building Kit keeps J (snap to grid) while a block is held
   e.preventDefault(); e.stopImmediatePropagation(); onrJournal(true); },true);
 // the pause menu button (the save glue sets its own pauseItems at boot, so this hooks back in on every tick; no duplicates)
@@ -65947,12 +65968,477 @@ if (typeof SaveSys !== 'undefined' && SaveSys.register) SaveSys.register('ledges
 window.__ledgeUndo = () => { const u = LEDGE.undo || []; for (let k = 0; k < u.length; k += 3) { mask[u[k]] = u[k + 1]; treeCol[u[k]] = u[k + 2]; } LEDGE.undo = []; markDirty(0, 0, W - 1, H - 1); return u.length / 3; };
 window.__ledges = () => ({ on: LEDGE.on, px: LEDGE.n, ledges: LEDGE.groups, keptSolid: LEDGE.kept, list: LEDGE.list.slice(0, 40) });
 // @@LEDGE end
+// @@FFL begin
+// Fast feel (tools/fastfeel_game.js, tools/patch_fastfeel*.py, docs/fastfeel.md): Dead Cells-punchy combat and fast,
+// snappy movement, blended with Ori-style flowing traversal (bash, swing, light trails). Runs inside the game IIFE, before
+// `// ---------- update ----------`. Settings > Gameplay > Movement style: Fast (default) / Classic. Classic = the game
+// exactly as it was (every wrapper below falls straight through to the original).
+// Hooks: the patch adds only update()'s `dt=ffTime(dt)` (bash aim slow-mo), `sp=ffRun(..)` (run speed), the journal J
+// check, the shared-key table and the controls list. Everything else wraps existing function declarations of the same
+// IIFE (mvfPre/mvfPhys/mvfAfter/mvfGrav/mvfPostJump/mvfAccel/mvfLook/mvfDrawRig/mvfGlow/mvfFrame/mvfR3D, cbStart/
+// cbStrike/cbAttack/cbRig/cbPreRig/cbEvent, trvPull/trvMantleStep, updateCamera); `typeof` guards keep a missing one harmless.
+var FF={
+  // movement (Fast): run speed, MVF overrides, jump / gravity scale
+  run:96, runSprint:104, jumpK:1.18, gK:1.4,
+  M:{gAcc:42,gStop:46,gTurn:72,aAcc:24,aStop:9,aTurn:32,cap:380,fastG:2.6,fastCap:560,wjVx:150,wjVy:205,wjLock:.1,wjLockRate:5,slideV:40,dashV:300,dashCd:.35,wallMan:true},
+  // roll
+  rollT:.3, rollV:184, rollEnd:110, rollCd:.42, rollInv:.3,
+  // slam
+  slamHang:.07, slamV:470, slamR:24, slamStun:.9,
+  // parry
+  parryWin:.2, parryRec:.16, parryCd:.3, parryStun:1.3,
+  // bash
+  bashR:30, bashV:300, bashTS:.12, bashAim:1.1, bashLow:.24,
+  // state
+  on:null, saved:null, rawDt:1/60, req:{roll:0,atk:0,parry:0,bash:0}, held:{bash:false,atk:false},
+  roll:null, rollCdT:0, airRoll:1, slam:null, parry:null, parryCdT:0, riposte:0, aim:null, bashT:0, lungeT:0, kAim:0, autoT:0,
+  stun:new Map(), tele:[], refl:[], spores:[], chunks:new Set(), wid:null, trail:[], ghosts:[], gpool:[], gLast:-1,
+  zoom:0, zoomV:0, impact:0, crit:false, ring:[], sp:52, tb:null, bb:null, err:{},
+  stats:{rolls:0,airRolls:0,slams:0,slamHits:0,parries:0,whiffs:0,bashes:0,crits:0,backstabs:0,stuns:0,spores:0,mantleAuto:0,cancels:0,swings:0}
+};
+const ffFast=()=>FF.on===true;
+function ffErr(k,e){ if(!FF.err[k]){ FF.err[k]=String(e&&e.stack||e).slice(0,300); console.warn('fastfeel '+k,e); } }
+const ffK=()=>(typeof VH!=='undefined'?VH:270)/270;
+const ffSnd=(n,v,o)=>{ try{ snd(n,v,player.x+player.w/2,player.y+player.h*.5,o); }catch(_){} };
+const ffSel=()=>{ try{ return typeof itSel==='function'?itSel():null; }catch(_){ return null; } };
+const ffWeapon=()=>{ try{ const st=ffSel(); return st&&typeof Combat!=='undefined'&&Combat?Combat.weaponKind(st):null; }catch(_){ return null; } };
+const ffMelee=()=>{ const k=ffWeapon(); return k==='sword'||k==='spear'||k==='dagger'?k:null; };
+const ffBlocked=()=>(typeof mvfUI==='function'&&mvfUI())||(typeof CB!=='undefined'&&CB.dead)||(typeof DBG!=='undefined'&&DBG.fly);
+const ffBusy=()=>!!(FF.roll||FF.slam||FF.aim);
+
+// ---- setting, keys, dagger ------------------------------------------------------------------------------------------
+(function ffInit(){
+  try{ if(window.Settings&&Settings.addOption) Settings.addOption('gameplay','moveStyle','fast',['choice','Movement style',[['fast','Fast'],['classic','Classic']],
+    'Fast: quick run, dodge roll (Shift), air slam (Down + attack), sword parry (right click), bash off glow spores and enemy shots (G), combo crits. Classic: the original, gentler movement and combat.']); }catch(e){ ffErr('setting',e); }
+  try{ if(typeof Keys!=='undefined'&&Keys.define){
+    if(!Keys.has('roll')) Keys.define('roll',['ShiftLeft','ShiftRight'],'Dodge roll (Fast style)','Move');
+    if(!Keys.has('attack')) Keys.define('attack',['KeyJ'],'Attack (weapon held)','Actions');
+    if(!Keys.has('parry')) Keys.define('parry',['KeyL'],'Parry (sword or dagger)','Actions');
+    if(!Keys.has('bash')) Keys.define('bash',['KeyG'],'Bash (near a spore or shot)','Move'); } }catch(e){ ffErr('keys',e); }
+  try{ ffDaggerInit(); }catch(e){ ffErr('dagger',e); }
+})();
+function ffDaggerInit(){ if(typeof Items==='undefined'||typeof Combat==='undefined'||!Combat||!Combat.WEAPONS||Combat.WEAPONS.dagger) return;
+  const I=Items;
+  const D={ label:'Dagger', hint:'click · quick stabs (combo of 3) · backstabs crit', xpLabel:'hit',
+    base:{dmg:.62,radius:10,cooldown:.2,kb:.55},
+    scale(s,m,l){ s.dmg*=m*(1+.06*(l-1)); s.radius*=(1+.06*(m-1))*(1+.01*(l-1)); s.cooldown/=(1+.18*(m-1))*(1+.02*(l-1)); s.kb*=1+.2*(m-1); },
+    rows:s=>[['Damage',Math.round(s.dmg*10)],['Reach',Math.round(s.radius)+' px'],['Speed',(1/s.cooldown).toFixed(1)+'/s'],['Backstab','x2']],
+    onUse(G,it,inp,s){ if(G.combat) G.combat(it,inp,s,'dagger'); } };
+  Combat.WEAPONS.dagger=D; I.KINDS.dagger=D;
+  const icon=M=>g=>{ // a short blade from the bottom-left to the top-right
+    for(let i=0;i<4;i++){ g.set(3+i,12-i,i%2?'#4a2c1e':'#9a643b'); g.set(4+i,12-i,i%2?'#7a4c34':'#d39a5e'); }
+    for(const [x,y] of [[5,7],[6,8],[7,9],[8,10],[9,11]]) g.set(x,y,M[1]); g.set(4,6,M[0]); g.set(10,12,M[0]);
+    for(let i=0;i<6;i++){ g.set(8+i,8-i,M[2]); g.set(8+i,9-i,M[1]); if(i<5) g.set(9+i,9-i,M[0]); }
+    g.set(14,2,M[2]); g.set(2,13,M[0]); };
+  I.TIERS.forEach((t,ti)=>{ if(!I.def('dagger_'+t.id)) I.register({id:'dagger_'+t.id,base:'dagger',name:'Dagger',type:'weapon',kind:'dagger',tier:ti,stack:1,color:'#e0e6f2',
+    desc:'Click to stab fast. Three quick hits, the last one crits. Hits from behind always crit (x2).',icon:icon(t.metal)}); });
+  // the held dagger in the rig: a short blade
+  const dh=Combat.drawHeld; Combat.drawHeld=function(put,hx,hy,dx,dy,inst,o){ const d=I.def(inst); if(!d||d.kind!=='dagger') return dh.apply(this,arguments);
+    const hex=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)], M=I.TIERS[d.tier||0].metal.map(hex), px=dy, py=-dx;
+    const P=(s,k,c)=>put(Math.floor(hx+dx*s+px*k+.5),Math.floor(hy+dy*s+py*k+.5),c);
+    for(let s=-.6;s<=1;s+=.3) P(s,0,hex('#6a4430')); for(let k=-1;k<=1;k++) P(1.5,k,M[1]);
+    const L=5+Math.round((d.tier||0)*.5); for(let s=2.1;s<=2.1+L;s+=.3){ P(s,0,M[2]); if(s<1.4+L) P(s,1,M[0]); } return true; };
+}
+function ffRecipes(){ const C=typeof Crafting!=='undefined'?Crafting:null; if(!C||!C.RECIPES||C.RECIPES.some(r=>r.id==='dagger_worn')) return;
+  const BAR=['','copper_bar','iron_bar','glimmer_bar','ancient_bar'], T=Items.TIERS;
+  C.RECIPES.push({id:'dagger_worn',name:'Worn Dagger',needs:{stone:2,stick:1},gives:{item:'dagger_worn',count:1},station:null,cat:'tool'});
+  for(let t=1;t<=4;t++) C.RECIPES.push({id:'dagger_'+T[t].id,name:T[t].name+' Dagger',needs:Object.assign({[BAR[t]]:[2,3,3,4][t-1],stick:1},t===3?{iron_bar:1}:t===4?{glimmer_bar:1}:{}),gives:{item:'dagger_'+T[t].id,count:1},station:'workbench',cat:'tool'}); }
+
+// ---- mode: Fast / Classic --------------------------------------------------------------------------------------------
+function ffMode(){ let f=true; try{ f=!(window.Settings&&Settings.v&&Settings.v('gameplay.moveStyle')==='classic'); }catch(_){}
+  if(FF.forced!=null) f=FF.forced;
+  if(f===FF.on) return; FF.on=f;
+  if(typeof MVF==='undefined') return;
+  if(f){ if(!FF.saved){ FF.saved={}; for(const k in FF.M) FF.saved[k]=MVF[k]; } Object.assign(MVF,FF.M); }
+  else { if(FF.saved) Object.assign(MVF,FF.saved); FF.roll=null; FF.slam=null; FF.parry=null; FF.aim=null; FF.bashT=0; ffZoomSet(0); } }
+// run speed (update()'s sp line): fast and flat; crouched / crawling keeps the old speed
+function ffRun(base){ const p=player; ffMode(); let v=base;
+  if(ffFast()&&!p.crouch&&!((p.hfCrA||0)>.4)) v=base>60?FF.runSprint:FF.run;
+  FF.sp=v; return v; }
+// game time scale (update()'s first line): the bash aim is slow-mo
+function ffTime(dt){ FF.rawDt=dt; return FF.aim&&dt>0?dt*FF.bashTS:dt; }
+
+// ---- input: presses are caught on keydown (no missed taps), consumed in the update --------------------------------------
+addEventListener('keydown',e=>{ try{ if(e.repeat||!ffFast()||typeof Keys==='undefined') return; if(typeof dbgTyping==='function'&&dbgTyping(e)) return;
+  if(typeof paused!=='undefined'&&paused) return;
+  if(Keys.is('roll',e.code)) FF.req.roll=.12;
+  if(Keys.is('parry',e.code)&&ffParryWeapon()) FF.req.parry=.1;
+  if(Keys.is('bash',e.code)){ FF.req.bash=.12; FF.held.bash=true; }
+  if(Keys.is('attack',e.code)&&ffWeapon()){ FF.req.atk=.15; FF.held.atk=true; } }catch(_){} },true);
+addEventListener('keyup',e=>{ try{ if(typeof Keys==='undefined') return; if(Keys.is('bash',e.code)) FF.held.bash=false; if(Keys.is('attack',e.code)) FF.held.atk=false; }catch(_){} },true);
+addEventListener('blur',()=>{ FF.held.bash=false; FF.held.atk=false; });
+// the journal handler asks this first: J attacks while a weapon is held
+function ffAtkKey(e){ try{ return ffFast()&&typeof Keys!=='undefined'&&Keys.is('attack',e.code)&&!!ffWeapon(); }catch(_){ return false; } }
+function ffParryWeapon(){ const k=ffWeapon(); return k==='sword'||k==='dagger'; }
+// right click with a sword or dagger: parry instead of placing a torch
+addEventListener('pointerdown',e=>{ try{ if(e.button!==2||!ffFast()||typeof cv==='undefined'||e.target!==cv) return; if(typeof paused!=='undefined'&&paused) return;
+  if(!ffParryWeapon()) return; e.preventDefault(); e.stopImmediatePropagation(); FF.req.parry=.1; }catch(_){} },true);
+
+// ---- per frame, before the jump: requests, roll start, slam start, bash, cancels -----------------------------------------
+if(typeof mvfPre==='function'){ const o=mvfPre; mvfPre=function(dt,ax){ ffMode(); o(dt,ax); if(!ffFast()) return; try{ ffPre(dt,ax); }catch(e){ ffErr('pre',e); } }; }
+function ffPre(dt,ax){ const p=player, R=FF.req;
+  for(const k in R) R[k]-=dt; FF.rollCdT-=dt; FF.parryCdT-=dt; FF.riposte-=dt; FF.kAim-=dt; FF.lungeT-=dt; FF.autoT-=dt; FF.bashT-=dt;
+  if(p.onGround||mvfMode()||mvfSwim()) FF.airRoll=1;
+  FF.recT=(FF.recT||0)-dt; if(FF.recT<=0){ FF.recT=2; try{ ffRecipes(); ffTouch(); }catch(_){} }
+  // the dash key rolls without Dash Boots; with them it keeps the zero-gravity dash (pits, air) and Shift rolls
+  if(MVF.dashReq>0&&!mvfHasDash()){ MVF.dashReq=0; R.roll=.12; }
+  const blocked=ffBlocked();
+  // keyboard attack (J): the weapon swings forward, the aim is the facing
+  if(R.atk>0&&!blocked){ const dn=mvfDn(); if(dn&&!p.onGround&&ffSlamOk()){ R.atk=0; ffSlamStart(); }
+    else if(!ffBusy()&&typeof CB!=='undefined'){ CB.buf=.3; FF.kAim=.3; R.atk=0; } }
+  if(FF.held.atk&&!blocked&&typeof CB!=='undefined'&&!CB.atk&&!ffBusy()&&ffWeapon()){ CB.buf=Math.max(CB.buf,.05); FF.kAim=.3; }
+  // mouse attack with Down held in the air: slam
+  if(lmbPressed&&!blocked&&!p.onGround&&mvfDn()&&ffSlamOk()){ lmbPressed=false; ffSlamStart(); }
+  // jump cancels the recovery of an attack; roll cancels any of it
+  if(jumpPressed&&typeof CB!=='undefined'&&CB.atk&&ffAtkRecovering(CB.atk)){ CB.atk=null; FF.stats.cancels++; }
+  if(jumpPressed&&FF.roll){ ffRollEnd(true); }
+  if(R.roll>0&&!blocked&&FF.rollCdT<=0&&!FF.slam&&!FF.aim&&ffRollOk()) ffRollStart(ax);
+  if(R.parry>0&&!blocked&&!ffBusy()&&FF.parryCdT<=0&&!FF.parry&&ffParryWeapon()){ R.parry=0; ffParryStart(); }
+  if(R.bash>0&&!blocked&&!FF.aim&&!FF.slam){ const t=ffBashFind(); if(t){ R.bash=0; ffAimStart(t); } }
+  ffWorldTick(dt);
+  if(FF.bb&&window.Touch2&&Touch2.on){ const v=ffBashFind()?'':'none'; if(FF.bb.style.display!==v) FF.bb.style.display=v; } }
+function ffAtkRecovering(a){ const k=a.t/a.T; if(a.kind==='sword') return k>Combat.TIMING.sword.wind+Combat.TIMING.sword.sweep; if(a.kind==='spear'){ const P=Combat.TIMING.spear; return k>P.wind+P.thrust; } return k>.6; }
+
+// ---- roll: i-frames, through enemies, a short cooldown, jump keeps the speed ----------------------------------------------
+function ffRollOk(){ const p=player; return !mvfMode()&&!mvfSwim()&&!p.crouch&&!(p.hfCrA>.5)&&(p.onGround||p.coyote>0||FF.airRoll>0); }
+function ffRollStart(ax){ const p=player, air=!p.onGround&&p.coyote<=0, d=ax||p.face||1;
+  FF.req.roll=0; FF.roll={t:0,dir:d,air}; FF.rollCdT=FF.rollCd; if(air){ FF.airRoll--; FF.stats.airRolls++; } FF.stats.rolls++;
+  if(typeof CB!=='undefined'&&CB.atk){ CB.atk=null; FF.stats.cancels++; }
+  if(FF.parry){ FF.parry=null; }
+  p.face=d; MVF.slide=false; MVF.wjT=0; mvfFold('roll');
+  if(typeof Mobs!=='undefined'&&Mobs.playerIframes) Mobs.playerIframes(FF.rollInv);
+  ffSnd('ff_roll',.55,{pitch:.95+Math.random()*.1}); MVF.sqV+=10; FF.gLast=-1;
+  if(typeof R3D!=='undefined'&&R3D.ctl&&R3D.ctl.play) try{ R3D.ctl.play('land'); }catch(_){}
+  if(!air&&typeof VFX!=='undefined') VFX.emit('dust_step',p.x+p.w/2-d*2,p.y+p.h,{dir:d>0?Math.PI:0,power:1.2}); }
+function ffRollPhys(dt){ const R=FF.roll, p=player; R.t+=dt; const k=Math.min(1,R.t/FF.rollT);
+  p.vx=R.dir*(FF.rollV+(FF.rollEnd-FF.rollV)*k*k);
+  if(R.air&&p.vy<0) p.vy*=.9;
+  if(p.onGround&&typeof VFX!=='undefined'&&Math.random()<dt*14) VFX.emit('dust_step',p.x+p.w/2,p.y+p.h,{dir:R.dir>0?Math.PI:0,power:.7});
+  if(R.t>=FF.rollT) ffRollEnd(false); }
+function ffRollEnd(jumped){ const R=FF.roll; if(!R) return; FF.roll=null; const p=player; if(!jumped&&p.onGround&&Math.abs(p.vx)>FF.sp) p.vx=Math.sign(p.vx)*FF.sp; }
+
+// ---- air slam: hang, dive, shockwave (stun, soft blocks break) --------------------------------------------------------------
+function ffSlamOk(){ const p=player; return !!ffMelee()&&!FF.slam&&!FF.aim&&!mvfMode()&&!mvfSwim()&&!mvfJet()&&mvfBelow(14)>=12; }
+function ffSlamStart(){ const p=player; FF.slam={t:0,y0:p.y}; FF.roll=null; if(typeof CB!=='undefined'){ CB.atk=null; CB.buf=0; } mvfFold('slam'); FF.stats.slams++;
+  ffSnd('whoosh',.4,{pitch:.7}); MVF.sqV-=8; }
+function ffSlamPhys(dt){ const S=FF.slam, p=player; S.t+=dt;
+  if(S.t<FF.slamHang){ p.vx*=.5; p.vy=0; return; }
+  p.vx=0; p.vy=FF.slamV*Math.sqrt(ffK()); if(typeof Mobs!=='undefined') Mobs.playerIframes(.08);
+  if(S.t>1.6) FF.slam=null; }
+function ffSlamLand(){ const S=FF.slam, p=player; FF.slam=null; const x=p.x+p.w/2, y=p.y+p.h, drop=y-(S.y0+p.h);
+  const pw=Math.min(1.6,.8+drop/120); hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2.4+pw); ffKick(0,2.5*pw); ffZoomPunch(.035);
+  ffSnd('ff_slam',.8,{pitch:1.05-pw*.1}); MVF.sqV+=16; FF.impact=1;
+  if(typeof VFX!=='undefined'){ VFX.emit('land_dust',x,y,{power:1.6*pw}); VFX.emit('dust_step',x-4,y,{dir:Math.PI,power:1.4}); VFX.emit('dust_step',x+4,y,{dir:0,power:1.4}); }
+  FF.ring.push({x,y:y-1,t:0,r:FF.slamR*pw,c:'#fff2c8'});
+  // mobs in the shockwave
+  const st=ffSel(), s=st&&typeof Items!=='undefined'?Items.stats(st):null, dmg=(s?s.dmg:1)*1.5;
+  if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ if(m.dead||m.under||m.hidden) continue; const B=Mobs.box(m), mx_=(B[0]+B[2])/2;
+    if(Math.abs(mx_-x)>FF.slamR*pw+ (B[2]-B[0])/2||B[3]<y-18||B[1]>y+6) continue;
+    const dir=Math.sign(mx_-x)||1, r=Mobs.hitMob(m,dmg,dir,1.4,{src:'sword',iframe:.12,ang:dir>0?-.4:Math.PI+.4});
+    if(r){ FF.stats.slamHits++; if(!r.killed) ffStun(m,FF.slamStun); } }
+  // soft blocks under and beside the feet break (sand, snow, mud, leaves)
+  let n=0; const x0=Math.round(x)-5, x1=Math.round(x)+5, y0=Math.round(y)-2, y1=Math.round(y)+4;
+  for(let yy=y0;yy<=y1;yy++) for(let xx=x0;xx<=x1;xx++){ if(xx<0||yy<0||xx>=W||yy>=H) continue; const dx=xx-x, dy=(yy-y)*1.5; if(dx*dx+dy*dy>30) continue;
+    const m=mask[yy*W+xx]; if(!m) continue; const M=MAT[m]; if(!M) continue; const nm=M.name||'';
+    if(nm==='sand'||nm==='snow'||nm==='mud'||M.leafy){ removePx(xx,yy,Math.random()<.25,false,(xx-x)*6,-40); n++; } }
+  if(n){ markDirty(x0-1,y0-1,x1+1,y1+1); FF.stats.slamBroke=(FF.stats.slamBroke||0)+n; } }
+
+// ---- parry (sword / dagger, right click or L): a short window; attacks and shots in it are turned back --------------------
+function ffParryStart(){ FF.parry={t:0,ok:false}; FF.parryCdT=FF.parryCd; ffSnd('whoosh',.3,{pitch:1.6}); if(typeof CB!=='undefined'){ CB.atk=null; } }
+const FF_ATK=/^(dash|atk|leap|swoop|charge|lunge|drop|pounce|dart)$/, FF_SUB=/^(slam|charge|bite|leap|lunge|arc)$/;
+function ffParryPhys(dt){ const P=FF.parry, p=player; P.t+=dt;
+  if(P.t<FF.parryWin){ if(typeof Mobs!=='undefined') Mobs.playerIframes(Math.max(Mobs.playerIframes(),.06));
+    const f=p.face||1, bx0=f>0?p.x-2:p.x-12, bx1=f>0?p.x+p.w+12:p.x+p.w+2, by0=p.y-4, by1=p.y+p.h+3;
+    if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ if(m.dead||m.hidden||m.under||!m.agg) continue; const B=Mobs.box(m);
+      if(B[2]<bx0||B[0]>bx1||B[3]<by0||B[1]>by1) continue;
+      const atk=FF_ATK.test(m.state||'')||FF_SUB.test(m.sub||'')||((m.state==='wind'||/^wind/.test(m.sub||''))&&m.t<.16)||(B[2]>p.x&&B[0]<p.x+p.w&&B[3]>p.y&&B[1]<p.y+p.h);
+      if(atk){ ffParryOk(m,null); return; } }
+    if(typeof Bestiary!=='undefined'&&Bestiary.proj){ const L=Bestiary.proj(), cx=p.x+p.w/2, cy=p.y+p.h/2;
+      for(let i=L.length-1;i>=0;i--){ const q=L[i]; if(Math.hypot(q.x-cx,q.y-cy)<13){ ffReflect(q,null); L.splice(i,1); ffParryOk(null,q); return; } } } }
+  else if(!P.ok&&!P.miss){ P.miss=true; FF.stats.whiffs++; }
+  if(P.t>=FF.parryWin+FF.parryRec) FF.parry=null; }
+function ffParryOk(m,q){ const p=player; FF.parry=null; FF.parryCdT=0; FF.stats.parries++; FF.riposte=1.2;
+  hitstop=Math.max(hitstop,.12); shake=Math.max(shake,2.6); ffZoomPunch(.045); FF.impact=1; if(typeof CB!=='undefined'){ CB.cd=0; CB.atk=null; }
+  if(typeof Mobs!=='undefined') Mobs.playerIframes(Math.max(Mobs.playerIframes(),.4));
+  const hx=rig.tip?rig.tip.x:p.x+p.w/2+p.face*6, hy=rig.tip?rig.tip.y:p.y+6;
+  FF.ring.push({x:hx,y:hy,t:0,r:14,c:'#ffffff'}); ffSnd('ff_parry',.85);
+  if(typeof VFX!=='undefined') VFX.emit('hit_spark',hx,hy,{dir:p.face>0?0:Math.PI,power:1.6,color:'#ffffff'});
+  if(m){ ffStun(m,FF.parryStun); const dir=Math.sign((m.x+m.w/2)-(p.x+p.w/2))||p.face; if(!(m.mass>2.5)){ m.vx=dir*110; } ffKick(dir,2.5); }
+  else if(q) ffKick(-Math.sign(q.vx)||-p.face,1.5); }
+// a reflected shot hurts creatures
+function ffReflect(q,ang){ const sp=Math.max(140,Math.hypot(q.vx,q.vy)*1.3); let vx,vy;
+  if(ang!=null){ vx=Math.cos(ang)*sp; vy=Math.sin(ang)*sp; } else { vx=-q.vx*1.3; vy=-q.vy*1.3-30; }
+  if(FF.refl.length<24) FF.refl.push({x:q.x,y:q.y,vx,vy,life:1.4,dmg:Math.max(1.5,(q.dmg||1)*1.5),k:q.k,hit:new Set()}); }
+function ffReflTick(dt){ const L=FF.refl; if(!L.length) return;
+  for(let i=L.length-1;i>=0;i--){ const r=L[i]; r.life-=dt; let dead=r.life<=0; const n=Math.max(1,Math.ceil(Math.hypot(r.vx,r.vy)*dt/1.5));
+    for(let s=0;s<n&&!dead;s++){ r.x+=r.vx*dt/n; r.y+=r.vy*dt/n; r.vy+=60*dt/n; if(r.x<0||r.y<0||r.x>=W||r.y>=H||solid(r.x|0,r.y|0)){ dead=true; break; }
+      if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ if(m.dead||r.hit.has(m.id)) continue; const B=Mobs.box(m); if(r.x<B[0]-1||r.x>B[2]+1||r.y<B[1]-1||r.y>B[3]+1) continue;
+        r.hit.add(m.id); const res=Mobs.hitMob(m,r.dmg,Math.sign(r.vx)||1,1.2,{src:'sling',iframe:.1,ang:Math.atan2(r.vy,r.vx)}); if(res){ hitstop=Math.max(hitstop,.06); FF.stats.reflHits=(FF.stats.reflHits||0)+1; } dead=true; break; } }
+    if(dead){ if(typeof VFX!=='undefined') VFX.emit('hit_spark',r.x,r.y,{power:.6,color:'#fff4d0'}); L.splice(i,1); } } }
+
+// ---- stun (slam, parry, finishers): frozen, stars over the head; bosses stagger into their recovery, once per 4 s ----------
+function ffStun(m,t){ if(!m||m.dead) return false; const boss=(m.def&&m.def.boss)||m.boss;
+  if(boss){ if(m.state==='sleep'||m.state==='intro'||!m.sub||(m._ffPoise||0)>time) return false; m._ffPoise=time+4; m.sub='rec'; m.t=Math.max(m.t||0,Math.min(1.1,t)); m.afix=null; }
+  else if(m.brain==='wall'){ m.state='open'; m.t=Math.max(m.t||0,t); }
+  else if(m.state==='sleep'||m.state==='dormant'||m.state==='hidden'||m.under) return false;
+  else { m.state='hurt'; m.t=t; m.ht=t; }
+  FF.stun.set(m.id,{m,t}); FF.stats.stuns++; return true; }
+function ffStunTick(dt){ for(const [id,s] of FF.stun){ s.t-=dt; if(s.t<=0||s.m.dead) FF.stun.delete(id); } }
+
+// ---- bash (Ori): near a glow spore, an enemy shot or a small creature, hold G: time slows, aim, release to launch --------------
+function ffBashFind(){ const p=player, cx=p.x+p.w/2, cy=p.y+p.h/2; let best=null, bd=FF.bashR;
+  for(const s of FF.spores){ if(s.t>0) continue; const d=Math.hypot(s.x-cx,s.y-cy); if(d<bd){ bd=d; best={k:'spore',s,x:s.x,y:s.y}; } }
+  if(typeof Bestiary!=='undefined'&&Bestiary.proj) for(const q of Bestiary.proj()){ const d=Math.hypot(q.x-cx,q.y-cy); if(d<bd+6){ bd=d; best={k:'shot',q,x:q.x,y:q.y}; } }
+  for(const r of FF.refl){ const d=Math.hypot(r.x-cx,r.y-cy); if(d<bd){ bd=d; best={k:'refl',r,x:r.x,y:r.y}; } }
+  if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ if(m.dead||m.hidden||m.under||(m.mass>2.5)||(m.def&&m.def.boss)||m.brain==='wall') continue; const B=Mobs.box(m), mx_=(B[0]+B[2])/2, my_=(B[1]+B[3])/2;
+    const d=Math.hypot(mx_-cx,my_-cy)-4; if(d<bd){ bd=d; best={k:'mob',m,x:mx_,y:my_}; } }
+  return best; }
+function ffAimStart(t){ FF.aim={t:0,tgt:t,dx:player.face||1,dy:-.6}; FF.roll=null; FF.slam=null; if(typeof CB!=='undefined') CB.atk=null; mvfFold('bash'); ffSnd('ff_aim',.5); }
+function ffAimDir(){ const p=player, ax=(Keys.is('right')?1:0)-(Keys.is('left')?1:0), ay=(mvfDn()?1:0)-((keys.KeyW||keys.ArrowUp||Keys.is('jump'))?1:0);
+  if(ax||ay){ const l=Math.hypot(ax,ay); return [ax/l,ay/l]; }
+  const dx=mx-(p.x+p.w/2), dy=my-(p.y+p.h/2), l=Math.hypot(dx,dy); return l>2?[dx/l,dy/l]:[p.face||1,-.6]; }
+function ffAimPhys(){ const A=FF.aim, p=player, T=A.tgt; A.t+=FF.rawDt; p.vx=0; p.vy=0;
+  if(T.k==='mob'&&T.m.dead||T.k==='spore'&&T.s.t>0){ FF.aim=null; return; }
+  if(T.k==='mob'){ const B=Mobs.box(T.m); T.x=(B[0]+B[2])/2; T.y=(B[1]+B[3])/2; } else if(T.k==='shot'){ T.x=T.q.x; T.y=T.q.y; } else if(T.k==='refl'){ T.x=T.r.x; T.y=T.r.y; }
+  const d=ffAimDir(); A.dx=d[0]; A.dy=d[1];
+  const held=FF.held.bash||(typeof Keys!=='undefined'&&Keys.is('bash'));
+  if(!held||A.t>=FF.bashAim) ffLaunch(); }
+function ffLaunch(){ const A=FF.aim, p=player, T=A.tgt, k=Math.sqrt(ffK()); FF.aim=null;
+  const v=FF.bashV*k; p.vx=A.dx*v; p.vy=A.dy*v; if(A.dy>-.2&&A.dy<.35) p.vy-=60*k;   // a level launch gets a little lift
+  p.onGround=false; p.coyote=0; p.airJumps=Math.max(p.airJumps,1); MVF.airDash=1; FF.airRoll=1; FF.bashT=FF.bashLow; MVF.wjT=0; FF.stats.bashes++;
+  if(typeof Mobs!=='undefined') Mobs.playerIframes(Math.max(Mobs.playerIframes(),.3));
+  hitstop=Math.max(hitstop,.04); ffZoomPunch(.03); ffKick(A.dx,1.6); ffSnd('ff_bash',.8); MVF.sqV-=12;
+  FF.ring.push({x:T.x,y:T.y,t:0,r:12,c:'#c8f4ff'});
+  if(T.k==='spore'){ T.s.t=2.6; ffSnd('ff_spore',.5); if(typeof VFX!=='undefined') VFX.emit('sparkle',T.x,T.y,{power:1.4}); }
+  else if(T.k==='shot'){ const L=Bestiary.proj(), i=L.indexOf(T.q); if(i>=0) L.splice(i,1); ffReflect(T.q,Math.atan2(-A.dy,-A.dx)); }
+  else if(T.k==='refl'){ const v=Math.hypot(T.r.vx,T.r.vy); T.r.vx=-A.dx*v; T.r.vy=-A.dy*v; T.r.hit.clear(); }
+  else if(T.k==='mob'){ const m=T.m; m.vx=-A.dx*170; m.vy=-A.dy*170-20; m.onGround=false; ffStun(m,.8); }
+  if(typeof VFX!=='undefined') VFX.emit('hit_spark',T.x,T.y,{dir:Math.atan2(-A.dy,-A.dx),power:1.2,color:'#c8f4ff'}); }
+
+// ---- glow spores: bashable lights in caves and on the story island (not saved; regrown from the world seed) ----------------
+function ffHash(a,b){ let h=(a*374761393+b*668265263)|0; h=(h^(h>>>13))*1274126177|0; return ((h^(h>>>16))>>>0)/4294967296; }
+function ffSporeFree(x,y,r){ for(let dy=-r;dy<=r;dy+=2) for(let dx=-r;dx<=r;dx+=2){ if(dx*dx+dy*dy>r*r) continue; const X=x+dx|0, Y=y+dy|0; if(X<0||Y<0||X>=W||Y>=H||solid(X,Y)) return false; } return true; }
+function ffSporeChunk(c){ const x0=c*64; if(x0<8||x0+64>W-8||typeof surf==='undefined') return; const seed=(surf[0]|0)*131+(surf[W>>1]|0)*7+W;
+  const wet=(x,y)=>typeof Fluids!=='undefined'&&Fluids.at&&Fluids.at(x|0,y|0)>.05;
+  const calm=typeof cmpCalm==='function'&&cmpCalm();
+  if(ffHash(c,seed)<.7) for(let t=0;t<10;t++){ const x=x0+8+ffHash(c*7+t,seed+1)*48|0, s=surf[x]; if(!(s>0)) continue; const y=s+30+ffHash(c*13+t,seed+2)*(H-s-50)|0; if(y>=H-12) continue;
+    if(!ffSporeFree(x,y,9)||wet(x,y)) continue; let f=0; while(f<90&&!solid(x,y+f)) f++; if(f<24||f>=90) continue; FF.spores.push({x,y,t:0,ph:ffHash(c,t)*6.28,c}); break; }
+  if(ffHash(c,seed+9)<(calm?.35:.1)){ const x=x0+8+ffHash(c,seed+3)*48|0; let s=1e9; for(let d=-6;d<=6;d++) s=Math.min(s,surf[x+d]); const y=s-26-ffHash(c,seed+4)*18|0;
+    if(y>12&&ffSporeFree(x,y,9)&&!wet(x,y)) FF.spores.push({x,y,t:0,ph:ffHash(c,seed)*6.28,c}); } }
+function ffWorldTick(dt){ if(typeof surf==='undefined') return; const wid=surf; if(FF.wid!==wid||FF.wW!==W){ FF.wid=wid; FF.wW=W; FF.spores.length=0; FF.chunks.clear(); FF.refl.length=0; FF.stun.clear(); }
+  const c0=Math.max(0,Math.floor((camX-64)/64)), c1=Math.min(Math.floor(W/64),Math.floor((camX+VW+64)/64)); let n=0;
+  for(let c=c0;c<=c1&&n<2;c++) if(!FF.chunks.has(c)){ FF.chunks.add(c); ffSporeChunk(c); n++; }
+  for(let i=FF.spores.length-1;i>=0;i--){ const s=FF.spores[i]; if(s.t>0){ s.t-=dt; if(s.t<=0) s.t=-.35; } else if(s.t<0) s.t=Math.min(0,s.t+dt);
+    if(s.x>camX-8&&s.x<camX+VW+8&&s.y>camY-8&&s.y<camY+VH+8&&solid(s.x|0,s.y|0)) FF.spores.splice(i,1); }
+  ffStunTick(dt); ffReflTick(dt); ffTeleTick(dt); }
+
+// ---- telegraph: a wind-up starts with a white flash and a "!" glint (readable, then dangerous) -------------------------------
+function ffTeleTick(dt){ for(let i=FF.tele.length-1;i>=0;i--){ FF.tele[i].t+=dt; if(FF.tele[i].t>.32) FF.tele.splice(i,1); }
+  if(typeof Mobs==='undefined') return;
+  for(const m of Mobs.list()){ if(m.dead) continue; const w=m.state==='wind'||/^wind/.test(m.sub||'');
+    if(w&&!m._ffW){ m._ffW=1; m.flash=Math.max(m.flash||0,.07); if(FF.tele.length<12) FF.tele.push({m,t:0}); ffSnd('tick',.25,{pitch:1.8}); }
+    else if(!w) m._ffW=0; } }
+
+// ---- physics (after gravity, gear and traversal) ------------------------------------------------------------------------------
+if(typeof mvfPhys==='function'){ const o=mvfPhys; mvfPhys=function(dt,ax,sp,sub){ o(dt,ax,sp,sub); if(!ffFast()) return; try{ ffPhys(dt,ax,sub); }catch(e){ ffErr('phys',e); } }; }
+function ffPhys(dt,ax,sub){ const p=player;
+  if(FF.aim){ ffAimPhys(); return; }
+  if(FF.slam){ if(mvfMode()||sub>.35) FF.slam=null; else ffSlamPhys(dt); }
+  if(FF.roll){ if(mvfMode()||sub>.35||MVF.dashLeft>0) FF.roll=null; else ffRollPhys(dt); }
+  if(FF.parry) ffParryPhys(dt);
+  // auto-mantle: running into a 5-14 px ledge climbs it, no jump needed
+  if(p.onGround&&ax&&!mvfMode()&&!p.crouch&&FF.autoT<=0&&!FF.roll&&typeof trvLedgeTry==='function'&&typeof TRV!=='undefined'&&TRV.cd<=0&&!boxFree(p.x+ax,p.y,p.w,p.h)){
+    FF.autoT=.2; if(trvLedgeTry(ax,false)) FF.stats.mantleAuto++; }
+  // mantles in Fast style are quicker
+  if(typeof TRV!=='undefined'&&TRV.mant&&!TRV.mant.ff){ const M=TRV.mant; M.ff=1; M.hang*=.5; M.rise*=.62; M.slide*=.7; }
+  ffTrailPush(); }
+// a sword / spear lunge keeps its push for a moment; bash and roll-jumps keep their momentum in the air
+if(typeof mvfAccel==='function'){ const o=mvfAccel; mvfAccel=function(ax,onMud){ const r=o(ax,onMud); if(!ffFast()||onMud||!MVF.on) return r; const p=player;
+  if(FF.roll||FF.slam||FF.aim) return 0;
+  if(FF.lungeT>0) return 2;
+  if(!p.onGround&&!mvfGlide()&&!mvfJet()&&!mvfMode()&&!mvfSwim()){ if(FF.bashT>0) return 1.2; /* the glider / jetpack undo the original rate: never touch theirs */ if(ax&&p.vx*ax>0&&Math.abs(p.vx)>FF.sp*1.02) return 1; }
+  return r; }; }
+if(typeof mvfGrav==='function'){ const o=mvfGrav; mvfGrav=function(held,sub){ const r=o(held,sub); if(!ffFast()) return r; const p=player;
+  if(p.onGround||mvfFly()||mvfMode()||sub>.35||mvfJet()||mvfGlide()) return r;
+  if(FF.bashT>0&&p.vy<0) return r*.35;
+  return r*FF.gK; }; }
+if(typeof mvfPostJump==='function'){ const o=mvfPostJump; mvfPostJump=function(dt){ const p=player, v0=p.vy; o(dt); if(!ffFast()) return;
+  try{ if(MVF.jp&&jumpPressed&&p.vy<-100&&((MVF.c0>0&&p.vy<0)||p.airJumps<MVF.aj0)){ p.vy*=FF.jumpK; if(FF.roll) ffRollEnd(true); FF.slam=null; } }catch(e){ ffErr('jump',e); } }; }
+// the double-jump saver predicts the landing with the Fast gravity
+if(typeof mvfPreJump==='function'){ const o=mvfPreJump; mvfPreJump=function(){ if(ffFast()) try{ const p=player;
+  if(jumpPressed&&MVF.bufSave&&mvfAssist()&&p.coyote<=0&&!p.onGround&&p.airJumps>0&&p.vy>0&&!mvfMode()&&!mvfSwim()&&!mvfFly()&&!mvfGlide()){
+    const d=mvfBelow(40), g=520*mvfK()*FF.gK*(mvfFast()?MVF.fastG:1), t=(-p.vy+Math.sqrt(p.vy*p.vy+2*g*d))/g; if(d<40&&t<MVF.buf*.75){ jumpPressed=false; MVF.bufT=MVF.buf; MVF.stats.saved++; } } }catch(e){ ffErr('prejump',e); }
+  o(); }; }
+// after movePlayer: slam landing, roll blocked by a wall
+if(typeof mvfAfter==='function'){ const o=mvfAfter; mvfAfter=function(dt,wasG,preVy){ o(dt,wasG,preVy); if(!ffFast()) return; const p=player;
+  try{ if(FF.slam&&FF.slam.t>=FF.slamHang&&p.onGround) ffSlamLand();
+    if(FF.roll&&Math.abs(p.vx)<1&&FF.roll.t>.03) FF.roll=null;
+    ffZoomTick(FF.rawDt); if(FF.impact>0) FF.impact--; }catch(e){ ffErr('after',e); } }; }
+// the mantle ends with the run speed in its direction (no dead frame on top of the ledge)
+if(typeof trvMantleStep==='function'){ const o=trvMantleStep; trvMantleStep=function(dt){ const M=typeof TRV!=='undefined'?TRV.mant:null, r=o(dt);
+  if(r&&M&&ffFast()&&(Keys.is('left')||Keys.is('right'))) player.vx=M.dir*FF.sp*.85; return r; }; }
+// grapple: a pendulum swing in Fast style (reels in to a short line, A/D pumps, Space flings)
+if(typeof trvPull==='function'){ const o=trvPull; trvPull=function(dt,ax){ if(!ffFast()) return o(dt,ax); try{ ffSwing(dt,ax); }catch(e){ ffErr('swing',e); o(dt,ax); } }; }
+function ffSwing(dt,ax){ const p=player, k=TRV.hook; if(!k||k.st!=='latch'){ TRV.mode=null; return; }
+  const cx=p.x+p.w/2, cy=p.y+6, dx=k.x-cx, dy=k.y-cy, d=Math.hypot(dx,dy)||1;
+  if(d>TRV_RANGE*1.35){ k.st='back'; TRV.mode=null; return; }
+  if(k.L==null) k.L=d;
+  const minL=26; if(k.L>minL){ k.L=Math.max(minL,k.L-150*dt); TRV.reelT-=dt; if(TRV.reelT<=0){ TRV.reelT=.075; trvSnd('grapple_reel',.3,{pitch:1.1}); } }
+  p.airJumps=1; k.taut=1;
+  const ux=dx/d, uy=dy/d;
+  if(ax&&dy<0) p.vx+=ax*170*dt;                                   // pump (only below the hook)
+  if(d>k.L){ const vr=p.vx*ux+p.vy*uy; if(vr<0){ p.vx-=ux*vr; p.vy-=uy*vr; } const pull=(d-k.L)*12; p.vx+=ux*pull*dt*6; p.vy+=uy*pull*dt*6; }
+  p.vx*=Math.pow(.92,dt); p.vy*=Math.pow(.92,dt);
+  const s=Math.hypot(p.vx,p.vy); if(s>340){ p.vx*=340/s; p.vy*=340/s; } }
+
+// ---- combat: tempo, keyboard aim, dagger, lunges, crits, stagger, hitstop scaled to the hit --------------------------------------
+if(typeof cbStart==='function'){ const o=cbStart; cbStart=function(w){ if(!ffFast()) return o(w); if(ffBusy()) { if(typeof CB!=='undefined') CB.buf=0; return; }
+  const p=player, key=FF.kAim>0&&!lmb, dag=w&&w.kind==='dagger', smx=mx, smy=my;
+  try{ if(key){ const sh=rig.sh||{x:p.x+3,y:p.y+8}, f=p.face||1; mx=sh.x+f*20; my=sh.y+(mvfDn()?14:Keys.is('up')?-14:0); }
+    o(dag?Object.assign({},w,{kind:'sword'}):w); }
+  finally{ if(key){ mx=smx; my=smy; } }
+  const a=typeof CB!=='undefined'?CB.atk:null; if(!a) return; FF.stats.swings++;
+  if(dag){ a.dagger=true; const aim=a.aim, A=[[aim+.9,aim-.7],[aim-.7,aim+.9],[aim+1.6,aim-1.5]][a.idx]; a.a0=A[0]; a.a1=A[1]; a.T*=.62; }
+  else if(a.kind==='sword'){ a.T*=a.idx===2?.85:.76; if(p.onGround){ p.vx+=a.face*34; FF.lungeT=.08; } }
+  else if(a.kind==='spear'){ a.T*=.85; if(p.onGround){ p.vx=a.face*Math.max(Math.abs(p.vx)*.5,120); FF.lungeT=.16; } }
+  else a.T*=.85; }; }
+if(typeof cbAttack==='function'){ const o=cbAttack; cbAttack=function(dt){ const a=typeof CB!=='undefined'?CB.atk:null; o(dt); if(!ffFast()||!a||CB.atk) return;
+  if(a.dagger) CB.cd=Math.min(CB.cd,a.idx===2?.1:0); else if(a.kind==='sword'&&a.idx===2) CB.cd=Math.min(CB.cd,.14); }; }
+if(typeof cbStrike==='function'){ const o=cbStrike; cbStrike=function(m,dmg,kb,ang,src){ if(!ffFast()) return o(m,dmg,kb,ang,src);
+  const a=typeof CB!=='undefined'?CB.atk:null, p=player, dir=Math.sign((m.x+m.w/2)-(p.x+p.w/2))||p.face, boss=(m.def&&m.def.boss)||m.boss;
+  let mult=1, crit=false;
+  const back=!boss&&m.face===dir&&!m.dead;
+  if(a&&a.idx===2&&a.kind==='sword'){ crit=true; mult=Math.max(mult,1.25); }
+  if(a&&a.kind==='spear'&&rig.sh){ const d=Math.hypot(m.x+m.w/2-rig.sh.x,m.y+m.h/2-rig.sh.y); if(d>=a.s.radius*.62){ crit=true; mult=Math.max(mult,1.4); } }
+  if(back){ crit=true; mult=Math.max(mult,a&&a.dagger?2:1.5); FF.stats.backstabs++; }
+  if(!boss&&(FF.stun.has(m.id)||FF.riposte>0)){ crit=true; mult=Math.max(mult,1.5); }   // bosses crit only on finishers and the spear tip
+  const wind=m.state==='wind'||/^wind/.test(m.sub||'');
+  const kbm=!a?1.2:a.kind==='spear'?1.3:a.idx===2?1.5:a.dagger?.5:.7;   // chain hits keep the target close, finishers launch it
+  FF.crit=crit; let r=false; try{ r=o(m,dmg*mult,kb*kbm,ang,src); } finally{ FF.crit=false; }
+  if(!r) return r;
+  if(a&&!m.dead) m.iframe=Math.min(m.iframe,a.dagger?.04:.08);   // fast chains: the next swing of the combo can land
+  const hs=crit?.1:.045+.012*Math.min(3,dmg*mult); hitstop=Math.max(hitstop,hs); ffKick(dir,crit?2.6:1.2);
+  if(crit){ FF.stats.crits++; FF.impact=1; ffZoomPunch(.022); ffSnd('ff_crit',.7,{pitch:.95+Math.random()*.1}); FF.riposte=0;
+    if(typeof VFX!=='undefined') VFX.emit('hit_spark',m.x+m.w/2,m.y+m.h/2,{dir:dir>0?0:Math.PI,power:1.5,color:'#ffd23a'}); }
+  if(!m.dead&&!(m.mass>2.5)){ if(a&&a.idx===2) ffStun(m,.5); else if(wind) ffStun(m,.35); }
+  else if(!m.dead&&boss&&crit&&a&&a.idx===2) ffStun(m,.9);
+  return r; }; }
+// crit numbers: gold
+if(typeof Combat!=='undefined'&&Combat&&Combat.num&&!Combat.num._ff){ const o=Combat.num; Combat.num=function(x,y,v,col){ return o.call(this,x,y,v,FF.crit?'#ffd23a':col); }; Combat.num._ff=1; }
+// rig: the slam points the blade down, the parry raises it
+if(typeof cbRig==='function'){ const o=cbRig; cbRig=function(){ o(); if(!ffFast()) return;
+  if(FF.slam){ rig.a=rig.ta=FF.slam.t<FF.slamHang?2.6:.2; }
+  else if(FF.parry){ rig.a=rig.ta=FF.parry.t<FF.parryWin?2.35:2.0; }
+  else if(FF.aim){ const A=FF.aim; rig.a=rig.ta=Math.atan2(A.dx*(player.face||1),A.dy); } }; }
+// the weapon / tool is tucked away during a roll
+if(typeof itemsHeld==='function'){ const o=itemsHeld; itemsHeld=function(){ if(ffFast()&&FF.roll) return; return o.apply(this,arguments); }; }
+// no i-frame blink while rolling / slamming / bashing (the afterimages show it)
+if(typeof cbPreRig==='function'){ const o=cbPreRig; cbPreRig=function(){ if(ffFast()&&(FF.roll||FF.slam||FF.bashT>0||FF.parry)) return; o(); }; }
+// getting hit: the camera kicks away from the blow
+if(typeof cbEvent==='function'){ const o=cbEvent; cbEvent=function(e){ o(e); if(ffFast()&&e&&e.type==='hitPlayer') ffKick(e.dir||0,2.2); }; }
+
+// ---- camera: look further ahead, directional kicks, zoom punch ----------------------------------------------------------------
+if(typeof mvfLook==='function'){ const o=mvfLook; mvfLook=function(p){ const v=o(p); if(!ffFast()) return v; if(FF.roll) return FF.roll.dir*FF.sp; return v*1.15; }; }
+function ffKick(dx,s){ if(!ffFast()) return; const k=typeof polSh==='function'?polSh():1; if(!k) return; try{ cfx+=dx*s*k; }catch(_){} }
+function ffZoomPunch(a){ const k=typeof polSh==='function'?polSh():1; if(!k) return; FF.zoom=Math.max(FF.zoom,a*k); }
+function ffZoomTick(dt){ if(FF.zoom<=0&&!FF.zoomV) return; FF.zoom=Math.max(0,FF.zoom-dt*.32); ffZoomSet(FF.zoom); }
+function ffZoomSet(z){ if(typeof cv==='undefined'||!cv) return; const v=z>0.001?'scale('+(1+z).toFixed(4)+')':''; if(v===FF.zoomV) return; FF.zoomV=v; cv.style.transform=v; cv.style.transformOrigin=v?'50% 50%':''; }
+
+// ---- rig: roll tuck + 90-degree steps (pixel-exact in both renderers), slam stretch, afterimages ---------------------------------
+if(typeof mvfFrame==='function'){ const o=mvfFrame; mvfFrame=function(CF){ if(ffFast()&&(FF.roll||FF.aim)&&typeof CHAR_FRAMES!=='undefined'){ const F=CHAR_FRAMES; return (FF.roll?(F.land&&F.land[0]):(F.jump[1]||F.jump[0]))||CF; } return o(CF); }; }
+function ffRollQ(){ const R=FF.roll; if(!R) return 0; return Math.min(3,Math.floor(R.t/FF.rollT*4))+1; }
+if(typeof mvfDrawRig==='function'){ const o=mvfDrawRig; mvfDrawRig=function(x,y){ if(!ffFast()||!FF.roll||FF.roll.t>=FF.rollT*.96) { if(ffFast()&&(FF.slam||FF.bashT>0)) ffGhost(x,y,0); return o(x,y); }
+  const q=ffRollQ()%4, f=FF.roll.dir||1, hh=Math.round(player.h/2); ffGhost(x,y,q*f);
+  if(!q) return o(x,y);
+  nctx.save(); nctx.translate(x,y-hh); nctx.rotate(q*f*Math.PI/2); nctx.drawImage(rigC,-RCX,-RCY+hh); nctx.restore(); }; }
+function ffGhost(x,y,q){ if(time-FF.gLast<.03) return; FF.gLast=time; const G=Math.max(RIGW,RIGH), hh=Math.round(player.h/2);
+  let c=FF.gpool.pop(); if(!c){ c=document.createElement('canvas'); c.width=G; c.height=G; c.g=c.getContext('2d'); }
+  const g=c.g; g.setTransform(1,0,0,1,0,0); g.globalCompositeOperation='source-over'; g.clearRect(0,0,G,G);
+  g.translate(G/2,G/2); g.rotate(q*Math.PI/2); g.drawImage(rigC,-RCX,-RCY+hh); g.setTransform(1,0,0,1,0,0);
+  g.globalCompositeOperation='source-in'; g.fillStyle=FF.slam?'#fff2c8':'#a8ecff'; g.fillRect(0,0,G,G); g.globalCompositeOperation='source-over';
+  FF.ghosts.push({c,x,y:y-hh,t:time}); while(FF.ghosts.length>6) FF.gpool.push(FF.ghosts.shift().c); }
+
+// ---- light trails, rings, stars, spores, telegraph glints, reflected shots, bash aim (after lighting) ----------------------------
+function ffTrailPush(){ const p=player, s=Math.hypot(p.vx,p.vy), T=FF.trail;
+  const fast=FF.roll||FF.bashT>0||MVF.dashLeft>0||MVF.wjT>0||(typeof TRV!=='undefined'&&TRV.mode==='grapple'&&s>90)||s>150||(FF.slam&&FF.slam.t>FF.slamHang);
+  if(fast&&!FF.aim){ T.push({x:p.x+p.w/2,y:p.y+p.h*.45,t:time}); if(T.length>14) T.shift(); } }
+let ffHalo=null;
+function ffHaloC(){ if(ffHalo) return ffHalo; const c=document.createElement('canvas'); c.width=c.height=32; const g=c.getContext('2d'), r=g.createRadialGradient(16,16,0,16,16,16);
+  r.addColorStop(0,'rgba(220,255,200,.9)'); r.addColorStop(.35,'rgba(160,240,170,.35)'); r.addColorStop(1,'rgba(120,220,160,0)'); g.fillStyle=r; g.fillRect(0,0,32,32); return (ffHalo=c); }
+if(typeof mvfGlow==='function'){ const o=mvfGlow; mvfGlow=function(Sd){ o(Sd); if(!ffFast()) return; try{ ffDraw(Sd); }catch(e){ ffErr('draw',e); } }; }
+function ffDraw(Sd){ const t0=performance.now(), now=time;
+  ctx.save(); ctx.imageSmoothingEnabled=false;
+  // afterimages
+  const G=FF.ghosts; for(let i=G.length-1;i>=0;i--){ const q=G[i], a=now-q.t; if(a>.2||a<0){ FF.gpool.push(q.c); G.splice(i,1); continue; } if(a<.03) continue;
+    const S=q.c.width; ctx.globalAlpha=.32*(1-a/.2); ctx.drawImage(q.c,(q.x-S/2)*Sd,(q.y-S/2)*Sd,S*Sd,S*Sd); }
+  ctx.globalCompositeOperation='lighter';
+  // light trail: a soft ribbon of 1 px steps, fading over 0.2 s
+  const T=FF.trail; while(T.length&&now-T[0].t>.15) T.shift();
+  for(let i=1;i<T.length;i++){ const a=T[i-1], b=T[i], k=1-(now-b.t)/.15; if(k<=0) continue; const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)));
+    ctx.globalAlpha=.11*k; ctx.fillStyle='#8fe2ff'; for(let j=0;j<n;j++){ const x=a.x+(b.x-a.x)*j/n, y=a.y+(b.y-a.y)*j/n; ctx.fillRect(((x|0)-1)*Sd,(y|0)*Sd,2*Sd,2*Sd); }
+    ctx.globalAlpha=.16*k; ctx.fillStyle='#e8fbff'; for(let j=0;j<n;j+=2){ const x=a.x+(b.x-a.x)*j/n, y=a.y+(b.y-a.y)*j/n; ctx.fillRect((x|0)*Sd,(y|0)*Sd,Sd,Sd); } }
+  // spores
+  const H_=ffHaloC(), vx0=camX-12, vx1=camX+VW+12, vy0=camY-12, vy1=camY+VH+12;
+  for(const s of FF.spores){ if(s.x<vx0||s.x>vx1||s.y<vy0||s.y>vy1) continue; if(s.t>0) continue; const g=s.t<0?1+s.t/.35:1, by=Math.round(s.y+Math.sin(now*2+s.ph)*1.2), x=s.x|0;
+    const near=FF.aim&&FF.aim.tgt.s===s; ctx.globalAlpha=(.32+.1*Math.sin(now*3+s.ph))*g*(near?1.6:1); ctx.drawImage(H_,(x-10)*Sd,(by-10)*Sd,20*Sd,20*Sd);
+    ctx.globalAlpha=g; ctx.fillStyle='#b8f0a0'; ctx.fillRect((x-1)*Sd,by*Sd,3*Sd,Sd); ctx.fillRect(x*Sd,(by-1)*Sd,Sd,3*Sd); ctx.fillStyle='#f6ffe0'; ctx.fillRect(x*Sd,by*Sd,Sd,Sd);
+    { const pc=player.x+player.w/2, pcy=player.y+player.h/2, d=Math.hypot(s.x-pc,s.y-pcy); if(d<FF.bashR+12&&!FF.aim){ const a=Math.min(1,(FF.bashR+12-d)/12), rr=6+Math.sin(now*6)*.6; ctx.globalAlpha=.55*a*g; ctx.fillStyle='#c8f4ff';
+      for(let j=0;j<12;j++){ const an=j/12*6.283+now; ctx.fillRect(((x+Math.cos(an)*rr)|0)*Sd,((by+Math.sin(an)*rr)|0)*Sd,Sd,Sd); } ctx.globalAlpha=g; } }   // in reach: a turning ring says "bash me"
+    if(((now*1.3+s.ph)%3)<.12){ ctx.fillStyle='#ffffff'; ctx.fillRect((x-2)*Sd,by*Sd,Sd,Sd); ctx.fillRect((x+2)*Sd,by*Sd,Sd,Sd); } }
+  // reflected shots
+  for(const r of FF.refl){ ctx.globalAlpha=.9; ctx.fillStyle='#fff4d0'; ctx.fillRect(((r.x|0)-1)*Sd,((r.y|0)-1)*Sd,3*Sd,3*Sd); ctx.globalAlpha=.4; ctx.fillStyle='#ffd27a'; ctx.fillRect(((r.x-r.vx*.02)|0)*Sd,((r.y-r.vy*.02)|0)*Sd,Sd,Sd); }
+  // rings (parry, slam, bash)
+  for(let i=FF.ring.length-1;i>=0;i--){ const R=FF.ring[i]; R.t+=1/60; const k=R.t/.22; if(k>=1){ FF.ring.splice(i,1); continue; } const rr=R.r*(.3+.7*(1-(1-k)*(1-k))), n=Math.max(10,rr*4|0);
+    ctx.globalAlpha=.7*(1-k); ctx.fillStyle=R.c; for(let j=0;j<n;j++){ const a=j/n*6.283; ctx.fillRect(((R.x+Math.cos(a)*rr)|0)*Sd,((R.y+Math.sin(a)*rr*.75)|0)*Sd,Sd,Sd); } }
+  ctx.globalCompositeOperation='source-over';
+  // stun stars
+  for(const [,s] of FF.stun){ const m=s.m; if(m.dead||m.x<vx0||m.x>vx1) continue; const B=typeof Mobs!=='undefined'?Mobs.box(m):[m.x,m.y,m.x+m.w,m.y+m.h], cx=(B[0]+B[2])/2, ty=B[1]-3;
+    for(let j=0;j<3;j++){ const a=now*5+j*2.09, x=Math.round(cx+Math.cos(a)*5), y=Math.round(ty+Math.sin(a)*1.5); ctx.globalAlpha=Math.min(1,s.t*3); ctx.fillStyle=j===0?'#fff6b0':'#ffd23a'; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); } }
+  // telegraph glint: a "!" over the head for the first 0.3 s of a wind-up
+  for(const e of FF.tele){ const m=e.m; if(m.dead) continue; const B=typeof Mobs!=='undefined'?Mobs.box(m):[m.x,m.y,m.x+m.w,m.y+m.h], cx=Math.round((B[0]+B[2])/2), ty=Math.round(B[1]-7-(e.t<.06?1:0));
+    ctx.globalAlpha=e.t<.22?1:1-(e.t-.22)/.1; ctx.fillStyle='#2a1a20'; ctx.fillRect((cx-1)*Sd,(ty-1)*Sd,3*Sd,6*Sd); ctx.fillStyle=e.t<.08?'#ffffff':'#ffd060'; ctx.fillRect(cx*Sd,ty*Sd,Sd,3*Sd); ctx.fillRect(cx*Sd,(ty+4)*Sd,Sd,Sd); }
+  // bash aim: the target ring and a dotted launch line
+  if(FF.aim){ const A=FF.aim, T2=A.tgt, p=player, cx=p.x+p.w/2, cy=p.y+p.h/2; ctx.globalAlpha=.85; ctx.fillStyle='#c8f4ff';
+    const rr=7+Math.sin(now*40)*.5; for(let j=0;j<16;j++){ const a=j/16*6.283; ctx.fillRect(((T2.x+Math.cos(a)*rr)|0)*Sd,((T2.y+Math.sin(a)*rr)|0)*Sd,Sd,Sd); }
+    for(let d=6;d<46;d+=4){ ctx.globalAlpha=.9*(1-d/50); ctx.fillStyle=d%8?'#ffffff':'#8fe2ff'; ctx.fillRect(((cx+A.dx*d)|0)*Sd,((cy+A.dy*d)|0)*Sd,Sd,Sd); } }
+  // impact frame: one or two frames of a faint flash on a crit, parry or slam
+  if(FF.impact>0){ ctx.setTransform(1,0,0,1,0,0); ctx.globalAlpha=.07; ctx.fillStyle='#fff8e8'; ctx.fillRect(0,0,cv.width,cv.height); }
+  ctx.restore(); FF.dms=(FF.dms||0)+performance.now()-t0; FF.dn=(FF.dn||0)+1; }
+
+// ---- touch: a Roll button (Fast style) and a Bash button (shown while something bashable is near) ------------------------------
+function ffTouchBtn(cls,title,rows,code,right,bottom){ const root=document.querySelector('.t2'); if(!root) return null; const J=root.querySelector('.bJ'); if(!J) return null;
+  const b=document.createElement('div'); b.className='bt ctl '+cls; b.title=title;
+  Object.assign(b.style,{backgroundImage:J.style.backgroundImage,width:'calc(var(--tu)*50)',height:'calc(var(--tu)*50)',right:'calc(var(--sar,0px) + var(--tu)*'+right+')',bottom:'calc(var(--sab,0px) + var(--tu)*'+bottom+')'});
+  const c=document.createElement('canvas'); c.width=9; c.height=9; const g=c.getContext('2d'); for(let y=0;y<9;y++) for(let x=0;x<9;x++){ const ch=rows[y][x]; if(ch==='.') continue; g.fillStyle=ch==='w'?'#f4fcff':'#1a1626'; g.fillRect(x,y,1,1); }
+  const i=document.createElement('i'); i.style.backgroundImage=`url(${c.toDataURL()})`; b.appendChild(i); root.appendChild(b);
+  let id=null; const ev=t=>{ try{ const cs=Keys.get(code); const k=cs&&cs.length?cs[0]:code; (document.body||document.documentElement).dispatchEvent(new KeyboardEvent(t,{code:k,bubbles:true,cancelable:true,composed:true})); }catch(_){} };
+  const up=()=>{ if(id===null) return; id=null; b.classList.remove('dn'); ev('keyup'); };
+  b.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); if(id!==null) return; id=e.pointerId; try{ b.setPointerCapture(id); }catch(_){} b.classList.add('dn'); ev('keydown'); try{ if(navigator.vibrate&&!(window.Settings&&Settings.v&&Settings.v('gameplay.haptics')===false)) navigator.vibrate(8); }catch(_){} });
+  const end=e=>{ if(e.pointerId!==id) return; e.preventDefault(); e.stopPropagation(); up(); };
+  b.addEventListener('pointerup',end); b.addEventListener('pointercancel',end); b.addEventListener('pointermove',e=>{ if(e.pointerId===id) e.stopPropagation(); });
+  addEventListener('blur',up); return b; }
+function ffTouch(){ if(!(window.Touch2&&Touch2.on)) return;
+  if(!FF.tb||!FF.tb.isConnected) FF.tb=ffTouchBtn('bRo','Roll',['.........','...ooo...','..owwwo..','.ow...wo.','.ow....o.','.ow..o.o.','..owwwwo.','...oooo..','.........'],'roll',30,178);
+  if(!FF.bb||!FF.bb.isConnected) FF.bb=ffTouchBtn('bBa','Bash',['....o....','...owo...','..o.w.o..','.o..w..o.','owwwwwwwo','.o..w..o.','..o.w.o..','...owo...','....o....'],'bash',96,178);
+  if(FF.tb) FF.tb.style.display=ffFast()?'':'none';
+  if(FF.bb) FF.bb.style.display=ffFast()&&ffBashFind()?'':'none'; }
+// controls list (pause > Controls): the settings glue asks for these rows
+window.ffCtl=L=>{ try{ if(!ffFast()) return []; return [[L('roll'),'Dodge roll'],[L('attack')+' / LMB','Attack (weapon)'],[Keys.label('down')+' + attack','Air slam'],['RMB / '+L('parry'),'Parry (sword, dagger)'],[L('bash'),'Bash (hold, aim, release)']]; }catch(_){ return []; } };
+
+// ---- probes ----------------------------------------------------------------------------------------------------------------------
+window.__ff=()=>{ const p=player, R=v=>Math.round(v*10)/10; return {fast:ffFast(),style:window.Settings&&Settings.v?Settings.v('gameplay.moveStyle'):null,sp:FF.sp,roll:FF.roll&&{t:R(FF.roll.t*100)/100,dir:FF.roll.dir},slam:!!FF.slam,parry:FF.parry&&R(FF.parry.t*100)/100,aim:!!FF.aim,bashT:R(Math.max(0,FF.bashT)*100)/100,
+  spores:FF.spores.length,sporesView:FF.spores.filter(s=>s.x>camX&&s.x<camX+VW&&s.y>camY&&s.y<camY+VH).length,stun:FF.stun.size,refl:FF.refl.length,zoom:+FF.zoom.toFixed(3),stats:Object.assign({},FF.stats),err:Object.assign({},FF.err),
+  drawMs:FF.dn?+(FF.dms/FF.dn).toFixed(3):0,p:{x:R(p.x),y:R(p.y),vx:R(p.vx),vy:R(p.vy),g:p.onGround,aj:p.airJumps}}; };
+window.__ffSet=o=>{ for(const k in o){ if(k==='forced'){ FF.forced=o[k]; FF.on=null; ffMode(); continue; } if(k in FF&&typeof FF[k]!=='object') FF[k]=o[k]; } return window.__ff(); };
+window.__ffGive=(k)=>{ if(typeof Inventory==='undefined') return 'no inventory'; const ids=k?[k]:['sword_iron','spear_iron','dagger_iron']; for(const id of ids){ const it=Items.make(id); const left=Inventory.addStack(it); if(left&&typeof itDrop==='function') itDrop(it,player.x+3,player.y+5); } return ids; };
+window.__ffSporeHere=(dx,dy)=>{ const p=player, s={x:Math.round(p.x+p.w/2+(dx||14)),y:Math.round(p.y+(dy==null?-10:dy)),t:0,ph:0,c:-1}; FF.spores.push(s); return s; };
+// @@FFL end
 // ---------- update ----------
-function update(dt){ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
+function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
   cd=Math.max(0,cd-dt);
   const invOpen=(typeof Inventory!=='undefined'&&Inventory.isOpen())||(typeof Crafting!=='undefined'&&Crafting.isOpen())||(typeof Outfit!=='undefined'&&Outfit.isOpen())||vlUIOpen();
-  const p=player, ax=invOpen?0:(Keys.is('right')?1:0)-(Keys.is('left')?1:0), sp=(Keys.is('sprint')?84:52)*gearMod('move');
+  const p=player, ax=invOpen?0:(Keys.is('right')?1:0)-(Keys.is('left')?1:0), sp=ffRun(Keys.is('sprint')?84:52)*gearMod('move');
   const onMud=p.onGround&&mudUnder(p);
   p.vx+=(ax*sp*(onMud?.55:1)-p.vx)*Math.min(1,dt*mvfAccel(ax,onMud)); if(ax) p.face=ax; if(lmb) p.face=mx<p.x+3?-1:1;
   if(p.onGround) p.coyote=mvfCoyote(); else p.coyote-=dt;
