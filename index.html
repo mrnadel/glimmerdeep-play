@@ -78226,7 +78226,7 @@ window.__tor=()=>({stats:TOR.stats,by:torches.reduce((o,t)=>{ const k=t.lamp?'la
 // Landing on snow, thick grass / bushes or leaves: snow and leaves dent under the feet and bulge at the rim, plants squash, the character sinks in
 // and is lifted back up, all on the same damped spring. Drawing only: the hitbox, the mask and jump heights never change.
 // Nothing runs while no dent is alive (a dent lives ~0.75 s).
-var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0};
+var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0,sx:0,was:false,jl:1.4,jr:42};
 function cuWave(t){ if(t<=0||t>CU.life) return 0; return Math.exp(-CU.z*CU.w*t)*Math.sin(CU.w*t)*Math.min(1,(CU.life-t)*6); }
 // the ground row (first solid with air above) of column x near row y, or -1
 function cuTop(x,y){ if(x<0||x>=W) return -1; for(let k=-6;k<=6;k++){ const yy=y+k; if(yy<1||yy>=H-8) continue; const m=mask[yy*W+x]; if(m&&!PASS[m]){ const u=mask[(yy-1)*W+x]; return u&&!PASS[u]?-1:yy; } } return -1; }
@@ -78239,21 +78239,28 @@ var cuBT=0;
 function cuLeafAt(i){ const m=mask[i]; return !!m&&PASS[m]===1&&!!MAT[m]&&!!MAT[m].leafy&&!(treeOwn&&treeOwn[i]); }
 function cuBed(x,fy,up,dn){ if(x<0||x>=W) return 0;
   for(let y=Math.max(20,fy-up), e=Math.min(H-9,fy+dn);y<=e;y++){ const i=y*W+x, m=mask[i]; if(!m||PASS[m]&&!isPlat(m)) continue;
-    let n=0; while(n<17&&cuLeafAt(i-(n+1)*W)) n++; cuBT=y-n; return n>16?0:n; }
+    let n=0; while(n<29&&cuLeafAt(i-(n+1)*W)) n++; cuBT=y-n; return n>28?0:n; }
   return 0; }
 // the character rests on the bed, not on the floor under it: sprite lift in px, deeper while falling into the leaves
 function cuRest(dt){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x), x1=Math.ceil(p.x+p.w)-1; let s=0, n=0;
   if(CU.on&&!(typeof mvfSwim==='function'&&mvfSwim())) for(let x=x0;x<=x1;x++){ n++; const d=cuBed(x,fy,3,p.onGround?3:16); if(d) s+=Math.min(5,d*.5)*clamp((fy-cuBT)/d,0,1); }
   const L=n?s/n:0; CU.up+=(L-CU.up)*(1-Math.exp(-dt*16)); if(CU.up<.05&&!L) CU.up=0;
   const on=p.onGround&&L>.5; CU.k+=((on?1:0)-CU.k)*(1-Math.exp(-dt*(on?16:7))); if(!on&&CU.k<.03) CU.k=0;
-  if(on){ CU.px=p.x+p.w/2; CU.py=fy; CU.pf=fy-Math.round(CU.up); } }
-// how far the leaves are pressed down under the feet (top row y of column x)
-function cuPress(x,y){ if(!CU.k) return 0; const u=(Math.abs(x+.5-CU.px)-3)/7; if(u>=1) return 0; return Math.max(0,CU.pf-1-y)*CU.k*(u<=0?1:.5+.5*Math.cos(u*Math.PI)); }
+  if(on){ CU.px=p.x+p.w/2; CU.py=fy; if(!CU.was) CU.sx=CU.px; else if(Math.abs(CU.px-CU.sx)>13){ CU.sx=CU.px; cuKick(CU.px,fy,1.2,0); } }   // every step jiggles the leaves
+  else if(CU.was&&!p.onGround) cuKick(CU.px,CU.py,5,Math.PI/CU.w);   // jumping off: they spring up
+  CU.was=on; }
+// a wobble of the leaves only (the character does not move with it)
+function cuKick(x,y,a,t){ CU.q.push({x,y,t,a,k:'leaf',bed:1,st:1}); if(CU.q.length>CU.max+2) CU.q.shift(); }
+// the bush bounces as a whole: down in the middle and up around it, then the other way, running outwards
+function cuJig(x){ let v=0; for(const d of CU.q){ if(!d.bed) continue; const u=Math.abs(x+.5-d.x); if(u>=CU.jr) continue; const t=d.t-u/150; if(t<=0||t>=CU.jl) continue;
+    v+=d.a*Math.exp(-2*t)*Math.sin(CU.w*t)*Math.min(1,(CU.jl-t)*5)*Math.cos(u/13*1.5708)*(1-u/CU.jr)*(u>13?2:1.2); } return v; }
+// how much the leaves of column x follow the feet (0..1)
+function cuHold(x){ if(!CU.k) return 0; const u=(Math.abs(x+.5-CU.px)-3)/7; return u>=1?0:CU.k*(u<=0?1:.5+.5*Math.cos(u*Math.PI)); }
 function cuDepth(x,y){ let n=0; while(n<7&&cuMat(mask[(y+n)*W+x])) n++; return n; }
 // how soft the ground under the feet is: {s: 0..1, k: 'snow' | 'leaf' | 'grass'}
 function cuSoft(){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x), x1=Math.ceil(p.x+p.w)-1; let d=0, n=0, sn=0, bd=0, g0=0, gm=0;
   for(let x=x0;x<=x1;x++) bd+=cuBed(x,fy,3,3);
-  bd/=x1-x0+1; if(bd>=1.2) return {s:.45+.55*Math.min(1,bd/4),k:'leaf'};
+  bd/=x1-x0+1; if(bd>=1.2) return {s:.45+.55*Math.min(1,bd/4),k:'leaf',bed:1};
   for(let x=x0;x<=x1;x++){ const y=cuTop(x,fy); if(y<0) continue; n++; const c=cuDepth(x,y), m=mask[y*W+x]; d+=c; if(c){ g0+=cuGive(m); gm=m; if(m===SNOW) sn++; } }
   const s=n?Math.min(1,d/n/4):0; if(s>=.3) return {s:(.45+.55*s)*g0/n,k:sn?'snow':gm===SAND?'sand':gm===MUD?'mud':'leaf'};
   const g=typeof Foliage!=='undefined'&&foliageReady&&Foliage.thick?Foliage.thick(p.x+p.w/2,fy,7):0;
@@ -78262,38 +78269,42 @@ CU.gMin=4; CU.gRange=8;
 // landed at speed vy: starts a dent, plays the soft sound, returns the softness (0 = hard ground)
 function cuLand(vy){ if(!CU.on||vy<CU.min||(typeof mvfSwim==='function'&&mvfSwim())) return 0; const c=cuSoft(); CU.last=c; if(!c.s) return 0;
   const p=player, x=p.x+p.w/2, y=Math.round(p.y+p.h), a=clamp(vy/Math.sqrt(VH/270)*.056,4.5,9)*c.s;
-  CU.q.push({x,y,t:0,a,k:c.k}); if(CU.q.length>CU.max) CU.q.shift();
+  CU.q.push({x,y,t:0,a,k:c.k,bed:c.bed}); if(CU.q.length>CU.max) CU.q.shift();
   if(typeof Audio2!=='undefined') Audio2.play(c.k==='snow'||c.k==='sand'||c.k==='mud'?'step_'+c.k:'rustle',{vol:clamp(.45+vy/400,.5,1),pitch:.72});
   if((c.k==='leaf'||c.k==='grass')&&typeof Foliage!=='undefined'&&Foliage.impulse&&vy<=120) Foliage.impulse(x,y,12,.8);
   if(c.k==='leaf'&&typeof VFX!=='undefined'&&cuBed(Math.floor(x),y,3,3)){ const t=termAt(Math.floor(x),cuBT+1); VFX.emit('leaf_burst',x,y-2,{power:clamp(vy/900,.12,.35),color:t?'#'+[t&255,t>>8&255,t>>16&255].map(v=>v.toString(16).padStart(2,'0')).join(''):undefined,dir:-Math.PI/2}); }
   return c.s; }
 // sprite offset (px, + = down); called by hfEase, which carries it in p.hfVy like the step easing
-function cuEase(dt){ const Q=CU.q, p=player; let o=0; cuRest(dt); if(!Q.length){ if(typeof Foliage!=='undefined'&&Foliage.cush) Foliage.cush=null; return CU.up<.3?0:-CU.up; }
-  for(let i=Q.length-1;i>=0;i--){ const d=Q[i]; d.t+=dt; if(d.t>CU.life) Q.splice(i,1); }
-  const d=Q[Q.length-1]; if(d&&p.onGround&&Math.abs(p.x+p.w/2-d.x)<CU.r) o=d.a*cuWave(d.t)*cuProf(p.x+p.w/2-d.x)*Math.min(1,polSh());
+function cuEase(dt){ const Q=CU.q, p=player; let o=0; cuRest(dt); if(!Q.length){ if(typeof Foliage!=='undefined'&&Foliage.cush) Foliage.cush=null; CU.pf=CU.py-Math.round(CU.up); return CU.up<.3?0:-CU.up; }
+  for(let i=Q.length-1;i>=0;i--){ const d=Q[i]; d.t+=dt; if(d.t>(d.bed?CU.jl+.2:CU.life)) Q.splice(i,1); }
+  let d=null; for(const e of Q) if(!e.st) d=e;
+  if(d&&p.onGround&&Math.abs(p.x+p.w/2-d.x)<CU.r) o=d.a*cuWave(d.t)*cuProf(p.x+p.w/2-d.x)*Math.min(1,polSh());
   if(typeof Foliage!=='undefined') Foliage.cush=Q.length?cuPlant:null;
-  if(CU.up) o=Math.min(o-CU.up,2);   // in leaves: never deeper than 2 px into the floor below
+  if(CU.up) o=Math.min(o-CU.up,2); if(p.onGround) CU.pf=CU.py+Math.round(o);   // in leaves: never deeper than 2 px into the floor below
   return Math.abs(o)<.3?0:o; }
 // shape of the dent across: 1 in the middle, a raised rim around it
 function cuProf(dx){ const u=Math.abs(dx)/CU.r; return u<1?.5+.5*Math.cos(u*Math.PI):0; }
 function cuRim(dx){ const u=(Math.abs(dx)/CU.r-.7)/.9; return u>0&&u<1?Math.sin(u*Math.PI)*.34:0; }
-function cuAt(x){ let v=0; for(const d of CU.q){ const dx=x+.5-d.x; if(dx>18||dx<-18) continue; const t=d.t; v+=d.a*(cuProf(dx)*cuWave(t)-cuRim(dx)*Math.max(0,cuWave(t-.03))); } return v; }
+function cuAt(x){ let v=0; for(const d of CU.q){ const dx=x+.5-d.x; if(d.bed||dx>18||dx<-18) continue; const t=d.t; v+=d.a*(cuProf(dx)*cuWave(t)-cuRim(dx)*Math.max(0,cuWave(t-.03))); } return v; }
 // height factor of a plant next to a landing
 function cuPlant(p){ let m=1; for(const d of CU.q){ const dx=p.dx+.5-d.x; if(dx>14||dx<-14||p.dy-d.y>8||d.y-p.dy>8) continue; const v=cuWave(d.t)*Math.cos(dx/14*1.57)*Math.min(1,d.a/4); m*=1-(v>0?.55:.22)*v; } return m; }
 // render, right after the terrain (transform -CX,-CY): moves the top rows of the dented columns
 function cuDraw(CX,CY){ const Q=CU.q; if(!Q.length&&!CU.k) return;
-  let a=1e9, b=-1; for(const d of Q){ a=Math.min(a,d.x-17); b=Math.max(b,d.x+17); } if(CU.k){ a=Math.min(a,CU.px-10); b=Math.max(b,CU.px+10); }
+  let a=1e9, b=-1; for(const d of Q){ const R=d.bed?CU.jr:17; a=Math.min(a,d.x-R); b=Math.max(b,d.x+R); } if(CU.k){ a=Math.min(a,CU.px-10); b=Math.max(b,CU.px+10); }
   a=Math.max(0,Math.floor(a),Math.floor(CX)); b=Math.min(W-1,Math.ceil(b),Math.floor(CX)+VW);
-  for(let x=a;x<=b;x++){ let q=null; for(const d of Q) if(Math.abs(x-d.x)<=17) q=d;
-    const v=q?cuAt(x):0; if(!CU.k&&!Math.round(v)) continue;
-    let y, dep=cuBed(x,q?q.y:CU.py,12,10), o;
-    if(dep){ y=cuBT; o=clamp(Math.round(v+cuPress(x,y)),-3,dep-1); }
-    else { if(!q||q.k==='grass') continue; y=cuTop(x,q.y); if(y<0) continue; dep=cuDepth(x,y); if(!dep) continue; o=clamp(Math.round(v),-3,dep); }   // grass: the plants squash, the turf stays (no gaps behind the blades)
-    if(!o) continue;
+  for(let x=a;x<=b;x++){ let q=null, g=null; for(const d of Q){ if(d.bed) g=d; else if(Math.abs(x-d.x)<=17) q=d; }
+    if(CU.k||g){ const dep=cuBed(x,CU.k?CU.py:g.y,26,26); if(dep){ cuBedCol(x,cuBT,dep); continue; } }
+    if(!q||q.k==='grass') continue;   // grass: the plants squash, the turf stays (no gaps behind the blades)
+    const y=cuTop(x,q.y); if(y<0) continue; const dep=cuDepth(x,y); if(!dep) continue; const o=clamp(Math.round(cuAt(x)),-3,dep); if(!o) continue;
     const c0=termAt(x,y), c1=termAt(x,y+1), c2=termAt(x,y+2); if(!c0||!c1||!c2) continue;
     if(o>0) nctx.clearRect(x,y,1,o);
     nctx.fillStyle=unpackCss(c0); nctx.fillRect(x,y+o,1,1); nctx.fillStyle=unpackCss(c1); nctx.fillRect(x,y+o+1,1,1);
     nctx.fillStyle=unpackCss(c2); nctx.fillRect(x,y+o+2,1,o<0?1-o:1); } }
+// one column of leaves, squashed or stretched as a whole (its shading moves with it)
+function cuBedCol(x,y,dep){ const h=cuHold(x), v=cuJig(x), o=clamp(Math.round(v+(CU.pf-1-y-v)*h),-Math.min(5,Math.ceil(dep*.6)),dep-1); if(!o) return;
+  const n=dep-o; for(let j=0;j<dep;j++) if(!termAt(x,y+j)) return;
+  if(o>0) nctx.clearRect(x,y,1,o);
+  let c=termAt(x,y), s=0; for(let j=1;j<=n;j++){ const e=j<n?termAt(x,y+Math.max(1,Math.floor(j*dep/n))):0; if(e===c) continue; nctx.fillStyle=unpackCss(c); nctx.fillRect(x,y+o+s,1,j-s); c=e; s=j; } }
 window.__cushion=(o)=>{ if(o) Object.assign(CU,o); return {on:CU.on,n:CU.q.length,last:CU.last,soft:cuSoft(),up:+CU.up.toFixed(2),hfVy:+(player.hfVy||0).toFixed(2)}; };
 // @@CUSHION end
 // @@GLOWBACK begin
