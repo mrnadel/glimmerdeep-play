@@ -23544,7 +23544,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // Definitions
   // =====================================================================================================
   const TKEYS = new Set(['rig', 'name', 'look', 'prof', 'temperament', 'kind', 'size', 'sprite', 'speed', 'run', 'hp', 'w', 'h', 'behave', 'interact', 'label',
-    'despawnUnseen', 'gravity', 'float', 'glow', 'frames', 'mob', 'onSpawn', 'onDeath', 'onInteract', 'update', 'scale', 'pal', 'shadow', 'jump', 'front', 'hittable', 'opensDoors', 'phase', 'hostile']);
+    'despawnUnseen', 'gravity', 'float', 'glow', 'frames', 'mob', 'onSpawn', 'onDeath', 'onInteract', 'update', 'scale', 'pal', 'shadow', 'jump', 'front', 'hittable', 'opensDoors', 'phase', 'hostile', 'dig']);
   /**
    * Define an actor type. def.rig: 'human' | 'critter' | 'mob' | 'sprite'.
    *  human:   {look?: outfit object | fn(rng)->look, prof?, temperament?, speed (20), run (52)}
@@ -25725,7 +25725,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   Actors.sprite('underground.vault', { a: ['..aaaaaaa..', '.abbbbbbbc.', 'abGbbbbbGbc', 'ccccccccccc', 'adddmmmdddc', 'addddmddddc', 'adGddddGddc', 'ccccccccccc'] },
     { a: '#d8c890', b: '#8a7a50', c: '#3a3020', d: '#6a5a3c', m: '#ffe08a', G: '#7ff0e0' });
 
-  Actors.define('underground.rubble', { rig: 'sprite', sprite: 'underground.rubble1', label: 'Clear' });
+  Actors.define('underground.rubble', { rig: 'sprite', sprite: 'underground.rubble1', label: 'Clear', dig: 1 });
   Actors.define('underground.crate', { rig: 'sprite', sprite: 'underground.crate', label: 'Open', glow: { color: 'rgba(255,200,120,.6)', r: 8, a: .3, dy: 3 } });
   Actors.define('underground.vault', { rig: 'sprite', sprite: 'underground.vault', label: 'Open', glow: { color: 'rgba(127,240,224,.8)', r: 14, a: .55, dy: 4 } });
   Actors.define('underground.miner', { rig: 'human', prof: 'miner', speed: 20, label: 'Talk' });
@@ -28461,7 +28461,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   A('nature.pot', { rig: 'sprite', sprite: 'nature.pot', label: 'Look inside', glow: { color: 'rgba(255,226,130,.9)', r: 12, a: .5, dy: 4 } });
   A('nature.prism', { rig: 'sprite', sprite: 'nature.prism', label: 'Catch', glow: { color: 'rgba(255,255,255,.8)', r: 9, a: .45, dy: 3 } });
   A('nature.bundle', { rig: 'sprite', sprite: 'nature.bundle', label: 'Open' });
-  A('nature.snowcache', { rig: 'sprite', sprite: 'nature.snowcache', label: 'Dig out', glow: { color: 'rgba(150,230,255,.7)', r: 9, a: .35, dy: 3 } });
+  A('nature.snowcache', { rig: 'sprite', sprite: 'nature.snowcache', label: 'Dig out', dig: 1, glow: { color: 'rgba(150,230,255,.7)', r: 9, a: .35, dy: 3 } });
   A('nature.bloomBlue', { rig: 'sprite', sprite: 'nature.bloomBlue', label: null, glow: { color: 'rgba(110,190,255,.9)', r: 9, a: .55, dy: 5 } });
   A('nature.bloomGold', { rig: 'sprite', sprite: 'nature.bloomGold', label: null, glow: { color: 'rgba(255,205,100,.9)', r: 9, a: .55, dy: 5 } });
   A('nature.bloomMoon', { rig: 'sprite', sprite: 'nature.bloomMoon', label: null, glow: { color: 'rgba(210,220,255,.95)', r: 11, a: .6, dy: 5 } });
@@ -28469,7 +28469,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   A('nature.mothTeal', { rig: 'sprite', sprite: 'nature.mothTeal', gravity: false, label: null, glow: { color: 'rgba(120,255,230,.9)', r: 7, a: .5, dy: 0 } });
   A('nature.fly', { rig: 'sprite', sprite: 'nature.fly', gravity: false, label: 'Catch', glow: { color: 'rgba(230,255,120,.95)', r: 8, a: .65, dy: 0 } });
   A('nature.eshard', { rig: 'sprite', sprite: 'nature.eshard', label: 'Pick up', glow: { color: 'rgba(190,140,255,.9)', r: 12, a: .55, dy: 5 } });
-  A('nature.fulgurite', { rig: 'sprite', sprite: 'nature.fulgurite', label: 'Dig up', glow: { color: 'rgba(255,240,200,.8)', r: 8, a: .3, dy: 4 } });
+  A('nature.fulgurite', { rig: 'sprite', sprite: 'nature.fulgurite', label: 'Dig up', dig: 1, glow: { color: 'rgba(255,240,200,.8)', r: 8, a: .3, dy: 4 } });
   A('nature.frost', { rig: 'sprite', sprite: 'nature.frost', label: 'Pick', glow: { color: 'rgba(200,240,255,.8)', r: 7, a: .35, dy: 3 } });
   A('nature.puff', { rig: 'sprite', sprite: 'nature.puff', label: 'Pop', glow: { color: 'rgba(170,240,130,.7)', r: 8, a: .3, dy: 3 } });
   A('nature.bigpuff', { rig: 'sprite', sprite: 'nature.bigpuff', label: 'Pop', glow: { color: 'rgba(170,240,130,.7)', r: 12, a: .35, dy: 5 } });
@@ -29946,7 +29946,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   Actors.define(P + '.bucket', { rig: 'sprite', sprite: P + '.bucket', gravity: false, label: null,
     update(a, dt) { bucketThink(a, dt); } });
   Actors.define(P + '.pail', { rig: 'sprite', sprite: P + '.pail', label: null });
-  Actors.define(P + '.rubble', { rig: 'sprite', sprite: P + '.rubble', label: 'Dig' });
+  Actors.define(P + '.rubble', { rig: 'sprite', sprite: P + '.rubble', label: 'Dig', dig: 1 });
   Actors.define(P + '.well', { rig: 'sprite', sprite: P + '.well', label: 'Look down' });
   Actors.define(P + '.child', { rig: 'sprite', sprite: P + '.child', gravity: false, label: 'Reach out', speed: 22, run: 40 });
   Actors.define(P + '.cat', { rig: 'sprite', sprite: P + '.cat', gravity: false, label: 'Grab the cat' });
@@ -34055,7 +34055,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     b: ['....wwww....', '..wwWWWkww..', '.wWWWWWkkWw.', 'wWWWWWWWWWWw', 'bbbbbbbbbbbb'],
   }, { w: '#e4eefc', W: '#ffffff', b: '#b8c8e0', k: '#8a6a4a' }, { out: '#7a8aa8' });
   Actors.sprite('biomes.snowball', { a: ['.wWw.', 'wWWWw', 'WWWWb', 'wWWbb', '.wbb.'], b: ['.wbw.', 'wWWbw', 'WWWWw', 'bWWWw', '.wWw.'] }, { w: '#e4eefc', W: '#ffffff', b: '#b8c8e0' }, { out: '#7a8aa8' });
-  Actors.define('biomes.mound', { rig: 'sprite', sprite: 'biomes.mound', label: 'Dig in the snow' });
+  Actors.define('biomes.mound', { rig: 'sprite', sprite: 'biomes.mound', label: 'Dig in the snow', dig: 1 });
   Actors.define('biomes.snowball', { rig: 'sprite', sprite: 'biomes.snowball', label: null });
   Actors.define('biomes.survivor', { rig: 'human', speed: 16, label: 'Talk' });
   E.loot.define('biomes.mound', [{ item: 'pinecone', n: [1, 3], w: 3 }, { item: 'stick', n: [2, 4], w: 3 }, { item: 'wood', n: [1, 3], w: 2 }, { item: 'torch', n: [1, 3], w: 1 }, { item: 'glimmer', n: 1, w: 1 }, { item: 'rope', n: 1, w: 1, chance: .6 }]);
@@ -34110,8 +34110,11 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       settled: {
         enter(ev) {
           const d = ev.data, n = ev.variant === 'big' ? 4 + (ev.rng() < .5 ? 1 : 0) : ev.variant === 'buried' ? 3 : 2 + (ev.rng() < .4 ? 1 : 0);
-          d.who = ev.variant === 'buried' ? Math.floor(ev.rng() * n) : -1;
-          for (let i = 0; i < n; i++) { const k = d.L * (.35 + .6 * (i + .5) / n), x = d.x0 + d.dir * k; ev.spawn('biomes.mound', { x, y: groundAt(d, k), tag: 'mound', frame: i === d.who ? 'b' : 'a', data: { i, digs: 0 } }); }
+          // real ground only: the slide's profile (d.gy) stays level past a cliff edge, a mound put on it fell off the cliff
+          const at = []; for (let i = 0; i < n; i++) { const q = moundSpot(d.x0 + d.dir * d.L * (.35 + .6 * (i + .5) / n), at); if (q) at.push(q); }
+          if (!at.length) return ev.expire('no ground for the drifts');
+          d.who = ev.variant === 'buried' ? Math.floor(ev.rng() * at.length) : -1;
+          for (let i = 0; i < at.length; i++) { const { x, y } = at[i]; ev.spawn('biomes.mound', { x, y, tag: 'mound', frame: i === d.who ? 'b' : 'a', data: { i, digs: 0 }, label: i === d.who ? 'Dig them out' : 'Dig in the snow', mark: i === d.who ? '!' : null }); }
           toast(ev.text('after')); E.emit('biomes.avalanche', { x0: d.x0, x1: d.x0 + d.dir * d.L, y: ev.site.y, big: ev.variant === 'big' });
           ev.mark({ icon: '!', label: 'Avalanche' });
         },
@@ -34153,6 +34156,16 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       g.globalAlpha = 1;
     },
   });
+  // a level, thick (12 px) piece of ground near x, at least 12 px from the spots in `used`
+  function moundSpot(x, used) {
+    for (let o = 0; o <= 80; o += 4) for (const sg of o ? [1, -1] : [1]) {
+      const qx = Math.round(x + o * sg), y = solidGround(qx); if (y == null || used.some(u => Math.abs(u.x - qx) < 12)) continue;
+      let ok = true; for (let dx = -8; dx <= 8 && ok; dx += 4) { const g = solidGround(qx + dx); ok = g != null && Math.abs(g - y) <= 5; }
+      for (let k = 1; k <= 12 && ok; k++) ok = W().solid(qx, y + k);
+      if (ok) return { x: qx, y };
+    }
+    return null;
+  }
   function groundAt(d, s) { const i = U.clamp(Math.round(s / d.step), 0, d.gy.length - 1); return d.gy[i]; }
 
   // =====================================================================================================
@@ -36813,7 +36826,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     update(a, dt) { wispMove(a, dt); } });
   Actors.define('mystery.paper', { rig: 'sprite', sprite: 'mystery.paper', gravity: false, label: 'Grab', update(a, dt) { flutter(a, dt); } });
   Actors.define('mystery.page', { rig: 'sprite', sprite: 'mystery.page', gravity: false, label: 'Read', glow: { color: 'rgba(255,240,200,.6)', r: 7, a: .35, dy: 3 }, update(a, dt) { flutter(a, dt); } });
-  Actors.define('mystery.mound', { rig: 'sprite', sprite: 'mystery.mound', label: 'Dig' });
+  Actors.define('mystery.mound', { rig: 'sprite', sprite: 'mystery.mound', label: 'Dig', dig: 1 });
   Actors.define('mystery.wisp', { rig: 'sprite', sprite: 'mystery.wispL', gravity: false, label: null, glow: { color: 'rgba(140,255,220,.85)', r: 14, a: .6, dy: 0 }, update(a, dt) { wispMove(a, dt); } });
   Actors.define('mystery.wispDim', { rig: 'sprite', sprite: 'mystery.wispS', gravity: false, label: null, glow: { color: 'rgba(140,255,220,.6)', r: 7, a: .45, dy: 0 }, update(a, dt) { wispMove(a, dt); } });
   Actors.define('mystery.wispMid', { rig: 'sprite', sprite: 'mystery.wispM', gravity: false, label: null, glow: { color: 'rgba(140,255,220,.75)', r: 10, a: .55, dy: 0 }, update(a, dt) { wispMove(a, dt); } });
@@ -36823,7 +36836,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   Actors.define('mystery.shard', { rig: 'sprite', sprite: 'mystery.shard', label: 'Pick up', glow: { color: 'rgba(200,220,255,.8)', r: 8, a: .5, dy: 3 } });
   Actors.define('mystery.bottle', { rig: 'sprite', sprite: 'mystery.bottle', label: 'Open' });
   Actors.define('mystery.rune', { rig: 'sprite', sprite: 'mystery.rune', label: 'Touch', update(a) { a.frame = a.data.lit ? 'lit' : 'a'; } });
-  Actors.define('mystery.capsule', { rig: 'sprite', sprite: 'mystery.capsule', label: 'Dig' });
+  Actors.define('mystery.capsule', { rig: 'sprite', sprite: 'mystery.capsule', label: 'Dig', dig: 1 });
   Actors.define('mystery.well', { rig: 'sprite', sprite: 'mystery.well', label: 'Look in' });
   Actors.define('mystery.statue', { rig: 'sprite', sprite: 'mystery.statue', label: 'Listen', update(a, dt) { a.frame = E.ui && E.ui.talking(a.ev && a.ev.actor('voice')) ? 'talk' : 'idle'; } });
   Actors.define('mystery.stone', { rig: 'sprite', sprite: 'mystery.stone', label: null,
@@ -54014,7 +54027,7 @@ function strikeUpdate(dt,aim,held){
 // mined pixels turn into items: about one item per few pixels of each material
 const ITEM_OF={}; const mined={};
 function collectMined(){ if(ITM){ itemsCollect(); return; } if(typeof Inventory==='undefined') return; for(const k in mined){ const per=k==='glimmer'?3:6, n=Math.floor(mined[k]/per); if(n>0){ Inventory.add(k,n); mined[k]-=n*per; if(typeof Audio2!=='undefined') Audio2.play(k==='glimmer'?'crystal':'pickup',{vol:.6}); if(typeof HUD2!=='undefined'){ const nm=(Inventory.ITEMS&&Inventory.ITEMS[k]&&Inventory.ITEMS[k].name)||k; HUD2.toast('+'+n+' '+nm); } } } }
-function carveArc(a0,a1){ if(tlAxeArc(a0,a1)) return;
+function carveArc(a0,a1){ if(tlAxeArc(a0,a1)||evDigArc(a0,a1)) return;
   const S=rig.sw, n=Math.max(1,Math.ceil(Math.abs(a1-a0)/.035)), f=player.face, hit=new Set();
   const shx=rig.shL.x, shy=rig.shL.y; const MNX=mnSwipe(hit,a0,a1); if(MNX<0) return; /* mining: swipe */
   if(!MNX) for(let s=0;s<=n;s++){ const a=a0+(a1-a0)*s/n, [dx,dy]=dirv(a);
@@ -60996,6 +61009,18 @@ function evDoorHooks(){ if(EVG.drHooked) return; if(typeof vlFree==='function'){
   if(typeof drActors==='function'){ const ba=drActors; drActors=function(){ const A=ba(); if(typeof Actors==='undefined') return A;
       for(const a of Actors.list()){ if(a.rig!=='human'||!a.v||a.dead||a.doorMode()!==2) continue; const v=a.v, lx=DR.act.get(v); A.push({x:v.x,y:v.y,w:6,h:21,o:v,vx:lx==null?0:v.x-lx}); DR.act.set(v,v.x); }
       return A; }; } }
+// ---- pickaxe on event piles (actor types with `dig: 1`: snow mounds, rubble, X marks): a swing that reaches one digs it, like
+// pressing E, and leaves the ground alone (it used to carve the ground away, so the pile sank and never opened)
+function evDigFind(){ const st=mnPick(); if(!st||wand!==0||!evOK()||!EVG.attached||typeof Actors==='undefined') return null;
+  const R=MN.reach[mnTier(st)]*Math.max(.5,ITS.rad||1)+2, hw=player.w/2, hh=player.h/2, cx=player.x+hw, cy=player.y+hh, T=target(), aim=Math.atan2(T.y+.5-cy,T.x+.5-cx); let best=null, bd=1e9;
+  for(const a of Actors.list()){ if(!a.def.dig||a.gone||a.dead||!/^(Dig|Clear)/.test(a.label||'')) continue; const b=a.box();
+    const gx=Math.max(0,b.x0-cx-hw,cx-hw-b.x1), gy=Math.max(0,b.y0-cy-hh,cy-hh-b.y1); if(gx*gx+gy*gy>R*R) continue;
+    const ang=Math.abs(Math.atan2(Math.sin(Math.atan2((b.y0+b.y1)/2-cy,a.x-cx)-aim),Math.cos(Math.atan2((b.y0+b.y1)/2-cy,a.x-cx)-aim)));
+    if(ang>1.2&&!(mx>b.x0-4&&mx<b.x1+4&&my>b.y0-4&&my<b.y1+4)) continue; const d=gx+gy+ang*4; if(d<bd){ bd=d; best=a; } }
+  return best; }
+function evDigArc(a0,a1){ const S=rig.sw; if(a0===S.raise){ S.evDig=evDigFind(); S.evDug=0; } const A=S.evDig; if(!A) return false;
+  if(S.evDug||(S.raise-a1)/((S.raise-S.end)||1)<MN.impK) return true; S.evDug=1; S.hit=true; hitstop=Math.max(hitstop,.04); shake=Math.max(shake,1.6); rig.dip=.1;
+  if(!A.gone&&!A.dead) Actors.interact(A); return true; }
 const evHittables=()=>typeof Actors!=='undefined'&&Actors.list().some(a=>a.hittable&&!a.dead);
 function evSweep(a0,a1,r0,r1,f){ const sh=rig.sh, atk=CB.atk; if(!sh||!atk||!evHittables()) return; const seen=atk.evHit||(atk.evHit=new Set());
   const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/.12));
