@@ -16916,7 +16916,7 @@ S.matDef=function(kind){
 // ---------------------------------------------------------------- init / lava layer
 S.init=function(w,h,hst){
   WR=null; /*fluidsdet WORLD-005: no water view of the previous world*/ host=hst; W=w|0; H=h|0; N=W*H; CW=(W+CS-1)>>CSH; CH=(H+CS-1)>>CSH; NC=CW*CH;
-  LVER++; L=new Uint8Array(N); ldm=new Int8Array(N); lfall=new Uint8Array(N); lstp=new Uint8Array(N); heat=new Uint8Array(N); inHeat=new Uint8Array(N); soak=new Uint8Array(N); vis=new Uint32Array(N);
+  LVER++; L=new Uint8Array(N); ldm=new Int8Array(N); lfall=new Uint8Array(N); lstp=new Uint8Array(N); heat=new Uint8Array(N); inHeat=new Uint8Array(N); soak=new Uint8Array(N); vis=null; /* bigworld: made by basin() */
   flag=new Uint8Array(NC); act=new Uint8Array(NC); hasL=new Uint16Array(NC); chkT=new Float32Array(NC); moved=new Uint8Array(NC); LCD=ANYF=ANYA=ANYM=1; ldirty=new Uint8Array(NC).fill(1);
   lcx=new Float32Array(NC); lcy=new Float32Array(NC); lcn=new Uint16Array(NC);
   cOfX=new Uint16Array(W); for(let x=0;x<W;x++) cOfX[x]=x>>CSH; cOfY=new Uint32Array(H); for(let y=0;y<H;y++) cOfY[y]=(y>>CSH)*CW;
@@ -17165,7 +17165,7 @@ S.step=function(dt){
 // A basin is found by "pouring": the air connected to a cave floor below a level is flooded; the level rises
 // while the flooded region stays small (no spill into a big cave or tunnel) and away from the surface.
 function basin(sx,sy,cap,maxDepth,surf,minGap){
-  let best=null; const q=new Int32Array(cap+8);
+  let best=null; const q=new Int32Array(cap+8); if(!vis) vis=new Uint32Array(N);
   for(let lev=sy;lev>=sy-maxDepth;lev--){
     visStamp++; let qh=0, qt=0, ok=true; const s=sy*W+sx; q[qt++]=s; vis[s]=visStamp;
     while(qh<qt){ const i=q[qh++], y=(i/W)|0, x=i-y*W;
@@ -17404,9 +17404,12 @@ function CODEC(){
     for(const a of arrays){ const v=uview(a), w=new Wr(Math.min(a.byteLength/3+64,1<<20));
       for(let s=0;s<v.length;s+=CH){ rle(v,w,s,Math.min(v.length,s+CH)); yield; }
       header.bins.push({t:tname(a),n:a.length,len:w.p}); outs.push(w.b.subarray(0,w.p)); raw+=a.byteLength; }
-    const hb=new TextEncoder().encode(JSON.stringify(header)); let tot=4+hb.length; for(const o of outs) tot+=o.length;
+    return {payload:assemble(header,outs),raw}; }
+  // bigworld: one chunk of an array as its own stream (streams of consecutive chunks join into the array's stream)
+  function packChunk(a){ const CH=1<<17, v=uview(a), w=new Wr(4096); for(let s=0;s<v.length;s+=CH) rle(v,w,s,Math.min(v.length,s+CH)); return w.b.slice(0,w.p); }
+  function assemble(header,outs){ const hb=new TextEncoder().encode(JSON.stringify(header)); let tot=4+hb.length; for(const o of outs) tot+=o.length;
     const pay=new Uint8Array(tot); new DataView(pay.buffer).setUint32(0,hb.length,true); pay.set(hb,4); let p=4+hb.length; for(const o of outs){ pay.set(o,p); p+=o.length; }
-    return {payload:pay,raw}; }
+    return pay; }
   function packSync(h,a){ const g=packGen(h,a); let r; while(!(r=g.next()).done); return r.value; }
   async function packAsync(h,a,tick){ const g=packGen(h,a); let r; while(!(r=g.next()).done) if(tick) await tick(); return r.value; }
   function unpack(body){ const hl=new DataView(body.buffer,body.byteOffset,body.byteLength).getUint32(0,true);
@@ -17420,11 +17423,12 @@ function CODEC(){
   function head(f){ if(!f||f.length<12||f[0]!==71||f[1]!==76||f[2]!==73||f[3]!==77) throw new Error('not a Glimmerdeep save'); if(f[4]!==1) throw new Error('unknown container version'); return {gz:!!(f[5]&1),body:f.subarray(8)}; }
   const hasCS=()=>typeof CompressionStream!=='undefined'&&typeof DecompressionStream!=='undefined';
   async function pipe(u8,ts){ return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(ts)).arrayBuffer()); }
-  async function encode(header,arrays,tick){ const {payload,raw}=tick?await packAsync(header,arrays,tick):packSync(header,arrays);
+  async function encode(header,arrays,tick){ const {payload,raw}=tick?await packAsync(header,arrays,tick):packSync(header,arrays); return finish(payload,raw); }
+  async function finish(payload,raw){
     let body=payload, gz=false; if(hasCS()){ try{ body=await pipe(payload,new CompressionStream('gzip')); gz=true; }catch(e){ body=payload; } }
     return {file:wrap(body,gz),raw,rle:payload.length}; }
   async function decode(file){ const h=head(file); let body=h.body; if(h.gz){ if(!hasCS()) throw new Error('this browser cannot read compressed saves'); body=await pipe(body,new DecompressionStream('gzip')); } return unpack(body); }
-  return {T,tname,uview,rle,unrle,packSync,packAsync,unpack,wrap,head,encode,decode,hasCS};
+  return {T,tname,uview,rle,unrle,packSync,packAsync,packChunk,assemble,finish,unpack,wrap,head,encode,decode,hasCS};
 }
 const C=CODEC();
 SaveSys._codec=C;
@@ -17449,12 +17453,16 @@ SaveSys.plain=function plain(v,d){ d=d|0; if(v===null||typeof v!=='object') retu
   const o={}; for(const k of Object.keys(v)){ if(k[0]==='_') continue; const r=plain(v[k],d+1); if(r!==undefined) o[k]=r; } return o; };
 
 // ---------------------------------------------------------------- worker
-const WSRC='"use strict";const C=('+CODEC.toString()+')();\n'+
+const WSRC='"use strict";const C=('+CODEC.toString()+')(); let sid=0, store=[];\n'+
   'onmessage=async e=>{ const m=e.data; try{ const t=performance.now();\n'+
   ' if(m.op==="enc"){ const r=await C.encode(m.header,m.arrays); postMessage({id:m.id,ok:true,file:r.file,raw:r.raw,rle:r.rle,ms:performance.now()-t},[r.file.buffer]); }\n'+
+  ' else if(m.op==="chunk"){ if(m.sid!==sid){ sid=m.sid; store=[]; } (store[m.k]||(store[m.k]=[]))[m.c]=C.packChunk(m.a); postMessage({id:m.id,ok:true}); }\n'+
+  ' else if(m.op==="fin"){ if(m.bins.length&&m.sid!==sid) throw new Error("save chunks lost"); const outs=[]; let raw=0; m.header.bins=m.bins.map((b,k)=>{ let len=0; for(let c=0;c<b.c;c++){ const o=store[k][c]; len+=o.length; outs.push(o); } raw+=b.raw; return {t:b.t,n:b.n,len}; });\n'+
+  '  store=[]; sid=0; const r=await C.finish(C.assemble(m.header,outs),raw); postMessage({id:m.id,ok:true,file:r.file,raw:r.raw,rle:r.rle,ms:performance.now()-t},[r.file.buffer]); }\n'+
+  ' else if(m.op==="drop"){ if(m.sid===sid){ store=[]; sid=0; } postMessage({id:m.id,ok:true}); }\n'+
   ' else if(m.op==="dec"){ const r=await C.decode(new Uint8Array(m.file)); const tr=[]; for(const a of r.arrays) tr.push(a.buffer); postMessage({id:m.id,ok:true,header:r.header,arrays:r.arrays,ms:performance.now()-t},tr); }\n'+
   ' else postMessage({id:m.id,ok:true}); }catch(err){ postMessage({id:m.id,ok:false,err:String(err&&err.message||err)}); } };';
-let worker=null, workerBroken=false, reqId=0; const pending=new Map();
+let worker=null, workerBroken=false, reqId=0, saveSid=0; const pending=new Map();
 function getWorker(){ if(worker||workerBroken) return worker;
   try{ const url=URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})); worker=new Worker(url);
     worker.onmessage=e=>{ const p=pending.get(e.data.id); if(p){ pending.delete(e.data.id); p(e.data); } };
@@ -17532,24 +17540,24 @@ async function encodeState(st,S){ const t0=now(); const {tree,arrays}=split(st.p
   const tick=async()=>{ const d=now()-slice; if(d>BUDGET){ S.maxSliceMs=Math.max(S.maxSliceMs,d); await nextFrame(); slice=now(); } };
   const header=makeHeader(st,tree);
   if(SaveSys.useWorker&&getWorker()){
-    // big arrays (a scrolling world) are copied 1M elements per step so one frame never copies more than a few MB
-    const copies=[], CH=1<<20; let copyMs=0;
-    // edits made while the copy spans frames are logged by the game and copied again at the end (no torn snapshot)
+    // bigworld: copied 256k elements at a time, packed in the worker and freed, so a save never holds a second world
+    const CH=1<<18, sid=++saveSid, fly=new Set(), buf={}; let copyMs=0, used=0, bad=null, w0=0;   // used: main-thread ms since the last frame given back
+    const send=(k,c)=>{ const a=arrays[k], c0=now(), v=a.subarray(c*CH,Math.min(a.length,(c+1)*CH)), es=a.BYTES_PER_ELEMENT, full=v.length===CH, d=full?new a.constructor(buf[es]||(buf[es]=new ArrayBuffer(CH*es))):v.slice(); if(full) d.set(v); /* one reused buffer: postMessage clones it */
+      const p=callWorker({op:'chunk',sid,k,c,a:d}).then(r=>{ fly.delete(p); if(!r.ok&&!bad) bad=r; }); fly.add(p); const dt=now()-c0; copyMs+=dt; used+=dt; };
+    // edits made while the copy spans frames are logged by the game; the chunks they touch are copied again at the end (no torn snapshot)
     const wpt=st.parts&&st.parts.world, WWt=wpt?wpt.W|0:0, WHt=wpt?(wpt.W|0)*(wpt.H|0):0, trk=WHt>0&&typeof SaveSys.editLog==='function'&&SaveSys.editLog(true)===true;
     try{
-    for(const a of arrays){ await tick(); let c0=now();
-      if(a.length<=CH){ copies.push(a.slice()); copyMs+=now()-c0; continue; }
-      const c=new a.constructor(a.length); for(let s0=0;s0<a.length;s0+=CH){ if(s0){ copyMs+=now()-c0; await tick(); c0=now(); } c.set(a.subarray(s0,Math.min(a.length,s0+CH)),s0); }
-      copyMs+=now()-c0; copies.push(c); }
-    if(trk){ const rs=SaveSys.editLog(false), c0=now(), HH=WHt/WWt; let n=0;
-      if(rs) for(let k=0;k<arrays.length;k++){ const a=arrays[k], c=copies[k]; if(!c||a.length!==WHt||c===a) continue;
-        if(rs.full){ c.set(a); n++; continue; }
-        for(const r of rs){ const x0=r[0]<0?0:r[0], x1=r[2]>=WWt?WWt-1:r[2], y0=r[1]<0?0:r[1], y1=r[3]>=HH?HH-1:r[3]; if(x1<x0||y1<y0) continue;
-          for(let y=y0;y<=y1;y++){ const o=y*WWt; c.set(a.subarray(o+x0,o+x1+1),o+x0); } n++; } }
-      copyMs+=now()-c0; S.recopy=rs?(rs.full?'all':rs.length):0; }
+    for(let k=0;k<arrays.length&&!bad;k++) for(let c=0;c*CH<arrays[k].length&&!bad;c++){ if(used>BUDGET){ S.maxSliceMs=Math.max(S.maxSliceMs,used); await nextFrame(); used=0; } while(fly.size>3) await Promise.race(fly); send(k,c); }
+    if(trk){ if(used>1){ S.maxSliceMs=Math.max(S.maxSliceMs,used); await nextFrame(); used=0; } const rs=SaveSys.editLog(false), HH=WHt/WWt, D=new Set();
+      if(rs&&!bad){ if(rs.full) for(let c=0;c*CH<WHt;c++) D.add(c);
+        else for(const r of rs){ const x0=r[0]<0?0:r[0], x1=r[2]>=WWt?WWt-1:r[2], y0=r[1]<0?0:r[1], y1=r[3]>=HH?HH-1:r[3]; if(x1<x0||y1<y0) continue;
+          for(let y=y0;y<=y1;y++) for(let c=Math.floor((y*WWt+x0)/CH), e=Math.floor((y*WWt+x1)/CH);c<=e;c++) D.add(c); }
+        for(let k=0;k<arrays.length;k++) if(arrays[k].length===WHt) for(const c of D) send(k,c); }
+      S.recopy=rs?(rs.full?'all':rs.length):0; }
     } finally { if(trk&&typeof SaveSys.editLog==='function') SaveSys.editLog(false); }
-    S.copyMs=copyMs; S.maxSliceMs=Math.max(S.maxSliceMs,now()-slice);
-    const w0=now(); const r=await callWorker({op:'enc',header,arrays:copies},copies.map(c=>c.buffer));
+    S.copyMs=copyMs; S.maxSliceMs=Math.max(S.maxSliceMs,used); w0=now(); while(fly.size) await Promise.race(fly);
+    const r=bad||await callWorker({op:'fin',sid,header,bins:arrays.map(a=>({t:C.tname(a),n:a.length,c:Math.ceil(a.length/CH),raw:a.byteLength}))});
+    if(bad) callWorker({op:'drop',sid});
     if(r.ok){ S.workerMs=now()-w0; S.encodeMs=r.ms; S.raw=r.raw; S.rle=r.rle; S.mode='worker'; return r.file; }
     if(!r.fallback) throw new Error(r.err||'encode failed');
   }
@@ -51449,7 +51457,7 @@ const TG={caveSize:1,houseCount:-1,ruinCount:1,ruinDecay:-1,mobMax:6,ruins:true,
 // world size in screens: debug sliders, ?w=&h= in the URL, remembered in localStorage
 (function(){ let w=8,h=3; try{ const v=JSON.parse(localStorage.getItem('glimmerdeep.world')||'null'); if(v&&v.w>0&&v.h>0){ w=v.w; h=v.h; } }catch(_){}
   try{ const q=new URLSearchParams(location.search); if(q.has('w')) w=+q.get('w')||w; if(q.has('h')) h=+q.get('h')||h; }catch(_){}
-  TG.worldW=clamp(Math.round(w),1,24); TG.worldH=clamp(Math.round(h),1,6); })();
+  TG.worldW=clamp(Math.round(w),1,48); TG.worldH=clamp(Math.round(h),1,6); })();
 // defaults for 'Reset all settings': TG as defined above (8x3), plus keys other modules add while the script loads
 const TG_DEF=Object.assign(JSON.parse(JSON.stringify(TG)),{worldW:8,worldH:3});
 queueMicrotask(()=>{ try{ for(const k in TG) if(!(k in TG_DEF)&&typeof TG[k]!=='function') TG_DEF[k]=JSON.parse(JSON.stringify(TG[k])); }catch(_){} });
@@ -54526,7 +54534,7 @@ function ctNote(x0,y0,x1,y1){ const R=CT_R; if(!R) return;
   if(R.length>=CT_BASE+128){ const k=R.length-4; if(x0<R[k]) R[k]=x0; if(y0<R[k+1]) R[k+1]=y0; if(x1>R[k+2]) R[k+2]=x1; if(y1>R[k+3]) R[k+3]=y1; return; }
   R.push(x0,y0,x1,y1); }
 function ctTouched(x0,y0,x1,y1){ const R=CT_R; for(let k=0;k<R.length;k+=4) if(x0<=R[k+2]&&x1>=R[k]&&y0<=R[k+3]&&y1>=R[k+1]) return true; return false; }
-function ctPrep(bx0,by0,bx1,by1,bw){ const NN=W*H; if(!CT_SEEN||CT_SEEN.length<NN){ CT_SEEN=new Uint8Array(NN); CT_WL=new Uint8Array(NN); CT_LB=new Int32Array(NN); }
+function ctPrep(bx0,by0,bx1,by1,bw){ const NN=bw*(by1-by0+1); if(!CT_SEEN||CT_SEEN.length<NN){ CT_SEEN=new Uint8Array(NN); CT_WL=new Uint8Array(NN); CT_LB=new Int32Array(NN); }
   const nn=bw*(by1-by0+1); CT_SEEN.fill(0,0,nn); CT_WL.fill(0,0,nn);
   // CT_LB: last row above (y-1 .. 0) holding a house material, per column (bgShown's bg===6 test)
   for(let x=bx0;x<=bx1;x++){ let last=-1; for(let y=Math.max(0,by0-71);y<=by1;y++){ if(y>=by0) CT_LB[(y-by0)*bw+(x-bx0)]=last; const m=mask[y*W+x]; if(m>=BP_ROOF&&m<=BP_WALL) last=y; } } }
@@ -54820,9 +54828,9 @@ function dbgInit(){
   const d=document.createElement('div'); d.id='dbg'; d.hidden=true;
   d.innerHTML=`<b>Debug</b><small>\` to close</small>
   <button data-a="refresh" class="big">Refresh world</button>
-  <label class="sl">World width <input type="range" id="tgWW" min="1" max="24" step="1"><b></b></label>
+  <label class="sl">World width <input type="range" id="tgWW" min="1" max="48" step="1"><b></b></label>
   <label class="sl">World depth <input type="range" id="tgWH" min="1" max="6" step="1"><b></b></label>
-  <div class="g"><span>Size</span><button data-ws="1x1">Tiny</button><button data-ws="3x2">Small</button><button data-ws="8x3">Medium</button><button data-ws="16x4">Large</button><button data-ws="24x6">Huge</button><button data-a="map">Map</button></div>
+  <div class="g"><span>Size</span><button data-ws="1x1">Tiny</button><button data-ws="3x2">Small</button><button data-ws="8x3">Medium</button><button data-ws="16x4">Large</button><button data-ws="24x6">Huge</button><button data-ws="48x6">Giant</button><button data-a="map">Map</button></div>
   <small id="tgGen"></small>
   <div class="g"><span>Weather</span><button data-a="clear">Clear</button><button data-a="rain">Rain</button><button data-a="storm">Storm</button><button data-a="snowfall">Snow</button></div>
   <div class="g"><span>Zoom</span><button data-z="0">Auto</button><button data-z="2">2</button><button data-z="3">3</button><button data-z="4">4</button><button data-z="5">5</button><button data-z="6">6</button><button data-z="7">7</button></div>
@@ -66491,7 +66499,7 @@ function fgKick(){ if(FG.raf||!FG.jobs.length) return; try{ FG.raf=requestAnimat
 function fgTick(){ FG.raf=0; const t0=performance.now(), tEnd=t0+FG.budget;
   while(FG.jobs.length){ const j=FG.jobs[0]; let r; try{ do{ r=j.it.next(); }while(!r.done&&performance.now()<tEnd); }catch(e){ console.warn('[fastgen] job '+j.name,e); r={done:true}; }
     if(r.done) FG.jobs.shift(); if(performance.now()>=tEnd) break; }
-  const ms=performance.now()-t0; FG.stat.frames++; FG.stat.ms+=ms; if(ms>FG.stat.maxSlice) FG.stat.maxSlice=ms; fgKick(); }
+  const ms=performance.now()-t0; FG.stat.frames++; FG.stat.ms+=ms; if(ms>FG.stat.maxSlice) FG.stat.maxSlice=ms; if(!FG.jobs.length&&!FG.inGen){ cvVis=null; GPSL=null; } /* bigworld: world-sized scratch, made again when needed */ fgKick(); }
 function fgFinish(name){ for(const j of FG.jobs.slice()){ if(name&&j.name!==name) continue; try{ while(!j.it.next().done); }catch(e){ console.warn('[fastgen] job '+j.name,e); } const k=FG.jobs.indexOf(j); if(k>=0) FG.jobs.splice(k,1); } }
 function fgReset(){ FG.jobs.length=0; FG.mapNear=1; FG.inGen=1; FGHC.cur={key:null,rec:null,i:0,list:[],bad:false}; }
 function fgGenEnd(){ FG.inGen=0; try{ fgHcEnd(); }catch(e){} }
@@ -75309,7 +75317,7 @@ function drawMap_0(){
 }
 
 // ---- world size (debug panel, URL ?w=&h=, remembered in localStorage) ----
-function setWorldSize(w,h){ TG.worldW=clamp(Math.round(w),1,24); TG.worldH=clamp(Math.round(h),1,6);
+function setWorldSize(w,h){ TG.worldW=clamp(Math.round(w),1,48); TG.worldH=clamp(Math.round(h),1,6);
   try{ localStorage.setItem('glimmerdeep.world',JSON.stringify({w:TG.worldW,h:TG.worldH})); }catch(_){}
   setup(); syncWorldUI(); }
 function syncWorldUI(){ const d=document.getElementById('dbg'); if(!d) return; const a=d.querySelector('#tgWW'), b=d.querySelector('#tgWH');
@@ -75350,7 +75358,7 @@ function setup(){
   const zAuto=(window.Touch2&&Touch2.on)?Touch2.autoZoom():5; /* @@TOUCH-Z */ let zO=0; try{ const q=new URLSearchParams(location.search).get('zoom'); zO=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){}
   SZ=zO>=1&&zO<=8?Math.round(zO):zAuto; const vbQ=vbScale(SZ); S=vbQ.S; dpr=vbQ.d; window.__zoomAuto=zAuto; VW=Math.ceil(iw/S); VH=Math.ceil(ih/S); if(TG.skyH===undefined){ TG.skyH=2; try{ const q=new URLSearchParams(location.search).get('sky'); if(q!==null) TG.skyH=clamp(+q|0,0,4); }catch(_){} }
   const skyEff=(TG.worldW>1||TG.worldH>1)?TG.skyH:0; if(typeof cyWide==='function') cyWide(); W=VW*TG.worldW; H=VH*(TG.worldH+skyEff); if(typeof dpNewH==='function'&&!(window.SaveSys&&SaveSys.dims)) H=dpNewH(H,skyEff); /* @@DEPTHBANDS deep worlds */ if(typeof cmpDims==='function') cmpDims(); /* @@HEARTHISLE fixed island size */
-  if(window.SaveSys&&SaveSys.dims){ W=SaveSys.dims[0]; H=SaveSys.dims[1]; TG.worldW=clamp(Math.round(W/VW),1,24); TG.worldH=clamp(Math.round(H/VH)-skyEff,1,6); } // a save restores its exact world size
+  if(window.SaveSys&&SaveSys.dims){ W=SaveSys.dims[0]; H=SaveSys.dims[1]; TG.worldW=clamp(Math.round(W/VW),1,48); TG.worldH=clamp(Math.round(H/VH)-skyEff,1,6); } // a save restores its exact world size
   LW=Math.ceil(W/2); LH=Math.ceil(H/2);
   cv.width=Math.round(VW*S*dpr); cv.height=Math.round(VH*S*dpr); cv.style.width=vbCssPx(cv.width,VW*S,vbQ)+'px'; cv.style.height=vbCssPx(cv.height,VH*S,vbQ)+'px'; fgC.width=cv.width; fgC.height=cv.height;
   for(const [c,w,h] of [[nat,VW,VH],[backC,VW,VH],[treeC,1,1]]){ c.width=w; c.height=h; }
