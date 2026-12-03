@@ -54178,7 +54178,7 @@ let UB_R=24;
 function unbind(cx,cy){
   const R=UB_R, pix=[]; let x0=W,y0=H,x1=0,y1=0;
   for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++){ if(dx*dx+dy*dy>R*R*(.82+.36*noise((cx+dx)*.18,(cy+dy)*.18))) continue; const x=cx+dx,y=cy+dy; if(x<1||y<0||x>=W-1||y>=H-3) continue;
-    const i=y*W+x, m=mask[i]; if(!m||m===BED||(m===LEAF&&treeOwn&&treeOwn[i])) continue; const c=term32[i]; if(!c) continue;
+    const i=y*W+x, m=mask[i]; if(!m||m===BED||(m===LEAF&&treeOwn&&treeOwn[i])) continue; const c=worldCol(x,y);
     pix.push({x,y,m,c,tc:treeCol[i]}); if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
   if(pix.length<6){ snd('tick',.6,cx,cy,{pitch:.7}); return; }
   for(const p of pix){ const i=p.y*W+p.x; mask[i]=0; treeCol[i]=0; fire[i]=0; if(F2) Fire2.clearPx(p.x,p.y); }
@@ -55492,10 +55492,12 @@ function structSupport(tr){
     if(ok){ n++; if(x<mid) l++; else r++; } }
   return {f:cols?n/cols:1, l, r, cols};
 }
+// a world pixel's colour: as drawn when its tile is on screen, else its own / its material's (term32 is a ring cache: never index it by world position)
+function worldCol(x,y){ const i=y*W+x, m=mask[i], c=termAt(x,y); if(c) return c; return m?treeCol[i]||(MAT[m]?packc(MAT[m].tones[2]):bpCol(m,x,y)):bgCol[i]||WALLC[1]; }
 function structPixels(tr){
   const [bx0,bx1,by0]=tr.bb, g=tr.y, pix=[];
   for(let y=Math.max(0,by0);y<Math.min(H-3,g+3);y++) for(let x=Math.max(0,bx0);x<=Math.min(W-1,bx1);x++){ const i=y*W+x, m=mask[i]; if(y>=g&&(!m||isGroundMat(m)||PASS[m])) continue;
-    if((m&&m!==BED&&!(m===LEAF&&treeOwn&&treeOwn[i]))||bg[i]===6){ const c=term32[i]||back32[i]; if(!c) continue; pix.push({x,y,m:m===BED?0:m,c,tc:treeCol[i]}); } }
+    if((m&&m!==BED&&!(m===LEAF&&treeOwn&&treeOwn[i]))||bg[i]===6){ pix.push({x,y,m:m===BED?0:m,c:worldCol(x,y),tc:treeCol[i]}); } }
   return pix;
 }
 function liftStructure(tr,pix){
@@ -55782,6 +55784,8 @@ SaveSys.register('world',{order:0,
     mask.set(d.mask); bg.set(d.bg); OVM=null; bgCol.set(d.bgCol); treeCol.set(d.treeCol); surf.set(d.surf); surf0=d.surf0?Int16Array.from(d.surf0):Int16Array.from(surf);
     if(d.treeOwn) treeOwn.set(d.treeOwn); if(d.treeClu) treeClu.set(d.treeClu); if(d.treeBk) treeBk.set(d.treeBk); if(d.treeLeaf&&treeLeaf) treeLeaf.set(d.treeLeaf);
     svFixMats();
+    // saves from before the collapse fix: houses marked as fallen that still stand (back wall in place) come down now
+    for(const t of trees) if(t.bb&&!t.ruin&&t.alive===false){ let n=0; for(let y=Math.max(0,t.bb[2]);y<t.y;y++) for(let x=Math.max(0,t.bb[0]);x<=Math.min(W-1,t.bb[1]);x++) if(bg[y*W+x]===6) n++; if(n>400) t.alive=true; }
     torches=d.torches||[]; chests=d.chests||[]; stations=d.stations||[]; furnitureLamps=d.furnitureLamps||[]; if(d.house) house=d.house;
     if(d.shrooms) shrooms=d.shrooms; if(d.gflowers) gflowers=d.gflowers;
     // a chest left open shows closed again (its inventory panel is closed after a load)
