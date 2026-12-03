@@ -72918,7 +72918,7 @@ function render(){
   if(L2){ fgx.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(fgx,Sd); fgx.setTransform(1,0,0,1,0,0); } else { fgx.globalCompositeOperation='multiply'; fgx.imageSmoothingEnabled=true; fgx.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); }
   fgx.globalCompositeOperation='destination-in'; fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
   if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else { ctx.drawImage(fgC,0,0); csEdge(ctx,fgC); } } else if(typeof WaterLook!=='undefined'&&WaterLook.under>.05&&WaterLook.wobbleGPU) WaterLook.wobbleGPU(ctx,Sd); /*@@GPUWATER wob2*/
-  ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; gbEmis(Sd); /* @@GLOWBACK */ WT();
+  ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; gbEmis(Sd); /* @@GLOWBACK */ WT(); lootFx(Sd); /* @@LOOTFX */
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
   if(!CAMP.noTorch) ldHalo(h.x+.5,h.y-1,clHaloR(),'torch',(.6+.035*Math.sin(time*13)+.015*Math.sin(time*31+1.7)),'rgba(255,150,60,.5)',glow,.5);
@@ -75751,7 +75751,7 @@ function itemsUse(dt){
 // drawn on the screen canvas right after the world (from hud()): pickups, placement preview
 function itemsDraw(){
   const Sd=S*dpr, [CX,CY]=itCam(); ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false; ctx.globalCompositeOperation='source-over'; ifxPileFrame();
-  for(const p of pickups){ const bob=p.free?0:Math.round(Math.sin(time*3+p.b)*1.3)-3, X=Math.round(p.x-4.5), Y=Math.round(p.y-8+bob);
+  for(const p of pickups){ if(p.x<CX-12||p.x>CX+VW+12||p.y<CY-12||p.y>CY+VH+14) continue; const bob=p.free?0:Math.round(Math.sin(time*3+p.b)*1.3)-3, X=Math.round(p.x-4.5), Y=Math.round(p.y-8+bob);
     ctx.globalAlpha=.35; ctx.fillStyle='#fff4d0'; if(!p.free&&((time*2+p.b)%3)<.15) ctx.fillRect((X+4)*Sd,(Y-1)*Sd,Sd,Sd);
     const sc=p.pop>0?1+p.pop*.8:1, w9=Math.round(9*sc); ctx.globalAlpha=1; const hv=ifxPileHv(p); if(hv) ifxPileGlow(p,X,Y-1,Sd); else if(!p.free&&!(p.pop>0)) ifxPileGlow(p,X,Y,Sd,.45); ctx.drawImage(itMiniIcon(p.st.id),(X-((w9-9)>>1))*Sd,(Y-hv-((w9-9)>>1))*Sd,w9*Sd,w9*Sd);
     if(p.st.n>1){ const t=p.st.n>999?'999+':String(p.st.n); ctx.font=(window.Typo?Typo.px(ctx.canvas):Math.max(6,Math.round(4*Sd)))+'px Silkscreen, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
@@ -78344,6 +78344,50 @@ function gbEmis(Sd){ const G=GB; gbFrame(); let hit=false;
   G.ox=camX; G.oy=camY; try{ blitRing(ctx,emisC,Sd,0,0,G.cut); } finally{ G.ox=G.oy=0; } }
 if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@GLOWBACK end
+// @@LOOTFX begin
+// ---------- loot glow (tools/lootfx_game.js, docs/juice.md "Loot glow"): the rarer a ground item, the more it shines ----------
+// Uncommon: a glow on the ground. Rare: + a short beam. Epic: + a taller beam and rising sparks. Legendary: + a tall
+// golden beam, turning rays, more sparks. Epic and Legendary also light their surroundings.
+// Cheap: every piece is a small sprite painted once per rarity colour (GL2D's atlas: one batch; normal blending, so gold
+// stays gold against a bright sky), nothing is allocated per frame, piles off screen and common items are skipped.
+//              beam w,h  glow w  sparks  light r,g,b,radius
+const LOOTFX={on:true,max:24,maxSpark:8,maxLight:3,n:0,spr:{},L:[],
+  T:[null,[0,0,15,0,null],[5,24,17,0,null],[7,44,19,4,[.95,.6,1.35,34]],[9,74,25,7,[1.9,1.35,.5,52]]]};
+function lootSpr(r){ const col=jcRarCol(r), o=LOOTFX.spr[r]; if(o&&o.col===col) return o;   // colour-blind palettes repaint them
+  const T=LOOTFX.T[r], c0=[1,3,5].map(i=>parseInt(col.substr(i,2),16)), lo=Math.min(...c0)*.65, hi=Math.max(...c0)-lo, c=c0.map(v=>Math.round((v-lo)*255/hi)), mix=(k)=>c.map(v=>Math.round(v+(255-v)*k)).join(',');
+  const mk=(w,h,f)=>{ const e=document.createElement('canvas'); e.width=w; e.height=h; const g=e.getContext('2d');
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const q=f(x,y); if(q&&q[0]>0){ g.fillStyle='rgba('+q[1]+','+q[0]+')'; g.fillRect(x,y,1,1); } } return e; };
+  const G=r===4?1.3:1, C0=mix(r===4?.12:0), C1=mix(r===4?.35:.25), C2=mix(.7), S={col};
+  // the beam: three flat bands (edge, body, core) that get narrower and dimmer in steps toward the top
+  if(T[1]) S.beam=mk(T[0],T[1],(x,y)=>{ const u=1-(y+1)/T[1], st=Math.pow(Math.ceil((1-u)*6)/6,.75), d=Math.abs(x-(T[0]>>1)), hw=(T[0]>>1)-(u>.45?1:0)-(u>.8?1:0); if(d>hw) return null;
+    return d===0?[Math.min(1,st*G),C2]:d<=hw*.5?[Math.min(1,.78*st*G),C1]:[.42*st*G,C0]; });
+  S.glow=mk(T[2],5,(x,y)=>{ const dx=(x-(T[2]>>1))/(T[2]/2), dy=(y-2)/2.6, d=dx*dx+dy*dy; return d>1?null:d<.2?[.95,C1]:d<.55?[.65,C0]:[.32,C0]; });
+  S.dot=mk(1,1,()=>[1,C2]);
+  // legendary: 8 rays, 4 turned frames of one 45 degree step
+  if(r===4) S.rays=[0,1,2,3].map(f=>mk(27,27,(x,y)=>{ const dx=x-13, dy=y-13, d=Math.hypot(dx,dy); if(d<3||d>13) return null; let a=(Math.atan2(dy,dx)+Math.PI*2+f*Math.PI/16)/(Math.PI/4); const k=Math.round(a), off=Math.abs(a-k)*Math.PI/4*d;
+    return off>.9||d>(k&1?9:13)?null:[d<7?.6:d<10?.42:.24,C1]; }));
+  return (LOOTFX.spr[r]=S); }
+// how far up the beam may go before a ceiling or floor (checked when the pile moves, then twice a second)
+function lootRoom(p,h){ const k=(p.y|0)*W+(p.x|0); if(p._fk===k&&time<p._ft) return p._fh; p._fk=k; p._ft=time+.5+(p.b||0)*.02;
+  const x=p.x|0, y=p.y|0; let n=4; while(n<h&&y-n>0&&!solid(x,y-n)&&!platTop(x,y-n)) n++; return (p._fh=n); }
+// in the glow pass (world transform), behind the player
+function lootFx(Sd){ const F=LOOTFX; F.n=0; F.L.length=0; if(!F.on||!ITM||!pickups.length) return;
+  const x0=camX-16, x1=camX+VW+16, y0=camY-16, y1=camY+VH+80, lite=window.MobPerf&&MobPerf.on; let sp=0; const op=ctx.globalCompositeOperation; ctx.globalCompositeOperation='source-over';
+  for(let i=0;i<pickups.length&&F.n<F.max;i++){ const p=pickups[i]; if(p.dead||p.free||p.x<x0||p.x>x1||p.y<y0||p.y>y1) continue;
+    const r=p._jr==null?(p._jr=jcRar(p.st)):p._jr; if(r<1) continue;
+    if(p.vy!==0){ if(p._lt==null||time-p._lt>.15) p._lt=null; continue; } if(p._lt==null||p._lt>time) p._lt=time;
+    const T=F.T[r], A=lootSpr(r), X=Math.round(p.x), Y=(p.y|0)+1, u=Math.min(1,(time-p._lt)/.3), k=u*(2-u), pu=.86+.14*Math.sin(time*2.2+p.b); F.n++;
+    ctx.globalAlpha=k*pu; GB.cut.drawImage(A.glow,0,0,T[2],5,(X-(T[2]>>1))*Sd,(Y-3)*Sd,T[2]*Sd,5*Sd);
+    if(A.rays){ ctx.globalAlpha=k; GB.cut.drawImage(A.rays[(time*5|0)&3],0,0,27,21,(X-13)*Sd,(Y-21)*Sd,27*Sd,21*Sd); }
+    if(A.beam){ const h=Math.max(1,Math.round(Math.min(T[1]*k,lootRoom(p,T[1])))); ctx.globalAlpha=pu; GB.cut.drawImage(A.beam,0,T[1]-h,T[0],h,(X-(T[0]>>1))*Sd,(Y-h)*Sd,T[0]*Sd,h*Sd);
+      if(T[3]&&sp<F.maxSpark&&!lite){ sp++; for(let j=0;j<T[3];j++){ const v=(time*(.3+.05*(j&3))+j*.37+p.b)%1, yy=Math.round(v*T[1]*.8); if(yy>=h) continue; const xx=X+Math.round(Math.sin(v*7+j*2.4)*(T[0]*.5+1)); if(gbAt(xx,Y-yy)) continue;
+        ctx.globalAlpha=v<.15?.5:v>.75?.35:.95; ctx.drawImage(A.dot,xx*Sd,(Y-yy)*Sd,Sd,Sd); } } }
+    if(T[4]&&!lite&&F.L.length<F.maxLight) F.L.push(p); }
+  ctx.globalAlpha=1; ctx.globalCompositeOperation=op; }
+// steady lights (no flicker, so the light engine has nothing to redo while the item lies there)
+function lootLights(L){ for(const p of LOOTFX.L){ if(p.dead||p.free) continue; const q=LOOTFX.T[p._jr][4], o=p._lo||(p._lo={}); o.x=Math.round(p.x); o.y=(p.y|0)-5; o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); } }
+if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); lootLights(L); }; }
+// @@LOOTFX end
 if(typeof Inventory!=='undefined') Inventory.init(document.body);
 if(typeof Mobs!=='undefined') Mobs.init(W,H,Math.random);
 if(typeof Crafting!=='undefined'&&typeof Inventory!=='undefined') Crafting.init(document.body,Inventory);
