@@ -6774,7 +6774,7 @@ const HOUSE_RAMPS = {
   cloth: ['#2a0c12', '#5c141d', '#8c1f24', '#b42f2c', '#d64a3a', '#ef7656'],
   moss:  ['#10251a', '#1c3d27', '#2a5a2c', '#3e7a31', '#5b9a37', '#85bb47', '#b4d85c'],
   // back walls (B): dark -> warm lamp-lit
-  brick: ['#110d15', '#17121b', '#1d1721', '#241c27', '#2b212d', '#332733', '#3c2e37', '#483538', '#583f3a', '#6b4b3d', '#80583f'],
+  brick: ['#0f1014', '#16171c', '#1e1f25', '#26282e', '#2f3137', '#393b40', '#454648', '#545150', '#675e55', '#7d6c58', '#94795a'],
   plank: ['#120c0c', '#18100f', '#1f1512', '#271a15', '#2f2018', '#38271c', '#443020', '#533b25', '#65472a', '#7a552f'],
   swall: ['#121117', '#18161d', '#1e1c24', '#25222b', '#2c2832', '#342f39', '#3e373f', '#4c4141', '#5d4d45', '#715a49'],
   // biome skins (same index meaning as roof/wood: 0 outline, 1 dark .. 6 light)
@@ -6792,6 +6792,11 @@ const HOUSE_RAMPS = {
   mossroof:['#0f2414', '#1d3c1c', '#2d5822', '#40742a', '#5a9234', '#7bb042', '#a2cc58'],
   bloom:   ['#3a1024', '#7c2a4c', '#b8466e', '#de6a92', '#f293b4', '#ffbfd4', '#fff4dc'],
   // @@FEAT-RAMPS-END@@
+  // housepaint: house frames and roofs are one painted mass of a building-kit material (same colours as the placeable blocks)
+  wallmoss: ['#12170f', '#1b2416', '#26331c', '#344522', '#465a2c'], timber:  ['#1e120a', '#3e2614', '#56381e', '#6c4626', '#845832', '#9c6c3e', '#b88650'],
+  root:    ['#1e140c', '#38251a', '#4a3220', '#644630', '#7e5c3e', '#98724c', '#b48c60'],
+  redwood: ['#1c0e0a', '#3a1c12', '#52291a', '#6c3822', '#884a2c', '#a6623a', '#c4804e'],
+  litter:  ['#2e1408', '#6a2c10', '#96420f', '#bf5f18', '#dc8226', '#f0a83c', '#fbd066'],
   adobe:   ['#4a2c16', '#8a5a32', '#ae7a48', '#c8945c', '#dcac72', '#eac48a', '#f6dca8'],
   mud:     ['#140a07', '#1b0f0a', '#23140d', '#2b1910', '#331e13', '#3c2416', '#462a19', '#53321d', '#623b22', '#744628'],
 };
@@ -6806,7 +6811,7 @@ const HOUSE_RAMPS = {
   const G_WOOD = 1, G_ROOF = 2, G_STONE = 3, G_GLASS = 4, G_LAMP = 5, G_MOSS = 6, G_METAL = 7, G_CLOTH = 8, G_ADOBE = 9;
   const OUT = { 1: RI.wood[0], 2: RI.roof[0], 3: RI.stone[0], 6: RI.moss[0], 7: RI.metal[0], 8: RI.cloth[0], 9: RI.adobe[0] };
   const DARK = { 1: RI.wood[1], 2: RI.roof[1], 3: RI.stone[1], 6: RI.moss[1], 7: RI.metal[1], 8: RI.cloth[1], 9: RI.adobe[1] };
-  const F_MORTAR = 1, F_KEEPP = 2, F_NOSEAM = 4;
+  const F_MORTAR = 1, F_KEEPP = 2, F_NOSEAM = 4, F_MASS = 8, F_THIN = 16;   // F_MASS: part of the painted frame/roof mass (paintMass)
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
 
@@ -6860,6 +6865,12 @@ const HOUSE_RAMPS = {
     }
     const setB = (x, y, z) => { if (x < 0 || y < 0 || x >= WW || y >= HH) return; const i = y * WW + x; if (role[i] === 46) { kb(i); role[i] = 66; zone[i] = z; col[i] = -1; grp[i] = 0; part[i] = 0; } };
     const lamps = [], slots = [], doors = [], floorsOut = [], noSlot = [];
+    // housepaint: one material for the whole frame and roof, and the layer that grows on top of it
+    const SO = Object.assign({}, spec.opts); spec = Object.assign({}, spec, { opts: SO });
+    if (SO.roofSkin === 'shingle') { SO.roofSkin = undefined; SO.layer = 'litter'; SO.moss = Math.max(SO.moss || 0, .6); }       // autumn: fallen leaves on the same wood
+    if (SO.roofSkin === 'mossroof') { SO.roofSkin = undefined; SO.moss = 1; }                                                  // cozy: a thick moss layer on the same wood
+    if (SO.woodSkin === 'warm') SO.woodSkin = 'redwood';
+    const LAYER = SO.layer || 'moss', FRAME = SO.woodSkin || type === 'adobe' && 'wood' || (salt % 10 < 5 ? 'timber' : salt % 10 < 9 ? 'redwood' : 'root');
     // genperf2: AssetLib.build(e, {fit}) sets __hsFit; fit(lb) is true when a house at least lb px wide is thrown away.
     // fitSpan gives a lower bound of the final crop width; fitTest stops the build (the caller gets null).
     const FIT = (typeof window !== 'undefined' ? window : globalThis).__hsFit || null;
@@ -6897,9 +6908,9 @@ const HOUSE_RAMPS = {
         for (let x = x0; x <= rr; x++) {
           const lx = x - x0;
           let t = lx === 0 ? 5 : lx === 1 ? 6 : lx === w - 1 ? 2 : lx === w - 2 ? 3 : 4;
-          if ((t === 4 || t === 5) && grainV(x, y)) t--;
+          if (ramp !== 'wood' && (t === 4 || t === 5) && grainV(x, y)) t--;
           if (knot && Math.abs(x - knot[0]) + Math.abs(y - knot[1]) <= 1) t = (x === knot[0] && y === knot[1]) ? 2 : 3;
-          put(x, y, r, G_WOOD, rt(ramp, t), f);
+          put(x, y, r, G_WOOD, rt(ramp, t), (f || 0) | (ramp === 'wood' && !(f & (F_NOSEAM | F_THIN)) ? F_MASS : 0));
         }
       }
     }
@@ -6915,10 +6926,10 @@ const HOUSE_RAMPS = {
         const ly = y - y0;
         let t = ly === 0 ? 5 : ly === 1 ? 6 : ly === hgt - 1 ? 2 : ly === hgt - 2 ? 3 : 4;
         if (hgt <= 3) t = ly === 0 ? 5 : ly === 1 ? 4 : 2;
-        if ((t === 4 || t === 5) && ly > 1 && grainH(x, y)) t--;
+        if (ramp !== 'wood' && (t === 4 || t === 5) && ly > 1 && grainH(x, y)) t--;
         if (joints.has(x) && ly >= 2 && ly < hgt - 1) t = 2;
         if (o.ends && (x === x0 + 1 || x === x1 - 1) && ly > 0 && ly < hgt - 1) t = 5;
-        put(x, y, r, G_WOOD, rt(ramp, t), o.f);
+        put(x, y, r, G_WOOD, rt(ramp, t), (o.f || 0) | (ramp === 'wood' && !(o.f & (F_NOSEAM | F_THIN)) ? F_MASS : 0));
       }
     }
     // a thick band following a polyline (roofs, braces, rafters). d>0 is below/inside.
@@ -6931,7 +6942,7 @@ const HOUSE_RAMPS = {
       for (let q = 0; q < rec.length; q += 6) { const x = rec[q], y = rec[q + 1], S = rec[q + 2], d = rec[q + 3], thL = rec[q + 5];
           const dd = Math.floor(d), desc = rec[q + 4] === 1;
           let t;
-          if (dd <= 1) t = desc ? 5 : 6;
+          if (!o.ramp) t = 4;   /* paintMass colours it */ else if (dd <= 1) t = desc ? 5 : 6;
           else if (dd >= Math.floor(thL) - 1) t = 2;
           else {
             const k = dd - 2, course = Math.floor(k / cw), within = k % cw;
@@ -6942,7 +6953,7 @@ const HOUSE_RAMPS = {
             if (jr < 1) t = 2;
           }
           if (o.ends !== false && (S < 1.5 || S > L - 1.5) && dd > 0) t = 5;
-          put(x, y, o.role || 'R', o.grp || G_ROOF, rt(o.ramp || 'roof', t), o.f); }
+          put(x, y, o.role || 'R', o.grp || G_ROOF, rt(o.ramp || 'roof', t), (o.f || 0) | (o.ramp ? 0 : F_MASS)); }
       return L; }
     // genperf3: candidate segments per 4x4 cell of a band's box, picked from 16x16 parent cells. Any point q of a cell has a
     // segment within r = (distance from the cell centre to its nearest segment + half the cell diagonal), so a segment whose
@@ -7007,12 +7018,12 @@ const HOUSE_RAMPS = {
           let t = u < .34 ? 6 : u < .67 ? 4 : 3;
           if (t >= 4 && hsh(Math.floor((S + hsh(Math.floor(d + 9), 3, 4) * 30) / 5), Math.floor(d + 9), 8) < .2) t--;
           if ((S < 1.2 || S > L - 1.2) && o.ends) t = 5;
-          put(x, y, o.role || 'F', o.grp || G_WOOD, rt(o.ramp || 'wood', t), o.f);
+          put(x, y, o.role || 'F', o.grp || G_WOOD, rt(o.ramp || 'wood', t), (o.f || 0) | (o.ramp ? 0 : F_MASS));
         } else {
           if (d < 0 || d >= thL) continue;
           const dd = Math.floor(d), desc = bG.dy > .05;
           let t;
-          if (dd <= 1) t = desc ? 5 : 6;
+          if (!o.ramp) t = 4;   /* paintMass colours it */ else if (dd <= 1) t = desc ? 5 : 6;
           else if (dd >= Math.floor(thL) - 1) t = 2;
           else {
             const k = dd - 2, course = Math.floor(k / cw), within = k % cw;
@@ -7023,7 +7034,7 @@ const HOUSE_RAMPS = {
             if (jr < 1) t = 2;
           }
           if (o.ends !== false && (S < 1.5 || S > L - 1.5) && dd > 0) t = 5;
-          put(x, y, o.role || 'R', o.grp || G_ROOF, rt(o.ramp || 'roof', t), o.f);
+          put(x, y, o.role || 'R', o.grp || G_ROOF, rt(o.ramp || 'roof', t), (o.f || 0) | (o.ramp ? 0 : F_MASS));
         }
       }
       if (rec) BANDM.set(pts, { th, thFn: o.thFn, extra: o.extra, P: pts.map(p => p.slice()), rec, L });   // genperf2
@@ -7152,42 +7163,34 @@ const HOUSE_RAMPS = {
     function railing(x0, x1, ySurf, side) {
       const top = ySurf - 11;
       const posts = []; for (let x = x0; x <= x1 - 2; x += 7) posts.push(x); if (posts[posts.length - 1] < x1 - 4) posts.push(x1 - 3);
-      for (const x of posts) post(x, x + 3, top, ySurf - 1, 'F');
-      for (let k = 0; k < posts.length - 1; k++) { const a = posts[k] + 4, b = posts[k + 1] - 1; for (let x = a + 1; x < b; x += 3) post(x, x + 2, top + 3, ySurf - 1, 'F'); }
-      beam(x0 - 1, x1, top - 1, top + 2, 'F', { ends: true });
+      for (const x of posts) post(x, x + 3, top, ySurf - 1, 'F', 'wood', F_THIN);
+      for (let k = 0; k < posts.length - 1; k++) { const a = posts[k] + 4, b = posts[k + 1] - 1; for (let x = a + 1; x < b; x += 3) post(x, x + 2, top + 3, ySurf - 1, 'F', 'wood', F_THIN); }
+      beam(x0 - 1, x1, top - 1, top + 2, 'F', { ends: true, f: F_THIN });
     }
     // moss clumps on top of a run of parts, vines from given points
     function mossTop(x0, x1, amount, roleSet) {
-      newPart();
-      const tops = {};
-      for (let x = x0; x <= x1; x++) { for (let y = x === Math.floor(x) && KY0 > 0 ? KY0 : 0; y < GY; y++) { /* genperf4: from the box top */ const r = at(x, y); if (r !== '.') { if (roleSet.includes(r)) tops[x] = y; break; } } }
-      const centres = [];
-      for (let x = x0; x <= x1; x += RI_(2, 4)) {
-        const cov = Math.sin(x * .07 + salt % 7) * .5 + .5 * hsh(Math.floor(x / 9), 2, 31);
-        if (tops[x] !== undefined && cov < amount) centres.push([x, tops[x] + (hsh(x, 3, 35) < .5 ? 0 : 1), R(1.8, 3.8)]);
-      }
-      for (const [cx, cy, r] of centres) for (let y = Math.floor(cy - r - 1); y <= cy + 2; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
-        if (tops[x] === undefined) continue;
-        const dx = x + .5 - cx, dy = (y + .5 - cy) * 1.25; if (dx * dx + dy * dy > r * r) continue;
-        if (y > tops[x] + 1) continue;
-        const r0 = at(x, y); if (r0 !== '.' && r0 !== 'R' && r0 !== 'S' && r0 !== 'M') continue;
-        const hgt = (tops[x] - y + 2) / (r + 2);
-        let t = hgt > .75 ? 6 : hgt > .5 ? 5 : hgt > .25 ? 4 : 3; if (hsh(x, y, 32) < .15) t--; if (dx < -r * .3 && t < 6 && hgt > .4) t++;
-        put(x, y, 'M', G_MOSS, RI.moss[clamp(t, 1, 6)], F_NOSEAM);
-      }
+      newPart(); x0 = Math.round(x0); x1 = Math.round(x1);
+      const ramp = LAYER, top = new Map();
+      for (let x = x0; x <= x1; x++) for (let y = Math.max(0, KY0); y < GY; y++) { const r = at(x, y); if (r === '.') continue; if (roleSet.includes(r)) top.set(x, y); break; }
+      const wave = x => { const a = x / 13 + 40, i = Math.floor(a), f = a - i, u = f * f * (3 - 2 * f); return hsh(i, 2, 31) * (1 - u) + hsh(i + 1, 2, 31) * u; };
+      for (const [x, yt] of top) { const c = amount * 1.25 - wave(x) * .95; if (c <= 0) continue;   // covered stretches with soft ends
+        const d = clamp(Math.round(1 + c * 5 + (hsh(x >> 1, 4, 36) - .5) * 2.6), 1, 6), up = c > .12 ? 1 + (hsh(x, 3, 35) < .3 ? 1 : 0) : 0;
+        for (let j = -up; j < d; j++) { const y = yt + j, r0 = at(x, y); if (j >= 0 && r0 !== 'R' && r0 !== 'S' && r0 !== 'M' && r0 !== 'P') break; if (j < 0 && r0 !== '.') continue;
+          let t = j < 0 ? 6 : j === 0 ? 5 : j < d - 1 ? 4 : 2; if (hsh(x >> 1, y, 32) < .22) t--;
+          put(x, y, r0 === '.' ? 'M' : r0, G_MOSS, RI[ramp][clamp(t, 1, 6)], F_NOSEAM); } }
     }
     function vine(x, y, len, overWall) {
       newPart(); let cx = x;
       const freeAt = (xx, yy) => { const r = at(xx, yy); return r === '.' || r === 'M' || (overWall && r === 'B'); };
       const free2 = (xx, yy) => overWall ? freeAt(xx, yy) : at(xx, yy) === '.';
       for (let j = 0; j < len; j++) {
-        const yy = y + j; if (!freeAt(cx, yy) && j > 0) break;
-        put(cx, yy, 'M', G_MOSS, RI.moss[j % 3 === 0 ? 3 : 2], F_NOSEAM);
-        if (j % 3 === 1) { const s = (j >> 1) & 1 ? 1 : -1; if (free2(cx + s, yy)) put(cx + s, yy, 'M', G_MOSS, RI.moss[s < 0 ? 5 : 4], F_NOSEAM); }
-        if (overWall && j % 4 === 2) { const s = (j >> 2) & 1 ? -1 : 1; if (freeAt(cx + s, yy) && freeAt(cx + 2 * s, yy)) { put(cx + s, yy, 'M', G_MOSS, RI.moss[5], F_NOSEAM); put(cx + 2 * s, yy - 1, 'M', G_MOSS, RI.moss[4], F_NOSEAM); } }
+        const yy = y + j; if (!freeAt(cx, yy) && j > 0) return;   // no loose tip below a vine that was cut short
+        put(cx, yy, 'M', G_MOSS, RI[LAYER][j % 3 === 0 ? 3 : 2], F_NOSEAM);
+        if (j % 3 === 1) { const s = (j >> 1) & 1 ? 1 : -1; if (free2(cx + s, yy)) put(cx + s, yy, 'M', G_MOSS, RI[LAYER][s < 0 ? 5 : 4], F_NOSEAM); }
+        if (overWall && j % 4 === 2) { const s = (j >> 2) & 1 ? -1 : 1; if (freeAt(cx + s, yy) && freeAt(cx + 2 * s, yy)) { put(cx + s, yy, 'M', G_MOSS, RI[LAYER][5], F_NOSEAM); put(cx + 2 * s, yy - 1, 'M', G_MOSS, RI[LAYER][4], F_NOSEAM); } }
         if (hsh(x, j, 33) < .18) cx += hsh(x, j, 34) < .5 ? -1 : 1;
       }
-      if (free2(cx, y + len)) { put(cx, y + len, 'M', G_MOSS, RI.moss[5], F_NOSEAM); if (free2(cx + 1, y + len)) put(cx + 1, y + len, 'M', G_MOSS, RI.moss[4], F_NOSEAM); }
+      if (free2(cx, y + len)) { put(cx, y + len, 'M', G_MOSS, RI[LAYER][5], F_NOSEAM); if (free2(cx + 1, y + len)) put(cx + 1, y + len, 'M', G_MOSS, RI[LAYER][4], F_NOSEAM); }
     }
     // cloth banner hanging from a little rod: lit left fold, dark right fold, swallowtail end
     function banner(x, yTop, h, w) {
@@ -7213,7 +7216,7 @@ const HOUSE_RAMPS = {
     const ZONES = { 1: 'brick', 2: 'plank', 3: 'swall', 4: 'soot', 5: 'mud' };
     function paintBackWalls() {
       // brick row layout
-      const rowStart = [], rowH = []; { let y = HH - 1; while (y >= 0) { const h = hsh(y, 3, 40) < .4 ? 4 : 5; rowStart.push(y - h + 1); rowH.push(h); y -= h; } }
+      const rowStart = [], rowH = []; { let y = HH - 1; while (y >= 0) { const h = 5 + Math.floor(hsh(y, 3, 40) * 4); rowStart.push(y - h + 1); rowH.push(h); y -= h; } }
       const rowOf = new Int16Array(HH); rowStart.forEach((s, k) => { for (let y = Math.max(0, s); y < s + rowH[k]; y++) rowOf[y] = k; });
       const sRowStart = [], sRowH = []; { let y = HH - 1; while (y >= 0) { const h = 6 + (hsh(y, 4, 41) < .5 ? 1 : 0); sRowStart.push(y - h + 1); sRowH.push(h); y -= h; } }
       const sRowOf = new Int16Array(HH); sRowStart.forEach((s, k) => { for (let y = Math.max(0, s); y < s + sRowH[k]; y++) sRowOf[y] = k; });
@@ -7221,7 +7224,8 @@ const HOUSE_RAMPS = {
       function cells(row, wmin, wmax, key) { const ck = key * 10000 + row; if (cellCache.has(ck)) return cellCache.get(ck); const a = []; let x = -Math.floor(hsh(row, key, 42) * wmax); while (x < WW + 20) { a.push(x); x += wmin + Math.floor(hsh(row * 7 + a.length, key, 43) * (wmax - wmin + 1)); } cellCache.set(ck, a); return a; }
       let fcS = 0, fcW = 0, fcI = 0, fcA = null; const findCell = (a, x) => { if (a === fcA && x >= fcS && x < fcS + fcW) return; fcA = a; let lo = 0, hi = a.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= x) lo = m; else hi = m - 1; } fcS = a[lo]; fcW = a[lo + 1] - a[lo]; fcI = lo; };
       // distance helpers: top of back wall per column, horizontal distance to frame
-      const topB = new Int16Array(WW).fill(-1);
+      const topB = new Int16Array(WW).fill(-1), mossy = LAYER === 'moss' && (SO.moss === undefined || SO.moss > .2) && !SO.snowCap, MG = new Float32Array(40 * 32);
+      if (mossy) for (let k = 0; k < MG.length; k++) MG[k] = hsh(k % 40, (k / 40) | 0, 76);
       if (!hsBL || hsBL.length !== WW * HH) hsBL = new Int32Array(WW * HH);
       const SOLB = new Uint8Array(WW * HH), BL = hsBL; let nB = 0;   // genperf3: one pass: solid map, top of the back wall, back-wall pixels (row-major)
       for (let y = KY0; y <= KY1; y++) for (let i = y * WW + KX0, ie = y * WW + KX1; i <= ie; i++) { /* genperf4: the box only */ const r = role[i]; if (r === 66) { BL[nB++] = i; const x = i % WW; if (topB[x] < 0) topB[x] = (i - x) / WW; } SOLB[i] = (r !== 46 && r !== 66 && r !== 68 && r !== 71) ? 1 : 0; }
@@ -7254,9 +7258,9 @@ const HOUSE_RAMPS = {
           if (cid !== pcS) { pcS = cid; pvS = .5 + (hsh(cid, 3, 47) - .5) * .2; }   // genperf4: per stone
           ccx = sx + w / 2; ccy = sy + h / 2; v = pvS;
         } else {
-          const k = rowOf[y], sy = rowStart[k], h = rowH[k]; ly = y - sy; const a = cells(k, 6, 11, 1); findCell(a, x); const sx = fcS, w = fcW, c = fcI; lx = x - sx; cw = w; chh = h; cid = k * 97 + c;
-          mortar = ly === h - 1 || lx === 0; edgeTop = ly === 0; edgeR = lx === w - 1; edgeBot = ly === h - 2;
-          if (cid !== pcB) { pcB = cid; pvB = .48 + (hsh(cid, 4, 48) - .5) * .2;   // genperf4: per brick
+          const k = rowOf[y], sy = rowStart[k], h = rowH[k]; ly = y - sy; const a = cells(k, 7, 17, 1); findCell(a, x); const sx = fcS, w = fcW, c = fcI; lx = x - sx; cw = w; chh = h; cid = k * 97 + c;
+          mortar = ly === h - 1 ? hsh(cid, x >> 2, 74) > .16 : lx === 0 && hsh(cid, 1, 75) > .2; edgeTop = ly === 0; edgeR = lx === w - 1; edgeBot = ly === h - 2;
+          if (cid !== pcB) { pcB = cid; pvB = .5 + (hsh(cid, 4, 48) - .5) * .26;   // genperf4: per brick
             if (hsh(cid, 5, 49) < .05) pvB += .08; } // odd lighter brick
           ccx = sx + w / 2; ccy = sy + h / 2; v = pvB;
         }
@@ -7270,17 +7274,21 @@ const HOUSE_RAMPS = {
         v -= Math.max(0, 1 - dl / 7) * .1;
         let glow = 0; const gk = (ccx * 2 + 2048) * 8192 + (ccy * 2 + 2048);   // genperf3: per brick centre (half-integers), same sum
         if (gk === gLastK) glow = gLastV; else { const gc = GLOW.get(gk); if (gc !== undefined) glow = gc;
-          else { for (const L of lamps) { const d = Math.hypot(ccx - L.x, (ccy - L.y) * 1.1); if (d < L.r) glow += Math.pow(1 - d / L.r, 1.6) * .62; } GLOW.set(gk, glow); }
+          else { for (const L of lamps) { const d = Math.hypot(ccx - L.x, (ccy - L.y) * 1.1); if (d < L.r) glow += Math.pow(1 - d / L.r, 1.6) * .3;   // housepaint: the game's own light does the rest
+            } GLOW.set(gk, glow); }
           gLastK = gk; gLastV = glow; }
         v += Math.min(glow, .7);
         if (z === 'soot') { v = .05 + Math.min(glow, .3) * .4 + (y % 3 === 0 ? .03 : 0); }
-        let idx = Math.round(v * (n - 1) + (BAY[(y & 3) * 4 + (x & 3)] - .5) * .5);
+        let idx = Math.round(v * (n - 1) + (z === 'brick' || z === 'swall' ? 0 : (BAY[(y & 3) * 4 + (x & 3)] - .5) * .5));   // flat stones, no dither
         if (!mortar) { if (edgeTop) idx++; if (edgeBot || edgeR) idx--; }
-        else idx -= 2;
+        else idx -= z === 'brick' ? 3 : 2;
         // drop shadow down-right of frame members
         if (solidAt(x - 1, y - 1) || solidAt(x - 2, y - 2) || solidAt(x, y - 2) || solidAt(x - 2, y)) idx -= 1;
         if (solidAt(x, y - 1) || solidAt(x - 1, y)) idx -= 1;
         col[i] = pRI[clamp(idx, 0, n - 1)];
+        if (mossy && z !== 'plank' && z !== 'soot' && z !== 'mud') { const gx = x / 11, gy = y / 8, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+          const q = iy * 40 + ix, m = (MG[q] * (1 - fx) + MG[q + 1] * fx) * (1 - fy) + (MG[q + 40] * (1 - fx) + MG[q + 41] * fx) * fy;
+          if (m + (mortar ? .07 : 0) > .78) col[i] = RI.wallmoss[clamp(idx >> 1, 0, 4)]; }
       }
     }
 
@@ -7311,16 +7319,41 @@ const HOUSE_RAMPS = {
         if (!o) { const pi = part[i], ns = (flag[i] & F_NOSEAM) !== 0;
           for (let q = 0; q < 4 && !o; q++) { const j = q === 0 ? i - 1 : q === 1 ? i + 1 : q === 2 ? i - WW : i + WW, rr = role[j];
             if (rr === 46 || rr === 66 || rr === 68) o = true;
-            else if (!seam && !ns) { const pj = part[j], gj = grp[j]; if (pj && pj < pi && gj !== G_GLASS && gj !== G_LAMP && gj !== G_MOSS && !(g === gj && (g === G_STONE || g === G_ADOBE))) seam = true; } } }
+            else if (!seam && !ns) { const pj = part[j], gj = grp[j]; if (pj && pj < pi && !((flag[i] & flag[j] & F_MASS) && (g === gj || !SO.roofSkin)) && gj !== G_GLASS && gj !== G_LAMP && gj !== G_MOSS && !(g === gj && (g === G_STONE || g === G_ADOBE))) seam = true; } } }
         if (o) col[i] = og;
         else if (seam) col[i] = DARK[g];
       }
     }
 
+    // housepaint: frame, floors and roof are one mass of one material. Tone comes from how deep a pixel lies in the mass
+    // and which way its edge faces (lit rim on top and left, dark heart), with the material's grain running through all of it.
+    const MD = hsG.MD || (hsG.MD = new Uint8Array(N));
+    function paintMass() {
+      const a = Math.max(1, KX0), b = Math.min(WW - 2, KX1), c = Math.max(1, KY0), d = Math.min(HH - 2, KY1), two = !!SO.roofSkin, MC = hsG.MC || (hsG.MC = new Uint8Array(N));
+      for (let y = c - 1; y <= d + 1; y++) for (let x = a - 1, i = y * WW + x; x <= b + 1; x++, i++) MC[i] = (flag[i] & F_MASS) || (grp[i] === G_MOSS && role[i] !== 77) ? (two && grp[i] === G_ROOF ? 2 : 1) : 0;
+      for (let y = c; y <= d; y++) for (let x = a, i = y * WW + x; x <= b; x++, i++) { const k = MC[i]; if (!k) { MD[i] = 0; continue; }
+        const p = MC[i - 1] === k ? MD[i - 1] : 0, q = MC[i - WW] === k ? MD[i - WW] : 0, m = p < q ? p : q; MD[i] = m > 11 ? 12 : m + 1; }
+      for (let y = d; y >= c; y--) for (let x = b, i = y * WW + x; x >= a; x--, i--) { const k = MC[i]; if (!k) continue;
+        const p = MC[i + 1] === k ? MD[i + 1] : 0, q = MC[i + WW] === k ? MD[i + WW] : 0, m = (p < q ? p : q) + 1; if (m < MD[i]) MD[i] = m; }
+      const GX = new Float32Array(WW); for (let x = a; x <= b; x++) GX[x] = hsh(x, 1, 71) * 9;
+      for (let y = c; y <= d; y++) for (let x = a; x <= b; x++) { const i = y * WW + x; if (!(flag[i] & F_MASS)) continue;
+        const D = MD[i], g = grp[i], R6 = RI[g === G_ROOF ? 'roof' : 'wood']; if (D <= 1) { if (col[i] !== OUT[g]) col[i] = R6[1]; continue; }
+        const up = MD[i - WW] < D, lf = MD[i - 1] < D;
+        let t = D === 2 ? (up ? 6 : lf ? 5 : 3) : D === 3 ? (up ? 5 : 4) : D === 4 ? 3 : 2;
+        const gr = hsh(x, Math.floor((y + GX[x]) / 7), 72); if (gr < .2) t--; else if (gr > .86 && t < 5) t++;
+        if (grp[i - WW] === G_MOSS || grp[i - 2 * WW] === G_MOSS) t = 1;
+        col[i] = R6[clamp(t, 1, 6)]; }
+      for (let y = c; y <= d; y++) MD.fill(0, y * WW, (y + 1) * WW);
+    }
+    // rounded corner where two parts of the mass meet (instead of a stick brace). dir: +1 = the wall is on the left
+    function fillet(x, y, dir, L, H, r) { newPart();
+      for (let j = 0; j < H; j++) for (let i = 0; i < L; i++) { if (Math.hypot(1 - (i + .5) / L, 1 - (j + .5) / H) < 1) continue;
+        const xx = dir > 0 ? x + i : x - 1 - i, r0 = at(xx, y + j); if (r0 === 'B' || r0 === '.') put(xx, y + j, r || 'F', G_WOOD, RI.wood[4], F_MASS); } }
+
     // =====================================================================
     // structure builders
     // =====================================================================
-    const PW = 7, SL = 7, BR = 5; // outer post width, floor slab thickness, brace thickness
+    const PW = type === 'adobe' || type === 'hall' ? 7 : 7 + (salt % 3 === 0 ? 1 : 0), SL = 7, BR = 5; // outer post width, floor slab thickness, brace thickness
     function roofPoints(kind, xl, xr, plate, m, th, ov, o) {
       // returns list of polylines (each one part), top edge, left->right
       o = o || {};
@@ -7338,6 +7371,13 @@ const HOUSE_RAMPS = {
         if (u <= 1) y += sag * Math.sin(Math.PI * u);
         return y;
       };
+      if (o.form) { // housepaint: the outline is painted through [x 0..1, height 0..1] points, so one material gives any roof
+        const F = o.form, w = xr + 1 - xl, rise = m * half, hAt = u => { let k = 0; while (k < F.length - 2 && u > F[k + 1][0]) k++; const p = F[k], q = F[k + 1], f = clamp((u - p[0]) / Math.max(.001, q[0] - p[0]), 0, 1); return p[1] + (q[1] - p[1]) * f; };
+        const yIn = x => { let h = 0; for (let k = -2; k <= 2; k++) h += hAt(clamp((x + k * 1.6 - xl) / w, 0, 1)); return eaveY - rise * h / 5 + (hsh(Math.round(x / 7), 5, 73) - .5) * 1.6; };
+        const sL = F[0][1] > .05 ? .12 : mL * fL, sR = F[F.length - 1][1] > .05 ? .12 : mR * fR, yL = yIn(xl), yR = yIn(xr + 1), a = [];
+        for (let x = tipL; x < tipR; x += 1.5) a.push([x, x < xl ? yL + (xl - x) * sL : x > xr + 1 ? yR + (x - xr - 1) * sR : yIn(x)]);
+        a.push([tipR, yR + ovR * sR]); return [a];
+      }
       const curlAt = (x) => { const e = Math.min(x - tipL, tipR - x); return e < 6 ? -curl * Math.pow(1 - e / 6, 2) : 0; };
       const out = [];
       if (kind === 'gable' || kind === 'crossed') {
@@ -7425,14 +7465,24 @@ const HOUSE_RAMPS = {
       const [tx0w, tx1w] = ext(n - 1);
       let tx0 = tx0w, tx1 = tx1w;      // span the main roof covers (a side wing gets its own roof)
       if (o.wing) { if (o.wing.side > 0) tx1 -= o.wing.w; else tx0 += o.wing.w; }
-      const th = o.roofTh || 9;
-      const thFn = eaveThick(2);
-      const rp = { pdx: o.peakDX || 0 };
+      const th0 = o.roofTh || 9, FORMS = { gable: ['gable', 'gable', 'saltbox', 'sway', 'shed', 'mansard', 'steps', 'terrace', 'twin'], bell: ['hump', 'hump', 'mansard'], halfhip: ['mansard', 'terrace', 'steps', 'saltbox'] };
+      FORMS.crossed = FORMS.gable;
+      const rp = { pdx: o.peakDX || 0 }, forms = o.crown || o.capFill || o.poles || o.dragonEaves || o.finial ? null : FORMS[o.roof];
+      if (forms) { let f = pick(forms), j = () => R(-.05, .05), flip = chance(.5), pk = clamp(.5 + (o.peakDX || 0) / bw + j(), .3, .7);
+        if ((f === 'terrace' || f === 'steps' || f === 'shed') && (o.wing || o.openTop || (o.porch && o.lean))) f = 'saltbox';
+        const upB = (o.balconies || []).find(q => q.up); if (upB && !o.porch) flip = upB.side < 0; if (o.porch && upB && 'terrace steps shed'.includes(f)) f = 'saltbox';
+        if (o.porch) flip = o.porch.side < 0;                     // the side that runs on over a porch slopes down to it
+        let P = { gable: [[0, 0], [pk, 1], [1, 0]], saltbox: [[0, 0], [.26 + j(), 1], [.36, 1], [1, 0]], sway: [[0, 0], [.2, .22], [.46, .96], [.54, .96], [.8, .22], [1, 0]],
+          shed: [[0, .78], [.16, .84], [.6, .5 + j()], [1, 0]], mansard: [[0, 0], [.15, .6 + j()], [.42, .92], [.6, .92], [.85, .6 + j()], [1, 0]],
+          steps: [[0, .8], [.28 + j(), .78], [.5, .48], [.72 + j(), .44], [1, 0]], terrace: [[0, .66], [.56 + j(), .66], [1, 0]],
+          twin: [[0, 0], [.27 + j(), 1], [.52, .5], [.75 + j(), .78], [1, 0]], hump: [[0, 0], [.06, .42], [.2, .78], [.42 + j(), 1], [.6, .98], [.82, .76], [.94, .42], [1, 0]] }[f];
+        rp.form = flip ? P.map(q => [1 - q[0], q[1]]).reverse() : P; rp.kind = f; }
+      const tw = R(1.5, 4.5) * ((o.pitch || 1) > .85 ? .6 : 1), tp = R(0, 6), th = forms ? th0 + 7 : th0, thRaw = (S, L) => { const e = Math.min(S, L - S); return (e < 4 ? -(4 - e) * .9 : 0) - 6 + (e < 20 ? 0 : Math.min(1, (e - 20) / 12) * (tw * .5 + tw * .5 * Math.sin(S * .055 + tp))); }, TT = new Float32Array(1200).fill(99), thFn = forms ? (S, L) => { const k = S * 2 | 0; let v = TT[k]; if (v === 99) v = TT[k] = thRaw(k / 2, L); return v; } : eaveThick(2);
       if (o.ovL !== undefined) rp.ovL = o.ovL; if (o.ovR !== undefined) rp.ovR = o.ovR;
       if (o.fL !== undefined) rp.fL = o.fL; if (o.fR !== undefined) rp.fR = o.fR;
       if (o.wing) { if (o.wing.side > 0) rp.ovR = 2; else rp.ovL = 2; }
-      if (o.porch) { const ps = o.porch.side, ovP = o.porch.w + 6, fP = o.porch.fit ? clamp((plate - th + 2 - (FY0 - 30)) / (o.pitch * ovP), .3, 1) : .5 / o.pitch; if (ps < 0) { rp.ovL = ovP; rp.fL = fP; } else { rp.ovR = ovP; rp.fR = fP; } }
-      const polys = roofPoints(o.roof, tx0, tx1, plate, o.pitch, th, o.ov, rp);
+      if (o.porch) { const ps = o.porch.side, ovP = o.porch.w + 6, fP = o.porch.fit ? clamp((plate - th0 + 2 - (FY0 - 30)) / (o.pitch * ovP), .3, 1) : .5 / o.pitch; if (ps < 0) { rp.ovL = ovP; rp.fL = fP; } else { rp.ovR = ovP; rp.fR = fP; } }
+      const polys = roofPoints(o.roof, tx0, tx1, plate, o.pitch, th0, o.ov, rp);
       const meas = measureRoof(polys, th, thFn);
       // ---- back wall ----
       for (let k = 0; k <= n; k++) {
@@ -7509,7 +7559,7 @@ const HOUSE_RAMPS = {
       }
       // attic window
       if (o.atticWindow) { const ac = Math.round((tx0 + tx1) / 2) + (o.chimney ? -o.chimney * 6 : 0); const ay = Math.round((plate + meas.bot[ac]) / 2) + 2; if (plate - meas.bot[ac] > 22) winSpots.push({ k: n, x: ac, y: ay, kind: 'round', small: true }); }
-      for (const w of winSpots) { if (w.kind === 'round') roundWindow(w.x, w.y, w.r || (w.small ? 6 : RI_(8, 9))); else squareWindow(w.x, w.y + 1, w.sw || (RI_(17, 21) | 1), w.sh || RI_(14, 16)); }
+      for (const w of winSpots) { if (w.kind === 'round') roundWindow(w.x, w.y, w.wr = w.r || (w.small ? 6 : RI_(8, 9))); else squareWindow(w.x, w.y + 1, w.sw || (RI_(17, 21) | 1), w.sh || RI_(14, 16)); }
       // ---- chimney stack + hearth ----
       if (chim) {
         const ridgeTop = Math.min(...Array.from(meas.top).filter(v => v >= 0));
@@ -7550,7 +7600,7 @@ const HOUSE_RAMPS = {
         for (const [x, dir] of pairs) {
           if (chim && k === 0 && ((dir > 0 && x >= chim.x0 - 4 && x <= chim.x1 + 4) || (dir < 0 && x - L <= chim.x1 + 4 && x >= chim.x0))) continue;
           if (chim && ((dir > 0 && x + L >= chim.x0 - 3 && x <= chim.x1) || (dir < 0 && x - L <= chim.x1 + 3 && x >= chim.x0))) continue;
-          band([[x - dir * .5, yC + L], [x + dir * L, yC - 1]], BR, { centered: true, ends: false });
+          fillet(x, yC, dir, L, L - 1);
         }
       }
       // ---- floors / plates ----
@@ -7605,6 +7655,7 @@ const HOUSE_RAMPS = {
         o.wingInfo = { outer, xj, yW };
       }
       // ---- roof ----
+      if (rp.form) for (const [a, u] of [[tx0, rp.form[0][1]], [tx1 - PW + 1, rp.form[rp.form.length - 1][1]]]) if (u > .05 && meas.bot[a + 3] >= 0 && meas.bot[a + 3] < plate) post(a, a + PW - 1, meas.bot[a + 3] - 1, plate + 1, 'W');   // a high side: the wall goes up to the roof
       for (const p of polys) band(p, th, { thFn });
       if (rp.hip) { // half-hip: small hipped face at the top, planks running across
         newPart(); const h = rp.hip;
@@ -7615,8 +7666,9 @@ const HOUSE_RAMPS = {
           put(x, y, 'R', G_ROOF, rt('roof', t));
         }
       }
+      if (rp.form) for (const w of winSpots) if (w.k === n && meas.bot[w.x] >= 0) { if (w.kind === 'round') roundWindow(w.x, w.y, w.wr); }
       // ridge cap
-      if (o.roof === 'gable' && chance(.6)) { const ry = meas.top[cxm]; newPart(); for (let y = ry - 2; y <= ry + 1; y++) for (let x = cxm - 3; x <= cxm + 3; x++) put(x, y, 'R', G_ROOF, rt('roof', y === ry - 2 ? 6 : y === ry + 1 ? 2 : 4)); }
+      if (o.roof === 'gable' && !forms && chance(.6)) { const ry = meas.top[cxm]; newPart(); for (let y = ry - 2; y <= ry + 1; y++) for (let x = cxm - 3; x <= cxm + 3; x++) put(x, y, 'R', G_ROOF, rt('roof', y === ry - 2 ? 6 : y === ry + 1 ? 2 : 4)); }
       // chimney through the roof (stack in front of roof and attic)
       if (chim) {
         newPart();
@@ -8144,7 +8196,7 @@ const HOUSE_RAMPS = {
     function skinColors() {
       const so = spec.opts || {};
       const rmap = (from, to) => { const m = new Map(), a = RI[from], b = RI[to]; for (let t = 0; t < a.length; t++) m.set(a[t], b[Math.min(t, b.length - 1)]); return m; };
-      const mr = so.roofSkin && RI[so.roofSkin] ? rmap('roof', so.roofSkin) : null, mw = so.woodSkin && RI[so.woodSkin] ? rmap('wood', so.woodSkin) : null;
+      const mr = type === 'adobe' && !so.roofSkin ? null : rmap('roof', RI[so.roofSkin] ? so.roofSkin : FRAME), mw = FRAME === 'wood' ? null : rmap('wood', FRAME);
       const iA = KY0 * WW, iB = (KY1 + 1) * WW;   // genperf4: rows of the box (col < 0 and no R outside it)
       if (mr || mw) for (let i = iA; i < iB; i++) { const c = col[i]; if (c < 0) continue; const g = grp[i];
         if (mr && g === G_ROOF) { const v = mr.get(c); if (v !== undefined) col[i] = v; } else if (mw && g === G_WOOD) { const v = mw.get(c); if (v !== undefined) col[i] = v; } }
@@ -8339,6 +8391,7 @@ const HOUSE_RAMPS = {
     if (FIT) fitTest(fitSpanKeep(0, GY));   // genperf2: all stone is painted
     erodeStone();
     outlinePass();
+    paintMass();
     paintBackWalls();
     skinColors();
     featColors();
@@ -8583,7 +8636,6 @@ const HOUSE_RAMPS = {
   root.HOUSE_PALETTE = PAL;
   root.HOUSE_CHARS = CH;
 })();
-
 </script>
 <script>
 // sky2.js — painted pixel-art sky + distant backdrop (Kyora-style).
