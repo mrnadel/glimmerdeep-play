@@ -78574,39 +78574,35 @@ if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@GLOWBACK end
 // @@LOOTFX begin
 // ---------- loot look (tools/lootfx_game.js, docs/juice.md "Loot look"): ground items, neon style (reference: Neon Abyss 2) ----------
-// Every item floats at its real size beside the character (lootMini) with its own dark outline, a 1 px neon outline in its rarity colour, a smooth bloom
+// Every item is its hotbar / pack thumbnail (lootIcon), smaller, with a thin neon outline in its rarity colour, a smooth bloom
 // that hugs its shape, and a few square sparks above it. Rarer = more bloom and sparks; Legendary burns orange and stands
 // on a thread of light. Items in flight leave ghosts. Drawn by itemsDraw(): after the screen effects, so nothing
 // tints the colours, and with the interpolated camera, so nothing shakes while walking.
 // Cheap: two sprites per item kind, baked once; only what is on screen is drawn; nothing is allocated per frame.
 // T: bloom strength, bloom fall-off px, sparks, light r,g,b,radius | C: outline, bloom, hot colour
-const LOOTFX={on:true,maxFx:24,maxLight:3,n:0,m:0,V:[],L:[],Q:[],spr:new Map(),dot:{},M:14,B:12,
+const LOOTFX={on:true,maxFx:24,maxLight:3,n:0,m:0,V:[],L:[],Q:[],spr:new Map(),png:{},dot:{},M:20,B:16,K:.65,
   T:[[.3,2,1,null],[.62,2.5,2,null],[.74,2.9,3,[.2,.8,1.9,30]],[.86,3.3,5,[1.4,.4,2.3,44]],[1,4.2,10,[3.4,1.2,.15,84]]],
   C:[[null,'150,215,255','205,240,255'],['70,255,90','30,235,70','200,255,170'],['40,205,255','0,140,255','190,240,255'],['225,80,255','170,30,255','250,190,255'],['255,150,10','255,80,0','255,225,70']],
   STD:['#e4dccc','#8fdc6a','#6ab4ff','#c690ff','#ffc850']};
 function lootRamp(r){ const col=jcRarCol(r); if(!r||col===LOOTFX.STD[r]) return LOOTFX.C[r];   // a colour-blind palette: its own colour
   const c=[1,3,5].map(i=>parseInt(col.substr(i,2),16)); return [c.join(','),c.join(','),c.map(v=>Math.round(v+(255-v)*.6)).join(',')]; }
 function lootCv(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
-// the icon recut to its real size: 9 px, full blocks 8, weapons and tools 11. Rows and columns that repeat their neighbour are left
-// out, so every pixel keeps its real colour and the dark outline stays. Returns a BxB canvas, the icon centred on its bottom edge
-function lootMini(id){ const B=LOOTFX.B, d=Items.iconCanvas(id).getContext('2d').getImageData(0,0,16,16).data, D=Items.def(id)||{}, X=[], Y=[]; let n=0; for(let i=3;i<1024;i+=4) if(d[i]>100) n++;
-  const M=D.type==='tool'||D.type==='weapon'?11:n>217?8:9, on=(x,y)=>d[(y*16+x)*4+3]>100, df=(i,j)=>{ i*=4; j*=4; const a=d[i+3]>100; return a!==d[j+3]>100?700:a?Math.abs(d[i]-d[j])+Math.abs(d[i+1]-d[j+1])+Math.abs(d[i+2]-d[j+2]):0; };
-  for(let x=0;x<16;x++) for(let y=0;y<16;y++) if(on(x,y)){ X.push(x); break; }
-  for(let y=0;y<16;y++) for(let x=0;x<16;x++) if(on(x,y)){ Y.push(y); break; }
-  const drop=(A,O,sa,sb)=>{ let best=A.length>>1, bc=1e9; for(let i=2;i<A.length-2;i++){ let c=(A[i]-A[i-1]>1?2500:0)+(A[i+1]-A[i]>1?2500:0);
-    for(const b of O){ const k=A[i]*sa+b*sb; c+=Math.min(df(k,A[i-1]*sa+b*sb),df(k,A[i+1]*sa+b*sb)); } if(c<bc){ bc=c; best=i; } } A.splice(best,1); };
-  while(X.length>M||Y.length>M){ if(X.length>=Y.length) drop(X,Y,1,16); else drop(Y,X,16,1); }
-  const c=lootCv(B,B), g=c.getContext('2d',{willReadFrequently:true}), ox=(B-X.length)>>1, oy=B-Y.length;
-  Y.forEach((y,j)=>X.forEach((x,i)=>{ const k=(y*16+x)*4; if(on(x,y)){ g.fillStyle='rgb('+d[k]+','+d[k+1]+','+d[k+2]+')'; g.fillRect(ox+i,oy+j,1,1); } })); return c; }
+// the picture the hotbar and the pack show (Items.iconURL), pixel for pixel, moved to the middle of the bottom edge.
+// PNG pictures load a moment later: until then the painted icon, with c.im = the picture to wait for
+function lootIcon(id){ const B=LOOTFX.B, c=lootCv(B,B), g=c.getContext('2d',{willReadFrequently:true}), png=window.ITEM_PNG&&ITEM_PNG[id]; let im=null;
+  if(png){ im=LOOTFX.png[id]; if(!im){ im=LOOTFX.png[id]=new Image(); im.src=png; } }
+  const ok=im&&im.complete&&im.naturalWidth, t=lootCv(B,B), q=t.getContext('2d',{willReadFrequently:true}); q.imageSmoothingEnabled=false; q.drawImage(ok?im:Items.iconCanvas(id),0,0,B,B);
+  const d=q.getImageData(0,0,B,B).data; let x0=B, x1=-1, y1=-1; for(let i=0;i<B*B;i++) if(d[i*4+3]>100){ const x=i%B; if(x<x0) x0=x; if(x>x1) x1=x; y1=i/B|0; }
+  g.drawImage(t,x1<0?0:Math.round((B-1-x0-x1)/2),x1<0?0:B-1-y1); if(im&&!ok) c.im=im; return c; }
 // item: icon + neon outline (B+4 square, also a hot one for hover and pulses); bloom: coloured distance falloff around the shape
-function lootSpr(id,r){ const key=id+'|'+r, col=jcRarCol(r); let S=LOOTFX.spr.get(key); if(S&&S.col===col) return S;
-  const B=LOOTFX.B, ic=lootMini(id), a=ic.getContext('2d').getImageData(0,0,B,B).data, on=(x,y)=>x>=0&&y>=0&&x<B&&y<B&&a[(y*B+x)*4+3]>100, C=lootRamp(r), T=LOOTFX.T[r], M=LOOTFX.M, N=B+M*2;
+function lootSpr(id,r){ const key=id+'|'+r, col=jcRarCol(r); let S=LOOTFX.spr.get(key); if(S&&S.col===col&&!(S.im&&S.im.complete&&S.im.naturalWidth)) return S;
+  const B=LOOTFX.B, ic=lootIcon(id), a=ic.getContext('2d').getImageData(0,0,B,B).data, on=(x,y)=>x>=0&&y>=0&&x<B&&y<B&&a[(y*B+x)*4+3]>100, C=lootRamp(r), T=LOOTFX.T[r], M=LOOTFX.M, N=B+M*2;
   const ring=(c)=>{ const e=lootCv(B+4,B+4), g=e.getContext('2d'); if(c){ g.fillStyle='rgb('+c+')'; for(let y=-1;y<=B;y++) for(let x=-1;x<=B;x++) if(!on(x,y)&&(on(x-1,y)||on(x+1,y)||on(x,y-1)||on(x,y+1))) g.fillRect(x+2,y+2,1,1); } g.drawImage(ic,2,2); return e; };
-  S={col,it:ring(C[0]),hot:ring(C[2]),bloom:lootCv(N,N)};
+  S={col,im:ic.im,it:ring(C[0]),hot:ring(C[2]),bloom:lootCv(N,N)};
   const D=new Float32Array(N*N).fill(99), E=[]; for(let y=0;y<B;y++) for(let x=0;x<B;x++) if(on(x,y)&&!(on(x-1,y)&&on(x+1,y)&&on(x,y-1)&&on(x,y+1))) E.push(x+M,y+M);
   for(let y=0;y<N;y++) for(let x=0;x<N;x++){ let d=1e9; for(let k=0;k<E.length;k+=2){ const q=(x-E[k])*(x-E[k])+(y-E[k+1])*(y-E[k+1]); if(q<d) d=q; } D[y*N+x]=on(x-M,y-M)?0:Math.sqrt(d); }
   const paint=(e,f)=>{ const g=e.getContext('2d'), im=g.createImageData(N,N), c=C[1].split(',').map(Number); for(let i=0;i<N*N;i++){ const v=f(D[i]); if(v>0){ im.data[i*4]=c[0]; im.data[i*4+1]=c[1]; im.data[i*4+2]=c[2]; im.data[i*4+3]=Math.min(255,Math.round(v*255)); } } g.putImageData(im,0,0); return e; };
-  paint(S.bloom,d=>{ const u=d/M; return u<1?T[0]*Math.exp(-Math.max(0,d-1.5)/T[1])*(1-u*u):0; });   // round: reaches 0 inside the sprite
+  paint(S.bloom,d=>{ const u=d/M; return u<1?T[0]*Math.exp(-Math.max(0,d*LOOTFX.K-1.5)/T[1])*(1-u*u):0; });   // round: reaches 0 inside the sprite
   LOOTFX.spr.set(key,S); return S; }
 function lootDot(c){ let e=LOOTFX.dot[c]; if(!e){ e=LOOTFX.dot[c]=lootCv(1,1); const g=e.getContext('2d'); g.fillStyle='rgb('+c+')'; g.fillRect(0,0,1,1); } return e; }
 // Legendary: a bright thread of light with a soft orange bloom (like the neon doorways in the reference)
@@ -78616,36 +78612,36 @@ function lootShaft(){ let e=LOOTFX.shaft; if(e) return e; e=LOOTFX.shaft=lootCv(
 // how far up the light may go before a ceiling or floor (checked when the pile moves, then twice a second)
 function lootRoom(p,h){ const k=(p.y|0)*W+(p.x|0); if(p._fk===k&&time<p._ft) return p._fh; p._fk=k; p._ft=time+.5+(p.b||0)*.02;
   const x=p.x|0, y=p.y|0; let n=4; while(n<h&&y-n>0&&!solid(x,y-n)&&!platTop(x,y-n)) n++; return (p._fh=n); }
-// the part (0,sy,w,h) of a sprite at screen pixel X,Y, behind the player: when it touches the player's box, only the pieces the
+// the part (0,sy,w,h) of a sprite at screen pixel X,Y, Z screen pixels per sprite pixel, behind the player: when it touches the player's box, only the pieces the
 // player does not cover are drawn (GB.cut does the same for sprites on the art-pixel grid; floating items are between pixels)
-function lootPut(s,sy,w,h,X,Y){ const Z=LOOTFX.Sd, G=GB, X1=X+w*Z, Y1=Y+h*Z, gx0=G.x0*Z, gx1=G.x1*Z, gy0=G.y0*Z, gy1=G.y1*Z;
+function lootPut(s,sy,w,h,X,Y,Z){ const R=LOOTFX.Sd, G=GB, X1=X+w*Z, Y1=Y+h*Z, gx0=G.x0*R, gx1=G.x1*R, gy0=G.y0*R, gy1=G.y1*R;
   if(!G.on||X>=gx1||X1<=gx0||Y>=gy1||Y1<=gy0){ ctx.drawImage(s,0,sy,w,h,X,Y,w*Z,h*Z); return; }
   if(w>LOOTFX.B+4&&++LOOTFX.cuts>6) return;   // a heap on top of the player: six glows are plenty
   const P=(a,b,c,d)=>{ a=Math.max(a,X); b=Math.max(b,Y); c=Math.min(c,X1); d=Math.min(d,Y1); if(c-a>.01&&d-b>.01) ctx.drawImage(s,(a-X)/Z,sy+(b-Y)/Z,(c-a)/Z,(d-b)/Z,a,b,c-a,d-b); };
   P(X,Y,X1,gy0); P(X,gy1,X1,Y1); P(X,gy0,gx0,gy1); P(gx1,gy0,X1,gy1);
-  if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3){ const y=G.runs[k+1]*Z; if(y+Z<=Y) continue; if(y>=Y1) break; if(G.runs[k]*Z<X1&&G.runs[k+2]*Z>X) P(G.runs[k]*Z,G.runs[k+1]*Z,G.runs[k+2]*Z,(G.runs[k+1]+1)*Z); } }
-// called by itemsDraw() (the transform is at the camera). Positions are whole screen pixels, all parts of an item share them
-function lootDraw(Sd,x0,y0){ const F=LOOTFX, V=F.V, dt=lastDt||0, M=F.M, B=F.B, N=B+M*2, lite=window.MobPerf&&MobPerf.on; let n=0; F.n=0; F.L.length=0; F.Sd=Sd; F.cuts=0;
+  if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3){ const y=G.runs[k+1]*R; if(y+R<=Y) continue; if(y>=Y1) break; if(G.runs[k]*R<X1&&G.runs[k+2]*R>X) P(G.runs[k]*R,y,G.runs[k+2]*R,y+R); } }
+// called by itemsDraw() (the transform is at the camera). q = screen pixels per thumbnail pixel: whole, so thumbnails stay crisp. Positions are whole screen pixels, all parts of an item share them
+function lootDraw(Sd,x0,y0){ const F=LOOTFX, V=F.V, dt=lastDt||0, M=F.M, B=F.B, N=B+M*2, q=Math.max(1,Math.round(Sd*F.K)), wd=Math.round(B*q/Sd), lite=window.MobPerf&&MobPerf.on; let n=0; F.n=0; F.L.length=0; F.Sd=Sd; F.cuts=0;
   for(let i=0;i<pickups.length;i++){ const p=pickups[i]; if(p.dead||p.x<x0-24||p.x>x0+VW+24||p.y<y0-8||p.y>y0+VH+100) continue;
     if(p._jr==null) p._jr=jcRar(p.st); const rest=!p.free&&p.vy===0, bob=rest?3+Math.sin(time*2.4+p.b)*1.2:0; p._lf=(p._lf||0)+(bob-(p._lf||0))*Math.min(1,dt*9);
-    const hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0; p._ix=Math.round((p.x+.5-B/2)*Sd); p._iy=Math.round(((rest?p.y|0:p.y)+1-B-p._lf-hop-ifxPileHv(p))*Sd); V[n++]=p; }
+    const hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0; p._ix=Math.round((p.x+.5)*Sd-B/2*q); p._iy=Math.round(((rest?p.y|0:p.y)+1-p._lf-hop-ifxPileHv(p))*Sd)-B*q; V[n++]=p; }
   F.m=n; if(!n) return;
   if(F.on){ ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='low';   // the smooth part: light shafts, then blooms
     for(let i=0;i<n&&F.n<F.maxFx;i++){ const p=V[i], r=p._jr, A=lootSpr(p.st.id,r), rest=!p.free&&p.vy===0; F.n++;
-      if(r===4&&rest){ const h=Math.min(96,lootRoom(p,96)); ctx.globalAlpha=.8+.2*Math.sin(time*3+p.b); lootPut(lootShaft(),96-h,33,h,Math.round(p._ix+(B/2-16.5)*Sd),((p.y|0)+1-h)*Sd); }
-      ctx.globalAlpha=r>2?.86+.14*Math.sin(time*4+p.b):.94+.06*Math.sin(time*2.4+p.b); lootPut(A.bloom,0,N,N,p._ix-M*Sd,p._iy-M*Sd);
+      if(r===4&&rest){ const h=Math.min(96,lootRoom(p,96)); ctx.globalAlpha=.8+.2*Math.sin(time*3+p.b); lootPut(lootShaft(),96-h,33,h,Math.round(p._ix+B/2*q-16.5*Sd),((p.y|0)+1-h)*Sd,Sd); }
+      ctx.globalAlpha=r>2?.86+.14*Math.sin(time*4+p.b):.94+.06*Math.sin(time*2.4+p.b); lootPut(A.bloom,0,N,N,p._ix-M*q,p._iy-M*q,q);
       if(F.T[r][3]&&!lite&&rest&&F.L.length<F.maxLight) F.L.push(p); }
     ctx.imageSmoothingEnabled=false; }
-  for(let i=0;i<n;i++){ const p=V[i], r=p._jr, A=lootSpr(p.st.id,r), T=F.T[r], X=p._ix, Y=p._iy, fx=F.on&&i<F.maxFx, hv=ifxPileHv(p), m2=2*Sd;
-    if(fx&&(p.free||p.vy!==0)&&Math.abs(p.vx)+Math.abs(p.vy)>60) for(let k=2;k>0;k--){ ctx.globalAlpha=k===2?.2:.4; lootPut(A.it,0,B+4,B+4,Math.round(X-m2-p.vx*.022*k*Sd),Math.round(Y-m2-p.vy*.022*k*Sd)); }   // ghosts
-    ctx.globalAlpha=1; lootPut(hv||(r===4&&Math.sin(time*7+p.b)>.3)?A.hot:A.it,0,B+4,B+4,X-m2,Y-m2);
-    if(fx&&!p.free&&!(lite&&r<4)) for(let j=0;j<T[2];j++){ const t=time*(.32+.06*(j%4))+j*.383+p.b, v=t%1, sx=((t|0)*185+j*259)%(B+1), sy=4-Math.round(v*(9+r*3)); if(v>.9||gbAt(Math.floor(X/Sd)+sx,Math.floor(Y/Sd)+sy)) continue;
+  for(let i=0;i<n;i++){ const p=V[i], r=p._jr, A=lootSpr(p.st.id,r), T=F.T[r], X=p._ix, Y=p._iy, fx=F.on&&i<F.maxFx, hv=ifxPileHv(p), m2=2*q;
+    if(fx&&(p.free||p.vy!==0)&&Math.abs(p.vx)+Math.abs(p.vy)>60) for(let k=2;k>0;k--){ ctx.globalAlpha=k===2?.2:.4; lootPut(A.it,0,B+4,B+4,Math.round(X-m2-p.vx*.022*k*Sd),Math.round(Y-m2-p.vy*.022*k*Sd),q); }   // ghosts
+    ctx.globalAlpha=1; lootPut(hv||(r===4&&Math.sin(time*7+p.b)>.3)?A.hot:A.it,0,B+4,B+4,X-m2,Y-m2,q);
+    if(fx&&!p.free&&!(lite&&r<4)) for(let j=0;j<T[2];j++){ const t=time*(.32+.06*(j%4))+j*.383+p.b, v=t%1, sx=((t|0)*185+j*259)%(wd+1), sy=4-Math.round(v*(9+r*3)); if(v>.9||gbAt(Math.floor(X/Sd)+sx,Math.floor(Y/Sd)+sy)) continue;
       ctx.globalAlpha=v>.7?.5:1; ctx.drawImage(lootDot(F.C[r][j&1?2:0]||F.C[r][2]),X+sx*Sd,Y+sy*Sd,Sd,Sd); } }
   // the number, big, on top of everything: the item under the cursor and piles next to the player. In a heap they never overlap
   ctx.globalAlpha=1; let k=0; const Q=F.Q;
   for(let h=1;h>=0;h--) for(let i=0;i<n;i++){ const p=V[i], hv=!!ifxPileHv(p); if(p.st.n<2||hv!==!!h||!hv&&(Math.abs(p.x-player.x-player.w/2)>30||Math.abs(p.y-player.y-player.h)>30)) continue;
-    const q=HUD2.num(p.st.n>9999?(p.st.n/1000|0)+'k':p.st.n,true), X=p._ix+(B-5)*Sd, Y=p._iy+(B-3)*Sd; let ok=true;
-    for(let j=0;j<k&&ok;j+=3) ok=X>=Q[j+1]||X+q.w*Sd<=Q[j]||Math.abs(Y-Q[j+2])>=q.h*Sd; if(!ok) continue; Q[k++]=X; Q[k++]=X+q.w*Sd; Q[k++]=Y; ctx.drawImage(q.c,X,Y,q.w*Sd,q.h*Sd); }
+    const t=HUD2.num(p.st.n>9999?(p.st.n/1000|0)+'k':p.st.n,true), X=p._ix+B*q-5*Sd, Y=p._iy+B*q-3*Sd; let ok=true;
+    for(let j=0;j<k&&ok;j+=3) ok=X>=Q[j+1]||X+t.w*Sd<=Q[j]||Math.abs(Y-Q[j+2])>=t.h*Sd; if(!ok) continue; Q[k++]=X; Q[k++]=X+t.w*Sd; Q[k++]=Y; ctx.drawImage(t.c,X,Y,t.w*Sd,t.h*Sd); }
   ctx.globalAlpha=1; }
 // steady lights (no flicker, so the light engine has nothing to redo while the item lies there)
 function lootLights(L){ for(const p of LOOTFX.L){ if(p.dead||p.free) continue; const q=LOOTFX.T[p._jr][3], o=p._lo||(p._lo={}); o.x=Math.round(p.x); o.y=(p.y|0)-8; o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); } }
