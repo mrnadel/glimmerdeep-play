@@ -39747,7 +39747,9 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
 //       / .point(screenX, screenY) (where the speaker's head is this frame, for callers without an anchor)
 //       / .more(owner) (more pages to come) / .next() (advance the talk line) / .dur(owner) (s until its last page)
 //   Speech.caption(text, sec)  narration with no speaker: a small centred caption above the hotbar
-//   Speech.frame(dt, view)   view: {cam: {x, y}, S (CSS px per world px), player: {x, y, w, h}}; called once per frame
+//   Speech.frame(dt, view)   view: {cam: {x, y}, S (CSS px per world px), player: {x, y, w, h}, r: 1 from render(),
+//       sx, sy: the world layers' sub-pixel shift in CSS px}. Called once per RENDERED frame (events_glue evOver), with
+//       the interpolated camera and speakers; the tick's own call only counts while nothing renders (world map open)
 //   Speech.stats()           live counts and the bake cache size
 (function () {
   'use strict';
@@ -39762,7 +39764,9 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   const cfg = { scale: 'normal', chatter: true, plate: true };
   // feedback 20261202-192959: bare outlined text over the 5x-zoomed world read smaller than the same-size UI text on its
   // dark plates, so a line sits on a dark plate like the HUD's (same text size; Settings > Gameplay > Speech backing)
-  const PLATE = '#1e1418', PLATE_A = 205, PLATE_EDGE = '#6a4129', PAD_X = 3, PAD_Y = 2;
+  // feedback 20261203-061353: the plate is the HUD's thin frame (outline, lit wood edge, ink) with a tail to the speaker
+  const PLATE = '#1e1620', EDGE_HI = '#9a643b', EDGE_LO = '#6a4129', PAD_X = 5, PAD_Y = 4, TAIL_H = 4;
+  const TAIL = ['LLIIIIIIILL', 'OOLIIIIILOO', '..OLIIILO..', '...OLILO...', '....OLO....', '.....O.....'];   // its first 2 rows cover the plate's bottom edge
   let clock = 0, view = null, root = null, fontOK = false, met = null, settingsDone = false;
   const items = new Map();               // key -> item
   const last = new Map();                // key -> clock of its last line (name tag on the first line of a talk)
@@ -39796,17 +39800,24 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     return fontOK;
   }
   function metrics() {
-    if (met) return met; const c = cv(80, 30), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.fillText('HQgjpy|!', 4, 20);
+    if (met) return met; const c = cv(80, 30), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic'; g.fillStyle = '#000'; g.fillText('HQgjpy|!', 4, 20);
     const d = g.getImageData(0, 0, 80, 30).data; let t = 99, b = -1;
     for (let y = 0; y < 30; y++) for (let x = 0; x < 80; x++) if (d[(y * 80 + x) * 4 + 3] > 110) { if (y < t) t = y; if (y > b) b = y; }
     if (b < 0) { t = 14; b = 21; }
     met = { asc: 20 - t, h: b - t + 1 }; return met;
   }
-  function wrap(g, text) {
+  function wrap(g, text, max) {
+    max = max || MAXW;
     const words = String(text).replace(/\s+/g, ' ').trim().split(' '), rows = []; let cur = '';
-    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (cur && g.measureText(t).width > MAXW) { rows.push(cur); cur = w; } else cur = t; }
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (cur && g.measureText(t).width > max) { rows.push(cur); cur = w; } else cur = t; }
     if (cur) rows.push(cur);
     return rows;
+  }
+  /** the same rows at the narrowest width that keeps their count: no short last word on its own row */
+  function balance(g, rows) {
+    if (rows.length < 2) return rows; const text = rows.join(' '); let best = rows;
+    for (let m = MAXW - 4; m >= 40; m -= 4) { const r = wrap(g, text, m); if (r.length > rows.length || r.some(q => g.measureText(q).width > m)) break; best = r; }
+    return best;
   }
   /** text -> pages (arrays of rows): whole sentences packed into at most PAGEROWS rows; a longer sentence is cut by rows */
   let mctx = null;
@@ -39814,38 +39825,40 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     if (!mctx) mctx = cv(4, 4).getContext('2d'); mctx.font = FONT;
     const sents = String(text).replace(/\s+/g, ' ').trim().match(/[^.!?\u2026]+(?:[.!?\u2026]+["')\]]*|$)\s*/g) || [String(text)];
     const pages = []; let cur = '';
-    const flush = () => { if (!cur) return; const rows = wrap(mctx, cur); for (let i = 0; i < rows.length; i += PAGEROWS) pages.push(rows.slice(i, i + PAGEROWS)); cur = ''; };
+    const flush = () => { if (!cur) return; const rows = wrap(mctx, cur); for (let i = 0; i < rows.length; i += PAGEROWS) pages.push(balance(mctx, rows.slice(i, i + PAGEROWS))); cur = ''; };
     for (const s0 of sents) { const s1 = s0.trim(); if (!s1) continue; const t = cur ? cur + ' ' + s1 : s1; if (cur && wrap(mctx, t).length > PAGEROWS) { flush(); cur = s1; } else cur = t; }
     flush(); return pages.length ? pages : [['']];
   }
   const pageLife = rows => { const n = rows.join(' ').length; return Math.max(2.2, Math.min(6.5, 1.8 + n * .055)); };
-  /** rows of [text, color] -> outlined pixel canvas */
+  const rgb = (g, c) => { g.fillStyle = '#ffffff'; g.fillStyle = c; const h = g.fillStyle; return h[0] === '#' ? [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)] : [246, 236, 216]; };
+  /** rows of [text, color, tail text, tail color] -> pixel canvas: on a framed plate, or outlined (Outline only).
+      The letters are drawn black and coloured afterwards: Chrome thickens light antialiased text, which pushed edge pixels
+      over the threshold and filled W, M, N and H in. */
   function bakeRows(rows) {
     const M = metrics(), tmp = cv(4, 4).getContext('2d'); tmp.font = FONT;
-    const pl = cfg.plate, px = pl ? PAD_X : 0, py = pl ? PAD_Y : 0;
-    const ws = rows.map(r => Math.ceil(tmp.measureText(r[0]).width)), W = Math.max(1, ...ws) + 4 + 2 * px, RH = M.h + 2, Hh = rows.length * RH + 3 + 2 * py;
-    const c = cv(W, Hh), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic';
-    rows.forEach((r, i) => { const x = 2 + px + Math.floor((W - 4 - 2 * px - ws[i]) / 2), y = 2 + py + M.asc + i * RH, head = r[2] ? r[0].slice(0, -r[2].length) : r[0];
-      g.fillStyle = r[1]; g.fillText(head, x, y); if (r[2]) { g.fillStyle = r[3]; g.fillText(r[2], x + Math.ceil(tmp.measureText(head).width), y); } });
+    const pl = cfg.plate, px = pl ? PAD_X : 2, py = pl ? PAD_Y : 2, RH = M.h + 2;
+    const ws = rows.map(r => Math.ceil(tmp.measureText(r[0]).width)), W = (Math.max(1, ...ws) + 2 * px) | 1, Hh = rows.length * RH - 2 + 2 * py + (pl ? 0 : 1);
+    const c = cv(W, Hh), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic'; g.fillStyle = '#000';
+    const info = rows.map((r, i) => { const x = Math.floor((W - ws[i] + 1) / 2); g.fillText(r[0], x, py + M.asc + i * RH);
+      return { c: rgb(tmp, r[1]), sx: r[2] ? x + Math.floor(tmp.measureText(r[0].slice(0, -r[2].length)).width) : W, sc: r[2] ? rgb(tmp, r[3]) : null }; });
     const id = g.getImageData(0, 0, W, Hh), d = id.data, n = W * Hh, on = new Uint8Array(n);
-    for (let i = 0; i < n; i++) { if (d[i * 4 + 3] > 110) { on[i] = 1; d[i * 4 + 3] = 255; } else d[i * 4 + 3] = 0; }
-    const o = [parseInt(OUT.slice(1, 3), 16), parseInt(OUT.slice(3, 5), 16), parseInt(OUT.slice(5, 7), 16)];
-    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
-      const i = y * W + x; if (on[i]) continue; let ring = 0, drop = false;
-      for (let dy = -1; dy <= 1 && !ring; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < Hh && on[Y * W + X]) { ring = 1; break; } }
-      if (!ring && y >= 2 && x >= 1 && on[(y - 2) * W + x - 1]) drop = true;    // a soft drop shadow under the outline
-      if (ring || drop) { d[i * 4] = o[0]; d[i * 4 + 1] = o[1]; d[i * 4 + 2] = o[2]; d[i * 4 + 3] = ring ? 255 : 110; }
-    }
-    if (pl) {   // dark plate with a 1 px brown edge and cut corners, under the outlined text
-      const f = [parseInt(PLATE.slice(1, 3), 16), parseInt(PLATE.slice(3, 5), 16), parseInt(PLATE.slice(5, 7), 16)], e = [parseInt(PLATE_EDGE.slice(1, 3), 16), parseInt(PLATE_EDGE.slice(3, 5), 16), parseInt(PLATE_EDGE.slice(5, 7), 16)];
-      for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
-        const i = y * W + x, ex = x === 0 || x === W - 1, ey = y === 0 || y === Hh - 1; if (ex && ey) continue;
-        if (ex || ey) { d[i * 4] = e[0]; d[i * 4 + 1] = e[1]; d[i * 4 + 2] = e[2]; d[i * 4 + 3] = 235; continue; }
-        if (on[i] || d[i * 4 + 3] === 255) continue;
-        d[i * 4] = f[0]; d[i * 4 + 1] = f[1]; d[i * 4 + 2] = f[2]; d[i * 4 + 3] = PLATE_A;
-      }
-    }
+    for (let i = 0; i < n; i++) if (d[i * 4 + 3] > 110) on[i] = 1;
+    const o = rgb(tmp, OUT), f = rgb(tmp, PLATE), hi = rgb(tmp, EDGE_HI), lo = rgb(tmp, EDGE_LO);
+    for (let y = 0; y < Hh; y++) { const R = info[Math.max(0, Math.min(rows.length - 1, Math.floor((y - py + 1) / RH)))];
+      for (let x = 0; x < W; x++) { const i = y * W + x; let q = null, a = 255;
+        if (on[i]) q = x >= R.sx ? R.sc : R.c;
+        else if (pl) { const ex = x === 0 || x === W - 1, ey = y === 0 || y === Hh - 1;
+          if (ex && ey) a = 0; else if (ex || ey) q = o; else if (y === 1 || x === 1) q = hi; else if (y === Hh - 2 || x === W - 2) q = lo; else q = f; }
+        else { let ring = 0;
+          for (let dy = -1; dy <= 1 && !ring; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < Hh && on[Y * W + X]) { ring = 1; break; } }
+          if (ring) q = o; else if (y >= 2 && x >= 1 && on[(y - 2) * W + x - 1]) { q = o; a = 110; } else a = 0; }   // a soft drop shadow under the outline
+        const k = i * 4; if (q) { d[k] = q[0]; d[k + 1] = q[1]; d[k + 2] = q[2]; } d[k + 3] = a; } }
     g.putImageData(id, 0, 0); return { c, w: W, h: Hh, id };   // perf7: id kept, setArt puts it directly
+  }
+  function tailEl() {
+    const e = cv(TAIL[0].length, TAIL.length), g = e.getContext('2d'); e.className = 'spk';
+    TAIL.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (r[x] !== '.') { g.fillStyle = { L: EDGE_LO, I: PLATE, O: OUT }[r[x]]; g.fillRect(x, y, 1, 1); } });
+    return e;
   }
   const GLY = {
     note: ['..#..', '..##.', '..#.#', '..#..', '###..', '###..', '.#...'],
@@ -39885,7 +39898,8 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     it.cw = art.w; it.ch = art.h; it.px = 0; it.sz = '';
     it.el.setAttribute('aria-label', (it.name ? it.name + ': ' : '') + it.text);
   }
-  function drop(it) { if (it.el) it.el.remove(); items.delete(it.key); }
+  function drop(it) { if (it.el) it.el.remove(); if (it.tail) it.tail.remove(); items.delete(it.key); }
+  function hide(it) { if (it.el.style.display !== 'none') it.el.style.display = 'none'; if (it.tail && it.tail.style.display !== 'none') it.tail.style.display = 'none'; }
 
   // ---------------------------------------------------------------- saying
   const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
@@ -39938,38 +39952,47 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     return L;
   }
   const hit = (a, b, g) => a.x < b.x + b.w + g && a.x + a.w + g > b.x && a.y < b.y + b.h + g && a.y + a.h + g > b.y;
+  const HOLD = .5;                        // s a spot is kept before a cheaper one, or before making way for the player
+  let idle = 0;                           // ticks since the last rendered frame
   SP.frame = function (dt, v) {
+    if (v && v.r) idle = 0; else if (++idle < 12) return;   // ticks run before the camera moves: only the render call places
     dt = Math.min(.1, Math.max(0, dt || 0)); clock += dt; if (v) view = v; settingsInit();
     capTick(dt);
     if (!items.size) return; if (!view) return;
     hudT -= dt; if (hudT <= 0) { hudT = .5; hudRects = hudObstacles(); }
     const S = view.S || 1, cx = view.cam.x, cy = view.cam.y, P = textPx(), R = dpr(), sc = P / R, gap = 2 * sc, W = innerWidth, Hh = innerHeight;
-    const obs = hudRects.slice();
-    if (view.player) { const p = view.player; obs.push({ x: (p.x - cx) * S - 2, y: (p.y - cy) * S - 2, w: p.w * S + 4, h: p.h * S + 4 }); }
+    const vx = view.sx || 0, vy = view.sy || 0, obs = hudRects, pl = view.player, PR = pl ? { x: (pl.x - cx) * S + vx - 2, y: (pl.y - cy) * S + vy - 2, w: pl.w * S + 4, h: pl.h * S + 4 } : null;
+    const ka = 1 - Math.exp(-dt * 16), ko = 1 - Math.exp(-dt * 10);
     const placed = [], marks = [];
     const L = [...items.values()].sort((a, b) => (b.talk ? 1 : 0) - (a.talk ? 1 : 0) || a.born - b.born);   // the talk line is placed first
     for (const it of L) {
       it.t += dt; const p = it.anchor && it.anchor();
       if (it.pages && it.page < it.pages.length - 1 && it.t > it.life) nextPage(it);
-      if (!p && it.talk && it.t < .6) { if (it.el.style.display !== 'none') it.el.style.display = 'none'; continue; }   // the caller's first point() may come later this frame
+      if (!p && it.talk && it.t < .6) { hide(it); continue; }   // the caller's first point() may come later this frame
       if (!p || (it.alive && !it.alive()) || (it.keep && !it.keep()) || (!it.hold && it.t > it.life + FADE_OUT)) { drop(it); continue; }
-      const sx = (p.x - cx) * S, sy = (p.y - cy) * S, off = sx < -80 || sx > W + 80 || sy < -60 || sy > Hh + 120;
-      if (off) { if (it.el.style.display !== 'none') it.el.style.display = 'none'; continue; } else if (it.el.style.display === 'none') it.el.style.display = '';
+      // the speaker's own steps (animation, stairs, 60 Hz ticks) are smoothed in the world; the camera is followed exactly
+      if (it.ax == null || Math.abs(p.x - it.ax) > 40 || Math.abs(p.y - it.ay) > 40) { it.ax = p.x; it.ay = p.y; } else { it.ax += (p.x - it.ax) * ka; it.ay += (p.y - it.ay) * ka; }
+      const sx = (it.ax - cx) * S + vx, sy = (it.ay - cy) * S + vy, off = sx < -80 || sx > W + 80 || sy < -60 || sy > Hh + 120;
+      if (off) { hide(it); continue; } else if (it.el.style.display === 'none') it.el.style.display = '';
       if (it.mode === 'mark') { marks.push([it, sx, sy]); continue; }
-      const w = it.cw * sc, h = it.ch * sc, x0 = Math.max(4, Math.min(W - w - 4, sx - w / 2)), y0 = Math.min(Hh - h - 4, sy - h - sc);
-      let best = null, bc = 1e9;
-      const free = (dx, dy) => { const r = { x: x0 + dx, y: y0 - dy, w, h }; if (r.x < 2 || r.x + w > W - 2 || r.y < 2 || r.y + h > Hh - 2) return false; for (const o of placed) if (hit(r, o, gap)) return false; for (const o of obs) if (hit(r, o, gap)) return false; return true; };
-      for (let dy = 0, top = it.talk ? Hh : 96; dy <= top; dy += 4) { for (const f of [0, -.35, .35, -.7, .7]) { const dx = f * w, cost = dy + Math.abs(dx) * 1.4; if (cost >= bc) continue; if (free(dx, dy)) { bc = cost; best = [dx, dy]; } } if (best && dy > bc) break; }
-      if (it.tx != null && free(it.tx, it.ty) && it.ty + Math.abs(it.tx) * 1.4 <= bc + 10) best = [it.tx, it.ty];   // keep a spot that still works: no jitter
-      if (!best) best = [0, 0];
-      it.tx = best[0]; it.ty = best[1];
-      if (it.fresh) { it.ox = it.tx; it.oy = it.ty; it.fresh = false; } else { const k = Math.min(1, dt * 12); it.ox += (it.tx - it.ox) * k; it.oy += (it.ty - it.oy) * k; }
+      const w = it.cw * sc, h = it.ch * sc, x0 = Math.max(4, Math.min(W - w - 4, sx - w / 2)), y0 = Math.min(Hh - h - 4, sy - h - (cfg.plate ? TAIL_H + 1 : 1) * sc);
+      const free = (dx, dy, pr) => { const r = { x: x0 + dx, y: y0 - dy, w, h }; if (r.x < 2 || r.x + w > W - 2 || r.y < 2 || r.y + h > Hh - 2) return false; for (const o of placed) if (hit(r, o, gap)) return false; for (const o of obs) if (hit(r, o, gap)) return false; return !(pr && PR && hit(r, PR, gap)); };
+      // a spot that works is kept: the search runs again only when it is blocked, or every HOLD s (the player passing or
+      // jumping through the bubble does not push it around)
+      it.lt = (it.lt || 0) + dt; const ok = it.tx != null && free(it.tx, it.ty, false);
+      if (!ok || it.lt > HOLD) {
+        it.lt = 0; let best = null, bc = 1e9;
+        for (let dy = 0, top = it.talk ? Hh : 96; dy <= top; dy += 4) { for (const f of [0, -.35, .35, -.7, .7]) { const dx = f * w, cost = dy + Math.abs(dx) * 1.4; if (cost >= bc) continue; if (free(dx, dy, true)) { bc = cost; best = [dx, dy]; } } if (best && dy > bc) break; }
+        if (ok && (!best || (free(it.tx, it.ty, true) && it.ty + Math.abs(it.tx) * 1.4 <= bc + 10))) best = null; else if (!best && it.tx == null) best = [0, 0];
+        if (best) { it.tx = best[0]; it.ty = best[1]; }
+      }
+      if (it.fresh) { it.ox = it.tx; it.oy = it.ty; it.fresh = false; } else { it.ox += (it.tx - it.ox) * ko; it.oy += (it.ty - it.oy) * ko; }
       placed.push({ x: x0 + it.tx, y: y0 - it.ty, w, h });
-      show(it, Math.max(2, Math.min(W - w - 2, x0 + it.ox)), Math.max(2, Math.min(Hh - h - 2, y0 - it.oy)), sc, R);   // always on screen
+      show(it, Math.max(2, Math.min(W - w - 2, x0 + it.ox)), Math.max(2, Math.min(Hh - h - 2, y0 - it.oy)), sc, R, sx, sy);   // always on screen
     }
     for (const [it, sx, sy] of marks) { const w = it.cw * sc, h = it.ch * sc, bob = Math.round(Math.sin(it.t * 7) * 1) * sc; show(it, sx - w / 2, sy - h - 2 * sc + bob, sc, R); }
   };
-  function show(it, x, y, sc, R) {
+  function show(it, x, y, sc, R, ax, ay) {
     const t = it.t, end = !it.hold && t > it.life, a = t < FADE_IN ? t / FADE_IN : end ? 1 - (t - it.life) / FADE_OUT : 1;
     const lift = t < FADE_IN * 1.5 ? Math.round(3 * (1 - t / (FADE_IN * 1.5))) : end ? -Math.round(3 * (t - it.life) / FADE_OUT) : 0;
     y += lift * sc; x = Math.round(x * R) / R; y = Math.round(y * R) / R;
@@ -39977,7 +40000,17 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     if (it.sz !== sz) { it.sz = sz; it.el.style.width = it.cw * sc + 'px'; it.el.style.height = it.ch * sc + 'px'; }
     if (it.lx !== x || it.ly !== y) { it.lx = x; it.ly = y; it.el.style.transform = `translate(${x}px,${y}px)`; }
     it.lw = it.cw * sc; it.lh = it.ch * sc;
-    if (it.op !== op) { it.op = op; it.el.style.opacity = op; }
+    if (it.op !== op) { it.op = op; it.el.style.opacity = op; if (it.tail) it.tail.style.opacity = op; }
+    // the tail points at the speaker; hidden when the bubble had to move away from right above the head
+    const far = ax == null || !cfg.plate || ay < y + it.lh - sc || ay - y - it.lh > 24 * sc || ax < x - sc || ax > x + it.lw + sc;
+    if (far) { if (it.tail && it.tail.style.display !== 'none') it.tail.style.display = 'none'; return; }
+    if (!it.tail) { it.tail = tailEl(); it.tail.style.opacity = op; root.appendChild(it.tail); }
+    const n = TAIL[0].length, raw = (ax - x) / sc - n / 2;
+    if (it.tc == null || Math.abs(raw - it.tc) > .8) it.tc = Math.round(raw);   // whole text px, with slack: no flicker
+    const tc = Math.max(3, Math.min(it.cw - n - 3, it.tc)), X = Math.round((x + tc * sc) * R) / R, Y = Math.round((y + (it.ch - 2) * sc) * R) / R, T = it.tail;
+    if (T.style.display === 'none') T.style.display = '';
+    if (it.tsc !== sc) { it.tsc = sc; T.style.width = n * sc + 'px'; T.style.height = TAIL.length * sc + 'px'; }
+    if (it.tX !== X || it.tY !== Y) { it.tX = X; it.tY = Y; T.style.transform = `translate(${X}px,${Y}px)`; }
   }
 
   // ---------------------------------------------------------------- paging + talk lines (the old talk panel's API)
@@ -58159,7 +58192,7 @@ function campOver(Sd){
 // view-space overlay after the vignette: a warm rest vignette, the frost of the cold
 function campVig(Sd){ const cw=cv.width, ch=cv.height;
   if(CAMP.mood>.02||CAMP.rest){ const a=.22*CAMP.mood+(CAMP.rest?.25*Math.sin(Math.PI*CAMP.rest.t):0); const g=ctx.createRadialGradient(cw/2,ch*.6,ch*.25,cw/2,ch*.6,ch*.95); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,`rgba(8,6,18,${a})`); ctx.fillStyle=g; ctx.fillRect(0,0,cw,ch); }
-  if(CAMP.cold>.05){ const a=CAMP.cold*.4, g=ctx.createRadialGradient(cw/2,ch/2,ch*.35,cw/2,ch/2,ch*.85); g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,`rgba(200,225,255,${a})`); ctx.fillStyle=g; ctx.fillRect(0,0,cw,ch); } }
+  if(CAMP.cold>.05) cfrDraw(Sd); /* coldfrost */ }
 // Tab map: discovered spots and lit fires (uses MapIcons when the map module provides it)
 function campMap(){ if(window.MapIcons&&MapIcons.add) return; if(typeof mapG==='undefined'||!mapG) return; const g=mapG, G=mapGeo, d=window.devicePixelRatio||1, u=Math.max(3,Math.round(4*d));
   g.font=`${Math.round(9*d)}px Silkscreen, monospace`; g.textBaseline='bottom';
@@ -61028,7 +61061,11 @@ function evWeather(o){ return evOK()&&EVG.attached?Events._weather(o):o; }
 function evSky(){ if(evOK()&&EVG.attached&&typeof bctx!=='undefined') Events._sky(bctx); }
 function evDrawFront(){ if(evOK()&&EVG.attached){ nctx.setTransform(1,0,0,1,-camX,-camY); Events._drawFront(nctx); nctx.setTransform(1,0,0,1,0,0); } }
 function evDraw(){ if(evOK()&&EVG.attached) Events._draw(nctx); }
-function evOver(Sd){ if(evOK()&&EVG.attached) Events._drawOver(ctx,Sd); }
+function evOver(Sd){ if(evOK()&&EVG.attached) Events._drawOver(ctx,Sd); spkPlace(); }
+// speech bubbles are placed while the frame renders: the camera, its sub-pixel shift and the speakers are the ones drawn
+const SPKV={r:1,cam:{x:0,y:0},S:1,sx:0,sy:0,player:null};
+function spkPlace(){ if(typeof Speech==='undefined') return; const v=SPKV; v.cam.x=camX; v.cam.y=camY; v.S=S; v.sx=CSM.sx/dpr; v.sy=CSM.sy/dpr; v.player=player;
+  try{ Speech.frame(lastDt,v); }catch(e){ if(!spkPlace.e){ spkPlace.e=1; console.warn('speech',e); } } }
 function evInteract(){ return evOK()&&EVG.attached?Events._interact():false; }
 function evPrompt(){ return evOK()&&EVG.attached?Events._prompt():null; }
 // save: facts, memory, journal, director, every running scenario with its actors (resumes mid-event)
@@ -71734,6 +71771,49 @@ function csMX(){ const d=S*dpr; return csOn()?Math.floor(CSM.rx*d+1e-6)/d:0; }
 function csMY(){ const d=S*dpr; return csOn()?Math.floor(CSM.ry*d+1e-6)/d:0; }
 window.__camsmooth={get on(){ return CSM.on; }, set:v=>{ CSM.on=!!v; try{ localStorage.setItem('gd_camsmooth',v?'1':'0'); }catch(_){} csReset(); updateCamera(0,true); return CSM.on; }, state:()=>({fx:+CSM.fx.toFixed(3),fy:+CSM.fy.toFixed(3),camX,camY,rx:+CSM.rx.toFixed(3),ry:+CSM.ry.toFixed(3),sx:CSM.sx,sy:CSM.sy,g:CSM.g,vy:+CSM.vy.toFixed(2)})};
 // @@CAMSMOOTH end
+// @@COLDFROST begin  (tools/coldfrost_game.js, embedded in the game IIFE by tools/patch_coldfrost.py; docs/camp.md "Snow")
+// The frost of the cold (CAMP.cold): ice crystals that grow in from the screen edges. Pixel art on the world's pixel grid.
+// Every frost pixel has the cold level at which it freezes (CFR.t), baked once per view size; the picture is repainted only
+// when the cold crosses one of CFR_N steps. The border is as wide on a 21:9 screen as on a phone (it follows the edges,
+// not the distance to the centre). Drawn as four edge strips: the middle of the screen is never touched.
+const CFR_N=48;
+const CFR={w:0,h:0,b:0,p:0,q:-1,t:null,s:null,c:null,g:null,im:null,ms:0};
+function cfrBake(w,h){ const t0=performance.now(), m=Math.min(w,h), B=Math.min(m>>1,Math.ceil(m*.3)), n=w*h, T=new Uint8Array(n).fill(255), K=new Uint8Array(n);
+  let sd=90210; const rnd=()=>{ sd=(sd+0x6D2B79F5)|0; let t=Math.imul(sd^(sd>>>15),1|sd); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; };
+  const NZ=new Float32Array(4096); for(let i=0;i<4096;i++) NZ[i]=rnd();
+  const vn=(x,y)=>{ const xi=Math.floor(x), yi=Math.floor(y); let a=x-xi, b=y-yi; a=a*a*(3-2*a); b=b*b*(3-2*b); const r0=(yi&63)<<6, r1=((yi+1)&63)<<6, c0=xi&63, c1=(xi+1)&63;
+    return (NZ[r0+c0]*(1-a)+NZ[r0+c1]*a)*(1-b)+(NZ[r1+c0]*(1-a)+NZ[r1+c1]*a)*b; };
+  const BY=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5];
+  // depth of the frost at a point (art px from the edge at full cold): long lobes along the border, deeper in the corners
+  const reach=(x,y)=>{ const cx=Math.min(x,w-1-x), cy=Math.min(y,h-1-y), k=Math.max(0,1-Math.hypot(cx,cy)/(m*.5)); return m*(.035+.11*vn(x/31+7,y/31)+.06*k)*(cy===h-1-y&&cy<cx?.75:1); }; // lower at the bottom (hotbar)
+  // 1. rime: a thin dithered film, torn by noise
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(x===B&&y>=B&&y<h-B) x=w-B; // skip the clear middle
+    const d=Math.min(x,y,w-1-x,h-1-y), f=d/reach(x,y)+(vn(x/9,y/9+31)-.5)*.7+(vn(x/3.5+5,y/3.5)-.5)*.4+(BY[(y&3)*4+(x&3)]/16-.5)*.3;
+    if(f<1){ T[y*w+x]=Math.max(8,Math.min(250,40+f*205)); K[y*w+x]=f<.3?2:1; } }
+  // 2. frost ferns: stems from the edge with side needles, each pixel freezes after the one before it
+  const put=(x,y,t,k)=>{ x=Math.round(x); y=Math.round(y); if(x<0||y<0||x>=w||y>=h||Math.min(x,y,w-1-x,h-1-y)>=B) return; const i=y*w+x; T[i]=Math.min(T[i],Math.max(8,Math.min(250,t))); K[i]=Math.max(k,K[i]); };
+  const fern=(x,y,a,L,t,sp,lv)=>{ const bend=(rnd()-.5)*.02; let nx=2+(rnd()*3|0), sd=rnd()<.5?1:-1;
+    for(let i=0;i<L;i++){ put(x,y,t+i*sp,lv===0&&i<L*.55?4:i>L-2&&rnd()<.12?5:3); if(lv<(L>13?2:1)&&i===nx&&i<L-2){ const l=(L-i)*(lv?.35:.5)*(.7+rnd()*.5); if(l>=2) fern(x,y,a+sd*1.05,l,t+i*sp+6,sp*1.2,lv+1); sd=-sd; nx+=lv?2:2+(rnd()*2|0); }
+      x+=Math.cos(a); y+=Math.sin(a); a+=bend; } };
+  const P=2*(w+h); for(let s=rnd()*8;s<P;s+=rnd()<.6?4+rnd()*7:14+rnd()*26){ let x,y,a; // in clusters
+    if(s<w){ x=s; y=0; a=Math.PI/2; } else if(s<w+h){ x=w-1; y=s-w; a=Math.PI; } else if(s<2*w+h){ x=s-w-h; y=h-1; a=-Math.PI/2; } else { x=0; y=s-2*w-h; a=0; }
+    const c=Math.min(x,w-1-x)+Math.min(y,h-1-y); if(c<m*.12&&rnd()<.6) continue; // not a thicket in the corners (hearts, clock)
+    const L=reach(x,y)*(.4+rnd()*rnd()*1.3); fern(x,y,a+(rnd()-.5)*1.3,L,20+rnd()*50,150/Math.max(8,L),0); }
+  CFR.w=w; CFR.h=h; CFR.b=B; CFR.t=T; CFR.s=K; CFR.q=-1; if(!CFR.c){ CFR.c=document.createElement('canvas'); } CFR.c.width=w; CFR.c.height=h; CFR.g=CFR.c.getContext('2d'); CFR.im=CFR.g.createImageData(w,h); CFR.ms=performance.now()-t0; }
+// colours (ABGR) by kind: 1 thin film, 2 thick film, 3 needle, 4 stem, 5 glint; a pixel starts one kind fainter and thickens
+const CFR_C=[0,0x2ae8bc90,0x4cf0cca4,0x70f6dcc0,0x9cfcecd8,0xe0ffffff];
+function cfrPaint(q){ const T=CFR.t, K=CFR.s, D=new Uint32Array(CFR.im.data.buffer), v=q/CFR_N*255, w=CFR.w, h=CFR.h, B=CFR.b;
+  for(let y=0;y<h;y++) for(let x=0,i=y*w;x<w;x++,i++){ if(x===B&&y>=B&&y<h-B){ x=w-B; i=y*w+x; }
+    const k=K[i]; if(k) D[i]=T[i]>v?0:CFR_C[k>1&&T[i]>v-14?k-1:k]; }
+  CFR.g.putImageData(CFR.im,0,0); CFR.q=q; }
+function cfrDraw(Sd){ const cw=cv.width, ch=cv.height, p=Math.max(Math.round(Sd),Math.ceil(Math.min(cw,ch)/260)), w=Math.ceil(cw/p), h=Math.ceil(ch/p);
+  if(CFR.w!==w||CFR.h!==h) cfrBake(w,h);
+  const q=Math.round(Math.min(1,CAMP.cold)*CFR_N); if(q!==CFR.q) cfrPaint(q);
+  const B=CFR.b, c=CFR.c, sm=ctx.imageSmoothingEnabled, ga=ctx.globalAlpha; ctx.imageSmoothingEnabled=false; ctx.globalAlpha=1;
+  ctx.drawImage(c,0,0,w,B,0,0,w*p,B*p); ctx.drawImage(c,0,h-B,w,B,0,(h-B)*p,w*p,B*p);
+  if(h>2*B){ ctx.drawImage(c,0,B,B,h-2*B,0,B*p,B*p,(h-2*B)*p); ctx.drawImage(c,w-B,B,B,h-2*B,(w-B)*p,B*p,B*p,(h-2*B)*p); }
+  ctx.imageSmoothingEnabled=sm; ctx.globalAlpha=ga; }
+// @@COLDFROST end
 // ---------- render ----------
 let pal=palette(tod);
 function drawTorchStick(t){ if(t.lamp) return; nctx.fillStyle='#24140c'; if(t.post){ nctx.fillRect(t.x-1,t.y-3,3,6+3); nctx.fillStyle='#6b4429'; nctx.fillRect(t.x,t.y-3,1,8); }
