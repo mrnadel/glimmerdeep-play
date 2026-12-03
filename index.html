@@ -128,7 +128,7 @@ function setupGL() {
   tk('ctx'); if (!gl) throw new Error('no webgl2');
   const dbg = gl.getExtension('WEBGL_debug_renderer_info'); const ren = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
   G2.renderer = ren; if (/swiftshader|llvmpipe|software|microsoft basic/i.test(ren) && Q.get('gl2d') !== '1') throw new Error('software renderer');
-  { const q = Q.get('gl2dpool'); G2.pool = q !== null ? q !== '0' : /(mali|immortalis|adreno|powervr|xclipse|maleoon)|apple gpu/i.test(ren) && !/apple m\d/i.test(ren); } // gl2dphone: see drawQ
+  { const q = Q.get('gl2dpool'); G2.pool = q !== null ? q !== '0' : /(mali|immortalis|adreno|powervr|xclipse|maleoon)|apple gpu/i.test(ren) && !/apple m\d/i.test(ren); } // gl2dphone: see drawQ
   tk('renderer'); parExt = gl.getExtension('KHR_parallel_shader_compile');
   prog = startProg(VS, FS, ['aP', 'aU', 'aC', 'aR', 'aG', 'aG2', 'aM']); fgProg = startProg(FVS, FFS, ['aP']);
   tk('progs'); vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, (G2.pool ? 1 : RINGQ) * 6 * NF * 4, gl.DYNAMIC_DRAW); /* perfarch8 (gl2d_9) ring */
