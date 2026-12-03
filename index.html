@@ -21476,7 +21476,7 @@ window.DESERT_HOUSES = [
     x: 0, y: 0, lean: .04, chest: 0, head: 0, tilt: 0, twist: 0,
     aN: .1, eN: .3, aF: -.05, eF: .35, abN: .28, abF: .22,
     hN: .02, kN: .04, fN: 0, hF: -.04, kF: .04, fF: 0,
-    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, da: 1.12, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
+    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, da: 1.12, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, rk: 0, rx: 0, ry: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
   };
   const KEYS = Object.keys(POSE0);
   function skeleton(p) {
@@ -21591,13 +21591,27 @@ window.DESERT_HOUSES = [
     return mix(Object.assign({}, hit, { sq: (hit.sq + 1.04) / 2 }), low, E((u - DIG.hold) / (1 - DIG.hold)));
   }
   function digGrip(S, p) { // the front hand holds the handle too. Raised: the arm starts in front, the elbow is beside the back of the head, the forearm goes behind it
-    const D = dig(p.dg - 1, p.da), s = S.shN.o, x = s[0] * CY - s[2] * SY + Math.sin(D.a) * D.r + Math.sin(D.ta) * 2.8, up = s[1] - Math.cos(D.a) * D.r - Math.cos(D.ta) * 2.8, k = clamp((up - 10) / 4, 0, 1), d = lerp(4.5, -13, k);
+    const D = dig(p.dg - 1, p.da), s = S.shN.o, x = s[0] * CY - s[2] * SY + Math.sin(D.a) * D.r + Math.sin(D.ta) * 2.8, up = s[1] - Math.cos(D.a) * D.r - Math.cos(D.ta) * 2.8;
+    frontHand(S, x, up);
+  }
+  // the free hand at a point (px forward, px up from his feet). High up, the arm starts in front, bends by the cheek and goes behind the head
+  function frontHand(S, x, up) {
+    const k = clamp((up - 10) / 4, 0, 1), d = lerp(4.5, -13, k);
     S.haF.o = [x * CY + d * SY, up, -x * SY + d * CY]; const q = S.shF.o, h = S.haF.o, m = [(q[0] + h[0]) / 2, (q[1] + h[1]) / 2 - .8, (q[2] + h[2]) / 2];
     const back = clamp((7 - x) / 8, 0, 1), ex = q[0] * CY - q[2] * SY + lerp(2.5, -2.6, back), ed = lerp(3.5, 4.5, back), t = [ex * CY + ed * SY, q[1] + lerp(.8, 3.4, back), -ex * SY + ed * CY]; // never above the cheek, so the face stays clear
     S.elF.o = [lerp(m[0], t[0], k), lerp(m[1], t[1], k), lerp(m[2], t[2], k)];
   }
+  // reaching for something (docs/animation.md): rk = how far out the hand is, rx / ry = the point. The arm stretches a little, never far.
+  function reachPose(S, p) {
+    const s = S.shF.o, h = S.haF.o, X = v => v[0] * CY - v[2] * SY, sx = X(s), dx = p.rx - sx, dy = p.ry - s[1], d = Math.hypot(dx, dy) || 1, r = Math.min(d, dy > 4 ? 15 : 10);
+    const high = clamp((p.ry - 14) / 5, 0, 1), k = p.rk;
+    if (high <= 0) { frontHand(S, lerp(X(h), sx + dx / d * r, k), lerp(h[1], s[1] + dy / d * r, k)); return; }
+    // up high the arm goes up in front of his face, where you see it: elbow under the chin, hand above the forehead
+    const at = (x, up, z) => [x * CY + z * SY, up, -x * SY + z * CY], hx = clamp(p.rx, 8, 10), T = at(hx, Math.min(p.ry, 24), 3), E = at(hx - 2, 12, 4), e = S.elF.o;
+    S.haF.o = h.map((v, i) => lerp(v, T[i], k)); S.elF.o = e.map((v, i) => lerp(v, E[i], k));
+  }
   function build(b, p, L, opt) {
-    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
+    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0 || p.rk > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); if (p.rk > 0) reachPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
     const far = 'F', near = 'N';
     // legs
     for (const side of [far, near]) {
@@ -21643,7 +21657,7 @@ window.DESERT_HOUSES = [
   }
   // the torch: in the free hand, or stuck in his belt behind his back while both hands are busy (climbing, digging, crawling)
   function torchPts(S, p, ha) {
-    if (p.torch > 0 && !(p.dg > 0)) return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])];
+    if (p.torch > 0 && !(p.dg > 0) && !(p.rk > 0)) return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])];
     const a = S.pel.o, c = S.chest.o, x = v => v[0] * CY - v[2] * SY, d = SY < -.2 ? 5 : -3, lie = p.cv > .5, bx = (x(a) + x(c)) / 2 - (SY < -.2 ? -1 : 2.6), by = (a[1] + c[1]) / 2 + (lie ? 1.5 : 0), at = (X, up) => [X * CY + d * SY, up, -X * SY + d * CY];
     return [at(bx, by), at(bx - (SY < -.2 ? -2.4 : 2.2), by + (lie ? 3 : 4.6))];
   }
@@ -22180,6 +22194,10 @@ window.DESERT_HOUSES = [
         p.aF = lerp(p.aF, lerp(.8, -.6, k), d); p.eF = lerp(p.eF, 1.1, d);
         if (want === 'idle') { p.y = lerp(p.y, lerp(.1, -.8, k), d); p.ik = 1; solveIK(p); }
       }
+      // reaching: he bends for low things, leans for level ones, stretches and looks up for high ones
+      if (s.reach && want !== 'climb' && want !== 'rope' && want !== 'mantle') { const R = s.reach, k = Math.round(R.k * 4) / 4, low = clamp((9 - R.up) / 7, 0, 1), high = clamp((R.up - 14) / 8, 0, 1);
+        if (k > 0) { p = Object.assign({}, p); p.rk = k; p.rx = Math.round(R.x / 1.5) * 1.5; p.ry = Math.round(R.up / 1.5) * 1.5;
+          if (want !== 'crouch') { p.yaw -= .5 * high * k; p.lean += k * (.6 * low + .22 * (1 - low) * (1 - high) - .1 * high); p.head += k * (.22 * high - .3 * low); p.sq *= 1 + .07 * high * k - .04 * low * k; if (want === 'idle') { p.y -= 1.6 * low * k; p.ik = 1; solveIK(p); } } } }
       if (s.hurt) { const o = anim('hurt', .34 - s.hurt); p = mixPose(p, o, clamp(s.hurt / .34, 0, 1)); }
       // cross-fade
       if (C.from && C.fadeT < C.fadeD) { C.fadeT += dt; const k = EASE.io(clamp(C.fadeT / C.fadeD, 0, 1)); p = mixPose(C.from, p, k); }
@@ -58412,6 +58430,7 @@ function r3dUpdate(dt){
     dig:digging&&SW.phase>0,digA:rig.a,hurt:p.hurtT>2.66?p.hurtT-2.66:0,jet:gj&&Gear.jet&&Gear.jet.on,glide:gj&&Gear.glide&&Gear.glide.on,
     run:!!rig.running,landV,look:L,trv};
   if(s.dig&&!trv&&s.crouch<=.05){ s.digU=SW.u||0; s.digAim=SW.aim; } // the full-body swing; crouched, the arm alone follows the game's arc
+  if(typeof rchPose==='function') s.reach=rchPose(); // reaching for something (tools/reach_game.js)
   let pose=R3D.ctl.update(dt,s); if(typeof CAMP!=='undefined'&&CAMP.sit&&CAMP.sitA>.5){ const sp=r3dVlPose('sit',0); if(sp) pose=Rig3D.full(sp); } /* @@RENV-004 seated at camp: the rig sits */ R3D.pose=pose;
   const chains=R3D.ctl.chainPts;
   const geo=!!(trv&&trv.mode!=='swim'&&!digging); // climbing / mantling: the tool arm is part of the 3D body (behind the head when raised)
@@ -72631,6 +72650,42 @@ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('natural',{o
 window.__nat=()=>({picked:Object.keys(NAT.p).length,fset:NAT.fset.size,day:+TL.day.toFixed(3),target:NAT.last?{k:NAT.last.k,say:NAT.last.say}:null,stat:NAT.stat,inst:NAT.inst});
 window.__natFind=()=>{ const t=natFind(); return t?{k:t.k,say:t.say,d:+t.d.toFixed(1),x:t.tr?t.tr.x:t.p?t.p.dx:t.hd?t.hd.x:t.x}:null; };
 // @@NATURAL end
+// @@REACH begin
+// Reaching for what E picks (docs/animation.md): animals, fruit, berries, flowers. He bends, leans or jumps, and the thing is taken
+// when his hand gets there. Runs in the game script between the @@REACH markers (tools/patch_reach.py). Uses natAct (natural.js).
+var REACHING={on:null,out:.08,hold:.05,back:.16,top:23,jump:34,miss:15};
+function rchAt(t){ // where the thing is, in the world
+  if(t.k==='catch'){ const b=Critters.box(t.e); return [(b[0]+b[2])/2,(b[1]+b[3])/2]; }
+  if(t.k==='tree'){ const a=natFruitAt(t.tr,t.tr.fruit-1); return a?[a.x,a.y]:[t.tr.x,t.tr.y-t.tr.h*.7]; }
+  if(t.k==='plant') return [t.p.dx,t.p.dy-Math.max(2,(t.p.T.h||6)*.55)];
+  if(t.k==='hl') return [t.hd.x,surf[clamp(t.hd.x,0,W-1)]-4];
+  return null; }
+{ const act=natAct;
+  natAct=function(t){ const p=player, at=REACHING.on||!r3dOn()||TRV.mode||rig.sw.phase||TRV.swim>.35?null:rchAt(t); if(!at) return act(t);
+    const cx=p.x+p.w/2, dx=at[0]-cx, up=p.y+p.h-at[1], R=REACHING.on={t:0,tr:t,x:at[0],y:at[1],got:0,air:false}; NAT.cd=.5;
+    if(Math.abs(dx)>1.5) p.face=dx>0?1:-1;
+    if(up>REACHING.top+2&&p.onGround&&!(p.hfCrA>.3)){ const h=Math.min(REACHING.jump,up-REACHING.top+2), g=(keys.Space?520:1100)*VH/270, v=Math.sqrt(2*g*h); // just high enough for his hand
+      p.vy=-v; p.onGround=false; p.coyote=0; R.air=true; if(Math.abs(dx)>5) p.vx=clamp(dx/(v/g),-95,95); if(typeof Audio2!=='undefined') Audio2.play('jump',{vol:.6}); }
+    else if(Math.abs(dx)>10&&p.onGround) p.vx+=Math.sign(dx)*38;   // a small step into it
+    return true; };
+  // the moment his hand is there
+  const take=R=>{ const p=player, t=R.tr; R.got=R.t; let ok=true;
+    if(t.k==='catch'){ const hx=p.x+p.w/2+p.face*clamp((R.x-p.x-p.w/2)*p.face,-4,12), hy=p.y+p.h-clamp(p.y+p.h-R.y,1,REACHING.top+3); ok=!t.e.dead&&Math.hypot(R.x-hx,R.y-hy)<REACHING.miss; }
+    if(ok){ ok=act(t); if(ok){ hitstop=Math.max(hitstop,.03); } } else snd('swing',.35,R.x,R.y,{pitch:1.5});   // it got away
+    NAT.cd=Math.max(NAT.cd,.28); };
+  const upd=updateRig;
+  updateRig=function(dt){ const R=REACHING.on;
+    if(R){ const p=player; R.t+=dt;
+      if(!R.got){ if(R.tr.k==='catch'&&!R.tr.e.dead){ const a=rchAt(R.tr); R.x=a[0]; R.y=a[1]; }   // the hand follows it
+        const near=p.y+p.h-R.y<=REACHING.top+1;
+        if(R.t>=REACHING.out&&(!R.air||near||p.vy>=0||p.onGround||R.t>.5)) take(R); }
+      else if(R.t-R.got>REACHING.hold+REACHING.back) REACHING.on=null; }
+    return upd.apply(this,arguments); }; }
+// for the rig: how far the hand is out (k) and where, in px forward and up from his feet
+function rchPose(){ const R=REACHING.on; if(!R) return null; let up; const p=player, b=R.got?Math.min(1,Math.max(0,(R.t-R.got-REACHING.hold)/REACHING.back)):0, low=(up=p.y+p.h-R.y)<11, x=Math.max(low?8:0,(R.x-p.x-p.w/2)*p.face);   // at his feet: down in front of him
+  if(low) up-=3;
+  return {k:Math.min(1,R.t/REACHING.out)*(1-b*b*b),x:x+((up>14?8:2)-x)*b,up:up+(7-up)*Math.min(1,b*1.7)}; }
+// @@REACH end
 // @@WLICONS begin
 // generated by tools/build_wildlife_icons.py - do not edit
 const WL_ICONS={"feather":["#fbeac1#fdf0cd#f4d197#f8ca7a#96592a#5d351c#1e1418#c07534#311a14#e5aa5e#794824","................/............aa../...........bca../.........dbaaa../.......efdbaa.../......ghfdhei.../.....hfhjhehh.../.....hehjkhhh.../....hhhdfhhh..../....hhdffffi..../...hedffeehh..../...ecfeeehh...../...cfeee......../..ce............/.h............../................"],"raw_meat":["#c13530#ea6f60#faa890#a32829#7c1b1f#241314#1e1418#fcf4de#d6bc9b#621b1d#ecd7b9","................/........aabb..../.......ccaaac.../......aacaaaab../......baaaabbdd./.....cbaaacbddd./....cdaacbdddde./...cadddcdeddd../...bccbbbeeeee../...fbbbddeee..../..ghijjdd......./.hhhi.........../.hhi............/..ki............/................/................"],"roast_meat":["#c56515#fbc460#e5881c#994016#652613#2c1413#1e1418#fcf5e0#dbc2a0#c9ad8a#eedcbe","................/........aaaa..../.......bcabad.../......aabcaaad../......cdcaddedd./.....cbcdaaaddd./....accddaaddee./...addddddadee../...dedaadedeee../...feeedeeee..../..ghifeee......./.hhhi.........../.hhj............/..kj............/................/................"],"soft_fur":["#e8bc8b#ce9c6d#eec494#a56c3c#1e1418#d9aa7a#bc8657#693f23#7d4d2a#482b1d","................/................/........a......./......aabba...../....aabbbbbb..../...ccbdbddddba../..ecadbdddddbbc./.cccbbdffbbdgd../..dddhaffdbbdid./..gjjjhaidgabid./.dijhhhjjjddbi../.djdddddddjgdi../..dd....dddij.../................/................/................"],"live_bat":["#913f43#d44d50#dc5557#693334#9d2e34#5c272c#1e1418#f98909#261215#cd4349#411e20#842b31","................/................/................/................/.........a....../..bc..ddd...bb../.befeghdhg.efbf./.befefdddifefeb./.eefjjkdkfjjfeb./...ljgdffg.je.../......add......./................/................/................/................/................"],"live_bird":["#b9682f#fbf9f7#281513#9b5225#a57e69#4e281a#f6d6af#70381c#1e1418#d7ae86#635b52","................/................/...aaaaa......../..aaaaaaa......./..aabcaaad....../.eaaccaaaa....../..faaaaddaa...../..ggaadaahad..../..ggggfaaahhi.../..jjgggffccfhh../...jjjjjjhfhddh./....jjjjjj...hd./.......k......../................/................/................"],"live_rabbit":["#9f5e32#db9761#c07b47#834b28#2c1613#f0b190#e7a475#b37240#4f2b1c#fcf9f1#1e1418#f7d9b1","................/......a..bc...../......debff...../.....adbff....../....badgf......./...cchhi......../..ccjeh........./..cceehk......../..llccchhh....../...lfhhhhhhh..../....fhhhhhhh..../....flhdddhhh.../.....fhibbhhh.../.....bhidhhhhl../....lbhlgghhdl../................"],"live_frog":["#c0da38#fade2c#97b32e#76912a#201213#efc417#47641b#f0d398#2d4112#d3b265#1e1418","................/................/...abcd........./..cbebdc......../.acfefdccd....../.cccfddgdccc..../.gggggdcggcca.../.hhhdddddcgddd../..hhhhddddddgc../...hhhhhgdgiig../....jjgccigaadg./...kijecceacddd./..ccieadeeeddd../..deacd...ddd.../................/................"],"live_lizard":["#f9d068#f4c65a#ca973c#211113#e2ae45#a46d31#755226#1e1418","................/................/..aaba........../.acddbe........./..bbbbfbf......./...gbcffaeaf..../....hcaffefeaa../....hbb..hbffaa./...abe....bh.cc./.........bb...a./..............b./.............ae./...........ae.../.........ebe..../................/................"],"live_butterfly":["#613a33#e86e0f#482418#612a13#fa9514#fdd652#ca4d10#fcce47#1e1418#201113","................/................/................/.abc........cbd./.cefgb....bghec./.bggbb...ibbggb./..bbbhb.abhbbb../..beeebjabeeeb../...eeeejabeee.../....jddjaddj..../...dghbjabhgc.../...eege.aegee.../....ge....eg..../................/................/................"],"live_firefly":["#dd9c51#865221#d3e5ee#3c230f#8dabc8#57718e#333c4f#4d636a#b8b388#faed1f#7b8650#fdfa97","................/.....aaaaaa...../.....bbbbbb...../....cbbbbbdc..../....eccceeee..../.....fggggg...../....cechggee..../...ccccfffffc.../...cfcfdfddhe.../...cfhhhbdhhe.../...chhhiddihe.../...chhibjbihe.../...chhkkljkhe.../...chchkkkhhe.../....ecceeeee..../................"],"live_moth":["#249372#5feabe#2dbb91#77c9a1#211918#c8fbe7#276647#244633#5ba783#d8fceb#1e1418#91f6d5#41d5a9","................/................/................/................/...abcdddcbbc.../..bbaaeeeaacbb../.cbccfegecfccbc./.bcffchihcffbcb./..bbcjgdgjcabb../...kllgdgllc..../....cm.g.mc...../................/................/................/................/................"]};
@@ -72698,7 +72753,7 @@ function wlArea(x,y,r,power){ let n=0; const L=Critters.near(x,y,r+10).slice();
 
 // ---- catching (the E prompt is in natural.js: natBirds) and letting go
 function wlCatchable(){ if(typeof Critters==='undefined'||!Critters.near) return null; const x0=player.x, x1=player.x+player.w, y0=player.y, y1=player.y+player.h; let best=null, bd=13;
-  for(const e of Critters.near((x0+x1)/2,(y0+y1)/2,40)){ if(e.flock) continue; const b=Critters.box(e), d=Math.hypot(Math.max(0,b[0]-x1,x0-b[2]),Math.max(0,b[1]-y1,y0-b[3])); if(d<bd&&WL_KIND[wlKind(e)]){ bd=d; best=e; } }
+  for(const e of Critters.near((x0+x1)/2,(y0+y1)/2,40)){ if(e.flock) continue; const b=Critters.box(e), d=Math.hypot(Math.max(0,b[0]-x1,x0-b[2]),Math.max(0,b[1]-y1,(y0-b[3])*.42)); if(d<bd&&WL_KIND[wlKind(e)]){ bd=d; best=e; } }
   return best?{e:best,d:bd,x:best.x,name:WL_KIND[wlKind(best)].name}:null; }
 function wlCatch(e){ const K=WL_KIND[wlKind(e)], b=Critters.box(e); if(!K||!Critters.take(e)) return false; const x=(b[0]+b[2])/2, y=(b[1]+b[3])/2; WL.caught++;
   natPop(K.live,1,x,y); snd('rustle',.5,x,y,{pitch:1.4}); if(typeof VFX!=='undefined') VFX.emit('sparkle',x,y,{power:.6}); rig.dip=.1; return true; }
@@ -73483,11 +73538,21 @@ function glTrim(tr){ const b=tr.box; if(!b||!treeOwn) return 0; const id=tr.id, 
     if(tr.cm) for(const g of tr.cm.values()) for(let k=g.pts.length-1;k>=0;k--){ const i=g.pts[k], x=i%W, y=(i/W)|0; if(x>=x0&&x<=x1&&y>=y0&&y<=y1&&behind(i)){ g.pts.splice(k,1); g.cols.splice(k,1); } } }
   if(n){ markDirty(b[0]-1,b[1]-1,b[2]+1,b[3]+1); } return n; }
 function matTree(tr){ matTree_0(tr); if(tr.giant) glTrim(tr); gqTreeGate(tr); if(tr.box&&typeof jgTreeMat==='function') jgTreeMat(tr); if(tr.box&&((tr.style&&tr.style.snow)||(BIO.on&&!tr.bb&&Biomes.pickCol(tr.x)===2))) bioSnowTree(tr); }
+BIO.heal=[];   // [tree, bark pixels] of the trees redrawn by a load, for saves made before the trunk fix
+function bioBark(tr,px){ for(let k=0;k<px.length;k+=2){ const i=px[k]; if(mask[i]) continue; mask[i]=TRUNK; treeCol[i]=px[k+1]; treeOwn[i]=tr.id; treeLeaf[i]=0; treeClu[i]=0; treeBk[i]=0; } }
+function bioHeal(old){ const L=BIO.heal; BIO.heal=[]; if(old) for(const [tr,px] of L){ if(!px.length||!tr.alive||tr.felled||!trees.includes(tr)) continue;
+  let top=H, n=0; for(let k=0;k<px.length;k+=2) top=Math.min(top,(px[k]/W)|0); const b=tr.box;   // only a tree that still stands above the hole
+  for(let y=Math.max(0,b[1]);y<top;y++) for(let x=Math.max(0,b[0]);x<=Math.min(W-1,b[2]);x++) if(treeOwn[y*W+x]===tr.id&&mask[y*W+x]) n++;
+  if(n>40){ bioBark(tr,px); tr._ckM=null; } } }
 function bioSnowTree(tr){ const b=tr.box, id=tr.id;
   // the trunk rises straight out of the snow: no leaf clumps hugging its base (removed from the world and the clump
   // sprites alike, so a falling tree shows exactly what stood)
   const yb=tr.y-Math.max(10,Math.round((tr.h||60)*.14));
-  for(let y=Math.max(0,yb);y<=Math.min(H-1,b[3]);y++) for(let x=Math.max(0,b[0]);x<=Math.min(W-1,b[2]);x++){ const i=y*W+x; if(treeOwn[i]===id&&mask[i]===LEAF){ mask[i]=0; treeCol[i]=0; treeLeaf[i]=0; treeOwn[i]=0; } }
+  // a front clump is painted over the trunk (treeLeaf 2 = bark under this leaf): that bark comes back, with its outline
+  const bark=[];
+  for(let y=Math.max(0,yb);y<=Math.min(H-1,b[3]);y++) for(let x=Math.max(0,b[0]);x<=Math.min(W-1,b[2]);x++){ const i=y*W+x; if(treeOwn[i]===id&&mask[i]===LEAF){ if(treeLeaf[i]===2) bark.push(i,tsUB(i)||TDEF.B[2]); mask[i]=0; treeCol[i]=0; treeLeaf[i]=0; treeOwn[i]=0; } }
+  bioBark(tr,bark); for(let k=0,n=bark.length;k<n;k+=2) for(const j of [bark[k]-1,bark[k]+1]) if(!mask[j]){ const o=[j,TDEF.OB]; bioBark(tr,o); bark.push(j,TDEF.OB); }
+  if(typeof SaveSys!=='undefined'&&SaveSys.loading) BIO.heal.push([tr,bark]);
   if(tr.cm) for(const g of tr.cm.values()){ for(let k=g.pts.length-1;k>=0;k--) if(((g.pts[k]/W)|0)>=yb){ g.pts.splice(k,1); g.cols.splice(k,1); } }
   // caps: drawn by the snow-on-everything canopy layer at full level (snowall_game.js)
   wDirty(b[0]-2,b[1]-3,b[2]+2,b[3]+5,false); leafUpload(b[0]-2,b[1]-3,b[2]-b[0]+4,b[3]-b[1]+8); }
@@ -73550,11 +73615,11 @@ function drawMap_bio(){ drawMap_0(); try{ campMap(); }catch(e){} if(typeof Biome
     if(tw<lx1-lx0-6){ g.fillStyle='#e8e0ff'; g.fillText(t,(lx0+lx1-tw)/2,y0+bh+Math.round(3*dpr_)); } } }
 // ---- save: the parked water layer (pools outside the sim window); an old save without this part keeps its terrain ----
 if(window.SaveSys&&SaveSys.register) SaveSys.register('biomes',{order:45,
-  save:()=>({v:3,lay:4,only:BIO.only||'',on:BIO.on,park:wpark&&parkN?wpark.slice():null,/*@@WATERLOAD park copied now, with the window water*/sdep:SDEP.length===W?SDEP:null,sadd:SADD.length===W?SADD:null,slev:snaSave()}),
+  save:()=>({v:4,lay:4,only:BIO.only||'',on:BIO.on,park:wpark&&parkN?wpark.slice():null,/*@@WATERLOAD park copied now, with the window water*/sdep:SDEP.length===W?SDEP:null,sadd:SADD.length===W?SADD:null,slev:snaSave()}),
   load(d){ BIO.legacy=false; if(!(d&&d.lay)) bioLayoutV1(); else bioOnlySync(d.only||''); if(d&&d.park&&d.park.length===W*H){ wpark=Uint8Array.from(d.park); parkN=0; for(let i=0;i<wpark.length;i++) parkN+=wpark[i]; } else { wpark=null; parkN=0; }
     if(d&&d.lay&&d.lay<3&&typeof bioLayoutV2==='function') bioLayoutV2(d.only||''); if(d&&d.lay===3&&typeof bioLayoutV3==='function') bioLayoutV3(d.only||''); bioAccInit(); if(d&&d.sdep&&d.sdep.length===W){ SDEP.set(d.sdep); if(d.sadd&&d.sadd.length===W) SADD.set(d.sadd); }
-    snaLoad(d&&d.slev); if(!d||!d.v||d.v<3) bioSnowOld(); },   // v3: the thick snow cover
-  reset(){ BIO.legacy=true; wpark=null; parkN=0; bioLayoutV1(); bioAccInit(); snaLoad(null); bioSnowOld(); } });
+    snaLoad(d&&d.slev); bioHeal(!d||!d.v||d.v<4); if(!d||!d.v||d.v<3) bioSnowOld(); },   // v3: the thick snow cover
+  reset(){ BIO.legacy=true; wpark=null; parkN=0; bioLayoutV1(); bioAccInit(); snaLoad(null); bioHeal(true); bioSnowOld(); } });
 // desert (patch_desert.py): a world saved before the desert keeps its 4-biome layout
 function bioLayoutV1(){ if(typeof Biomes==='undefined'||!BIO.on) return; Biomes.init(W,VW,WSEED,{on:true,blend:TG.biomeBlend,v:1}); BIO.segs=Biomes.segments(); BIO.mixKey=''; BIO.only=''; TG.onlyBiome=''; bioBadge(); }
 // a world saved before the snow rework: lay the snow cover on it once (columns already snowy are left alone)
