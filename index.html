@@ -6171,7 +6171,7 @@ let GAon=0, GAst=0, GAs=new Int32Array(0), GAv=new Int32Array(0); // perf7: grou
 // fliers: open to the sky (nothing solid above y in column x, inside the window)
 function covered(c,x,y){ return groundAt(c,x,0)<Math.floor(y)-1; }
 function openGround(c,xs,e){ for(let k=0;k<12;k++){ const x=pick(xs); if(!covered(c,x,surf(c,x))&&!crowd(e,x)) return x; } return null; }
-function pdist(e,p){ if(!p) return 1e9; const px=p.x+p.w/2, py=p.y+p.h*.5; return Math.hypot(e.x-px, (e.y-py)*1.2); }
+function pdist(e,p){ if(!p) return 1e9; const px=p.x+p.w/2, py=p.y+p.h*.5; return Math.hypot(e.x-px, (e.y-py)*1.2)*(p.q||1); }  // p.q: a crouching player seems further away (wildlife)
 
 // ---------------------------------------------------------------- world scan
 function scan(c){
@@ -6239,7 +6239,10 @@ function spawnMoth(c){
   const k=crystals.length?pick(crystals):null; if(!k) return;
   return add({type:'moth', x:k.x+R(-6,6), y:k.y-R(3,12), vx:0, vy:0, home:k, r:R(4,11), ph:rnd()*6, sp:R(.6,1.3), wing:rnd()*6}); }
 
-function targets(c){ const t=targets0(c), m=c.mix; if(m) for(const k in m) if(t[k]!=null) t[k]=Math.round(t[k]*m[k]); if(c.addF) t.firefly+=c.addF; return t; }  // biomes: per-biome mix
+const GONE=[];  // hunted or caught: that spot in the population stays empty for a while
+function tally(e){ GONE.push({k:e.type==='bat'&&!e.roost?'skybat':e.type,t:T+75}); if(GONE.length>80) GONE.shift(); }
+function targets(c){ const t=targets1(c); for(let i=GONE.length-1;i>=0;i--){ const g=GONE[i]; if(g.t<T||g.t>T+90) GONE.splice(i,1); else if(t[g.k]>0) t[g.k]--; } return t; }
+function targets1(c){ const t=targets0(c), m=c.mix; if(m) for(const k in m) if(t[k]!=null) t[k]=Math.round(t[k]*m[k]); if(c.addF) t.firefly+=c.addF; return t; }  // biomes: per-biome mix
 function targets0(c){
   const d=c.day==null?1:c.day, area=surfW/100;
   return {
@@ -6253,7 +6256,7 @@ function targets0(c){
   };
 }
 function count(){ const n={bird:0,butterfly:0,firefly:0,rabbit:0,bat:0,skybat:0,moth:0,flock:0,farflock:0};
-  for(const e of list){ if(e.dead||e.leaving) continue; if(e.type==='bat'&&!e.roost) n.skybat++; else n[e.type]=(n[e.type]||0)+1; } return n; }
+  for(const e of list){ if(e.dead||e.leaving||e.tame) continue; if(e.type==='bat'&&!e.roost) n.skybat++; else n[e.type]=(n[e.type]||0)+1; } return n; }
 function censusStep(c, first){
   const t=targets(c), n=count();
   const grow=(k,fn,max)=>{ for(let i=0;i<Math.min(max, t[k]-n[k]);i++) fn(); };
@@ -6262,7 +6265,7 @@ function censusStep(c, first){
   grow('firefly',()=>spawnFirefly(c),first?99:2); grow('rabbit',()=>spawnRabbit(c),lim); grow('bat',()=>spawnBat(c),99);
   grow('skybat',()=>spawnSkyBat(c),lim); grow('moth',()=>spawnMoth(c),99);
   // too many for this time of day: send the surplus home gently
-  const shed=(k,fn)=>{ let over=n[k]-t[k]; for(const e of list){ if(over<=0) break; if(e.dead||e.leaving) continue; if((k==='skybat')?(e.type==='bat'&&!e.roost):(e.type===k&&!(k==='bat'&&!e.roost))){ fn(e); over--; } } };
+  const shed=(k,fn)=>{ let over=n[k]-t[k]; for(const e of list){ if(over<=0) break; if(e.dead||e.leaving||e.tame) continue; if((k==='skybat')?(e.type==='bat'&&!e.roost):(e.type===k&&!(k==='bat'&&!e.roost))){ fn(e); over--; } } };
   shed('butterfly',e=>{ e.leaving=true; e.state='fly'; e.tgt={x:e.x+R(-40,40), y:YO-20}; });
   shed('firefly',e=>{ e.leaving=true; });
   if(n.bird>t.bird+1) shed('bird',e=>{ if(e.state==='fly') return; takeOff(c,e,null); e.leaving=true; e.tx=e.x<W/2?-30:W+30; e.ty=YO+R(5,35); });
@@ -6545,7 +6548,7 @@ function mothFrame(e){ const s=Math.sin(e.wing); return s>.3?'open':s>-.4?'half'
 // ---------------------------------------------------------------- watchdog (fliers)
 // an airborne flier that moved <= 2 px in 4 s while it should be moving: re-target, then fly off, then fade out
 const WD={n:0,retarget:0,leave:0,fade:0,last:null};
-function isAir(e){ const t=e.type; return t==='flock'||t==='farflock'||(t==='bird'&&e.state==='fly')||(t==='bat'&&e.state!=='hang'&&e.state!=='stretch')||(t==='butterfly'&&e.state==='fly'); }
+function isAir(e){ const t=e.type; return e.ko==null&&(t==='flock'||t==='farflock'||(t==='bird'&&e.state==='fly')||(t==='bat'&&e.state!=='hang'&&e.state!=='stretch')||(t==='butterfly'&&e.state==='fly')); }
 function flyOff(e){ e.state='fly'; e.leaving=true; e.tx=e.x<W/2?-30:W+30; e.ty=YO+R(5,35); e.vy=Math.min(e.vy||0,-25); }
 function unstick(c,e){
   // inside something solid: step out to the nearest open air first
@@ -6571,8 +6574,39 @@ function watch(c,e,dt){
   e.wdT=0; e.wdN=(e.wdN||0)+1; WD.n++; WD.last={type:e.type,state:e.state,x:Math.round(e.x+OX),y:Math.round(e.y+OY),n:e.wdN}; unstick(c,e); e.wdX=e.x; e.wdY=e.y;
 }
 
+// ---------------------------------------------------------------- hunted: knocked back, falls, lies on its back, fades
+function updKo(c,e,dt){ e.ko+=dt; if(!e.down){ e.vy=Math.min(e.vy+420*dt,260); const nx=e.x+e.vx*dt, n=Math.max(1,Math.ceil(Math.abs(e.vy*dt)));
+    if(!solid(c,nx,e.y-2)) e.x=nx; else e.vx*=-.4;
+    for(let i=0;i<n;i++){ if(e.vy>0&&solid(c,e.x,e.y)){ e.down=1; e.ko=Math.max(e.ko,1); break; } if(e.vy<0&&solid(c,e.x,e.y-6)){ e.vy=0; break; } e.y+=e.vy*dt/n; } }
+  if(e.ko>1.9||e.y>H+20) e.fade-=dt*2.5; if(e.fade<=0||e.ko>6) e.dead=true; }
+function koSprite(e){ const s=e.type==='bird'?birdSprite(e,'stand'):e.type==='rabbit'?(SPRITES[e.skin]||SPRITES.rabbit).sit:e.type==='bat'?SPRITES.bat.down:bflySprite(e,'half'); if(!s) return null;
+  if(!s.U){ s.U=mk(s.w,s.h); const g=s.U.getContext('2d'); g.translate(0,s.h); g.scale(1,-1); g.drawImage(s.R,0,0); } return s; }
+const NEAR=[];
+
 // ---------------------------------------------------------------- public
 const Critters={
+  // wildlife (docs/wildlife.md), all in world px. near: huntable animals around a point (shared array, read it before the next call)
+  near(x,y,r){ NEAR.length=0; x-=OX; y-=OY; for(const e of list){ if(e.dead||e.ko!=null||e.vanish||e.type==='farflock') continue;
+      if(e.type==='flock'){ for(const m of e.members) if(Math.abs(e.x+m.ox-x)<r&&Math.abs(e.y+m.oy-y)<r) NEAR.push({type:'bird',flock:e,m,x:e.x+m.ox,y:e.y+m.oy,state:'fly'}); continue; }
+      if(Math.abs(e.x-x)<r&&Math.abs(e.y-y)<r&&!(e.type==='rabbit'&&(e.state==='hidden'||e.state==='dive'||e.state==='peek'))) NEAR.push(e); } return NEAR; },
+  box(e){ const x=e.x+OX, y=e.y+OY-(e.lift||0); return e.type==='bat'?(e.state==='hang'||e.state==='stretch'?[x-4,y-1,x+4,y+9]:[x-6,y-4,x+6,y+4]):e.type==='bird'?[x-4,y-7,x+4,y]:e.type==='rabbit'?[x-5,y-8,x+5,y]:[x-3,y-3,x+3,y+3]; },
+  strike(e,dir,kb){ if(e.flock){ const i=e.flock.members.indexOf(e.m); if(i<0) return false; e.flock.members.splice(i,1); if(!e.flock.members.length) e.flock.dead=true; e=add({type:'bird',x:e.x,y:e.y,state:'fly',act:'idle',pal:1,alpha:1}); }
+    if(e.dead||e.ko!=null) return false; tally(e); if(e.perch&&e.perch.taken===e) e.perch.taken=null; if(e.roost) e.roost.taken=null; e.perch=e.roost=null;
+    if(e.type==='bird') puff(e.x,e.y-3,5,'feather');
+    if(e.type==='firefly'||e.type==='moth'){ e.dead=true; return true; }
+    if(e.type==='bat') e.y+=e.state==='hang'||e.state==='stretch'?8:4; else if(e.type==='butterfly') e.y+=3; else e.y-=e.lift||0;
+    e.lift=0; e.ko=0; e.leaving=true; e.alpha=1; e.vx=dir*R(50,75)*Math.min(1.6,kb||1); e.vy=-R(55,85); return true; },
+  take(e){ if(e.dead||e.ko!=null) return false; tally(e); if(e.perch&&e.perch.taken===e) e.perch.taken=null; if(e.roost) e.roost.taken=null; e.perch=e.roost=null; e.dead=true; return true; },
+  // let a caught animal go; a released one (tame) is not sent away by the population count. false = no room
+  release(kind,wx,wy){ const c=lastCtx, x=wx-OX, y=wy-OY; if(!c||x<4||x>W-4||solid(c,x,y)) return false; let n=0; for(const e of list) if(e.tame) n++; const o={x,y,vx:0,vy:-20,alpha:1,tame:n<20};
+    if(kind==='bird'){ const e=add(Object.assign(o,{type:'bird',state:'fly',act:'idle',actT:1,pal:(rnd()*3)|0,flap:0,fright:1})); landTarget(c,e,P?P.x:null); }
+    else if(kind==='bat') add(Object.assign(o,{type:'bat',state:cave(c,x,y)?'fly':'sky',roost:null,wp:null,calm:R(4,8),fear:0,life:R(25,50)}));
+    else if(kind==='butterfly') add(Object.assign(o,{type:'butterfly',state:'fly',tgt:flowers.length?pick(flowers):{x:clamp(x+R(-50,50),4,W-4),y:y-10},pal:(rnd()*3)|0,wing:0,dwell:0}));
+    else if(kind==='firefly') add(Object.assign(o,{type:'firefly',hx:x,hy:y,per:R(2.2,4.2),off:rnd()*4,lit:0}));
+    else if(kind==='moth') add(Object.assign(o,{type:'moth',home:{x,y},r:R(4,11),ph:rnd()*6,sp:R(.6,1.3),wing:0}));
+    else { let g=-1, k=c.skinAt?c.skinAt(x):'rabbit'; for(const d of [0,5,-5,10,-10,16,-16,24,-24]){ const q=x+d, v=surf(c,q); if(q>6&&q<W-6&&Math.abs(v-y-10)<22&&solid(c,q,v)&&!solid(c,q,v-2)&&!wetAt(q,v)){ o.x=q; g=v; break; } } if(g<0) return false;
+      add(Object.assign(o,{type:'rabbit',skin:kind==='rabbit'?(k==='hare'?k:'rabbit'):kind==='frog'&&k==='dartfrog'?k:kind,y:g,vy:0,home:o.x,homeY:g,state:'idle',act:'alert',actT:1,hop:0,hidden:0})); }
+    return true; },
   SPRITES, DEF, get list(){ return list; },
   init(w,h,r){ W=w; H=h; rnd=r||Math.random; if(!inited){ bakeAll(); inited=true; } list=[]; parts=[]; T=0; },
   reset(){ list=[]; parts=[]; },
@@ -6601,13 +6635,14 @@ const Critters={
   info(){ return {ceil:ceil.length, caveAir:caveAir.length, perches:perches.length, flowers:flowers.length, crystals:crystals.length, grass:grassX.length}; },
   update(dt,c,player){ if(GAs.length<W){ GAs=new Int32Array(W); GAv=new Int32Array(W); GAst=0; } GAst++; GAon=1; try{ return this._update0(dt,c,player); } finally{ GAon=0; } },
   _update0(dt,c,player){
-    dt=Math.min(dt,.05); T+=dt; if(player){ PW.x=player.x-OX; PW.y=player.y-OY; PW.w=player.w; PW.h=player.h; PW.vx=player.vx||0; PW.light=player.light; P=PW; } else P=null; D=c.day==null?1:c.day; lastCtx=c;
+    dt=Math.min(dt,.05); T+=dt; if(player){ PW.x=player.x-OX; PW.y=player.y-OY; PW.w=player.w; PW.h=player.h; PW.vx=player.vx||0; PW.light=player.light; PW.q=player.quiet?2.8:1; P=PW; } else P=null; D=c.day==null?1:c.day; lastCtx=c;
     census-=dt; if(census<=0){ census=1.1; censusStep(c,false); }
     if(D>.35){ flockTimer-=dt; if(flockTimer<=0){ flockTimer=R(14,30); spawnFlock(c,false); } }
     farTimer-=dt; if(farTimer<=0){ farTimer=R(9,20); if(D>.25) spawnFlock(c,true); }
     const CV=window.__fkCritView, dt0=dt; let li=0; /*fakeit: off-view critters step every ~3rd tick*/
     for(const e of list){ let dt=dt0; li++;
       if(CV&&CV.on&&e.type!=='flock'&&e.type!=='farflock'){ const ex=e.x+OX, ey=e.y+OY; if(ex<CV.x0||ex>CV.x1||ey<CV.y0||ey>CV.y1){ if(e._lk==null) e._lk=(li%3)*.0167; e._lk+=dt0; if(e._lk<.045) continue; dt=Math.min(.05,e._lk); e._lk=0; } else e._lk=null; }
+      if(e.ko!=null){ updKo(c,e,dt); continue; }
       e.st+=dt; e.anim+=dt;
       if(e.alpha<1&&e.type!=='rabbit') e.alpha=Math.min(1,e.alpha+dt*1.5);
       switch(e.type){
@@ -6643,6 +6678,7 @@ const Critters={
     for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade));
       if(e.type==='rabbit'){ const b=S.burrow.hole; if(solid(lastCtx,e.home,e.homeY)) put(b,e.home,e.homeY+1,1,1); } }
     for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade)); if(a<=0) continue;
+      if(e.ko!=null){ const s=koSprite(e); if(s){ g.globalAlpha=a; g.drawImage(s.U,Math.round(e.x)-s.ax,Math.round(e.y)-s.h+1); g.globalAlpha=1; } continue; }
       switch(e.type){
         case 'bird': { const f=birdFrame(e); put(birdSprite(e,f),e.x,e.y-(e.lift||0)+(e.state==='fly'?2:0),e.face,a); break; }
         case 'flock': for(const m of e.members){ const s=Math.sin(m.ph), f=s>.45?'flyUp':s<-.45?'flyDn':'flyMid'; put(birdSprite({pal:1},f),e.x+m.ox,e.y+m.oy+Math.sin(m.drift)*1.5,e.face,a); } break;
@@ -6666,7 +6702,7 @@ const Critters={
     const night=1-smooth(.25,.6,day==null?D:day);
     const halo=(x,y,r,col,a)=>{ if(window.Settings&&Settings.glow(g,x,y,r,col,a,Sd)) return; const gr=g.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); gr.addColorStop(0,col); gr.addColorStop(1,'rgba(0,0,0,0)'); g.globalAlpha=a; g.fillStyle=gr; g.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); };
     g.save(); g.imageSmoothingEnabled=false; const CR=crCull(g,Sd); /*perftop*/
-    for(const e of list){ if(CR&&crOut(CR,e.x,e.y)) continue;
+    for(const e of list){ if(e.ko!=null||CR&&crOut(CR,e.x,e.y)) continue;
       if(e.type==='firefly'){ const a=e.lit*Math.min(1,e.alpha)*Math.max(0,e.fade)*(.35+.65*night); if(a<.02) continue;
         const bx=Math.round(e.x)+(e.face<0?-1:1), by=Math.round(e.y);
         g.globalCompositeOperation='lighter'; halo(bx+.5,by+.5,10,'rgba(170,255,80,.42)',a); halo(bx+.5,by+.5,3.5,'rgba(235,255,160,.95)',a);
@@ -72030,12 +72066,10 @@ function natHearth(px,fy,out,slow){ if(typeof HLG==='undefined'||!HLG||!HLG.D||t
     out.push({k:'hl',hd:d,D,d:dx+(D.slow?4:0),say:D.say}); } }
 function natSpore(px,py,out){ if(typeof FF==='undefined'||!FF.spores||typeof Keys==='undefined'||!Keys.has||!Keys.has('bash')) return;
   for(const s of FF.spores){ if(s.t>0) continue; const d=Math.hypot(s.x-px,s.y-py); if(d<(FF.bashR||30)) out.push({k:'spore',s,d:d+6,say:'Bash off the spore (hold)',key:Keys.label('bash')}); } }
-function natBirds(px,fy,out){ if(typeof Critters==='undefined'||!Array.isArray(Critters.list)) return; let n=0, bx=0;
-  for(const e of Critters.list){ if(e.type!=='bird'||e.state==='fly') continue; if(Math.abs(e.x-px)<22&&Math.abs(e.y-fy)<10){ n++; bx=e.x; } }
-  if(n) out.push({k:'birds',x:bx,d:Math.abs(bx-px)+8,say:n>1?'Shoo the birds':'Shoo the bird'}); }
+function natBirds(px,fy,out){ const t=typeof wlCatchable==='function'?wlCatchable():null; if(t) out.push({k:'catch',e:t.e,x:t.x,d:t.d+8,say:'Catch the '+t.name}); }
 function natFind(){ if(!natHere()) return null; const px=natPX(), fy=natFY(), slow=Math.abs(player.vx||0)<34, out=[];
   natTrees(px,fy,out); natPlants(px,fy,out,slow); natHearth(px,fy,out,slow); natSpore(px,player.y+player.h/2,out); natBirds(px,fy,out);
-  if(!out.length) return null; let b=out[0]; for(const o of out) if(o.d<b.d) b=o; b.dx=b.k==='tree'?b.d*2:b.k==='spore'||b.k==='birds'?99:b.d-(b.D&&b.D.slow?4:0); return b; }
+  if(!out.length) return null; let b=out[0]; for(const o of out) if(o.d<b.d) b=o; b.dx=b.k==='tree'?b.d*2:b.k==='spore'||b.k==='catch'?99:b.d-(b.D&&b.D.slow?4:0); return b; }
 
 // ---------------------------------------------------------------- juice
 function natPop(id,n,x,y){ if(typeof Items==='undefined'||!Items.def(id)) return; if(typeof itDrop!=='function'||typeof pickups==='undefined'){ tlGive(id,n,x,y); return; }
@@ -72065,7 +72099,7 @@ function natAct(t){ NAT.cd=.28; NAT.stat.picks++;
   if(t.k==='plant') return natPickPlant(t);
   if(t.k==='hl') return natPickHearth(t);
   if(t.k==='spore'){ if(typeof HUD2!=='undefined') HUD2.toast('Hold '+t.key+' by the spore, aim, let go to launch'); if(FF.ring) FF.ring.push({x:t.s.x,y:t.s.y,t:0,r:10,c:'#c8f4ff'}); return true; }
-  if(t.k==='birds'){ if(typeof Critters!=='undefined'&&Critters.disturb) Critters.disturb(t.x,natFY()-2,40); snd('whoosh',.3,t.x,natFY()-4,{pitch:1.3}); rig.dip=.06; return true; }
+  if(t.k==='catch') return wlCatch(t.e);
   return false; }
 
 // ---------------------------------------------------------------- picked state on the plants and decor
@@ -72123,6 +72157,99 @@ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('natural',{o
 window.__nat=()=>({picked:Object.keys(NAT.p).length,fset:NAT.fset.size,day:+TL.day.toFixed(3),target:NAT.last?{k:NAT.last.k,say:NAT.last.say}:null,stat:NAT.stat,inst:NAT.inst});
 window.__natFind=()=>{ const t=natFind(); return t?{k:t.k,say:t.say,d:+t.d.toFixed(1),x:t.tr?t.tr.x:t.p?t.p.dx:t.hd?t.hd.x:t.x}:null; };
 // @@NATURAL end
+// @@WILDLIFE begin
+// generated by tools/build_wildlife_icons.py - do not edit
+const WL_ICONS={"feather":["#fbeac1#fdf0cd#f4d197#f8ca7a#96592a#5d351c#1e1418#c07534#311a14#e5aa5e#794824","................/............aa../...........bca../.........dbaaa../.......efdbaa.../......ghfdhei.../.....hfhjhehh.../.....hehjkhhh.../....hhhdfhhh..../....hhdffffi..../...hedffeehh..../...ecfeeehh...../...cfeee......../..ce............/.h............../................"],"raw_meat":["#c13530#ea6f60#faa890#a32829#7c1b1f#241314#1e1418#fcf4de#d6bc9b#621b1d#ecd7b9","................/........aabb..../.......ccaaac.../......aacaaaab../......baaaabbdd./.....cbaaacbddd./....cdaacbdddde./...cadddcdeddd../...bccbbbeeeee../...fbbbddeee..../..ghijjdd......./.hhhi.........../.hhi............/..ki............/................/................"],"roast_meat":["#c56515#fbc460#e5881c#994016#652613#2c1413#1e1418#fcf5e0#dbc2a0#c9ad8a#eedcbe","................/........aaaa..../.......bcabad.../......aabcaaad../......cdcaddedd./.....cbcdaaaddd./....accddaaddee./...addddddadee../...dedaadedeee../...feeedeeee..../..ghifeee......./.hhhi.........../.hhj............/..kj............/................/................"],"soft_fur":["#e8bc8b#ce9c6d#eec494#a56c3c#1e1418#d9aa7a#bc8657#693f23#7d4d2a#482b1d","................/................/........a......./......aabba...../....aabbbbbb..../...ccbdbddddba../..ecadbdddddbbc./.cccbbdffbbdgd../..dddhaffdbbdid./..gjjjhaidgabid./.dijhhhjjjddbi../.djdddddddjgdi../..dd....dddij.../................/................/................"],"live_bat":["#913f43#d44d50#dc5557#693334#9d2e34#5c272c#1e1418#f98909#261215#cd4349#411e20#842b31","................/................/................/................/.........a....../..bc..ddd...bb../.befeghdhg.efbf./.befefdddifefeb./.eefjjkdkfjjfeb./...ljgdffg.je.../......add......./................/................/................/................/................"],"live_bird":["#b9682f#fbf9f7#281513#9b5225#a57e69#4e281a#f6d6af#70381c#1e1418#d7ae86#635b52","................/................/...aaaaa......../..aaaaaaa......./..aabcaaad....../.eaaccaaaa....../..faaaaddaa...../..ggaadaahad..../..ggggfaaahhi.../..jjgggffccfhh../...jjjjjjhfhddh./....jjjjjj...hd./.......k......../................/................/................"],"live_rabbit":["#9f5e32#db9761#c07b47#834b28#2c1613#f0b190#e7a475#b37240#4f2b1c#fcf9f1#1e1418#f7d9b1","................/......a..bc...../......debff...../.....adbff....../....badgf......./...cchhi......../..ccjeh........./..cceehk......../..llccchhh....../...lfhhhhhhh..../....fhhhhhhh..../....flhdddhhh.../.....fhibbhhh.../.....bhidhhhhl../....lbhlgghhdl../................"],"live_frog":["#c0da38#fade2c#97b32e#76912a#201213#efc417#47641b#f0d398#2d4112#d3b265#1e1418","................/................/...abcd........./..cbebdc......../.acfefdccd....../.cccfddgdccc..../.gggggdcggcca.../.hhhdddddcgddd../..hhhhddddddgc../...hhhhhgdgiig../....jjgccigaadg./...kijecceacddd./..ccieadeeeddd../..deacd...ddd.../................/................"],"live_lizard":["#f9d068#f4c65a#ca973c#211113#e2ae45#a46d31#755226#1e1418","................/................/..aaba........../.acddbe........./..bbbbfbf......./...gbcffaeaf..../....hcaffefeaa../....hbb..hbffaa./...abe....bh.cc./.........bb...a./..............b./.............ae./...........ae.../.........ebe..../................/................"],"live_butterfly":["#613a33#e86e0f#482418#612a13#fa9514#fdd652#ca4d10#fcce47#1e1418#201113","................/................/................/.abc........cbd./.cefgb....bghec./.bggbb...ibbggb./..bbbhb.abhbbb../..beeebjabeeeb../...eeeejabeee.../....jddjaddj..../...dghbjabhgc.../...eege.aegee.../....ge....eg..../................/................/................"],"live_firefly":["#dd9c51#865221#d3e5ee#3c230f#8dabc8#57718e#333c4f#4d636a#b8b388#faed1f#7b8650#fdfa97","................/.....aaaaaa...../.....bbbbbb...../....cbbbbbdc..../....eccceeee..../.....fggggg...../....cechggee..../...ccccfffffc.../...cfcfdfddhe.../...cfhhhbdhhe.../...chhhiddihe.../...chhibjbihe.../...chhkkljkhe.../...chchkkkhhe.../....ecceeeee..../................"],"live_moth":["#249372#5feabe#2dbb91#77c9a1#211918#c8fbe7#276647#244633#5ba783#d8fceb#1e1418#91f6d5#41d5a9","................/................/................/................/...abcdddcbbc.../..bbaaeeeaacbb../.cbccfegecfccbc./.bcffchihcffbcb./..bbcjgdgjcabb../...kllgdgllc..../....cm.g.mc...../................/................/................/................/................"]};
+// Wildlife you can hunt and catch (docs/wildlife.md, tools/patch_wildlife.py). Runs in the game IIFE.
+// Critters (tools/critters.js) owns the animals: near / box / strike / take / release. This file adds weapons, loot, items.
+const WL={inst:false,kills:0,caught:0};
+// kind -> name, loot [item, n, chance], the item you get by catching it
+const WL_KIND={
+  bird:{name:'bird',live:'live_bird',loot:[['feather',1,1],['raw_meat',1,.6]]},
+  bat:{name:'bat',live:'live_bat',loot:[['bat_wing',1,.75]]},
+  rabbit:{name:'rabbit',live:'live_rabbit',loot:[['raw_meat',1,1],['soft_fur',1,.8]]},
+  hare:{name:'hare',live:'live_rabbit',loot:[['raw_meat',1,1],['soft_fur',1,1]]},
+  frog:{name:'frog',live:'live_frog',loot:[['raw_meat',1,.7]]},
+  lizard:{name:'lizard',live:'live_lizard',loot:[['raw_meat',1,.7]]},
+  butterfly:{name:'butterfly',live:'live_butterfly',loot:[['silk',1,.5]]},
+  firefly:{name:'firefly',live:'live_firefly',loot:[['spores',1,.5]]},
+  moth:{name:'moth',live:'live_moth',loot:[['spores',1,.7]]},
+};
+const wlKind=e=>e.type==='rabbit'?(e.skin==='dartfrog'?'frog':WL_KIND[e.skin]?e.skin:'rabbit'):e.type;
+const wlBug=e=>e.type==='butterfly'||e.type==='firefly'||e.type==='moth';
+
+function wlItems(){ if(typeof Items==='undefined'||!Items.register||Items.def('raw_meat')) return;
+  const eat=(n,pitch)=>function(G,st,inp){ if(inp.pressed&&G.heal(n)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch}); } };
+  const R=d=>Items.register(d);
+  R({id:'raw_meat',name:'Raw meat',type:'consumable',kind:'food',stack:99,color:'#c0322e',desc:'Click to eat: heals 1 heart. Far better roasted over a campfire.',onUse:eat(1,.9)});
+  R({id:'roast_meat',name:'Roast meat',type:'consumable',kind:'food',stack:20,color:'#c8661a',desc:'Crisp outside, juicy inside. Click to eat: heals 3 hearts.',onUse:eat(3,1)});
+  R({id:'feather',name:'Feather',type:'material',kind:'loot',stack:99,color:'#b87838',desc:'Light and soft. Four of them fill a bedroll.'});
+  R({id:'soft_fur',name:'Soft fur',type:'material',kind:'loot',stack:99,color:'#c89868',desc:'Warm fur. Two pieces make a scrap of cloth.'});
+  const live=(id,name,kind,color)=>R({id,name,type:'consumable',kind:'critter',stack:20,color,desc:'Caught alive. Click to let it go.',onUse(G,st,inp){ if(inp.pressed&&wlRelease(kind)) G.consume(st,1); }});
+  live('live_bird','Bird','bird','#b8682c'); live('live_bat','Bat','bat','#a02c38'); live('live_rabbit','Rabbit','rabbit','#b87840'); live('live_frog','Frog','frog','#7aa028');
+  live('live_lizard','Lizard','lizard','#e8b848'); live('live_butterfly','Butterfly','butterfly','#f08a1a'); live('live_firefly','Firefly','firefly','#f6e04a'); live('live_moth','Glow moth','moth','#4ae0b8');
+  if(typeof IconArt!=='undefined'&&IconArt.add) for(const id in WL_ICONS){ const [pal,rows]=WL_ICONS[id], L=rows.split('/'), K='abcdefghijklmnopqrstuvwxyzABCDEFGH';
+    IconArt.add(id,G=>{ for(let y=0;y<16;y++) for(let x=0;x<16;x++){ const c=L[y][x]; if(c!=='.') G.px(x,y,pal.substr(K.indexOf(c)*7,7)); } }); }
+  if(typeof Crafting!=='undefined'&&Crafting.RECIPES){ const L=Crafting.RECIPES, add=r=>{ const i=L.findIndex(q=>q.id===r.id); if(i>=0) L[i]=r; else L.push(r); };
+    add({id:'wl_roast',name:'Roast meat',needs:{raw_meat:1},gives:{item:'roast_meat',count:1},station:'campfire',cat:'mat'});
+    add({id:'wl_fur_cloth',name:'Fur cloth',needs:{soft_fur:2},gives:{item:'cloth',count:1},station:null,cat:'mat'});
+    add({id:'wl_bedroll',name:'Feather bedroll',needs:{feather:4,cloth:1},gives:{item:'bedroll',count:1},station:null,cat:'mat'});
+    add({id:'wl_lantern',name:'Firefly lantern',needs:{live_firefly:2,glass:1},gives:{item:'lantern',count:1},station:null,cat:'light'}); }
+}
+wlItems();
+
+// ---- hunting: one hit is enough
+function wlStrike(e,ang,src,it,dmg,kb){
+  const K=WL_KIND[wlKind(e)], b=Critters.box(e), x=(b[0]+b[2])/2, y=(b[1]+b[3])/2, dir=Math.sign(x-(player.x+player.w/2))||player.face;
+  const bat=e.type==='bat'; if(!K||!Critters.strike(e,dir,kb||1)) return false; WL.kills++;
+  for(const [id,n,p] of K.loot) if(Math.random()<p&&Items.def(id)) itDrop({id,n},x,y);
+  if(typeof Combat!=='undefined'&&Combat.num) Combat.num(x,b[1]-1,(dmg||1)*10,'#ffd27a');
+  if(typeof VFX!=='undefined') VFX.emit('hit_spark',x,y,{dir:ang,power:1,color:'#ffd27a'});
+  snd('cb_hit',.6,x,y,{pitch:1.1}); if(bat) snd('cb_squeak',.6,x,y,{pitch:1.1});
+  hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.2); Critters.disturb(x,y,16);
+  if(it&&typeof cbXp==='function') cbXp(it,1); return true; }
+const wlIn=(e,x,y,p)=>{ const b=Critters.box(e); return x>=b[0]-p&&x<=b[2]+p&&y>=b[1]-p&&y<=b[3]+p; };
+function wlSweep(a0,a1,r0,r1,f){ const sh=rig.sh, atk=CB.atk; if(!sh||!atk) return; const L=Critters.near(sh.x,sh.y,r1+12); if(!L.length) return;
+  const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/.12));
+  for(let i=0;i<=n;i++){ const a=a0+(a1-a0)*i/n, dx=f*Math.sin(a), dy=Math.cos(a);
+    for(let r=r0;r<=r1;r+=2){ const px=sh.x+dx*r, py=sh.y+dy*r; if(r>5&&solid(px|0,py|0)) break;   // no hits through walls
+      for(let k=L.length-1;k>=0;k--) if(wlIn(L[k],px,py,1.5)){ const e=L[k]; L.splice(k,1); wlStrike(e,Math.atan2(dy,dx),atk.kind,atk.it,atk.s.dmg,atk.s.kb); } } } }
+function wlProj(){ if(typeof CB!=='undefined') for(const p of CB.proj){ if(p.life<=0) continue; for(const e of Critters.near(p.x,p.y,12)) if(wlIn(e,p.x,p.y,2)){ wlStrike(e,Math.atan2(p.vy,p.vx),'sling',p.it,p.s.dmg,p.s.kb); p.life=0; break; } } }
+// pickaxe swings and staff blasts; a pickaxe (power 1) spares insects, so digging among fireflies is safe
+function wlArea(x,y,r,power){ let n=0; const L=Critters.near(x,y,r+10).slice();
+  for(const e of L){ if(!(power>1)&&wlBug(e)) continue; const b=Critters.box(e), qx=clamp(x,b[0],b[2]), qy=clamp(y,b[1],b[3]); if((qx-x)**2+(qy-y)**2<=r*r&&wlStrike(e,Math.atan2(qy-y,qx-x),'area',null,power,1)) n++; }
+  return n; }
+
+// ---- catching (the E prompt is in natural.js: natBirds) and letting go
+function wlCatchable(){ if(typeof Critters==='undefined'||!Critters.near) return null; const x0=player.x, x1=player.x+player.w, y0=player.y, y1=player.y+player.h; let best=null, bd=13;
+  for(const e of Critters.near((x0+x1)/2,(y0+y1)/2,40)){ if(e.flock) continue; const b=Critters.box(e), d=Math.hypot(Math.max(0,b[0]-x1,x0-b[2]),Math.max(0,b[1]-y1,y0-b[3])); if(d<bd&&WL_KIND[wlKind(e)]){ bd=d; best=e; } }
+  return best?{e:best,d:bd,x:best.x,name:WL_KIND[wlKind(best)].name}:null; }
+function wlCatch(e){ const K=WL_KIND[wlKind(e)], b=Critters.box(e); if(!K||!Critters.take(e)) return false; const x=(b[0]+b[2])/2, y=(b[1]+b[3])/2; WL.caught++;
+  natPop(K.live,1,x,y); snd('rustle',.5,x,y,{pitch:1.4}); if(typeof VFX!=='undefined') VFX.emit('sparkle',x,y,{power:.6}); rig.dip=.1; return true; }
+function wlRelease(kind){ const cx=player.x+player.w/2, y=player.y+Math.min(8,player.h/2); let ok=false;   // in front, else right here, else behind
+  for(const d of [9,0,-9]){ const x=cx+player.face*d; if(!solid(x|0,y|0)&&Critters.release(kind,x,y)){ ok=true; break; } }
+  if(!ok){ if(typeof HUD2!=='undefined') HUD2.toast(kind==='rabbit'||kind==='frog'||kind==='lizard'?'It needs open ground to run':'No room here'); return false; }
+  snd('rustle',.4,cx,y,{pitch:1.6}); return true; }
+
+// ---- event animals that weapons used to pass through (deer, foxes, wolves and bears were already fair game)
+const WL_M=[{item:'raw_meat',n:1}], WL_BIRD=[{item:'feather',n:[1,2]},{item:'raw_meat',n:1}], WL_FUR=[{item:'raw_meat',n:1},{item:'soft_fur',n:1}];
+const WL_ACT={ 'wildlife.fawn':[2,WL_FUR],'wildlife.whiteStag':[6,[{item:'raw_meat',n:2},{item:'glimmer',n:[2,4]}]],'wildlife.cub':[3,WL_FUR],'wildlife.squirrel':[1,WL_FUR],
+  'wildlife.duck':[1,WL_BIRD],'wildlife.goose':[2,WL_BIRD],'wildlife.duckling':[1,WL_M],'wildlife.gosling':[1,WL_M],'wildlife.heron':[2,WL_BIRD],'wildlife.magpie':[1,WL_BIRD],'wildlife.songbird':[1,WL_BIRD],'wildlife.owlet':[1,WL_BIRD],
+  'wildlife.fish':[1,[{item:'wildlife_fish',n:1}]],'wildlife.carp':[1,[{item:'wildlife_fish',n:1},{item:'glimmer',n:2}]],'wildlife.bullfrog':[1,WL_M],
+  'wildlife.rhino':[2,[{item:'chitin',n:1}]],'wildlife.stagBeetle':[2,[{item:'chitin',n:1}]],'wildlife.glowBeetle':[2,[{item:'chitin',n:1}]],'wildlife.dungBeetle':[2,[{item:'chitin',n:1}]],
+  'wildlife.goldHare':[2,[{item:'glimmer',n:[3,5]}]],'wildlife.goldFrog':[2,[{item:'glimmer',n:[3,5]}]],'wildlife.goldLizard':[2,[{item:'glimmer',n:[3,5]}]],
+  'wildlife.hare':[1,WL_FUR],'wildlife.rabbit':[1,WL_FUR],'wildlife.frog':[1,WL_M],'nature.rabbit':[1,WL_FUR],'biomes.hare':[1,WL_FUR],'biomes.hedgehog':[1,WL_M],'biomes.crow':[1,WL_BIRD],'biomes.chorusfrog':[1,WL_M],
+  'jungle.bird':[1,WL_BIRD],'jungle.monkey':[3,WL_FUR] };
+function wlActors(){ if(typeof Actors==='undefined'||!Actors.typeDef) return;
+  for(const t in WL_ACT){ const d=Actors.typeDef(t); if(d&&!d.hittable) d.hittable={hp:WL_ACT[t][0],loot:WL_ACT[t][1]}; }
+  for(const [t,n] of [['doe',2],['stag',3],['fox',1],['arcticFox',1],['wolf',2],['bear',3]]){ const d=Actors.typeDef('wildlife.'+t), L=d&&d.hittable&&d.hittable.loot; if(Array.isArray(L)&&!L.some(q=>q.item==='raw_meat')) L.push({item:'raw_meat',n}); } }
+
+function wlUpdate(){ if(!WL.inst){ if(typeof Critters==='undefined'||!Critters.near||typeof Mobs==='undefined') return; WL.inst=true; wlActors();
+    const sw=cbSweep; cbSweep=function(a0,a1,r0,r1,f){ sw(a0,a1,r0,r1,f); wlSweep(a0,a1,r0,r1,f); };
+    const mh=Mobs.hit; Mobs.hit=function(x,y,r,power){ return mh.apply(Mobs,arguments)+wlArea(x,y,r,power); }; }
+  if(CB.proj.length) wlProj(); }
+window.__wildlife=()=>({inst:WL.inst,kills:WL.kills,caught:WL.caught,count:Critters.count()});
+// @@WILDLIFE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
@@ -72145,7 +72272,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   const wasG=p.onGround, preVy=p.vy;
   useWand(dt); if(DBG.fly){ p.vx=ax*110; p.vy=((keys.KeyS?1:0)-(keys.KeyW||keys.Space?1:0))*110; p.x=clamp(p.x+p.vx*dt,0,W-p.w); p.y=clamp(p.y+p.vy*dt,0,H-p.h); p.onGround=false; } else if(!trvMove(dt)) movePlayer(dt); const cuS=!wasG&&p.onGround?cuLand(preVy):0; /* @@CUSHION */ mvfAfter(dt,wasG,preVy*(1-.3*cuS)); if(!wasG&&p.onGround&&preVy>120){ rig.landT=.12; polLand(preVy); if(typeof Audio2!=='undefined') Audio2.play('land',{vol:1-.7*cuS}); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:clamp(preVy/250,.5,1.6)}); }
   if(typeof Audio2!=='undefined'&&p.onGround&&Math.abs(p.vx)>20){ p.strideT=(p.strideT||0)-dt; if(p.strideT<=0){ p.strideT=Math.abs(p.vx)>60?.24:.32; const fm=mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]; mvfStep(fm,p); } }
-  if(typeof VFX!=='undefined'&&p.onGround&&Math.abs(p.vx)>60){ p.stepT=(p.stepT||0)-dt; if(p.stepT<=0){ const fast=Math.abs(p.vx)>75; p.stepT=fast?.15:.22; jcStep(p,fast); } } updateMobs(dt); if(typeof Foliage!=='undefined'&&foliageReady){ Foliage.update(dt,(6+Math.sin(time*.13)*5)/10*(1+weather.rain*.6),[p,...projs.map(q=>({x:q.x-2,y:q.y-2,w:4,h:4,vx:q.vx||0}))]); if(!wasG&&p.onGround&&preVy>120) Foliage.impulse(p.x+p.w/2,p.y+p.h,10,1.2); } if(typeof Critters!=='undefined'){ critCtx.day=daylight01(); Critters.update(dt,critCtx,{x:p.x,y:p.y,w:p.w,h:p.h,vx:p.vx,light:true}); } updateRig(dt); dbgFrame(dt);
+  if(typeof VFX!=='undefined'&&p.onGround&&Math.abs(p.vx)>60){ p.stepT=(p.stepT||0)-dt; if(p.stepT<=0){ const fast=Math.abs(p.vx)>75; p.stepT=fast?.15:.22; jcStep(p,fast); } } updateMobs(dt); if(typeof Foliage!=='undefined'&&foliageReady){ Foliage.update(dt,(6+Math.sin(time*.13)*5)/10*(1+weather.rain*.6),[p,...projs.map(q=>({x:q.x-2,y:q.y-2,w:4,h:4,vx:q.vx||0}))]); if(!wasG&&p.onGround&&preVy>120) Foliage.impulse(p.x+p.w/2,p.y+p.h,10,1.2); } if(typeof Critters!=='undefined'){ critCtx.day=daylight01(); Critters.update(dt,critCtx,{x:p.x,y:p.y,w:p.w,h:p.h,vx:p.vx,light:true,quiet:!!p.crouch}); } updateRig(dt); dbgFrame(dt);
   polTick(dt); p.anim+=Math.abs(p.vx)*dt*.16;
   for(const pr of projs){ pr.life-=dt; pr.vy+=110*dt; const n=Math.ceil(Math.hypot(pr.vx,pr.vy)*dt)||1;
     for(let k=0;k<n&&pr.life>0;k++){ pr.x+=pr.vx*dt/n; pr.y+=pr.vy*dt/n; if(solid(pr.x|0,pr.y|0)||(mask[(pr.y|0)*W+(pr.x|0)]===TRUNK||mask[(pr.y|0)*W+(pr.x|0)]===BRANCH)||pr.x<0||pr.x>=W){ explode(pr.x,pr.y,pr.rk); pr.life=0; } }
@@ -72164,7 +72291,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   else if(pal.star>.6&&Math.random()<dt*.08) shoot={x:Math.random()*W*.7,y:Math.random()*H*.2,vx:180+Math.random()*80,vy:50+Math.random()*30,life:.7};
   for(const f of flies){ f.p+=dt; f.vx+=(Math.sin(f.p*1.3)*12-f.vx)*dt; f.vy+=(Math.cos(f.p*.9)*8-f.vy)*dt; f.x+=f.vx*dt; f.y+=f.vy*dt;
     const sx=clamp(f.x|0,0,W-1); if(f.y>surf[sx]-4) f.vy-=40*dt; if(f.y<surf[sx]-45) f.vy+=30*dt; if(f.x<camX) f.x+=VW; if(f.x>=camX+VW) f.x-=VW; }
-  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); if(typeof natUpdate==='function') natUpdate(dt); updateBushes(dt); checkStructures(dt); updateBodies(dt); rfUpdate(dt); /* rockfall */ vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
+  treeCheckT-=dt; if(treeCheckT<=0){ treeCheckT=.1; checkTrees(); } updateFallers(dt); tlUpdate(dt); if(typeof natUpdate==='function') natUpdate(dt); wlUpdate(); updateBushes(dt); checkStructures(dt); updateBodies(dt); rfUpdate(dt); /* rockfall */ vlUpdate(dt); drUpdate(dt); campUpdate(dt); evUpdate(dt);
   shake=Math.max(0,shake-dt*25);
 }
 
