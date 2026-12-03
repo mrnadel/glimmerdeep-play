@@ -12131,8 +12131,8 @@ CaveDeco.draw=function(nctx,time){ if(!world) return; eachB(VX0,VX1,b=>{ if(b.di
 
 let GSA=null, GSN=-1, GSL=[];
 CaveDeco.drawGlow=function(ctx,Sd,time){ if(!world) return; const op=ctx.globalCompositeOperation, sm=ctx.imageSmoothingEnabled; ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; time=time===undefined?T:time;
-  ctx.globalAlpha=.92+.08*Math.sin(time*.9); eachB(VX0,VX1,b=>{ if(b.dirty) renderB(b); if(!b.e) return; const r=clipB(b); if(r) ctx.drawImage(b.e,r[0]-b.x0,r[1]-b.y0,r[2],r[3],r[0]*Sd,r[1]*Sd,r[2]*Sd,r[3]*Sd); });
-  eachB(VX0,VX1,b=>{ for(const s of b.s){ if(!s.sp.e||!vis(s.bb)) continue; ctx.globalAlpha=.8+.2*Math.sin(time*2+s.ph); drawStrand(ctx,s,Sd); } });
+  ctx.globalAlpha=.92+.08*Math.sin(time*.9); eachB(VX0,VX1,b=>{ if(b.dirty) renderB(b); if(!b.e) return; const r=clipB(b); if(r) (CaveDeco.glowCut||ctx).drawImage(b.e,r[0]-b.x0,r[1]-b.y0,r[2],r[3],r[0]*Sd,r[1]*Sd,r[2]*Sd,r[3]*Sd); });
+  eachB(VX0,VX1,b=>{ for(const s of b.s){ if(!s.sp.e||!vis(s.bb)) continue; ctx.globalAlpha=.8+.2*Math.sin(time*2+s.ph); drawStrand(CaveDeco.glowCut||ctx,s,Sd); } });
   ctx.imageSmoothingEnabled=true; // soft halos, batched under one smoothing state
   eachB(VX0,VX1,b=>{ for(const d of b.g){ const g=d.glow; if(!g||!vis(d.bb)) continue; const pul=g.pulse?.66+.34*Math.sin(time*1.4+d.ph):.88+.12*Math.sin(time*.8+d.ph), r=g.r;
     ctx.globalAlpha=g.a*pul; ctx.drawImage(g._h||(g._h=halo(g.c)),(d.x+g.dx-r)*Sd,(d.y+g.dy-r)*Sd,r*2*Sd,r*2*Sd); } });
@@ -53684,7 +53684,7 @@ function drawAmbGlow(Sd,glow){
   ctx.globalAlpha=1;
   for(const s of shrooms){ if(s.x<camX-20||s.x>camX+VW+20||s.y<camY-20||s.y>camY+VH+20) continue; const f=.75+.25*Math.sin(time*1.3+s.p); glow(s.x+.5,s.y-3,10+s.s*2,'rgba(80,240,220,.55)',.55*f); }
   for(const f of gflowers){ if(f.x<camX-20||f.x>camX+VW+20||f.y<camY-20||f.y>camY+VH+20) continue; const k=(.25+.75*night)*(.85+.15*Math.sin(time*2+f.p)); glow(f.x+.5,f.y-f.h-1,9,'rgba(255,150,60,.7)',.7*k);
-    ctx.fillStyle='#ffe08a'; ctx.globalAlpha=k; ctx.fillRect(f.x*Sd,(f.y-f.h-2)*Sd,Sd,2*Sd); ctx.globalAlpha=1; }
+    ctx.fillStyle='#ffe08a'; ctx.globalAlpha=k; if(!gbAt(f.x,f.y-f.h-1)) ctx.fillRect(f.x*Sd,(f.y-f.h-2)*Sd,Sd,2*Sd); ctx.globalAlpha=1; }
 }
 function drawVignette(){
   if(typeof Weather2==='undefined'&&weather.rain>.05){ const r=weather.rain, g=ctx.createLinearGradient(0,0,0,cv.height); g.addColorStop(0,`rgba(78,84,98,${.30*r})`); g.addColorStop(.6,`rgba(60,64,76,${.18*r})`); g.addColorStop(1,`rgba(30,32,40,${.1*r})`); ctx.fillStyle=g; ctx.fillRect(0,0,cv.width,cv.height); }
@@ -58228,18 +58228,18 @@ const CAMP_FC=['#fff6c8','#ffe27a','#ffb444','#ff8030','#e8501e','#a8321c'];
 function campFlame(ctx,Sd,cx,by,k,seed){ const T=Math.floor(time*12)/12, h=Math.round(6+5*k+Math.sin(T*3.1+seed)*.8), hw=2.6+1.2*k;
   for(let y=0;y<h;y++){ const u=y/h, wid=hw*(1-Math.pow(u,1.35))*(1+.25*Math.sin(T*9+y*.9+seed)), sway=Math.round(Math.sin(T*5+y*.35+seed)*u*1.6);
     for(let x=-4;x<=4;x++){ const d=Math.abs(x-sway*.6)/Math.max(.4,wid); let v=1-d+(noise(x*.8+seed,y*.55-T*7)-.5)*.7; if(v<=0) continue;
-      const ci=v>.78&&u<.5?0:v>.62&&u<.7?1:v>.45?2:v>.28?3:u>.7?5:4; ctx.fillStyle=CAMP_FC[ci]; ctx.fillRect((cx+x)*Sd,(by-y)*Sd,Sd,Sd); } } }
+      const ci=v>.78&&u<.5?0:v>.62&&u<.7?1:v>.45?2:v>.28?3:u>.7?5:4; if(gbAt(cx+x,by-y)) continue; ctx.fillStyle=CAMP_FC[ci]; ctx.fillRect((cx+x)*Sd,(by-y)*Sd,Sd,Sd); } } }
 function campGlow(ctx,Sd,glow){
   const nt=campNight();
   for(const f of CAMP.fires){ if(!f.lit) continue; const cx=f.x+Math.floor(f.w/2), by=f.yb-3; if(cx<camX-40||cx>camX+VW+40||by<camY-40||by>camY+VH+40) continue;
     if(f.lit===1){ const k=clamp(f.fuel/150,.35,1), fl=.85+.15*Math.sin(time*11+f.x);
       ldHalo(cx+.5,by-2,26+8*k,'fire',(.28+.22*nt)*fl*k,'rgba(255,140,60,.6)',glow,.6); ldHalo(cx+.5,by-3,10,'lamp',.35*fl,'rgba(255,200,120,.8)',glow,.8);
       ctx.globalCompositeOperation='source-over'; campFlame(ctx,Sd,cx,by,k,f.x*.37);
-      for(let x=-3;x<=3;x++){ ctx.fillStyle=(hash2(x+Math.floor(time*6),f.x)<.5)?'#ff9a30':'#ffd27a'; ctx.fillRect((cx+x)*Sd,(by+1)*Sd,Sd,Sd); }
+      for(let x=-3;x<=3;x++){ if(gbAt(cx+x,by+1)) continue; ctx.fillStyle=(hash2(x+Math.floor(time*6),f.x)<.5)?'#ff9a30':'#ffd27a'; ctx.fillRect((cx+x)*Sd,(by+1)*Sd,Sd,Sd); }
       ctx.globalCompositeOperation='lighter'; }
     else { const k=clamp(f.ember/120,0,1); ldHalo(cx+.5,by,8,'ember',(.35*k+.1),'rgba(255,90,30,.7)',glow,.7);
       ctx.globalCompositeOperation='source-over';
-      for(let x=-3;x<=3;x++){ const v=noise(x*.9+f.x,time*1.7); if(v<.35) continue; ctx.globalAlpha=Math.min(1,(.3+k)*(v-.2)*1.6); ctx.fillStyle=v>.7?'#ffb444':v>.5?'#e8501e':'#a8321c'; ctx.fillRect((cx+x)*Sd,(by+1-(v>.8?1:0))*Sd,Sd,Sd); }
+      for(let x=-3;x<=3;x++){ const v=noise(x*.9+f.x,time*1.7); if(v<.35||gbAt(cx+x,by+1-(v>.8?1:0))) continue; ctx.globalAlpha=Math.min(1,(.3+k)*(v-.2)*1.6); ctx.fillStyle=v>.7?'#ffb444':v>.5?'#e8501e':'#a8321c'; ctx.fillRect((cx+x)*Sd,(by+1-(v>.8?1:0))*Sd,Sd,Sd); }
       ctx.globalAlpha=1; ctx.globalCompositeOperation='lighter'; } }
   // fireflies
   for(const q of CAMP.flies){ const a=clamp(Math.min(1,q.life*.5,(q.p)*.5),0,1)*(.45+.55*Math.max(0,Math.sin(time*2.2+q.b)))*nt; if(a<.05) continue;
@@ -58254,7 +58254,7 @@ function campWindows(ctx,Sd,glow){ const ev=campSS(.74,.79,tod)*(1-campSS(.985,.
   for(const t of trees){ if(!t.bb||t.ruin||t.alive===false) continue; if(t.bb[1]<camX-20||t.bb[0]>camX+VW+20||t.bb[3]<camY||t.bb[2]>camY+VH) continue;
     const px=campWinPx(t); if(!px.length) continue; const fl=.85+.15*Math.sin(time*1.3+t.bb[0]), a=.5*ev*fl;
     ctx.globalCompositeOperation='lighter'; ctx.fillStyle=`rgba(255,170,80,${a*.55})`;
-    let sx=0,sy=0; for(let i=0;i<px.length;i+=2){ ctx.fillRect(px[i]*Sd,px[i+1]*Sd,Sd,Sd); sx+=px[i]; sy+=px[i+1]; }
+    let sx=0,sy=0; for(let i=0;i<px.length;i+=2){ if(!gbAt(px[i],px[i+1])) ctx.fillRect(px[i]*Sd,px[i+1]*Sd,Sd,Sd); sx+=px[i]; sy+=px[i+1]; }
     const n=px.length/2; ldHalo(sx/n,sy/n,14+Math.min(16,n*.4),'lamp',a*.6,'rgba(255,170,90,.55)',glow,.55); } }
 // the moon on still water: a broken streak of pale pixels on the water surface under the moon (one column scan)
 function campMoonWater(ctx,Sd){ if(typeof Fluids==='undefined'||!Fluids.count||!Fluids.count()||!Fluids.raw||pal.star<.4) return;
@@ -61977,7 +61977,12 @@ function fuDraw(){ if(!FU.list.length||FU.mask!==mask) return; const CX=camX, CY
 function fuDrawOver(Sd){ if(FU.mask===mask&&FU.list.length){ const CX=camX, CY=camY;
     for(const o of FU.list){ if(o.x+o.w<CX-2||o.x>CX+VW+2||o.y>CY+VH+2||o.y+o.h<CY-12) continue; const S=fuSpr(o); if(!S) continue;
       if(S.lamp.length){ const P=S.P, fr=S.frames.length>1?Math.floor(time*7+o.id*.37)%S.frames.length:0, rows=fr?P.frames[fr-1]:P.rows, sx=o.shake>0?Math.round(Math.sin(time*70+o.id)):0;
-        for(let r=0;r<o.h;r++){ const row=rows[r]; if(!row) continue; for(let c=0;c<row.length;c++){ const q=row[c]; if(q==='.'||!P.mat||P.mat[q]!=='lamp') continue; ctx.fillStyle=P.pal[q]; ctx.fillRect((o.x+sx+c)*Sd,(o.y+r)*Sd,Sd,Sd); } }
+        const LX=o.x+sx, LY=Math.round(o.y), px=(c,r,q)=>{ if(gbAt(LX+c,LY+r)) return; ctx.fillStyle=P.pal[q]; ctx.fillRect((o.x+sx+c)*Sd,(o.y+r)*Sd,Sd,Sd); };   // glowback: behind the characters
+        if(!fr) for(const [c,r] of S.lamp) px(c,r,rows[r][c]);
+        else for(let r=0;r<o.h;r++){ const row=rows[r]; if(!row) continue; for(let c=0;c<row.length;c++){ const q=row[c]; if(q!=='.'&&P.mat&&P.mat[q]==='lamp') px(c,r,q); } }
+        const hl=fuK(o.k).halo; if(hl&&typeof bidGlowSpr==='function'){ let hc=S.hc; if(!hc){ hc=S.hc=[0,0]; for(const [c,r] of S.lamp){ hc[0]+=c/S.lamp.length; hc[1]+=r/S.lamp.length; } }   // the glow itself: a soft halo
+          const R=hl[1], op=ctx.globalCompositeOperation; ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=hl[2]*(.45+.55*(1-daylight01()))*(.85+.15*Math.sin(time*1.6+o.id));
+          ctx.drawImage(bidGlowSpr(hl[0],Math.max(2,Math.round(R*2*Sd))),(LX+hc[0]+.5-R)*Sd,(LY+hc[1]+.5-R)*Sd); ctx.globalAlpha=1; ctx.globalCompositeOperation=op; }
         if(P.light){ const x=o.x+P.light.x+.5, y=o.y+P.light.y, gr=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,8*Sd); gr.addColorStop(0,'rgba(255,150,60,.5)'); gr.addColorStop(1,'rgba(0,0,0,0)');
           ctx.save(); ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=.35+Math.random()*.1; ctx.fillStyle=gr; ctx.fillRect((x-8)*Sd,(y-8)*Sd,16*Sd,16*Sd); ctx.restore(); } }
       if(o.burn>0){ const FC=['#ffe070','#ffb040','#ff7a2a','#ff4a1a']; const n=Math.ceil(o.w*.6);
@@ -71968,7 +71973,7 @@ function drawTorchStick(t){ if(t.lamp) return; nctx.fillStyle='#24140c'; if(t.po
 const FLAME=[[[0,0,'#fff3b8'],[0,-1,'#ffd250'],[0,-2,'#ff9a30'],[-1,0,'#ffb040'],[1,0,'#ff8a2a'],[0,-3,'#ff6a20']],
              [[0,0,'#fff3b8'],[0,-1,'#ffd250'],[-1,-1,'#ff9a30'],[1,0,'#ffb040'],[-1,-2,'#ff6a20'],[0,-2,'#ff8a2a']],
              [[0,0,'#fff3b8'],[0,-1,'#ffe070'],[1,-1,'#ff9a30'],[-1,0,'#ff9a30'],[1,-2,'#ff6a20'],[0,-2,'#ffb040']]];
-function drawFlame(x,y,Sd,seed){ const f=FLAME[((Math.floor(time*10+seed)%3)+3)%3]; for(const [dx,dy,c] of f){ ctx.fillStyle=c; ctx.fillRect((x+dx)*Sd,(y+dy)*Sd,Sd,Sd); } }
+function drawFlame(x,y,Sd,seed,back){ const f=FLAME[((Math.floor(time*10+seed)%3)+3)%3]; for(const [dx,dy,c] of f){ if(back&&gbAt(x+dx,y+dy)) continue; ctx.fillStyle=c; ctx.fillRect((x+dx)*Sd,(y+dy)*Sd,Sd,Sd); } }
 // x-ray v2: entities stay readable when something hides them (tools/patch_foliage2_4.py, docs/foliage.md). Runs inside the game IIFE.
 // Render order (render()): back leaves, terrain, front leaves, fallers, bodies, water, torches, lava, cave deco, villagers,
 // player, mobs, critters, then FOLIAGE, weather, VFX, particles; then lighting. Only the Foliage layer is drawn over the
@@ -72126,7 +72131,7 @@ function render(){
   if(L2){ fgx.setTransform(1,0,0,1,(LX0-CX)*Sd,(LY0-CY)*Sd); Lighting2.drawLight(fgx,Sd); fgx.setTransform(1,0,0,1,0,0); } else { fgx.globalCompositeOperation='multiply'; fgx.imageSmoothingEnabled=true; fgx.drawImage(lightC,-CX*Sd,-CY*Sd,LW*2*Sd,LH*2*Sd); }
   fgx.globalCompositeOperation='destination-in'; fgx.imageSmoothingEnabled=false; fgx.drawImage(nat,0,0,VW*Sd,VH*Sd);
   if(typeof WaterLook!=='undefined'&&WaterLook.under>.05) WaterLook.wobbleDraw(ctx,fgC,Sd); else { ctx.drawImage(fgC,0,0); csEdge(ctx,fgC); } } else if(typeof WaterLook!=='undefined'&&WaterLook.under>.05&&WaterLook.wobbleGPU) WaterLook.wobbleGPU(ctx,Sd); /*@@GPUWATER wob2*/
-  ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; blitRing(ctx,emisC,Sd,0,0); WT();
+  ctx.globalCompositeOperation='lighter'; ctx.imageSmoothingEnabled=false; gbEmis(Sd); /* @@GLOWBACK */ WT();
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
   if(!CAMP.noTorch) ldHalo(h.x+.5,h.y-1,clHaloR(),'torch',(.6+.035*Math.sin(time*13)+.015*Math.sin(time*31+1.7)),'rgba(255,150,60,.5)',glow,.5);
@@ -72146,7 +72151,7 @@ function render(){
   ctx.globalCompositeOperation='source-over';
   if(typeof WaterLook!=='undefined'){ try{ WaterLook.reflect(ctx,Sd,CX,CY,ox,oy,VW,VH); }catch(e){ console.warn(e); } WT(); }
   drawTrail(Sd,lastDt);
-  for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(!t.lamp&&inV(t.x,t.y,8)) drawFlame(t.x,t.y-5,Sd,t.x);
+  for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(!t.lamp&&inV(t.x,t.y,8)) drawFlame(t.x,t.y-5,Sd,t.x,1);
   if(!CAMP.noTorch) drawFlame(h.x,h.y,Sd,1); gearDrawGlow(Sd,glow); trvGlow(Sd); mvfGlow(Sd); vlDrawOver(Sd); campOver(Sd); evOver(Sd);
   if(wand>0) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
   for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
@@ -74170,12 +74175,12 @@ function gwSync(){ const G_=GW; if(!G_) return; const P=G_.pend;
   if(G_.full){ tctx.putImageData(termImg,0,0); ectx.putImageData(emisImg,0,0); G_.full=false; G_.stat.full++; }
   else for(let i=0;i<P.length;i+=5){ if(P[i]) ectx.putImageData(emisImg,0,0,P[i+1],P[i+2],P[i+3],P[i+4]); else tctx.putImageData(termImg,0,0,P[i+1],P[i+2],P[i+3],P[i+4]); G_.stat.sync++; }
   P.length=0; }
-function blitRing(g,src,s,ox,oy){
+function blitRing(g,src,s,ox,oy,cut){
   if(GW&&GW.T&&(src===terrC||src===emisC)){ if(window.GL2D&&GL2D.rawLive(g)){ src=src===terrC?GW.T:GW.E; GW.stat.gl++; } else { gwSync(); GW.stat.cv++; } } /*gpuworld*/
   const vx0=Math.max(0,camX), vy0=Math.max(0,camY), vx1=Math.min(W,camX+VW), vy1=Math.min(H,camY+VH);
   for(let y=vy0;y<vy1;){ const ry=y%RCH, h=Math.min(vy1-y,RCH-ry);
     for(let x=vx0;x<vx1;){ const rx=x%RCW, w=Math.min(vx1-x,RCW-rx);
-      g.drawImage(src,rx,ry,w,h,ox+(x-camX)*s,oy+(y-camY)*s,w*s,h*s); x+=w; }
+      (cut||g).drawImage(src,rx,ry,w,h,ox+(x-camX)*s,oy+(y-camY)*s,w*s,h*s); x+=w; }
     y+=h; }
 }
 
@@ -77135,11 +77140,11 @@ function scrRegister(){ if(typeof PROPS==='undefined'||typeof FU_K==='undefined'
   const lit={r:255,g:176,b:96};
   add('lantern_post_snow',scrSpr('lantern_post_snow',{light:Object.assign({x:11,y:11,rad:46},lit)},2),{name:'Snowy lantern post',place:'floor',mat:'wood',hits:3,plat:false,recipe:{plank:2,stick:2,torch:1},desc:'A timber post with a lantern on an arm. Lights the path.'});
   add('lantern_stake',bkDef(['.www.','.yzy.','yYzYy','mUZFm','mZUFm','mFZfm','yYYyy','..2..','..3..','..2..','..3..','.o2o.','ooooo'],{light:Object.assign({x:2,y:4,rad:36},lit)},SCR_PAL),{name:'Lantern stake',place:'floor',mat:'wood',hits:2,plat:false,recipe:{stick:2,torch:1},desc:'A lantern on a short stake, for paths and cave mouths.'});
-  add('rune_pillar',scrSpr('rune_pillar',null,1),{name:'Rune pillar',place:'floor',mat:'stone',hits:5,plat:false,recipe:{frost_stone:4,glimmer:2},desc:'An old stone pillar with a glowing rune channel. Gives a cold blue light.',bkLight:[.35,.95,2.2,50]});
+  add('rune_pillar',scrSpr('rune_pillar',null,1),{name:'Rune pillar',place:'floor',mat:'stone',hits:5,plat:false,recipe:{frost_stone:4,glimmer:2},desc:'An old stone pillar with a glowing rune channel. Gives a cold blue light.',bkLight:[.35,.95,2.2,50],halo:['90,180,255',12,.4]});
   add('banner_pole_snow',scrSpr('banner_pole_snow'),{name:'Banner pole',place:'floor',mat:'wood',hits:2,plat:false,recipe:{cloth:3,stick:3},desc:'A red banner with a golden trident on a timber pole.'});
   add('pillar_ruin_snow',scrSpr('pillar_ruin_snow'),{name:'Broken pillar',place:'floor',mat:'stone',hits:4,plat:false,recipe:{frost_stone:3},desc:'The stump of an old column, snow on its broken top.'});
   add('snow_gate',scrSpr('snow_gate',null,1),{name:'Frost gate',place:'floor',mat:'stone',hits:9,plat:false,recipe:{frost_stone:14,ice:6,glimmer:2},desc:'An old stone arch with ice light running down its inside. Walk through it.',bkLight:[.3,.8,1.7,46]});
-  add('rune_monument',scrSpr('rune_monument',null,1),{name:'Rune monument',place:'floor',mat:'stone',hits:9,plat:false,recipe:{frost_stone:12,glimmer:6},desc:'Two tall stones around a burning blue rune.',bkLight:[.35,1.05,2.5,70]});
+  add('rune_monument',scrSpr('rune_monument',null,1),{name:'Rune monument',place:'floor',mat:'stone',hits:9,plat:false,recipe:{frost_stone:12,glimmer:6},desc:'Two tall stones around a burning blue rune.',bkLight:[.35,1.05,2.5,70],halo:['90,180,255',22,.5]});
   add('arch_ruin_snow',scrSpr('arch_ruin_snow'),{name:'Broken arch',place:'floor',mat:'stone',hits:7,plat:false,recipe:{frost_stone:10},desc:'Half an arch, the rest fell long ago.'});
   add('ice_crystals',scrSpr('ice_crystals',null,1),{name:'Ice crystals',place:'floor',mat:'stone',hits:4,plat:false,recipe:{ice:6,glimmer:2},desc:'A big cluster of blue ice crystals. Glows.',bkLight:[.3,.75,2.2,48]});
   add('snow_boulders',scrSpr('snow_boulders'),{name:'Snowy boulders',place:'floor',mat:'stone',hits:5,plat:false,recipe:{stone:12},desc:'A pile of boulders under fresh snow.'});
@@ -77351,6 +77356,41 @@ function cuDraw(CX,CY){ const Q=CU.q; if(!Q.length) return; const K=3;
     nctx.fillStyle=unpackCss(c2); nctx.fillRect(x,y+o+2,1,o<0?1-o:1); } }
 window.__cushion=(o)=>{ if(o) Object.assign(CU,o); return {on:CU.on,n:CU.q.length,last:CU.last,soft:cuSoft(),hfVy:+(player.hfVy||0).toFixed(2)}; };
 // @@CUSHION end
+// @@GLOWBACK begin
+// ---------- glow stays behind (tools/glowback_game.js, docs/lookdev.md "Glow stays behind") ----------
+// Lamp pixels, flames, lit panes and emissive art are painted again AFTER the lighting, so they stay bright in the dark.
+// That pass knows no depth: the pixels landed on top of a character standing in front. Hard glow pixels ask gbAt(x,y)
+// (world px) and skip what a character hides; glow images go through GB.cut, which leaves the player's silhouette out.
+// Soft halos are light in the air: they are drawn as before.
+var GB={on:true,bx:0,by:0,x0:0,y0:0,x1:0,y1:0,m:null,runs:[],rn:-1,ox:0,oy:0,cut:null};
+// once per frame, before the first glow pass
+function gbFrame(){ const G=GB, m=G.m||(G.m=new Uint8Array(RIGW*RIGH)); G.rn=-1; G.x0=G.y0=1e9; G.x1=G.y1=-1e9; if(!G.on) return;
+  G.bx=Math.round(player.x+player.w/2)-RCX; G.by=Math.round(player.y+player.h+(player.hfVy||0))-RCY;
+  const q=typeof trvDiveQ==='function'?trvDiveQ():0, cs=Math.cos(q), sn=Math.sin(q), py=RCY-Math.round(player.h/2);   // a dive turns the sprite about the body centre (as xrRaster)
+  for(let y=0,i=0;y<RIGH;y++) for(let x=0;x<RIGW;x++,i++){ let j=i;
+    if(q){ const dx=x-RCX+.5, dy=y-py+.5, rx=Math.floor(RCX+dx*cs+dy*sn), ry=Math.floor(py-dx*sn+dy*cs); j=rx>=0&&ry>=0&&rx<RIGW&&ry<RIGH?ry*RIGW+rx:-1; }
+    if(j>=0&&(rig32[j]>>>24)>150){ m[i]=1; if(x<G.x0) G.x0=x; if(x>=G.x1) G.x1=x+1; if(y<G.y0) G.y0=y; if(y>=G.y1) G.y1=y+1; } else m[i]=0; }
+  G.x0+=G.bx; G.x1+=G.bx; G.y0+=G.by; G.y1+=G.by; }
+// is world pixel (x,y) hidden by the player, a mob, a critter or a villager? (their sprite masks come from the x-ray pass)
+function gbAt(x,y){ const G=GB; if(!G.on) return false;
+  if(x>=G.x0&&x<G.x1&&y>=G.y0&&y<G.y1&&G.m[(y-G.by)*RIGW+x-G.bx]) return true;
+  const vx=x-XR.cx, vy=y-XR.cy; for(let k=0;k<XRST.length;k++){ const s=XRST[k], a=vx-s[5], b=vy-s[6]; if(a<0||b<0||a>=s[3]||b>=s[4]) continue;
+    const M=s[0]; if(M.a[(s[2]+b)*M.w+s[1]+(s[7]?s[3]-1-a:a)]) return true; }
+  return false; }
+// the parts of the player's box that the player does not cover, as 1 px high runs (built when a glow image needs them)
+function gbRuns(){ const G=GB, R=G.runs; let n=0; for(let y=G.y0;y<G.y1;y++){ const o=(y-G.by)*RIGW-G.bx; for(let x=G.x0;x<G.x1;){ if(G.m[o+x]){ x++; continue; } const a=x; while(x<G.x1&&!G.m[o+x]) x++; R[n++]=a; R[n++]=y; R[n++]=x; } } G.rn=n; }
+GB.cut={drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh){ const G=GB, Z=S*dpr, X0=Math.round(dx/Z)+G.ox, Y0=Math.round(dy/Z)+G.oy, X1=X0+Math.round(dw/Z), Y1=Y0+Math.round(dh/Z);
+  if(!G.on||X0>=G.x1||X1<=G.x0||Y0>=G.y1||Y1<=G.y0){ ctx.drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh); return; }
+  const P=(a,b,c,d)=>{ a=Math.max(a,X0); b=Math.max(b,Y0); c=Math.min(c,X1); d=Math.min(d,Y1); if(c>a&&d>b) ctx.drawImage(img,sx+a-X0,sy+b-Y0,c-a,d-b,(a-G.ox)*Z,(b-G.oy)*Z,(c-a)*Z,(d-b)*Z); };
+  P(X0,Y0,X1,G.y0); P(X0,G.y1,X1,Y1); P(X0,G.y0,G.x0,G.y1); P(G.x1,G.y0,X1,G.y1);
+  if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3) P(G.runs[k],G.runs[k+1],G.runs[k+2],G.runs[k+1]+1); }};
+// the terrain's emission layer (view space): cut only when something glows behind the player
+function gbEmis(Sd){ const G=GB; gbFrame(); let hit=false;
+  for(let y=G.y0;y<G.y1&&!hit;y++) for(let x=G.x0;x<G.x1;x++) if(G.m[(y-G.by)*RIGW+x-G.bx]&&emisAt(x,y)){ hit=true; break; }
+  if(!hit){ blitRing(ctx,emisC,Sd,0,0); return; }
+  G.ox=camX; G.oy=camY; try{ blitRing(ctx,emisC,Sd,0,0,G.cut); } finally{ G.ox=G.oy=0; } }
+if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
+// @@GLOWBACK end
 if(typeof Inventory!=='undefined') Inventory.init(document.body);
 if(typeof Mobs!=='undefined') Mobs.init(W,H,Math.random);
 if(typeof Crafting!=='undefined'&&typeof Inventory!=='undefined') Crafting.init(document.body,Inventory);
