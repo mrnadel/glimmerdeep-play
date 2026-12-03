@@ -42347,10 +42347,19 @@ function causFrame(f){ // Voronoi edges of drifting points on a torus: thin brig
 // (caustics) sun patches: slow bright bands drifting along the water, 0.7 .. 1.75x on the column light (caustics + rays)
 function cauB(wx,T){ const v=Math.sin(wx*.011+T*.23)+.7*Math.sin(wx*.027-T*.31+2)+.5*Math.sin(T*.05+wx*.002); const u=v<.55?0:v>1.7?1:(v-.55)/1.15; return .7+1.05*u*u*(3-2*u); }
 // (caustics_2) the shader's cauG for the CPU path: two drifting webs, cross-faded frames, brighter where they cross
-function cauG(wx,wy,T){ if(!CA) return 0; const ft=T*7.5, f0=(ft|0)%CTF, f1=(f0+1)%CTF, g0=(f0+7)%CTF, g1=(g0+1)%CTF, u=ft-Math.floor(ft), N=CT*CT;
+function cauG(wx,wy,T,m){ if(!CA) return 0; wx=(wx*m)>>2; wy=(wy*m)>>2; const ft=T*7.5, f0=(ft|0)%CTF, f1=(f0+1)%CTF, g0=(f0+7)%CTF, g1=(g0+1)%CTF, u=ft-Math.floor(ft), N=CT*CT;
   const k1=((wy+((T*1.3)|0))&63)*CT+((wx+((T*3)|0))&63), k2=((((wy+((T*.7)|0)+17)*3)>>2)&63)*CT+((((wx-((T*2.3)|0)+29)*3)>>2)&63);
   const a=(CA[f0*N+k1]*(1-u)+CA[f1*N+k1]*u)*.5, b=(CA[g0*N+k2]*(1-u)+CA[g1*N+k2]*u)*.5;
   return (Math.max(a,b)+a*b*1.5)*(.78+.22*Math.sin(T*4.7+wx*.61+wy*1.27)); }
+// (causize) caustics fit the body of water: colB = size 0 (puddle) .. 1 (lake, 120+ px wide and 24+ deep) per column, from the
+// surface pixels (runs once per body and only when the water changed on the GPU path). Small bodies get a finer web (cauM, in
+// quarters), less light (cauA) and a lower floor glow. -1 = the surface is far above the view: a big body.
+let colB=null;
+const cauM=k=>k<.12?8:k<.4?7:k<.7?5:4, cauA=k=>.3+.7*k, cauK=x=>colB[x]<0?1:colB[x];
+function bodyMark(w,sol,fl,i,x){ let r=i; for(let k=0;k<2&&r+W<w.length&&w[r+W]&&!fl[r+W];k++) r+=W;   // 2 rows down: ripples and 1 px steps do not cut the body
+  let a=x,b=x; while(a>0&&x-a<120&&w[r-(x-a)-1]) a--; while(b<W-1&&b-x<120&&w[r+(b-x)+1]) b++;
+  let dm=0; for(let c=a;c<=b&&dm<24;c+=3){ let d=0; for(let q=r+c-x;d<24&&q<w.length&&w[q];q+=W) d++; if(d>dm) dm=d; }
+  const k=clamp((Math.min(b-a+1,dm*5)-8)/112,0,1); for(let c=a;c<=b;c++) if(colB[c]<k) colB[c]=k; return b; }
 function causStep(){ if(CA) return; causFrame(caK++); if(caK>=CTF) CA=CAt; } // one frame per draw until ready (~0.3 ms each)
 const NZ=new Uint8Array(CT*CT); { const G=new Float32Array(64); let s=777; for(let k=0;k<64;k++){ s=(s*1103515245+12345)&0x7fffffff; G[k]=s/0x7fffffff; }
   for(let y=0;y<CT;y++) for(let x=0;x<CT;x++){ const fx=x/8, fy=y/8, ix=fx|0, iy=fy|0, u=fx-ix, v=fy-iy, su=u*u*(3-2*u), sv=v*v*(3-2*v), g=(a,b)=>G[(b&7)*8+(a&7)];
@@ -42381,7 +42390,7 @@ const SG={v:-1,tv:-1,w:null,x0:0,y0:0,x1:-1,y1:-1,up:false};   // gpuwater: cach
 function sync(J){ I=J; if(J.w!==lastWA){ lastWA=J.w; colCX=-1e9; }
   if(J.W!==W||J.H!==H||!rH){ W=J.W; H=J.H; CW=J.CW; CH=Math.ceil(H/16); nb=CH;
     rH=new Float32Array(nb*W); rV=new Float32Array(nb*W); rM=new Uint8Array(nb*W); sfo=new Float32Array(nb*W); bAct=new Float32Array(nb);
-    colL=new Int32Array(W); hpCol=new Float32Array(W); hpRow=new Int16Array(W); hpN=new Uint32Array(W); colS=new Int16Array(W); colC=new Int16Array(W); colCX=-1e9; colSurf=new Int16Array(W); colK=new Float32Array(W); skipTo=new Int16Array(W); iceTop=new Int16Array(W); rimCol=new Uint32Array(W); OX=J.OX; OY=J.OY; }
+    colL=new Int32Array(W); hpCol=new Float32Array(W); hpRow=new Int16Array(W); hpN=new Uint32Array(W); colS=new Int16Array(W); colC=new Int16Array(W); colCX=-1e9; colSurf=new Int16Array(W); colK=new Float32Array(W); colB=new Float32Array(W).fill(-1); skipTo=new Int16Array(W); iceTop=new Int16Array(W); rimCol=new Uint32Array(W); OX=J.OX; OY=J.OY; }
   if(J.OX!==OX||J.OY!==OY){ OX=J.OX; OY=J.OY; rH.fill(0); rV.fill(0); rM.fill(0); sfo.fill(0); bAct.fill(0); parts.length=0; } }
 
 // ---------------------------------------------------------------- draw (called from Fluids.draw)
@@ -42415,7 +42424,7 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
   if(!FC){ FC=document.createElement('canvas'); FX=FC.getContext('2d'); GC=document.createElement('canvas'); GX=GC.getContext('2d'); }
   if(FW<fw||FH<fh){ FW=Math.max(FW,fw); FH=Math.max(FH,fh); FC.width=GC.width=FW; FC.height=GC.height=FH; FI=FX.createImageData(FW,FH); F32=new Uint32Array(FI.data.buffer); GI=GX.createImageData(FW,FH); G32=new Uint32Array(GI.data.buffer); }
   for(let y=0;y<fh;y++){ F32.fill(0,y*FW,y*FW+fw); G32.fill(0,y*FW,y*FW+fw); }
-  const dayK=E.day, glT=(T*24)|0;
+  const dayK=E.day, glT=(T*24)|0; colB.fill(-1);
   const day=E.day, sunF=.12+.88*day, wind=Math.min(1.6,Math.abs(E.wind||0)), rain=E.rain||0;
   const ambA0=.1+.9*Math.max(0,wind-.35)+.9*rain, cf=CA?((T*7.5)|0)%CTF:0, cOff=cf*CT*CT, drift=(T*2.2)|0, sparkT=(T*7)|0;
   const iceK=clamp((E.night-.3)*3,0,1), mistB=E.mist||0;
@@ -42451,8 +42460,9 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
               R.x0=a+OX; R.x1=b+OX; R.y=wy; R.s=s; R.amp=amp; R.R=Math.min(34,dd); R.ice=iceL>=rlen*.8?1:0; }
             if(SHn<62){ if(shL){ SHORE[SHn++]=a+OX; SHORE[SHn++]=wy; } if(shR&&SHn<62){ SHORE[SHn++]=b+OX; SHORE[SHn++]=wy; } }
             // light dancing on the banks just above the water
+            if(s!==4) bodyMark(w,sol,fl,i,x);   // (causize)
             if(CA&&S.caus>0&&colK[x]>.25){ for(const [bx,dir] of [[a-1,1],[b+1,-1]]){ if(bx<0||bx>=W) continue; for(let k=1;k<=6&&y-k>=y0;k++){ const j=(y-k)*W+bx; if(!sol[j]||sol[j+dir]) continue;
-              const c=CA[cOff+(((wy-k)*2)&63)*CT+((bx+OX+drift*2)&63)]; if(c) addPx(out,j,c*14*S.caus*(1-k/7)*colK[x],1,1,.85); } } }
+              const c=CA[cOff+(((wy-k)*2)&63)*CT+((bx+OX+drift*2)&63)]; if(c) addPx(out,j,c*14*S.caus*cauA(cauK(x))*(1-k/7)*colK[x],1,1,.85); } } }
           }
           const ea=shL?x-runA:99, eb=shR?runB-x:99, ed=ea<eb?ea:eb, eAny=Math.min(x-runA,runB-x);
           const bi=bo+x; rM[bi]=3;
@@ -42502,11 +42512,11 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
             if(a>6){ const aq=a>60?96:a>25?60:30; F32[fr+x-(y-yy)*FW]=pk(mc[0],mc[1],mc[2],aq); } } }
           // light dancing on a ceiling or overhang above the water
           if(CA&&S.caus>0&&colK[x]>.25){ for(let k=2;k<=14;k++){ const yy=y-k; if(yy<y0) break; const j=yy*W+x; if(!sol[j]) continue;
-            const c=CA[cOff+(((yy+OY)*2+drift)&63)*CT+((wx+drift)&63)]; if(c) addPx(out,j,c*16*S.caus*(1-k/15)*colK[x],1,1,.85); break; } }
+            const c=CA[cOff+(((yy+OY)*2+drift)&63)*CT+((wx+drift)&63)]; if(c) addPx(out,j,c*16*S.caus*cauA(cauK(x))*(1-k/15)*colK[x],1,1,.85); break; } }
           continue;
         }
         // ---------------- body
-        const sk=skipTo[x];
+        const sk=skipTo[x], bk=cauK(x), bm=cauM(bk), SC=S.caus*cauA(bk), bh=3+9*bk, cw=(qx,qy)=>CA[cOff+((((qy*bm)>>2)&63)<<6)+((((qx*bm)>>2)+drift)&63)];   // (causize)
         if(sk>y){ continue; }                                   // trough: shown as air (bg already there)
         if(sk===y){ const rc=rimCol[x]; out[i]=bg[i]; blend(out,i,rc&255,(rc>>8)&255,(rc>>16)&255,(rc>>>24)/255); F32[fr+x]=rc; continue; } // lowered rim
         let db=d; if(d>2){ db=(d+(NZ[(((wy>>1)&63)<<6)|((wx>>1)&63)]-128)*.022+BAY[(x&3)|((y&3)<<2)]/16*2-1)|0; if(db<3) db=3; } if(db>32) db=32+((db-32)/6|0); if(db>ND-1) db=ND-1; // (deepsea) px -> LUT row // waterfix: murk fades smoothly (dithered, wavy iso-lines), no flat bands
@@ -42519,7 +42529,7 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
             if(top){ br*=1.08; bgc*=1.08; bb*=1.06; } if(kf===1&&hp2<.07){ const g=hp2<.035?.72:1.18; br=br*.5+60*g; bgc=bgc*.5+58*g; bb=bb*.5+54*g; }   // pebbles
             const ka=LB+Math.min(ND-1,d), ta=Math.min(.32,LBA[ka]/256*.3);   // a little murk over it
             br+=(LBR[ka]-br)*ta; bgc+=(LBG[ka]-bgc)*ta; bb+=(LBB[ka]-bb)*ta;
-            if(CA&&S.caus>0&&top&&d<=S.causD&&colK[x]>.12){ const c2=CA[cOff+(((wy+1)&63)<<6)+((wx+drift)&63)]; if(c2){ const k2=c2*26*(1-d/(S.causD+1))*colK[x]*S.caus; br+=k2; bgc+=k2; bb+=k2*.8; } }
+            if(CA&&S.caus>0&&top&&d<=S.causD&&colK[x]>.12){ const c2=cw(wx,wy+1); if(c2){ const k2=c2*26*(1-d/(S.causD+1))*colK[x]*SC; br+=k2; bgc+=k2; bb+=k2*.8; } }
             out[i]=0xff000000|(Math.min(255,bb|0)<<16)|(Math.min(255,bgc|0)<<8)|Math.min(255,br|0); F32[fr+x]=0;
             if(kf===1&&d>10){ const m2=1-Math.min(.55,(d-10)/45); mulPx(out,i+W,m2); if(y+2<H&&sol[i+2*W]) mulPx(out,i+2*W,(1+m2)/2); }
             continue; } }
@@ -42529,17 +42539,17 @@ WL.draw=function(out,ow,oh,time,lightFn,rect,J){
         const sr=src&255, sg=(src>>8)&255, sb=(src>>16)&255;
         let r=sr+(((cr-sr)*a)>>8), g=sg+(((cg-sg)*a)>>8), b=sb+(((cb-sb)*a)>>8);
         // caustics on the back wall, the bed and the walls of shallow sunlit water
-        if(CA&&S.caus>0&&d<=S.causD&&colK[x]>.12){ const fall=(1-d/(S.causD+1))*colK[x]*S.caus;
-          const c=CA[cOff+((wy&63)<<6)+((wx+drift)&63)]; if(c){ const k=c*15*fall; r+=k*.9; g+=k; b+=k*.85; }
-          if(dayK>.15){ const cg=cauG(wx,wy,T); if(cg>0){ const ab=Math.min(.34,cg*.13*fall/Math.sqrt(Math.max(.05,colK[x]))*dayK); if(ab*255>2&&!G32[fr+x]) G32[fr+x]=pk(214,255,244,ab*255); } }   // (caustics_2) shine
-          if(sol[i+W]){ const c2=CA[cOff+(((wy+1)&63)<<6)+((wx+drift)&63)]; if(c2) addPx(out,i+W,c2*30*fall,1,1,.8);
-            for(let k=2;k<=3&&y+k<H;k++){ if(!sol[i+k*W]) break; const ck2=CA[cOff+(((wy+k)&63)<<6)+((wx+drift)&63)]; if(ck2) addPx(out,i+k*W,ck2*(k===2?17:9)*fall,1,1,.8); } }   // (caustics) soak into the bed
-          if(x>0&&sol[i-1]){ const c3=CA[cOff+((wy&63)<<6)+((wx-1+drift)&63)]; if(c3) addPx(out,i-1,c3*15*fall,.95,1,.8); }
-          if(x<W-1&&sol[i+1]){ const c4=CA[cOff+((wy&63)<<6)+((wx+1+drift)&63)]; if(c4) addPx(out,i+1,c4*15*fall,.95,1,.8); } }
+        if(CA&&S.caus>0&&d<=S.causD&&colK[x]>.12){ const fall=(1-d/(S.causD+1))*colK[x]*SC;
+          const c=cw(wx,wy); if(c){ const k=c*15*fall; r+=k*.9; g+=k; b+=k*.85; }
+          if(dayK>.15){ const cg=cauG(wx,wy,T,bm); if(cg>0){ const ab=Math.min(.34,cg*.13*fall/Math.sqrt(Math.max(.05,colK[x]))*dayK); if(ab*255>2&&!G32[fr+x]) G32[fr+x]=pk(214,255,244,ab*255); } }   // (caustics_2) shine
+          if(sol[i+W]){ const c2=cw(wx,wy+1); if(c2) addPx(out,i+W,c2*30*fall,1,1,.8);
+            for(let k=2;k<=3&&y+k<H;k++){ if(!sol[i+k*W]) break; const ck2=cw(wx,wy+k); if(ck2) addPx(out,i+k*W,ck2*(k===2?17:9)*bk*fall,1,1,.8); } }   // (caustics) soak into the bed
+          if(x>0&&sol[i-1]){ const c3=cw(wx-1,wy); if(c3) addPx(out,i-1,c3*15*fall,.95,1,.8); }
+          if(x<W-1&&sol[i+1]){ const c4=cw(wx+1,wy); if(c4) addPx(out,i+1,c4*15*fall,.95,1,.8); } }
         // (caustics_3) the floor: where caustics are felt most, so they reach 2.5x causD and fade gently
-        if(CA&&S.caus>0&&dayK>.15&&sol[i+W]&&colK[x]>.12&&d<=S.causD*2.5){ const fb=Math.pow(1-d/(S.causD*2.5+1),.8)*Math.sqrt(colK[x])*S.caus*dayK;
-          for(let k=1;k<=3&&y+k<=y1;k++){ if(!sol[i+k*W]) break; const cb=cauG(wx,wy+k,T), al=Math.min(.95,cb*1.6*(k===1?1:k===2?.55:.3)*fb); if(al*255>2) G32[fr+k*FW+x]=pk(214,255,244,al*255); }
-          for(let k=1;k<=12&&y-k>=y0;k++){ const j=i-k*W; if(!w[j]||sol[j]) break; const cu=cauG(wx,wy-k,T), au=Math.min(.5,cu*.6*(1-(k-1)/12)*Math.pow(Math.max(0,1-d/(S.causD*2.5+1)),.8)*Math.sqrt(colK[x])*S.caus*dayK); if(au*255>2&&au*255>(G32[fr-k*FW+x]>>>24)) G32[fr-k*FW+x]=pk(214,255,244,au*255); } }   // (caustics_3) light pooling on the floor
+        if(CA&&S.caus>0&&dayK>.15&&sol[i+W]&&colK[x]>.12&&d<=S.causD*2.5){ const fb=Math.pow(1-d/(S.causD*2.5+1),.8)*Math.sqrt(colK[x])*SC*dayK;
+          for(let k=1;k<=3&&y+k<=y1;k++){ if(!sol[i+k*W]) break; const cb=cauG(wx,wy+k,T,bm), al=Math.min(.95,cb*1.6*(k===1?1:(k===2?.55:.3)*bk)*fb); if(al*255>2) G32[fr+k*FW+x]=pk(214,255,244,al*255); }
+          for(let k=1;k<=bh&&y-k>=y0;k++){ const j=i-k*W; if(!w[j]||sol[j]) break; const cu=cauG(wx,wy-k,T,bm), au=Math.min(.5,cu*.6*(1-(k-1)/bh)*Math.pow(Math.max(0,1-d/(S.causD*2.5+1)),.8)*Math.sqrt(colK[x])*SC*dayK); if(au*255>2&&au*255>(G32[fr-k*FW+x]>>>24)) G32[fr-k*FW+x]=pk(214,255,244,au*255); } }   // (caustics_3) light pooling on the floor
         if(d>10&&sol[i+W]){ const m=1-Math.min(.55,(d-10)/45); mulPx(out,i+W,m); if(y+2<H&&sol[i+2*W]) mulPx(out,i+2*W,(1+m)/2); } // dark bed in deep water
         const fo=foam[i]+(d===1?sfo[bo+x]*.5:0); let fcol=0;
         if(fo>.04){ const n=hash(wx*3+((T*6)|0),wy*7+((T*4)|0)); if(n<fo*.7){ const k=Math.min(1,fo)*(.55+.45*n); r+=(C_FOAM[0]-r)*k; g+=(C_FOAM[1]-g)*k; b+=(C_FOAM[2]-b)*k; fcol=FOAM2; } }
@@ -42594,11 +42604,11 @@ int De(int x,int y){ return inS(x,y)?int(texelFetch(uDe,ivec2(x,y),0).r):0; }
 float NZ(int col,int row){ return texelFetch(uCa,ivec2(col&63,1024+(row&63)),0).r*255.; }
 float CAs(int row,int col,int f){ return floor(texelFetch(uCa,ivec2(col&63,f*64+(row&63)),0).r*255.+.5); }
 // (caustics_2) two drifting webs, cross-faded frames, brighter where they cross: 0 .. ~2.5
-float cauG(int wx,int wy){ if(uCaOn==0) return 0.; float ft=uT*7.5; int f0=int(ft)%16, f1=(f0+1)%16, g0=(f0+7)%16, g1=(g0+1)%16; float u=fract(ft);
+float cauG(int wx,int wy,int m){ if(uCaOn==0) return 0.; wx=(wx*m)>>2; wy=(wy*m)>>2; float ft=uT*7.5; int f0=int(ft)%16, f1=(f0+1)%16, g0=(f0+7)%16, g1=(g0+1)%16; float u=fract(ft);
   int r1=wy+int(uT*1.3), c1=wx+int(uT*3.), r2=((wy+int(uT*.7)+17)*3)>>2, c2=((wx-int(uT*2.3)+29)*3)>>2;
   float a=mix(CAs(r1,c1,f0),CAs(r1,c1,f1),u)*.5, b=mix(CAs(r2,c2,g0),CAs(r2,c2,g1),u)*.5;
   return (max(a,b)+a*b*1.5)*(.78+.22*sin(uT*4.7+float(wx)*.61+float(wy)*1.27)); }
-float CA(int row,int col){ return uCaOn>0?floor(texelFetch(uCa,ivec2(col&63,uCf*64+(row&63)),0).r*255.+.5):0.; }
+float CA(int row,int col,int m){ return uCaOn>0?floor(texelFetch(uCa,ivec2((((col*m)>>2)+uDr)&63,uCf*64+(((row*m)>>2)&63)),0).r*255.+.5):0.; }
 vec4 bgAt(int x,int y){ ivec2 p=ivec2(x,y)+uBo; ivec2 s=textureSize(uBg,0); vec4 v=p.x<0||p.y<0||p.x>=s.x||p.y>=s.y?vec4(0.):texelFetch(uBg,p,0);
   if(v.a<1.){ int n=textureSize(uSk,0).x; v+=texelFetch(uSk,ivec2(clamp(p.y,0,n-1),0),0)*(1.-v.a); } return v; }   // open air: the flat sky colour the CPU compose put behind water
 vec4 C0(int x){ return texelFetch(uCo,ivec2(clamp(x-uRc.x,0,uRc.z-uRc.x),0),0); }   // lut row, light, ground surface row, style
@@ -42610,6 +42620,8 @@ int relH(int wx){ float v=(NZ(wx>>2,21)*.6+NZ(wx,33)*.4)/255.*3.6-.45+.55*sin(fl
 float fallK(int x,int y,bool edge){ float n1=hash(x,int(floor((float(y)-uT*140.)/7.))), n2=hash(x+101,int(floor((float(y)-uT*95.)/3.))); float k=.18+.55*n1*n1+.3*n2*n2; if(edge) k*=.75; return min(k,1.); }
 float sideA(int x,int y){ bool l=!Wb(x-1,y)&&!Sb(x-1,y), r=!Wb(x+1,y)&&!Sb(x+1,y); return (l&&r)?.66:(l||r)?.8:.88; }
 bool sideE(int x,int y){ return (!Wb(x-1,y)&&!Sb(x-1,y))||(!Wb(x+1,y)&&!Sb(x+1,y)); }
+// (causize) the style's caustics for the body of water in column x: strength, reach, size 0..1, web scale in quarters
+vec4 cSt(int s,int x){ vec4 S=uSt[s]; float k=C1(x).z; S.x*=.3+.7*k; S.z=k; S.w=k<.12?8.:k<.4?7.:k<.7?5.:4.; return S; }
 // style, lut row and light of the water pixel at column x, row y
 void sty(int x,int y,out int s,out int lb,out float ck){ vec4 c=C0(x); s=int(c.w+.5); lb=int(c.x+.5)*64; ck=c.y;
   if(y>int(c.z)+20){ s=4; lb=uLB4*64; ck=c.y*.5; } else ck=c.y*uSunF; }
@@ -42627,31 +42639,31 @@ void main(){
     if(wv){
       if(Fb(x,y)){ float a=sideA(x,y); vec3 c=mix(CFALL,CFOAM,fallK(wx,wy,sideE(x,y)))/255.; o=vec4(bg.rgb*(1.-a)+c*a,bg.a*(1.-a)+a); return; }
       if(trough(x,y)) discard;
-      int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
+      int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=cSt(s,x); int d=De(x,y);
       int kf=sedK(x,y,wx,d);
       if(kf>0){ int rh=relH(wx); vec4 fc=bgAt(x,y+kf); vec3 b=fc.a>0.?fc.rgb/fc.a*255.:vec3(60.); int fd=d+kf-1; float m=fd>10?1.-min(.55,float(fd-10)/45.):1.; bool top=kf==rh||!Wb(x,y-1);
         b*=m; float h2=hash(wx,wy); if(top) b*=vec3(1.08,1.08,1.06); if(kf==1&&h2<.07){ float g=h2<.035?.72:1.18; b=b*.5+vec3(60.,58.,54.)*g; }
         vec4 L=LB(lb+min(63,d)); float ta=min(.32,L.a*.3); b+=(L.rgb*255.-b)*ta;
-        if(S.x>0.&&top&&float(d)<=S.y&&ck>.12){ float c2=CA(wy+1,wx+uDr); if(c2>0.){ float k2=c2*26.*(1.-float(d)/(S.y+1.))*ck*S.x; b+=vec3(k2,k2,k2*.8); } }
+        if(S.x>0.&&top&&float(d)<=S.y&&ck>.12){ float c2=CA(wy+1,wx,int(S.w)); if(c2>0.){ float k2=c2*26.*(1.-float(d)/(S.y+1.))*ck*S.x; b+=vec3(k2,k2,k2*.8); } }
         o=vec4(min(b,255.)/255.,1.); return; }
       int db=dB(x,y,wx,wy,d); vec4 L=LB(lb+db); vec3 C=L.rgb*255.; float a=L.a; vec4 src=bg;
       if(a<250./256.){ float fx=float(wx), fy=float(wy); int off=sin(fy*.55+uT*2.1+fx*.04)>.62?1:(sin(fy*.47-uT*1.7-fx*.05+640.)>.72?-1:0); if(off!=0&&!Sb(x+off,y)) src=bgAt(x+off,y); }
       if(s==1&&d>2){ if(hash(wx,wy+int(uT*3.))>.992) C+=vec3(18.,16.,8.); else if(hash(wx*3,wy+int(uT*9.))>.9988) C+=vec3(40.,48.,26.); }
       else if(d>5&&hash(wx,wy+int(uT*13.))>.9988) C+=vec3(50.,60.,55.);
       float A=src.a*(1.-a)+a; vec3 P=src.rgb*(1.-a)+C/255.*a;
-      if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=CA(wy,wx+uDr); if(c>0.){ float k=c*15.*(1.-float(d)/(S.y+1.))*ck*S.x/255.; P+=vec3(k*.9,k,k*.85); } }
+      if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=CA(wy,wx,int(S.w)); if(c>0.){ float k=c*15.*(1.-float(d)/(S.y+1.))*ck*S.x/255.; P+=vec3(k*.9,k,k*.85); } }
       float fo=texelFetch(uFo,q,0).r*255./180.; if(fo>.04){ float n=hash(wx*3+int(uT*6.),wy*7+int(uT*4.)); if(n<fo*.7){ float k=min(1.,fo)*(.55+.45*n); P+=(CFOAM/255.*A-P)*k; } }
       o=vec4(min(P,vec3(A)),A); return; }
     if(Sb(x,y)){ // bed and walls of the water: caustics, a darker lining under deep water
       vec3 add=vec3(0.); float mul=1.;
-      if(Wb(x,y-1)&&!Fb(x,y-1)){ int s,lb; float ck; sty(x,y-1,s,lb,ck); vec4 S=uSt[s]; int d1=De(x,y-1);
-        if(S.x>0.&&float(d1)<=S.y&&ck>.12){ float c2=CA(wy,wx+uDr); add+=c2*30.*(1.-float(d1)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); }
+      if(Wb(x,y-1)&&!Fb(x,y-1)){ int s,lb; float ck; sty(x,y-1,s,lb,ck); vec4 S=cSt(s,x); int d1=De(x,y-1);
+        if(S.x>0.&&float(d1)<=S.y&&ck>.12){ float c2=CA(wy,wx,int(S.w)); add+=c2*30.*(1.-float(d1)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); }
         if(d1>10) mul*=1.-min(.55,float(d1-10)/45.); }
-      for(int k=2;k<=3;k++){ if(!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=uSt[s]; int dk=De(x,y-k);   // (caustics) soak into the bed
-          if(S.x>0.&&float(dk)<=S.y&&ck>.12){ float ck2=CA(wy,wx+uDr); add+=ck2*(k==2?17.:9.)*(1.-float(dk)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); } break; } }
+      for(int k=2;k<=3;k++){ if(!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=cSt(s,x); int dk=De(x,y-k);   // (caustics) soak into the bed
+          if(S.x>0.&&float(dk)<=S.y&&ck>.12){ float ck2=CA(wy,wx,int(S.w)); add+=ck2*(k==2?17.:9.)*S.z*(1.-float(dk)/(S.y+1.))*ck*S.x*vec3(1.,1.,.8); } break; } }
       if(Sb(x,y-1)&&Wb(x,y-2)&&!Fb(x,y-2)){ int d2=De(x,y-2); if(d2>10) mul*=(2.-min(.55,float(d2-10)/45.))*.5; }
-      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x+k,y);
-        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c3=CA(wy,wx+uDr); add+=c3*15.*(1.-float(d)/(S.y+1.))*ck*S.x*vec3(.95,1.,.8); } } }
+      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=cSt(s,x+k); int d=De(x+k,y);
+        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c3=CA(wy,wx,int(S.w)); add+=c3*15.*(1.-float(d)/(S.y+1.))*ck*S.x*vec3(.95,1.,.8); } } }
       if(mul>=1.&&add.x+add.y+add.z<=0.) discard;
       o=vec4(min(bg.rgb*mul+add/255.*bg.a,vec3(bg.a)),bg.a); return; }
     // air: falling-water streaks between drops and short trails above them
@@ -42672,17 +42684,17 @@ void main(){
   // ---------------- glow (screen, lighter): surface line from the CPU + glitter, light rays, dark-water glow
   vec4 g=ov;
   if(uDay>.15){ vec3 CC=vec3(214.,255.,244.)/255.;   // (caustics_2) shiny caustic light on the bed, the walls and in shallow water
-    if(wv){ if(!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
-        if(S.x>0.&&ck>.12&&float(d)<=S.y*2.5){ int kb=0; for(int k=1;k<=12;k++){ if(Sb(x,y+k)){ kb=k; break; } if(!Wb(x,y+k)) break; }   // (caustics_3) light pooling on the floor
-          if(kb>0){ float c=cauG(wx,wy); if(c>0.){ float a=min(.5,c*.6*(1.-float(kb-1)/12.)*pow(max(0.,1.-float(d+kb)/(S.y*2.5+1.)),.8)*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } }
-        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=cauG(wx,wy); if(c>0.){ float a=min(.34,c*.13*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
-    else if(Sb(x,y)){ float acc=0.;
-      for(int k=1;k<=3;k++){ if(k>1&&!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y-k);
-          if(S.x>0.&&float(d)<=S.y*2.5&&ck>.12) acc+=(k==1?1.:k==2?.55:.3)*pow(1.-float(d)/(S.y*2.5+1.),.8)*sqrt(ck)*S.x; break; } }   // (caustics_3) the floor reaches 2.5x causD
-      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x+k,y);
-          if(S.x>0.&&float(d)<=S.y&&ck>.12) acc=max(acc,.6*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x); } }
-      if(acc>0.){ float c=cauG(wx,wy); if(c>0.){ float a=min(.95,c*1.6*acc*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
-  if(wv&&!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=uSt[s]; int d=De(x,y);
+    if(wv){ if(!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=cSt(s,x); int d=De(x,y);
+        if(S.x>0.&&ck>.12&&float(d)<=S.y*2.5){ int kb=0; float bh=3.+9.*S.z; for(int k=1;k<=int(bh);k++){ if(Sb(x,y+k)){ kb=k; break; } if(!Wb(x,y+k)) break; }   // (caustics_3) light pooling on the floor
+          if(kb>0){ float c=cauG(wx,wy,int(S.w)); if(c>0.){ float a=min(.5,c*.6*(1.-float(kb-1)/bh)*pow(max(0.,1.-float(d+kb)/(S.y*2.5+1.)),.8)*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } }
+        if(S.x>0.&&float(d)<=S.y&&ck>.12){ float c=cauG(wx,wy,int(S.w)); if(c>0.){ float a=min(.34,c*.13*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
+    else if(Sb(x,y)){ float acc=0.; int m=4;
+      for(int k=1;k<=3;k++){ if(k>1&&!Sb(x,y-k+1)) break; if(Wb(x,y-k)&&!Fb(x,y-k)){ int s,lb; float ck; sty(x,y-k,s,lb,ck); vec4 S=cSt(s,x); int d=De(x,y-k);
+          if(S.x>0.&&float(d)<=S.y*2.5&&ck>.12) { m=int(S.w); acc+=(k==1?1.:(k==2?.55:.3)*S.z)*pow(1.-float(d)/(S.y*2.5+1.),.8)*sqrt(ck)*S.x; } break; } }   // (caustics_3) the floor reaches 2.5x causD
+      for(int k=-1;k<=1;k+=2){ if(Wb(x+k,y)&&!Fb(x+k,y)&&!surfP(x+k,y)){ int s,lb; float ck; sty(x+k,y,s,lb,ck); vec4 S=cSt(s,x+k); int d=De(x+k,y);
+          if(S.x>0.&&float(d)<=S.y&&ck>.12) { m=int(S.w); acc=max(acc,.6*(1.-float(d)/(S.y+1.))*sqrt(ck)*S.x); } } }
+      if(acc>0.){ float c=cauG(wx,wy,m); if(c>0.){ float a=min(.95,c*1.6*acc*uDay); g+=vec4(mix(CC,vec3(1.),min(1.,c-1.))*a,a); } } } }
+  if(wv&&!Fb(x,y)&&!trough(x,y)&&!surfP(x,y)){ int s,lb; float ck; sty(x,y,s,lb,ck); vec4 S=cSt(s,x); int d=De(x,y);
     if(sedK(x,y,wx,d)==0){ bool hit=false;
       if(d<=5&&s!=4&&uGlK>0.&&y<=int(C0(x).z)+1){ float gd=abs(float(wx)-uGlx), gk=uGlK*(gd<30.?1.-gd/30.:0.); int sx=(wx+((wy*7)&15))>>1; int sl=int(uT*2.2+hash(sx,wy)*9.);
         float dens=(.02+.55*gk)*(1.-float(d)/6.)*(s==1?.35:1.); if(hash(sx*3+sl,wy)<dens){ float a=(90.+150.*gk)*(1.-float(d)/6.)/255.; g+=vec4(uGlC/255.*a,a); hit=true; } }
@@ -42788,7 +42800,9 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
           const f=(st[i]===2&&(vy[i]>1.6||y>=H-1||!w[i+W]||(x>0&&!w[i-1]&&!sol[i-1])||(x<W-1&&!w[i+1]&&!sol[i+1])))?1:0; fl[i]=f; const fo=foam[i]; F8[i]=fo<=0?0:fo>=1.41?255:fo*180+.5;
           dep[i]=(y>0&&w[i-W]&&!fl[i-W])?(y===YS?224:Math.min(60000,dep[i-W]+1)):0;
           if(y<Y0) continue; if(colTop[x]<0) colTop[x]=y;
-          if(!f&&y>0&&!sol[i-W]&&(!w[i-W]||fl[i-W])){ if(SLn>=SL.length){ const a=new Int32Array(SL.length*2); a.set(SL); SL=a; } SL[SLn++]=i; } } } } }
+          if(!f&&y>0&&!sol[i-W]&&(!w[i-W]||fl[i-W])){ if(SLn>=SL.length){ const a=new Int32Array(SL.length*2); a.set(SL); SL=a; } SL[SLn++]=i; } } } }
+    colB.fill(-1); for(let q=0,ly=-1,rb=-1;q<SLn;q++){ const i=SL[q], x=i%W, y=(i-x)/W; if(y!==ly){ ly=y; rb=-1; } if(x<=rb) continue;   // (causize)
+      if(host&&y>host.surf(x+OX)-OY+20) continue; rb=bodyMark(w,sol,fl,i,x); } }
   // ---- water box inside the frame rect, per-column data
   let bx0=1e9,bx1=-1,by0=1e9,by1=-1;
   for(let x=x0;x<=x1;x++){ const ct=colTop[x]; if(ct<0||ct>y1) continue; if(x<bx0) bx0=x; bx1=x; if(ct<by0) by0=Math.max(y0,ct); }
@@ -42800,7 +42814,7 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
   for(let x=x0;x<=x1;x++){ const wx=x+OX; let cc=colC[x]; if(cc<0) cc=colC[x]=host?host.col(wx):0; colS[x]=cc; colL[x]=lutBase(cc&15,(cc>>4)&15,(cc>>8)&31); colSurf[x]=host?host.surf(wx)-OY:-9999;
     const s=((cc>>8)&31)>8?((cc>>4)&15):(cc&15), ct=colTop[x]; let lum=1; if(ct>=0&&lightFn) lum=Math.min(1,lightFn(wx,Math.max(ct,y0)+OY)); colKG[x]=lum;
     colK[x]=lum*(ct>colSurf[x]+20?.5:sunF); skipTo[x]=-1; iceTop[x]=-1;
-    const o=(x-x0)*4; CF[o]=colL[x]/ND; CF[o+1]=lum*cauB(wx,T); CF[o+2]=colSurf[x]; CF[o+3]=s; const o2=fwc*4+o; CF[o2]=0; CF[o2+1]=0; CF[o2+2]=0; CF[o2+3]=0; }
+    const o=(x-x0)*4; CF[o]=colL[x]/ND; CF[o+1]=lum*cauB(wx,T); CF[o+2]=colSurf[x]; CF[o+3]=s; const o2=fwc*4+o; CF[o2]=0; CF[o2+1]=0; CF[o2+2]=cauK(x); CF[o2+3]=0; }
   // ---- overlay buffers (front F32, glow G32): rect-local, clear what was written last frame
   fw=fwc; fh=y1-y0+1; fx0=x0; fy0=y0;
   if(!FC){ FC=document.createElement('canvas'); FX=FC.getContext('2d'); GC=document.createElement('canvas'); GX=GC.getContext('2d'); }
@@ -42826,7 +42840,7 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
         R.x0=a+OX; R.x1=b+OX; R.y=wy; R.s=s; R.amp=amp; R.R=Math.min(34,dd); R.ice=iceL>=rlen*.8?1:0; }
       if(SHn<62){ if(shL){ SHORE[SHn++]=a+OX; SHORE[SHn++]=wy; } if(shR&&SHn<62){ SHORE[SHn++]=b+OX; SHORE[SHn++]=wy; } }
       if(CA&&S.caus>0&&colK[x]>.25){ for(const [bx,dir] of [[a-1,1],[b+1,-1]]){ if(bx<x0||bx>x1) continue; for(let k=1;k<=6&&y-k>=y0;k++){ const j2=(y-k)*W+bx; if(!sol[j2]||sol[j2+dir]) continue;
-          const c=CA[cOff+(((wy-k)*2)&63)*CT+((bx+OX+drift*2)&63)]; if(c){ gadd(fr+bx-k*FW,c*14*S.caus*(1-k/7)*colK[x]*.6); if(bx<ob0) ob0=bx; if(bx>ob2) ob2=bx; } } } }
+          const c=CA[cOff+(((wy-k)*2)&63)*CT+((bx+OX+drift*2)&63)]; if(c){ gadd(fr+bx-k*FW,c*14*S.caus*cauA(cauK(x))*(1-k/7)*colK[x]*.6); if(bx<ob0) ob0=bx; if(bx>ob2) ob2=bx; } } } }
     }
     const ea=shL?x-runA:99, eb=shR?runB-x:99, ed=ea<eb?ea:eb, eAny=Math.min(x-runA,runB-x);
     const bi=bo+x; rM[bi]=3;
@@ -42864,7 +42878,7 @@ WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
       const nz=NZ[(((wx>>1)+((T*2.2)|0))&63)|((((yy+OY)+((T*.8)|0))&63)<<6)], a=(nz-96)*mk*(1-k/7);
       if(a>6){ const aq=a>60?96:a>25?60:30; F32[fr+x-(y-yy)*FW]=pk(mc[0],mc[1],mc[2],aq); } } }
     if(CA&&S.caus>0&&colK[x]>.25){ for(let k=2;k<=14;k++){ const yy=y-k; if(yy<y0) break; const j=yy*W+x; if(!sol[j]) continue;
-      const c=CA[cOff+(((yy+OY)*2+drift)&63)*CT+((wx+drift)&63)]; if(c) gadd(fr+x-k*FW,c*16*S.caus*(1-k/15)*colK[x]*.6); break; } }
+      const c=CA[cOff+(((yy+OY)*2+drift)&63)*CT+((wx+drift)&63)]; if(c) gadd(fr+x-k*FW,c*16*S.caus*cauA(cauK(x))*(1-k/15)*colK[x]*.6); break; } }
     if(x-1<ob0) ob0=x-1; if(x+1>ob2) ob2=x+1; if(y-14<ob1) ob1=y-14; if(y+3>ob3) ob3=y+3; }
   // overlay box in buffer coords (clipped to the rect), kept for clearing next frame
   { const b=GQ.ob; b[0]=Math.max(0,ob0-x0); b[1]=Math.max(0,ob1-y0); b[2]=Math.min(fw-1,ob2-x0); b[3]=Math.min(fh-1,ob3-y0); GQ.pob[0]=b[0]; GQ.pob[1]=b[1]; GQ.pob[2]=b[2]; GQ.pob[3]=b[3]; }
