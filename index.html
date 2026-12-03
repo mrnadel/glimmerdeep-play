@@ -22912,7 +22912,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   /** call fn(...args); on a throw, log `where` and return undefined */
   function safe(where, fn, self, ...args) {
     if (typeof fn !== 'function') return undefined;
-    try { return fn.apply(self, args); } catch (e) { log('error', where + ': ' + (e && e.message || e) + (e && e.stack ? ' @ ' + String(e.stack).split('\n')[1] : '')); return undefined; }
+    const c0 = E._ctx; if (args[0] && typeof args[0] === 'object') E._ctx = args;   // whose hook runs (ui.toast puts its text there)
+    try { return fn.apply(self, args); } catch (e) { log('error', where + ': ' + (e && e.message || e) + (e && e.stack ? ' @ ' + String(e.stack).split('\n')[1] : '')); return undefined; } finally { E._ctx = c0; }
   }
   E._safe = safe;
 
@@ -24634,7 +24635,9 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // =====================================================================================================
   // Toasts, map pins
   // =====================================================================================================
-  ui.toast = function (text, icon) { if (E._replaying) return; if (window.HUD2 && HUD2.toast) try { HUD2.toast(text, icon); } catch (_) {} };
+  ui.toast = function (text, icon) { if (E._replaying) return;   // big text over the actor it is about, else over the player
+    const a = (E._ctx || []).find(q => q && q.rig && q.uid != null && isFinite(q.x) && nearPl(q, 110));
+    if (window.HUD2 && HUD2.say) try { HUD2.say(text, icon, a ? { x: a.x, y: headY(a) } : null); } catch (_) {} };
   const pins = new Map();   // run uid -> {id, spec}
   ui.marker = function (run) {
     const id = 'ev:' + run.uid;
@@ -40248,6 +40251,9 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
 //       / .point(screenX, screenY) (where the speaker's head is this frame, for callers without an anchor)
 //       / .more(owner) (more pages to come) / .next() (advance the talk line) / .dur(owner) (s until its last page)
 //   Speech.caption(text, sec)  narration with no speaker: a small centred caption above the hotbar
+//   Speech.world(text, {x, y | anchor, color, sec})  big text in the world, over a thing (a rune, a gate, a boss) or, without
+//       a place, over the player; "+3 Stone" is a small gain that adds up. HUD2.say(text, icon, opt) is the same call with
+//       HUD2.toast's arguments: game messages use it, only system messages (saves, settings, debug) stay toasts
 //   Speech.frame(dt, view)   view: {cam: {x, y}, S (CSS px per world px), player: {x, y, w, h}, r: 1 from render(),
 //       sx, sy: the world layers' sub-pixel shift in CSS px}. Called once per RENDERED frame (events_glue evOver), with
 //       the interpolated camera and speakers; the tick's own call only counts while nothing renders (world map open)
@@ -40315,19 +40321,19 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     return rows;
   }
   /** the same rows at the narrowest width that keeps their count: no short last word on its own row */
-  function balance(g, rows) {
+  function balance(g, rows, max) {
     if (rows.length < 2) return rows; const text = rows.join(' '); let best = rows;
-    for (let m = MAXW - 4; m >= 40; m -= 4) { const r = wrap(g, text, m); if (r.length > rows.length || r.some(q => g.measureText(q).width > m)) break; best = r; }
+    for (let m = (max || MAXW) - 4; m >= 40; m -= 4) { const r = wrap(g, text, m); if (r.length > rows.length || r.some(q => g.measureText(q).width > m)) break; best = r; }
     return best;
   }
   /** text -> pages (arrays of rows): whole sentences packed into at most PAGEROWS rows; a longer sentence is cut by rows */
   let mctx = null;
-  function paginate(text) {
+  function paginate(text, max) {
     if (!mctx) mctx = cv(4, 4).getContext('2d'); mctx.font = FONT;
     const sents = String(text).replace(/\s+/g, ' ').trim().match(/[^.!?\u2026]+(?:[.!?\u2026]+["')\]]*|$)\s*/g) || [String(text)];
     const pages = []; let cur = '';
-    const flush = () => { if (!cur) return; const rows = wrap(mctx, cur); for (let i = 0; i < rows.length; i += PAGEROWS) pages.push(balance(mctx, rows.slice(i, i + PAGEROWS))); cur = ''; };
-    for (const s0 of sents) { const s1 = s0.trim(); if (!s1) continue; const t = cur ? cur + ' ' + s1 : s1; if (cur && wrap(mctx, t).length > PAGEROWS) { flush(); cur = s1; } else cur = t; }
+    const flush = () => { if (!cur) return; const rows = wrap(mctx, cur, max); for (let i = 0; i < rows.length; i += PAGEROWS) pages.push(balance(mctx, rows.slice(i, i + PAGEROWS), max)); cur = ''; };
+    for (const s0 of sents) { const s1 = s0.trim(); if (!s1) continue; const t = cur ? cur + ' ' + s1 : s1; if (cur && wrap(mctx, t, max).length > PAGEROWS) { flush(); cur = s1; } else cur = t; }
     flush(); return pages.length ? pages : [['']];
   }
   const pageLife = rows => { const n = rows.join(' ').length; return Math.max(2.2, Math.min(6.5, 1.8 + n * .055)); };
@@ -40335,9 +40341,9 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   /** rows of [text, color, tail text, tail color] -> pixel canvas: on a framed plate, or outlined (Outline only).
       The letters are drawn black and coloured afterwards: Chrome thickens light antialiased text, which pushed edge pixels
       over the threshold and filled W, M, N and H in. */
-  function bakeRows(rows) {
+  function bakeRows(rows, bare) {
     const M = metrics(), tmp = cv(4, 4).getContext('2d'); tmp.font = FONT;
-    const pl = cfg.plate, px = pl ? PAD_X : 2, py = pl ? PAD_Y : 2, RH = M.h + 2;
+    const pl = cfg.plate && !bare, px = pl ? PAD_X : 2, py = pl ? PAD_Y : 2, RH = M.h + 2;
     const ws = rows.map(r => Math.ceil(tmp.measureText(r[0]).width)), W = (Math.max(1, ...ws) + 2 * px) | 1, Hh = rows.length * RH - 2 + 2 * py + (pl ? 0 : 1);
     const c = cv(W, Hh), g = c.getContext('2d', { willReadFrequently: true }); g.font = FONT; g.textBaseline = 'alphabetic'; g.fillStyle = '#000';
     const info = rows.map((r, i) => { const x = Math.floor((W - ws[i] + 1) / 2); g.fillText(r[0], x, py + M.asc + i * RH);
@@ -40383,6 +40389,11 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const v = bakeRows(rows); v.named = !!name;
     if (cache.size > 160) cache.delete(cache.keys().next().value); cache.set(k, v); return v;
   }
+  /** world text: bare outlined letters in one colour */
+  function bakeWorld(it) {
+    const rows = it.pages[it.page], k = 'w:' + it.col + '\u0001' + rows.join('\u0002'); if (cache.has(k)) return cache.get(k);
+    const v = bakeRows(rows.map(r => [r, it.col]), true); if (cache.size > 160) cache.delete(cache.keys().next().value); cache.set(k, v); return v;
+  }
   function rebake() { const keep = [...cache.entries()].filter(e => e[0].startsWith('g:')); cache.clear(); for (const [k, v] of keep) cache.set(k, v); for (const it of items.values()) setArt(it); }
 
   // ---------------------------------------------------------------- DOM
@@ -40392,8 +40403,8 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   }
   function setArt(it) {
     const pg = it.pages && it.pages[it.page], more = !!(it.pages && it.page < it.pages.length - 1);
-    const art = it.mode === 'mark' ? bakeGlyph(it.glyph, it.gcol) : bakeLine(it.text, it.showName ? it.name : '', it.col, pg, more);
-    if (!it.el) { it.el = document.createElement('canvas'); it.el.className = 'spk' + (it.talk ? ' talk' : ''); ensureRoot().appendChild(it.el);
+    const art = it.wt ? bakeWorld(it) : it.mode === 'mark' ? bakeGlyph(it.glyph, it.gcol) : bakeLine(it.text, it.showName ? it.name : '', it.col, pg, more);
+    if (!it.el) { it.el = document.createElement('canvas'); it.el.className = 'spk' + (it.talk ? ' talk' : it.wt === 2 ? ' big' : ''); ensureRoot().appendChild(it.el);
       if (it.talk) it.el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!SP.panel.next()) SP.panel.hide(it.key); }); }
     it.el.width = art.w; it.el.height = art.h; const g = it.el.getContext('2d'); if (art.id) g.putImageData(art.id, 0, 0); else { g.clearRect(0, 0, art.w, art.h); g.drawImage(art.c, 0, 0); }   // perf7: setting width clears the canvas
     it.cw = art.w; it.ch = art.h; it.px = 0; it.sz = '';
@@ -40431,7 +40442,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const it = { key, text, name, col, showName, anchor, alive: opt.alive, ambient: !!opt.ambient, born: clock, t: 0, pages, page: 0, sec: pages.length > 1 ? 0 : opt.sec,
       life: pages.length > 1 ? pageLife(pages[0]) : (opt.sec || pageLife(pages[0])), dist: pdist(p), mode: 'full', glyph: glyphFor(text), gcol: '#ffd27a', ox: 0, oy: 0, fresh: true };
     // crowd: only the two nearest (to the player) in a cluster speak in full, the rest show a tiny mark (talk lines never)
-    const full = [...items.values()].filter(q => q.mode === 'full' && !q.talk && q.t < q.life);
+    const full = [...items.values()].filter(q => q.mode === 'full' && !q.talk && !q.wt && q.t < q.life);
     const mates = full.filter(q => { const a = q.anchor(); return a && Math.hypot(a.x - p.x, a.y - p.y) < CLUSTER; }).sort((a, b) => b.dist - a.dist);
     if (mates.length >= PER_CLUSTER || full.length >= MAXFULL) {
       const far = mates.length >= PER_CLUSTER ? mates[0] : full.sort((a, b) => b.dist - a.dist)[0];
@@ -40439,9 +40450,46 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     }
     items.set(key, it); setArt(it); return it.mode;
   };
+  // ---------------------------------------------------------------- world text: what happens is written where it happens
+  const BIGW = 136, MAXWT = 5, GAIN = /^([+-])\s?(\d+)\s+(.+)$/;
+  const overPlayer = () => { const p = view && view.player; return p ? { x: p.x + p.w / 2, y: p.y - 4 } : null; };
+  const byPlayer = () => { const p = view && view.player; return p ? { x: p.x + p.w + 14, y: p.y + 2 } : null; };   // gains: beside the player
+  const pend = [], bigNow = () => { for (const q of items.values()) if (q.wt === 2) return q; return null; };
+  function pump() {
+    if (!pend.length) return; const c = bigNow();
+    if (c) { if (c.page >= c.pages.length - 1 && c.t > 1.8) c.life = Math.min(c.life, c.t); return; }
+    const q = pend.shift(); if (clock - q.t < 10) SP.world(q.text, q.at ? Object.assign({}, q.o, { anchor: q.at }) : q.o);
+  }
+  SP.world = function (text, o) {
+    o = o || {}; text = String(text == null ? '' : text).trim(); if (!text || !view || !view.player) return false; settingsInit(); checkFont();
+    const at = o.anchor || (o.x != null ? () => o : null), m = GAIN.exec(text), key = 'w:' + (m ? m[1] + m[3] : text), old = items.get(key);
+    if (!at && !m && window.Terse && !Terse.off) text = Terse.short(text, 10);   // only a thing you read keeps its full text
+    let n = m ? +m[2] : 0;
+    if (old && old.t < old.life) {
+      if (m) { old.n += n; old.text = m[1] + old.n + ' ' + m[3]; old.pages = [[old.text]]; setArt(old); }
+      if (at) old.anchor = at; if (m || old.pages.length === 1) old.t = FADE_IN * 1.5; return true;
+    }
+    if (!m) {   // one big text at a time: the rest waits its turn, a thing you just used goes before messages with no place
+      const cur = bigNow();
+      if (cur && at && !cur.at) { drop(cur); if (cur.t < 1) pend.unshift({ text: cur.text, at: null, o: { color: cur.col }, t: clock }); }   // barely seen: again later
+      else if (cur) {
+        if (!pend.some(q => q.text === text)) { const k = at ? pend.findIndex(q => !q.at) : -1; pend.splice(k < 0 ? pend.length : k, 0, { text, at, o, t: clock }); if (pend.length > 4) pend.pop(); }
+        return true;
+      }
+    } else { const L = [...items.values()].filter(q => q.wt === 1); if (L.length >= MAXWT) drop(L[0]); }
+    if (old && items.get(key) === old) drop(old);
+    const pages = m ? [[text]] : paginate(text, BIGW);
+    const it = { key, at: !!at, wt: m ? 1 : 2, k: m ? 1 : 2, n, text, name: '', col: o.color || (m ? '#d8f4b0' : '#fff0c4'), anchor: at || (m ? byPlayer : overPlayer), born: clock, t: 0, pages, page: 0,
+      life: m ? 1.5 : pages.length > 1 ? pageLife(pages[0]) : (o.sec || pageLife(pages[0]) + .4), sec: 0, dist: 0, mode: 'full', ox: 0, oy: 0, fresh: true };
+    items.set(key, it); setArt(it); return true;
+  };
+  if (window.HUD2) HUD2.say = function (text, icon, o) {   // HUD2.toast's arguments; a toast only while there is no world on screen
+    if (o && o.kind === 'levelup' && window.Settings && Settings.v && Settings.v('gameplay.levelToasts') === false) return;
+    if (!SP.world(text, o)) HUD2.toast(text, icon, o);
+  };
   SP.unsay = key => { const it = items.get(key); if (it) drop(it); };
   SP.has = key => { const it = items.get(key); return !!(it && it.t < it.life); };
-  SP.clear = () => { for (const it of [...items.values()]) drop(it); };
+  SP.clear = () => { pend.length = 0; for (const it of [...items.values()]) drop(it); };
   SP.stats = () => ({ lines: [...items.values()].filter(i => i.mode === 'full').length, marks: [...items.values()].filter(i => i.mode === 'mark').length, cache: cache.size, px: textPx(), panel: SP.panel.owner(),
     list: [...items.values()].map(i => ({ key: i.key, mode: i.mode, talk: !!i.talk, text: i.text, page: i.page, pages: i.pages ? i.pages.length : 1, x: i.lx, y: i.ly, w: i.lw, h: i.lh })) });
 
@@ -40458,16 +40506,16 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   SP.frame = function (dt, v) {
     if (v && v.r) idle = 0; else if (++idle < 12) return;   // ticks run before the camera moves: only the render call places
     dt = Math.min(.1, Math.max(0, dt || 0)); clock += dt; if (v) view = v; settingsInit();
-    capTick(dt);
+    capTick(dt); pump();
     if (!items.size) return; if (!view) return;
     hudT -= dt; if (hudT <= 0) { hudT = .5; hudRects = hudObstacles(); }
-    const S = view.S || 1, cx = view.cam.x, cy = view.cam.y, P = textPx(), R = dpr(), sc = P / R, gap = 2 * sc, W = innerWidth, Hh = innerHeight;
+    const S = view.S || 1, cx = view.cam.x, cy = view.cam.y, P = textPx(), R = dpr(), sc1 = P / R, gap = 2 * sc1, W = innerWidth, Hh = innerHeight;
     const vx = view.sx || 0, vy = view.sy || 0, obs = hudRects, pl = view.player, PR = pl ? { x: (pl.x - cx) * S + vx - 2, y: (pl.y - cy) * S + vy - 2, w: pl.w * S + 4, h: pl.h * S + 4 } : null;
     const ka = 1 - Math.exp(-dt * 16), ko = 1 - Math.exp(-dt * 10);
     const placed = [], marks = [];
-    const L = [...items.values()].sort((a, b) => (b.talk ? 1 : 0) - (a.talk ? 1 : 0) || a.born - b.born);   // the talk line is placed first
+    const L = [...items.values()].sort((a, b) => (b.talk ? 1 : 0) - (a.talk ? 1 : 0) || (a.wt ? 3 - a.wt : 0) - (b.wt ? 3 - b.wt : 0) || a.born - b.born);   // the talk line is placed first, world text last
     for (const it of L) {
-      it.t += dt; const p = it.anchor && it.anchor();
+      it.t += dt; const p = it.anchor && it.anchor(), sc = sc1 * (it.k || 1);
       if (it.pages && it.page < it.pages.length - 1 && it.t > it.life) nextPage(it);
       if (!p && it.talk && it.t < .6) { hide(it); continue; }   // the caller's first point() may come later this frame
       if (!p || (it.alive && !it.alive()) || (it.keep && !it.keep()) || (!it.hold && it.t > it.life + FADE_OUT)) { drop(it); continue; }
@@ -40476,14 +40524,14 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
       const sx = (it.ax - cx) * S + vx, sy = (it.ay - cy) * S + vy, off = sx < -80 || sx > W + 80 || sy < -60 || sy > Hh + 120;
       if (off) { hide(it); continue; } else if (it.el.style.display === 'none') it.el.style.display = '';
       if (it.mode === 'mark') { marks.push([it, sx, sy]); continue; }
-      const w = it.cw * sc, h = it.ch * sc, x0 = Math.max(4, Math.min(W - w - 4, sx - w / 2)), y0 = Math.min(Hh - h - 4, sy - h - (cfg.plate ? TAIL_H + 1 : 1) * sc);
+      const w = it.cw * sc, h = it.ch * sc, x0 = Math.max(4, Math.min(W - w - 4, sx - w / 2)), y0 = Math.min(Hh - h - 4, sy - h - (cfg.plate && !it.wt ? TAIL_H + 1 : 1) * sc);
       const free = (dx, dy, pr) => { const r = { x: x0 + dx, y: y0 - dy, w, h }; if (r.x < 2 || r.x + w > W - 2 || r.y < 2 || r.y + h > Hh - 2) return false; for (const o of placed) if (hit(r, o, gap)) return false; for (const o of obs) if (hit(r, o, gap)) return false; return !(pr && PR && hit(r, PR, gap)); };
       // a spot that works is kept: the search runs again only when it is blocked, or every HOLD s (the player passing or
       // jumping through the bubble does not push it around)
       it.lt = (it.lt || 0) + dt; const ok = it.tx != null && free(it.tx, it.ty, false);
       if (!ok || it.lt > HOLD) {
         it.lt = 0; let best = null, bc = 1e9;
-        for (let dy = 0, top = it.talk ? Hh : 96; dy <= top; dy += 4) { for (const f of [0, -.35, .35, -.7, .7]) { const dx = f * w, cost = dy + Math.abs(dx) * 1.4; if (cost >= bc) continue; if (free(dx, dy, true)) { bc = cost; best = [dx, dy]; } } if (best && dy > bc) break; }
+        for (let dy = 0, top = it.talk || it.wt ? Hh : 96; dy <= top; dy += 4) { for (const f of [0, -.35, .35, -.7, .7]) { const dx = f * w, cost = dy + Math.abs(dx) * 1.4; if (cost >= bc) continue; if (free(dx, dy, true)) { bc = cost; best = [dx, dy]; } } if (best && dy > bc) break; }
         if (ok && (!best || (free(it.tx, it.ty, true) && it.ty + Math.abs(it.tx) * 1.4 <= bc + 10))) best = null; else if (!best && it.tx == null) best = [0, 0];
         if (best) { it.tx = best[0]; it.ty = best[1]; }
       }
@@ -40491,7 +40539,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
       placed.push({ x: x0 + it.tx, y: y0 - it.ty, w, h });
       show(it, Math.max(2, Math.min(W - w - 2, x0 + it.ox)), Math.max(2, Math.min(Hh - h - 2, y0 - it.oy)), sc, R, sx, sy);   // always on screen
     }
-    for (const [it, sx, sy] of marks) { const w = it.cw * sc, h = it.ch * sc, bob = Math.round(Math.sin(it.t * 7) * 1) * sc; show(it, sx - w / 2, sy - h - 2 * sc + bob, sc, R); }
+    for (const [it, sx, sy] of marks) { const sc = sc1, w = it.cw * sc, h = it.ch * sc, bob = Math.round(Math.sin(it.t * 7) * 1) * sc; show(it, sx - w / 2, sy - h - 2 * sc + bob, sc, R); }
   };
   function show(it, x, y, sc, R, ax, ay) {
     const t = it.t, end = !it.hold && t > it.life, a = t < FADE_IN ? t / FADE_IN : end ? 1 - (t - it.life) / FADE_OUT : 1;
@@ -40503,7 +40551,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     it.lw = it.cw * sc; it.lh = it.ch * sc;
     if (it.op !== op) { it.op = op; it.el.style.opacity = op; if (it.tail) it.tail.style.opacity = op; }
     // the tail points at the speaker; hidden when the bubble had to move away from right above the head
-    const far = ax == null || !cfg.plate || ay < y + it.lh - sc || ay - y - it.lh > 24 * sc || ax < x - sc || ax > x + it.lw + sc;
+    const far = ax == null || it.wt || !cfg.plate || ay < y + it.lh - sc || ay - y - it.lh > 24 * sc || ax < x - sc || ax > x + it.lw + sc;
     if (far) { if (it.tail && it.tail.style.display !== 'none') it.tail.style.display = 'none'; return; }
     if (!it.tail) { it.tail = tailEl(); it.tail.style.opacity = op; root.appendChild(it.tail); }
     const n = TAIL[0].length, raw = (ax - x) / sc - n / 2;
@@ -40576,6 +40624,8 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     s.textContent = `
 #speech{position:fixed;left:0;top:0;width:0;height:0;z-index:6;pointer-events:none}
 #speech .spk{position:fixed;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;will-change:transform;opacity:0}
+#speech .spk.big{animation:spkbig .45s steps(14) both}
+@keyframes spkbig{from{clip-path:inset(0 50%)}to{clip-path:inset(0 0)}}
 #speech .spk.talk{pointer-events:auto;cursor:pointer}
 .spk-cap{position:fixed;left:50%;bottom:calc(var(--u,2px)*60);transform:translateX(-50%);z-index:6;pointer-events:none;max-width:min(60vw,calc(var(--fs,16px)*28));
   text-align:center;font-family:'Silkscreen','Courier New',monospace;-webkit-font-smoothing:none;font-size:var(--fs,16px);line-height:1.3;color:${text};text-shadow:${T};
@@ -40586,7 +40636,6 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   }
   addEventListener('resize', () => { hudT = 0; if (cap.on) placeCap(); for (const it of items.values()) it.sz = ''; });
 })();
-
 </script>
 <script>
 /* @@CREATURES2 begin */
@@ -56519,7 +56568,7 @@ function dpRetrofit(){ if(!DP_ON) return false; if(!dpB) dpBounds();
 function dpDeny(m){ if(time<dpDenyT) return; dpDenyT=time+1.2; const t=DREQ[m], T=Items.TIERS[t], k=dpKind==='staff'||dpKind==='eraser'?dpKind:'pickaxe';
   let msg='Needs '+T.name+' '+k;   // onramp: the wall says what to do next (Terse would cut it to its first sentence)
   if(k==='pickaxe'){ const have=dpBestTier('pickaxe'), H=Items.TIERS[have]; msg=have>=t&&H?'Too hard. Hold your '+H.name+' Pickaxe':t===1?(dpCount('copper_ore')>0||dpCount('copper_bar')>0?'Too hard. Craft a Copper Pickaxe':'Too hard. Find copper, or a cave opening'):'Too hard. Needs a '+T.name+' Pickaxe'; }
-  if(typeof HUD2!=='undefined'){ const TS=typeof Terse!=='undefined'?Terse:null, o=TS&&TS.off; if(TS) TS.off=true; try{ HUD2.toast(msg,Items.iconURL(k+'_'+T.id)); }finally{ if(TS) TS.off=o; } }
+  if(typeof HUD2!=='undefined'){ const TS=typeof Terse!=='undefined'?Terse:null, o=TS&&TS.off; if(TS) TS.off=true; try{ HUD2.say(msg,Items.iconURL(k+'_'+T.id)); }finally{ if(TS) TS.off=o; } }
   if(DP_ON) Depth.chime('clink'); }
 // ---- CaveDeco hooks (strip-population time)
 function dpBiome(x,y,v){ const L=layerAt(x,y); return L===1?v*.9:L===2?.62+.38*v:L===3?(v<.35?.5:.62+.38*v):L===4?v*.37:v; }
@@ -56539,11 +56588,11 @@ function dpGoalsCheck(quiet){ let n=0, last=null;
   const g=dpGoalObj(); dpUi.prog=g.prog?g.prog(dpCtx):0; }
 function dpMilestone(g,n){
   const next=dpGoalObj();
-  if(typeof HUD2!=='undefined'){ HUD2.toast((n>1?n+' goals done! ':'Goal done: ')+g.text,Items.iconURL(g.icon)); if(next.id!=='done') setTimeout(()=>HUD2.toast('Next: '+next.text,Items.iconURL(next.icon)),900); else setTimeout(()=>HUD2.toast(next.text+'!',Items.iconURL(next.icon)),900); }
+  if(typeof HUD2!=='undefined'){ HUD2.say((n>1?n+' goals done! ':'Goal done: ')+g.text,Items.iconURL(g.icon)); if(next.id!=='done') setTimeout(()=>HUD2.say('Next: '+next.text,Items.iconURL(next.icon)),900); else setTimeout(()=>HUD2.say(next.text+'!',Items.iconURL(next.icon)),900); }
   Depth.chime('goal'); Depth.ui.flash('goal');
   const px=player.x+player.w/2, py=player.y+player.h/2;
   for(let k=0;k<26;k++){ const a=k/26*Math.PI*2; parts.push({x:px+Math.cos(a)*4,y:py+Math.sin(a)*6,vx:Math.cos(a)*50,vy:Math.sin(a)*50-25,life:.6+Math.random()*.4,max:1,c:k%3?'#ffd47e':'#fff4d0',glow:true}); } }
-function dpEnter(L){ const Ly=Depth.LAYERS[L]; if(typeof HUD2!=='undefined') HUD2.toast('Entered the '+Ly.name+'!',Items.iconURL(['pickaxe_worn','stone','glimmer','ancient_ore','ancient_bar'][L]));
+function dpEnter(L){ const Ly=Depth.LAYERS[L]; if(typeof HUD2!=='undefined') HUD2.say('Entered the '+Ly.name+'!',Items.iconURL(['pickaxe_worn','stone','glimmer','ancient_ore','ancient_bar'][L]));
   Depth.chime('layer'); Depth.ui.flash('depth'); dpChk=0; }
 // ---- per frame: tool tier, player layer, ambient light, audio mood, tracker (DOM only on change), goals every 0.4 s
 function depthFrame(dt){ if(!DP_ON||!dpB) return;
@@ -56851,7 +56900,7 @@ function vlUpdateOne(v,dt){
   if(!v.rec.furn&&v.home&&v.og) vlFurnish(v);
   const px=player.x+player.w/2, py=player.y+player.h, cx=v.x+3, near=Math.abs(px-cx)<40&&Math.abs(py-(v.y+VL_H))<26;
   v.waveCd=Math.max(0,v.waveCd-dt); v.waveT=Math.max(0,v.waveT-dt); v.hopJoy=Math.max(0,v.hopJoy-dt); v.anim+=dt;
-  if(v.leaving){ v.leaveT+=dt; if(v.leaveT>4.2){ v.alpha-=dt*1.6; if(v.alpha<=0&&!v.gone){ v.gone=true; for(let k=0;k<10;k++) dustAt(v.x+3+(Math.random()-.5)*6,v.y+VL_H-4-Math.random()*12,packc([150,130,110]),1); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(v.rec.name+' left the ruined house'); } } }
+  if(v.leaving){ v.leaveT+=dt; if(v.leaveT>4.2){ v.alpha-=dt*1.6; if(v.alpha<=0&&!v.gone){ v.gone=true; for(let k=0;k<10;k++) dustAt(v.x+3+(Math.random()-.5)*6,v.y+VL_H-4-Math.random()*12,packc([150,130,110]),1); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(v.rec.name+' left the ruined house'); } } }
   // a scripted hop along a checked arc
   if(v.hop){ const H2=v.hop; H2.t+=dt; const t=Math.min(1,H2.t/H2.T), c=2*H2.pk-(H2.a.y+H2.b.y)/2;
     v.x=H2.a.x+(H2.b.x-H2.a.x)*t-3; v.y=(1-t)*(1-t)*H2.a.y+2*t*(1-t)*c+t*t*H2.b.y-VL_H; v.face=Math.sign(H2.b.x-H2.a.x)||v.face; v.og=false;
@@ -57080,7 +57129,7 @@ function vlSpawnHere(){ if(!vlOK()) return null; const px=player.x+player.w/2+pl
   else { const rec=Villagers.record((Math.random()*2147483647)|0,null,vlUsed()); rec.anchor={x:Math.round(px),y:Math.round(player.y)}; rec.day=VL.day; v=vlMake(rec,null); VL.list.push(v); }
   v.x=clamp(px-3,1,W-VL_W-1); v.y=player.y+player.h-VL_H; for(let k=0;k<30&&!vlFree(v.x,v.y);k++) v.y-=1; v.placed=true; v.st='idle'; v.stT=.6; v.waveT=1.2;
   for(let k=0;k<8;k++) dustAt(v.x+3+(Math.random()-.5)*8,v.y+VL_H-2,packc([200,190,170]),1);
-  if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(v.rec.name+' the '+(Villagers.PROFS[v.rec.prof]||{}).name+(home?' moved in':' arrived'));
+  if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(v.rec.name+' the '+(Villagers.PROFS[v.rec.prof]||{}).name+(home?' moved in':' arrived'));
   return v; }
 window.__villagers=()=>VL.list.map(v=>({name:v.rec.name,prof:v.rec.prof,trait:v.rec.trait,home:v.rec.home,guest:v.rec.guest||0,st:v.st,x:Math.round(v.x),y:Math.round(v.y),og:v.og,active:vlActive(v),placed:v.placed,look:v.rec.look,stock:v.rec.stock.slice(),seat:v.seat&&v.seat.name,leaving:!!v.leaving}));
 window.__vlStats=()=>({...VL.stats,hist:undefined,avg:+(VL.stats.hist.reduce((a,b)=>a+b,0)/Math.max(1,VL.stats.hist.length)).toFixed(3),p95:+(VL.stats.hist.slice().sort((a,b)=>a-b)[Math.floor(VL.stats.hist.length*.95)]||0).toFixed(3),fmax:+Math.max(0,...VL.stats.hist).toFixed(3),flog:VL.flog,frozen:VL.frozen,day:VL.day,props:VL.props.length,navs:VL.navs.size,events:VL.events.length});
@@ -57489,7 +57538,7 @@ function cbRespawn(){
   player.x=x; player.y=y; player.vx=player.vy=0; player.hp=player.hpMax; player.hurtT=0; player.regen=0;
   if(typeof updateCamera==='function') updateCamera(0,true);
   Mobs.playerIframes(2.5); CB.inv=2.5; CB.lastHp=player.hp;
-  if(typeof HUD2!=='undefined') HUD2.toast(b?'You wake up in your bed':'You wake up back at camp');
+  if(typeof HUD2!=='undefined') HUD2.say(b?'You wake up in your bed':'You wake up back at camp');
   cbSnd('chime',.45,player.x+3,player.y+8);
 }
 function cbDeath(dt){ const d=CB.dead; d.t+=dt;
@@ -57501,7 +57550,7 @@ function cbFade(){ const d=CB.dead; if(!d) return 0; return d.t<.75?cbEi(d.t/.75
 function cbNearBed(strict){ if(typeof VL==='undefined'||!VL.props) return null; const px=player.x+player.w/2, fy=player.y+player.h;
   let best=null,bd=1e9; for(const p of VL.props){ if(p.name!=='bed') continue; const d=Math.abs(px-(p.x+p.w/2)); if(d<(strict?p.w/2:p.w/2+12)&&Math.abs(fy-p.yb)<16&&d<bd){ best=p; bd=d; } } return best&&cbBedOk(best)?best:null; }
 function cbBed(strict){ const b=cbNearBed(strict); if(!b) return false; CB.bed={x:b.x,yb:b.yb};
-  if(typeof HUD2!=='undefined') HUD2.toast('You will wake up here'); cbSnd('chime',.4,b.x+b.w/2,b.yb-4);
+  if(typeof HUD2!=='undefined') HUD2.say('You will wake up here'); cbSnd('chime',.4,b.x+b.w/2,b.yb-4);
   if(typeof VFX!=='undefined') VFX.emit('sparkle',b.x+b.w/2,b.yb-6,{power:2}); return true; }
 function cbBedPrompt(strict){ const b=cbNearBed(strict); if(!b) return null; const mine=CB.bed&&CB.bed.x===b.x&&CB.bed.yb===b.yb;
   return mine?null:(typeof Keys!=='undefined'?Keys.label('interact'):'E')+' Rest here'; }
@@ -58493,7 +58542,7 @@ function campRegister(){
   Items.register({id:'camp_kit',name:'Camp kit',type:'consumable',kind:'campkit',stack:5,color:'#ffd27a',rarity:1,icon:campIcon('kit'),
     desc:'Everything for a night under the stars: a campfire, a bedroll and a log bench. Click to unpack.',
     onUse(G,it,inp){ if(!inp.pressed) return; for(const id of ['campfire','bedroll','log_bench']){ const st=Items.make(id); const left=Inventory.addStack?Inventory.addStack(st):Inventory.add(id,1); if(left&&typeof itDrop==='function') itDrop(st,player.x+3,player.y+5); }
-      G.consume(it,1); if(typeof HUD2!=='undefined') HUD2.toast('Camp kit unpacked'); snd('place',.6,player.x+3,player.y+10); }});
+      G.consume(it,1); if(typeof HUD2!=='undefined') HUD2.say('Camp kit unpacked'); snd('place',.6,player.x+3,player.y+10); }});
   try{ if(typeof Inventory!=='undefined') Items.installInto(Inventory); }catch(e){}
   if(typeof Crafting!=='undefined'&&Crafting.RECIPES){ const R=Crafting.RECIPES, add=r=>{ if(!R.some(q=>q.id===r.id)) R.push(r); };
     add({id:'campfire',name:'Campfire',needs:{stone:6,wood:2},gives:{item:'campfire',count:1},station:null,cat:'light'});
@@ -58664,7 +58713,7 @@ function campRetro(){ const t0=performance.now(); CAMP.stats={}; CAMP.spots=[]; 
         if(ok(fx,FW,8)){ put('campfire',fx,FW); const f=CAMP.fires[CAMP.fires.length-1]; if(f){ f.old=true; f.spot=sp.id; } }
         if(ok(bx,BW,4)){ put('log_bench',bx,BW); const b=CAMP.seats[CAMP.seats.length-1]; if(b) b.spot=sp.id; } } }
     let given=false; try{ given=localStorage.getItem('glimmerdeep.campKit')===String(WSEED); localStorage.setItem('glimmerdeep.campKit',String(WSEED)); }catch(e){}
-    if(!given&&CAMP.retroGift!==false) setTimeout(()=>{ try{ if(typeof Inventory!=='undefined'){ Inventory.add('camp_kit',1); if(typeof HUD2!=='undefined') HUD2.toast('Someone left you a camp kit (check your pack)'); } }catch(e){} },2500);
+    if(!given&&CAMP.retroGift!==false) setTimeout(()=>{ try{ if(typeof Inventory!=='undefined'){ Inventory.add('camp_kit',1); if(typeof HUD2!=='undefined') HUD2.say('Someone left you a camp kit (check your pack)'); } }catch(e){} },2500);
   }catch(e){ console.warn('camp retro',e); }
   CAMP.ms=+(performance.now()-t0).toFixed(1); }
 // the starter chest gets a camp kit
@@ -58761,7 +58810,7 @@ function campPre(dt){
   if(!eh){ if(CAMP.armed&&CAMP.holdT>0&&CAMP.holdT<.3&&!CAMP.rest) { campStand('tap'); return; } CAMP.armed=true; CAMP.holdT=0; }
   else if(CAMP.armed){ CAMP.holdT+=dt;
     if(CAMP.rest&&CAMP.holdT>.15&&CAMP.rest.t>.6){ campRestEnd(false); CAMP.armed=false; }
-    else if(!CAMP.rest&&CAMP.holdT>=1){ const why=campCanRest(); if(why){ if(CAMP.denyT<=0){ HUD2.toast(why); CAMP.denyT=.9; } CAMP.hintT=Math.max(CAMP.hintT,3.5); CAMP.holdT=0; CAMP.armed=false; } /* qatools PLAY-016: every refused hold says why (toast + the seated hint) */ else { campRestStart(); CAMP.armed=false; } } }
+    else if(!CAMP.rest&&CAMP.holdT>=1){ const why=campCanRest(); if(why){ if(CAMP.denyT<=0){ HUD2.say(why); CAMP.denyT=.9; } CAMP.hintT=Math.max(CAMP.hintT,3.5); CAMP.holdT=0; CAMP.armed=false; } /* qatools PLAY-016: every refused hold says why (toast + the seated hint) */ else { campRestStart(); CAMP.armed=false; } } }
   if(CAMP.rest) campRestTick(dt);
 }
 // pose: the frame is rebuilt from the standing frame's upper body + new legs (cached per frame and pose)
@@ -58805,16 +58854,16 @@ function campRigTorch(){ const S=CAMP.sit; if(!S||CAMP.sitA<.5) return; if(campL
 // ---- resting until dawn ----
 function campRestStart(){ const f=campNearFire(70,true); const rem=((.255-tod)+1)%1;
   CAMP.rest={t:0,dur:6+rem*14,rate:rem/(6+rem*14),fire:f,fuel0:f?f.fuel:0,tod0:tod};
-  if(typeof HUD2!=='undefined') HUD2.toast('You settle in for the night…'); snd('rustle',.3,campPX(),campPY(),{pitch:.75}); }
+  if(typeof HUD2!=='undefined') HUD2.say('You settle in for the night…'); snd('rustle',.3,campPX(),campPY(),{pitch:.75}); }
 function campRestTick(dt){ const r=CAMP.rest; r.t+=dt/r.dur;
   tod=(tod+r.rate*dt)%1; mobSpawnT=Math.max(mobSpawnT,6);
   if(r.fire){ r.fire.fuel=Math.max(0,r.fuel0*(1-r.t)); }
-  if(!stgPeaceful()&&campMobsNear(90)){ HUD2.toast('Something stirs in the dark'); campRestEnd(false); return; }
+  if(!stgPeaceful()&&campMobsNear(90)){ HUD2.say('Something stirs in the dark'); campRestEnd(false); return; }
   if(r.t>=1||Math.abs(tod-.255)<.003){ tod=.255; campRestEnd(true); } }
 function campRestEnd(done){ const r=CAMP.rest; if(!r) return; CAMP.rest=null;
   if(done){ if(r.fire){ r.fire.lit=2; r.fire.fuel=0; r.fire.ember=150; }
     CAMP.buff=300; try{ itemsApply(true); }catch(e){} campBuffChip();
-    if(typeof HUD2!=='undefined') HUD2.toast('Dawn. You feel well rested'); snd('chime',.55,campPX(),campPY()-10); } }
+    if(typeof HUD2!=='undefined') HUD2.say('Dawn. You feel well rested'); snd('chime',.55,campPX(),campPY()-10); } }
 const campDigK=()=>CAMP.buff>0?1.1:1;
 function campRegenK(){ let k=1; const f=campNearFire(70,true); if(f) k=2; if(CAMP.cold>.6&&!f) k=.5; return k; }
 
@@ -58834,7 +58883,7 @@ function campUpdate(dt){
   CAMP.mood+=((ritual?1:0)-CAMP.mood)*Math.min(1,dt*.5);
   // snow: the cold creeps in at night outdoors; a lit fire warms you
   { const px=campPX(), snow=biomeAt(clamp(Math.round(px),0,W-1))==='snow', under=campPY()>(surf0?surf0[clamp(Math.round(px),0,W-1)]:surf[clamp(Math.round(px),0,W-1)])+20, warm=campNearFire(64,true);
-    if(warm) { if(CAMP.cold>.35&&!CAMP.warmMsg){ CAMP.warmMsg=true; HUD2.toast('The fire warms you'); } CAMP.cold=Math.max(0,CAMP.cold-dt/5); }
+    if(warm) { if(CAMP.cold>.35&&!CAMP.warmMsg){ CAMP.warmMsg=true; HUD2.say('The fire warms you'); } CAMP.cold=Math.max(0,CAMP.cold-dt/5); }
     else if(snow&&!under&&campNight()>.5) CAMP.cold=Math.min(1,CAMP.cold+dt/80); else CAMP.cold=Math.max(0,CAMP.cold-dt/20);
     if(CAMP.cold<.1) CAMP.warmMsg=false;
     if(CAMP.cold>.4&&!warm&&Math.random()<dt*.5&&typeof VFX!=='undefined') VFX.emit('smoke',px+player.face*3,player.y+7,{color:'#dfe8f2',dir:[player.face,-.4]}); }
@@ -63731,7 +63780,7 @@ function lfCol(x,y,da,t,b,tx){ const k=LFZK[x]||1, P=LF_PAL[k]||LF_PAL[1]; if(LF
 function lfFrame(dt){ if(!LF.dbg) lfDbg(); if(!LF.list.length) return; LF.toastT+=dt; if(LF.toastT<.3) return; LF.toastT=0;
   const px=player.x+3, py=player.y+player.h;
   for(const r of LF.list){ if(!r.name||LF.disc[r.id]||px<r.x0||px>r.x1||Math.abs(py-r.top)>240) continue; LF.disc[r.id]=1;
-    if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(r.name); break; } }
+    if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(r.name); break; } }
 function lfNearest(kind){ const px=player.x; let best=null; for(const r of LF.list){ if(kind&&r.kind!==kind) continue; if(!best||Math.abs(r.cx-px)<Math.abs(best.cx-px)) best=r; } return best; }
 function lfTp(kind){ const r=lfNearest(kind); if(!r){ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('No '+(LF_KINDS[kind]?LF_KINDS[kind].label.toLowerCase():kind)+' in this world'); return null; }
   const x=clamp(Math.round(r.vx!=null?r.vx:r.x0-10),2,W-8); let y=0; while(y<H-2&&!solid(x+3,y)) y++;
@@ -64306,7 +64355,7 @@ function chOpenFx(c,first){ const t=c.tier|0, x=c.x+c.w/2, y=c.y+2; const o=FU.l
   if(t===2){ play('crystal',{vol:.45,pitch:1},90); play('crystal',{vol:.4,pitch:1.26},230); }
   if(t===3){ [1,1.26,1.5].forEach((p,i)=>play('pickup',{vol:.6,pitch:p},80+i*110)); play('crystal',{vol:.55,pitch:1.5},450); }
   if(t===4){ [1,1.26,1.5,2].forEach((p,i)=>play('pickup',{vol:.75,pitch:p*.84},60+i*120)); play('chime',{vol:.6,pitch:.84},560); play('crystal',{vol:.65,pitch:.75},620); play('thud',{vol:.5,pitch:.6},0);
-    shake=Math.max(shake,6); if(typeof HUD2!=='undefined') try{ HUD2.toast('Legendary chest!'); }catch(_){} } }
+    shake=Math.max(shake,6); if(typeof HUD2!=='undefined') try{ HUD2.say('Legendary chest!'); }catch(_){} } }
 // ---------------------------------------------------------------- runes, sealed doors, guards
 function chNearRune(){ const px=player.x+player.w/2, py=player.y+player.h; for(const s of CH.sites){ if(!s.runes||CH.solved[s.id]) continue; if(px<s.x0-20||px>s.x1+20) continue;
     for(const ru of s.runes) if(Math.abs(ru.x-px)<11&&Math.abs(ru.y-py)<14) return {s,ru}; } return null; }
@@ -64314,14 +64363,14 @@ function chKeyDoor(){ const px=player.x+player.w/2, py=player.y+player.h; let k=
   if(!k) return null; for(const s of CH.sites){ if(!s.door||CH.solved[s.id]) continue; const d=s.door; if(Math.abs((d.x0+d.x1)/2-px)<20&&py>d.y0&&py<=d.y1+3) return s; } return null; }
 function chRuneTouch(s,ru){ const st=s.prog||(s.prog=[]); if(st.includes(ru.g)) return;
   const want=s.order[st.length]; snd('crystal',.5,ru.x,ru.y,{pitch:[.84,1,1.26][ru.g]});
-  if(ru.g!==want){ s.prog=[]; s.failT=time; snd('dig_stone',.6,ru.x,ru.y,{pitch:.5}); shake=Math.max(shake,2.5); if(typeof HUD2!=='undefined'&&time>CH.runeMsgT){ CH.runeMsgT=time+4; try{ HUD2.toast('The runes go dark. The door shows the order.'); }catch(_){} } return; }
+  if(ru.g!==want){ s.prog=[]; s.failT=time; snd('dig_stone',.6,ru.x,ru.y,{pitch:.5}); shake=Math.max(shake,2.5); if(typeof HUD2!=='undefined'&&time>CH.runeMsgT){ CH.runeMsgT=time+4; try{ HUD2.say('The runes go dark. The door shows the order.',null,{x:ru.x,y:ru.y-16,color:'#7ff0e0'}); }catch(_){} } return; }
   st.push(ru.g); for(let k=0;k<12;k++) parts.push({x:ru.x+(Math.random()-.5)*4,y:ru.y-6,vx:(Math.random()-.5)*30,vy:-20-Math.random()*30,life:.6,max:1,c:'#7ff0e0',glow:true});
   if(st.length>=3) chOpenDoor(s,'runes'); }
 function chOpenDoor(s,how){ if(CH.solved[s.id]) return; CH.solved[s.id]=how||1; const d=s.door, st=CH_STY.sealed, B=st.back.map(chPk);
   for(let y=d.y0;y<=d.y1;y++) for(let x=d.x0;x<=d.x1;x++){ const i=y*W+x; const was=treeCol[i]; mask[i]=0; treeCol[i]=0; bg[i]=7; bgCol[i]=B[1];
     if(was&&Math.random()<.35) parts.push({x,y,vx:(Math.random()-.5)*50,vy:-Math.random()*40,life:.6+Math.random()*.5,max:1.1,c:st.wall[1+((Math.random()*4)|0)],glow:false,bounce:true}); }
   markDirty(d.x0-3,d.y0-6,d.x1+3,d.y1+3); shake=Math.max(shake,5); snd('crash',.7,d.x0,d.y1); snd('thud',.8,d.x0,d.y1,{pitch:.5}); setTimeout(()=>{ try{ snd('chime',.6,d.x0,d.y1,{pitch:.84}); }catch(_){} },420);
-  if(typeof HUD2!=='undefined') try{ HUD2.toast(how==='key'?"The founder's key turns. The vault opens.":'The sealed door grinds open.'); }catch(_){}
+  if(typeof HUD2!=='undefined') try{ HUD2.say(how==='key'?"The founder's key turns. The vault opens.":'The sealed door grinds open.'); }catch(_){}
   try{ if(typeof Events!=='undefined'&&Events.facts) Events.facts.inc('chests.sealed.opened',1); }catch(_){} }
 function chGuardWake(s){ if(CH.guard[s.id]) return; CH.guard[s.id]=1; let ok=false;
   if(s.gkind==='guardian'){ try{ if(typeof Events!=='undefined'&&Events.start){ const ev=Events.start('underground.guardian',{at:{x:s.entry.x,y:s.entry.y},force:true,why:'chests'}); ok=!!ev; } }catch(_){ ok=false; } }
@@ -64329,7 +64378,7 @@ function chGuardWake(s){ if(CH.guard[s.id]) return; CH.guard[s.id]=1; let ok=fal
     for(let k=0;k<n*3&&made<n;k++){ const x=Math.round(rm.x0+6+Math.random()*(rm.x1-rm.x0-12)), y=rm.y1+1; if(Math.abs(x-(player.x+3))<24) continue;
       try{ const m=Mobs.spawn(k&1?'capling':'slime',x,y,{force:true,appear:true}); if(m){ const L=s.L|0; m.dpL=L; m.hp=Math.round((m.hp||3)*((Depth.LAYERS[L]||{}).mobHp||1)*1.5); made++; } }catch(_){} }
     ok=made>0; }
-  if(typeof HUD2!=='undefined') try{ HUD2.toast(ok?'Something guards this vault...':'The vault is quiet.'); }catch(_){}
+  if(typeof HUD2!=='undefined') try{ HUD2.say(ok?'Something guards this vault...':'The vault is quiet.'); }catch(_){}
   snd('thud',.6,s.cx,s.cy,{pitch:.5}); }
 { const _ei=evInteract; evInteract=function(){ try{ const k=chKeyDoor(); if(k){ chOpenDoor(k,'key'); return true; } const n=chNearRune(); if(n){ chRuneTouch(n.s,n.ru); return true; } }catch(e){ console.error('chests rune',e); } return _ei(); }; }
 { const _ep=evPrompt; evPrompt=function(){ const p=_ep(); if(p) return p; try{ if(chKeyDoor()) return Keys.label('interact')+" Use the founder's key"; const n=chNearRune(); if(n) return Keys.label('interact')+' Touch the rune'; }catch(_){} return null; }; }
@@ -64341,9 +64390,9 @@ function chTip(c,near){ const t=c.tier|0, nm=String(c.id).startsWith('deepruin')
 function chUpdate(dt){ if(!mask) return; const t0=performance.now();
   CH.scanT-=dt; if(CH.scanT<=0){ CH.scanT=.25; const px=player.x+player.w/2, py=player.y+player.h;
     for(const s of CH.sites){ if(!CH.seen[s.id]&&s.cx>camX+8&&s.cx<camX+VW-8&&s.cy>camY+8&&s.cy<camY+VH-8){ CH.seen[s.id]=1; chMapIcon(s);
-        if(s.tier>=4&&typeof HUD2!=='undefined') try{ HUD2.toast('You glimpse a '+s.name.toLowerCase()+'...'); }catch(_){} }
+        if(s.tier>=4&&typeof HUD2!=='undefined') try{ HUD2.say('You glimpse a '+s.name.toLowerCase()+'...'); }catch(_){} }
       if(s.guard==='guard'&&!CH.guard[s.id]){ const c=chRec(s.chest); if(c&&!c.lt&&Math.abs(px-s.cx)<110&&Math.abs(py-s.cy)<50) chGuardWake(s); }
-      if(s.door&&!CH.solved[s.id]&&!s.told&&Math.abs(px-(s.door.x0+s.door.x1)/2)<70&&Math.abs(py-s.door.y1)<30){ s.told=1; if(typeof HUD2!=='undefined') try{ HUD2.toast('A sealed door. Three runes wait in the dust.'); }catch(_){} } }
+      if(s.door&&!CH.solved[s.id]&&!s.told&&Math.abs(px-(s.door.x0+s.door.x1)/2)<70&&Math.abs(py-s.door.y1)<30){ s.told=1; if(typeof HUD2!=='undefined') try{ HUD2.say('A sealed door. Three runes wait in the dust.'); }catch(_){} } }
     if(time>CH.dbgT){ CH.dbgT=time+1; chDebug(); } }
   // idle sparkle on unopened rare+ chests near the view
   for(const c of chests){ const t=c.tier|0; if(t<2||c.lt) continue; if(c.x<camX-20||c.x>camX+VW+20||c.y<camY-20||c.y>camY+VH+20) continue;
@@ -64482,7 +64531,7 @@ function bstBoot(){ BST.boot=true;
   Bestiary.host={ lit:(x,y)=>bstTorchLit(x|0,y|0), lava:bstLava, water:bstWater, natural:bstNatural, player:()=>player,
     snd:(n,v,x,y,o)=>{ try{ snd(n,v,x,y,o); }catch(_){} },
     lightAt:(x,y)=>{ if(typeof L2==='undefined'||!L2||DBG.bright||typeof Lighting2==='undefined'||typeof LX0==='undefined') return null; if(x<LX0||y<LY0||x>=LX0+LWW||y>=LY0+LWH) return null; try{ return Lighting2.at(x-LX0,y-LY0); }catch(_){ return null; } }, shake:v=>{ shake=Math.max(shake,v); }, hitstop:v=>{ hitstop=Math.max(hitstop,v); },
-    diff:bstDiff, night:()=>mobWorld.day<.2, bossIntro:m=>{ BST.intro={m,t:0}; }, bossPhase:m=>{ if(typeof HUD2!=='undefined') HUD2.toast(m.def.name+(m.bph===3?' is enraged!':' grows angry')); },
+    diff:bstDiff, night:()=>mobWorld.day<.2, bossIntro:m=>{ BST.intro={m,t:0}; }, bossPhase:m=>{ if(typeof HUD2!=='undefined') HUD2.say(m.def.name+(m.bph===3?' is enraged!':' grows angry')); },
     bossReset:m=>{ BST.intro=null; }, bossDown:bstBossDown };
   Bestiary.installItems();
   if(typeof CB_SQ!=='undefined') for(const k in Bestiary.DEFS) CB_SQ[k]=Bestiary.DEFS[k].sfx;
@@ -64604,7 +64653,7 @@ function bstBossDown(m){ const r=m.rec, d=m.def; BST.intro=null;
   let fy=Math.round(m.y+m.h), k=0; const x=Math.round(m.x+m.w/2);   // delver_2: integer feet (solid() is true for a fractional y) if(m.kind==='wyrm'){ fy=r?r.y:fy; } while(k<40&&!solid(x,fy)){ fy++; k++; } while(k<60&&solid(x,fy-1)){ fy--; k++; }
   BST.remains.push({k:m.kind,x,y:fy,taken:false,day:bstDays()});
   if(window.Events&&Events.facts&&Events.facts.set) try{ Events.facts.set('bestiary.'+m.kind+'.slain',true); }catch(_){}
-  if(typeof HUD2!=='undefined') HUD2.toast(d.name+' falls! It left something behind.');
+  if(typeof HUD2!=='undefined') HUD2.say(d.name+' falls! It left something behind.');
   try{ snd('chime',.6,x,fy-8); }catch(_){} hitstop=Math.max(hitstop,.18); }
 // delver_2 (PLAY-015): remains that float or sit inside rock (a fractional-y floor search before delver_2, old saves) are
 // put on the floor below, once per remains per session (a WeakSet, so the save shape is unchanged)
@@ -64617,7 +64666,7 @@ function bstRemainsTick(){ const px=player.x+player.w/2, fy=player.y+player.h; f
   for(const q of BST.remains){ if(q.taken||Math.abs(q.x-px)>9||Math.abs(q.y-fy)>14) continue; q.taken=true; const d=Bestiary.DEFS[q.k], R0=Bestiary.REMAINS[q.k];
     const it=d&&d.reward, first=!BST.hearts[q.k]; if(it&&typeof itDrop==='function'&&Items.def(it)){ const left=Inventory.add(it,1); if(left) itDrop({id:it,n:1},q.x,q.y-6); }
     if(first){ BST.hearts[q.k]=true; player.hpMax+=2; player.hp=player.hpMax; }
-    if(typeof HUD2!=='undefined') HUD2.toast((R0?R0.name:'Trophy')+(first?' · +1 heart, for good':''),it&&Items.iconURL?Items.iconURL(it):undefined);
+    if(typeof HUD2!=='undefined') HUD2.say((R0?R0.name:'Trophy')+(first?' · +1 heart, for good':''),it&&Items.iconURL?Items.iconURL(it):undefined);
     try{ snd('chime',.7,q.x,q.y-6,{pitch:1.2}); }catch(_){} if(typeof VFX!=='undefined') VFX.emit('sparkle',q.x,q.y-6,{power:3}); } }
 function bstDrawRemains(g,pass){ if(pass!==0) return; for(const q of BST.remains){ if(q.x<camX-30||q.x>camX+VW+30||q.y<camY-30||q.y>camY+VH+30) continue; const sp=Bestiary.remainsSprite(q.k,q.taken); if(!sp) continue; g.globalAlpha=q.taken?.7:1; g.drawImage(sp.n,q.x-sp.ax,q.y-sp.ay); g.globalAlpha=1; } }
 function bstGlowRemains(ctx,Sd,halo){ for(const q of BST.remains){ if(q.x>=camX-60&&q.x<=camX+VW+60&&q.y>=camY-60&&q.y<=camY+VH+60&&Bestiary.drawRemainsArt&&Bestiary.drawRemainsArt(ctx,Sd,q.k,q.x,q.y,q.taken)){ ctx.globalCompositeOperation='lighter'; continue; } if(q.taken||q.x<camX-30||q.x>camX+VW+30||q.y<camY-30||q.y>camY+VH+30) continue; ctx.globalAlpha=.55+.2*Math.sin(time*2.5); ctx.drawImage(halo,(q.x-14)*Sd,(q.y-22)*Sd,28*Sd,24*Sd); } }
@@ -65716,7 +65765,7 @@ function glIsGiantPx(i){ const t=GLF.tr; return !!(t&&treeOwn&&treeOwn[i]===t.id
 { const _pm=tlPickMul; tlPickMul=function(m,i){ if((m===TRUNK||m===BRANCH)&&glIsGiantPx(i)){ if(time-(GLF.refT||-9)>1.2) glRefuse(i%W,(i/W)|0); return 0; } return _pm(m,i); }; }
 function glRefuse(x,y){ GLF.refT=time; try{ if(typeof Audio2!=='undefined') Audio2.play('dig_stone',{vol:.45,pitch:.55}); }catch(e){}
   for(let k=0;k<6;k++) parts.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*50,vy:-20-Math.random()*30,life:.4+Math.random()*.3,max:.7,c:Math.random()<.5?'#ffe6a8':'#8a5a32',glow:true});
-  if(time-(GLF.toastT||-99)>6){ GLF.toastT=time; toast('The Old Tree\'s heartwood turns the blade. It will not fall.'); } }
+  if(time-(GLF.toastT||-99)>6){ GLF.toastT=time; HUD2.say('The Old Tree\'s heartwood turns the blade. It will not fall.',null,{x,y:y-14}); } }
 function glSnuff(){ if(typeof Fire2==='undefined'||!Fire2.lights||!Fire2.burning) return; const t=GLF.tr; if(!t||!t.box) return; const b=t.box; let L; try{ L=Fire2.lights(); }catch(e){ return; } if(!L||!L.length) return;
   for(const l of L){ if(l.x<b[0]-8||l.x>b[2]+8||l.y<b[1]-8||l.y>b[3]+8) continue; const X=Math.round(l.x), Y=Math.round(l.y);
     for(let y=Y-7;y<=Y+7;y++) for(let x=X-7;x<=X+7;x++){ if(x<0||y<0||x>=W||y>=H) continue; const i=y*W+x; if(treeOwn[i]!==t.id||!glWood(mask[i])) continue; if(Fire2.burning(x,y)){ Fire2.extinguish(x,y,1.5); GLF.stats.snuffed++; } } } }
@@ -66746,7 +66795,7 @@ function cyBreak(d,x,y){ const c=cyInfo(d), col=cyColor(c), C=cyCRY()[c.pal], se
   if(S) for(let k=0;k<ns;k++) cyDrop(S.id,1,cx,cy,S.color,0);
   if(t>=2){ const ng=big?2+((Math.random()*2)|0):Math.random()<[.3,.5][c.size]?1:0; for(let k=0;k<ng;k++) cyDrop('glimmer',1,cx,cy,'#8ff0ff',0); }
   if(Math.random()<[.02,.04,.15][c.size]){ CRYST.stats.perfect++; cyDrop('perfect_crystal',1,cx,cy,'#ffe08a',1); if(typeof VFX!=='undefined') VFX.emit('cr_perfect',cx,cy-2,{});
-    snd('chime',.8,cx,cy,{pitch:1.5}); setTimeout(()=>{ try{ snd('cr_chime',.7,cx,cy,{pitch:cySemiP(semi+19)}); }catch(_){} },180); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('A perfect crystal!'); }
+    snd('chime',.8,cx,cy,{pitch:1.5}); setTimeout(()=>{ try{ snd('cr_chime',.7,cx,cy,{pitch:cySemiP(semi+19)}); }catch(_){} },180); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say('A perfect crystal!'); }
   CRYST.mined[c.key]={d:+CRYST.day.toFixed(3),g:cyRegrowDays(c)}; cyStump(d);
   try{ const st=itSel(); if(st&&G.xp) G.xp(st,2+2*c.size); }catch(_){} }
 
@@ -67197,7 +67246,7 @@ function efFrame0(dt){ if(EF.needPath){ EF.needPath=false; for(const f of EF.fal
       for(let k=(frameEF=(frameEF+1)|0)&1;k<g.flies.length;k+=2){ const p=g.flies[k], d2=dt*2; p.vx+=(Math.sin(time*.7+p.p*3)*6-p.vx)*d2; p.vy+=(Math.cos(time*.53+p.p*2)*4-p.vy)*d2; let nx=p.x+p.vx*d2, ny=p.y+p.vy*d2; if(solid(nx|0,ny|0)||efWater(nx|0,ny|0)){ p.vx=-p.vx; p.vy=-p.vy; nx=p.x; ny=p.y; } p.x=nx; p.y=ny; } }
     // discovery: the title card, a music sting and the map icon
     if(!g.disc&&px+3>g.cx-g.rx*.85&&px+3<g.cx+g.rx*.85&&py>g.cy-g.ry&&py<g.lvl+4){ g.disc=true; efIcon();
-      try{ if(typeof campTitle==='function') campTitle(g.name,'grotto'); else if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(g.name); }catch(e){}
+      try{ if(typeof campTitle==='function') campTitle(g.name,'grotto'); else if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(g.name); }catch(e){}
       try{ if(typeof Audio2!=='undefined'&&Audio2.play) Audio2.play('grotto_sting',{vol:.75}); }catch(e){} } }
   for(let i=EF.mist.length-1;i>=0;i--){ const m=EF.mist[i]; m.life+=dt; if(m.life>=m.max){ EF.mist[i]=EF.mist[EF.mist.length-1]; EF.mist.pop(); continue; } m.x+=m.vx*dt; m.y+=m.vy*dt; m.vx*=1-dt*.3; }
   // the player in a fall: a little slower, pushed down a touch, wet sparkles that linger
@@ -68188,7 +68237,7 @@ function flLand(f,wrote){ if(!FL.on||f.gen||!f.flTr) return false; flSync();   /
   if(vis){ let n=0; for(const p of f.pix){ if(p.m!==BRANCH||n>=36||Math.random()>.2) continue; n++; const x=crownX-P.d*Math.random()*len*.5;
     parts.push({x,y:gy-Math.random()*8,vx:(Math.random()-.5)*40,vy:-20-Math.random()*40,life:.8+Math.random()*.8,max:1.6,c:char?'#2a2020':unpackCss(p.c),leaf:true,glow:false}); } }
   // first log you fell: say where the wood is now (once per save)
-  if(f.tlHarv&&!FL.hint&&typeof HUD2!=='undefined'&&HUD2.toast){ FL.hint=1; try{ HUD2.toast('Timber! Chop the fallen log for Logs',typeof Items!=='undefined'&&Items.iconURL?Items.iconURL('wood'):undefined); }catch(_){} }
+  if(f.tlHarv&&!FL.hint&&typeof HUD2!=='undefined'&&HUD2.toast){ FL.hint=1; try{ HUD2.say('Timber! Chop the fallen log for Logs',typeof Items!=='undefined'&&Items.iconURL?Items.iconURL('wood'):undefined); }catch(_){} }
   f.tlHarv=null; f.flRec=id; if(typeof TL!=='undefined'){ TL.stat.flLogs=(TL.stat.flLogs||0)+1; }
   return true; }
 // a piece with (almost) no trunk: its wood breaks into twigs that fall away, plus a stick per ~30 px of branch when you cut it
@@ -68818,11 +68867,11 @@ function onrSideCur(){ if(!onrOK()) return null; let i=0, n=0, cur=null;
 function onrGive(id,n){ if(typeof Items==='undefined'||!Items.def(id)||typeof Inventory==='undefined') return false; const s=Items.make(id); if(!s) return false;
   if(!Items.isTool(id)) s.n=n; const left=Inventory.addStack(s); if(left){ s.n=left; itDrop(s,player.x+3,player.y+5); } return true; }
 function onrReward(g,quiet){ const ic=Onramp.icon(g.icon);
-  for(const [id,n] of g.reward||[]) if(onrGive(id,n)&&!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.toast('+'+n+' '+Items.name(id),Items.iconURL(id)),900);
-  if(quiet) return; if(typeof HUD2!=='undefined') HUD2.toast(g.text+' ✓',ic);
+  for(const [id,n] of g.reward||[]) if(onrGive(id,n)&&!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.say('+'+n+' '+Items.name(id),Items.iconURL(id)),900);
+  if(quiet) return; if(typeof HUD2!=='undefined') HUD2.say(g.text+' ✓',ic);
   try{ Depth.chime('goal'); if(ONR.side) Depth.ui.flash('goal'); }catch(e){} }
 function onrAll(quiet){ if(ONR.all) return; ONR.all=1; player.hpMax+=2; player.hp=Math.min(player.hpMax,player.hp+2);
-  if(!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.toast('Explorer! +1 heart',Onramp.icon('#star')),1800); }
+  if(!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.say('Explorer! +1 heart',Onramp.icon('#star')),1800); }
 // every 0.5 s: Explore goals, creatures seen
 function onrTick(){ if(!onrOK()||!dpB||paused) return; if(typeof SaveSys!=='undefined'&&'ready' in SaveSys&&!SaveSys.ready) return;
   const quiet=ONR.retro; let n=0, d=0;
@@ -69152,13 +69201,13 @@ function ldEventGuard(){ const E=window.Events; if(!E||!E.loot||!E.loot.roll||E.
 ldEventGuard(); setTimeout(ldEventGuard,0);
 // ---- the Old Chart: use it to pin the nearest unopened Rare+ chest on your map (a map pin, so it shows on the HUD too)
 function ldChartUse(G,it,inp){ if(!inp||!inp.pressed) return; const px=player.x+player.w/2, py=player.y+player.h, s=ldChartTarget(px,py);
-  if(!s){ if(typeof HUD2!=='undefined') HUD2.toast('The chart is blank: every chest it knew is open.'); return; }
+  if(!s){ if(typeof HUD2!=='undefined') HUD2.say('The chart is blank: every chest it knew is open.'); return; }
   LD.charted=LD.charted||{}; LD.charted[s.id]=1; LD.charts++;
   const name=('X '+(CH_TN[s.tier|0]||'')+' chest').slice(0,18);   // map pins hold 18 characters
   try{ if(typeof MF!=='undefined'&&MF.pins){ if(MF.pins.length>=10) MF.pins.shift(); MF.pins.push({x:Math.round(s.cx),y:Math.round(s.cy),name}); MF.pinVer++; } }catch(_){}
   try{ if(window.MapIcons) MapIcons.add({id:'chart:'+s.id,x:s.cx,y:s.cy,kind:'star',label:'Charted · '+(CH_TN[s.tier|0]||'')+' chest'}); }catch(_){}
   const dir=s.cx<px?'west':'east', dm=Math.round(Math.max(0,s.cy-py)/6);
-  if(typeof HUD2!=='undefined') HUD2.toast('The chart marks a '+(CH_TN[s.tier|0]||'').toLowerCase()+' chest to the '+dir+(dm>3?', '+dm+' m down':'')+' (pinned on your map)');
+  if(typeof HUD2!=='undefined') HUD2.say('The chart marks a '+(CH_TN[s.tier|0]||'').toLowerCase()+' chest to the '+dir+(dm>3?', '+dm+' m down':'')+' (pinned on your map)');
   try{ snd('chime',.5,px,py-8,{pitch:1.3}); }catch(_){} if(G&&G.consume) G.consume(it,1); }
 function ldRegister(){ if(typeof Items==='undefined'||!Items.register||Items.def('treasure_map')) return;
   const P={o:'#3a2410',p:'#e8d4a0',q:'#c8ac74',r:'#a0804e',x:'#c0302a',l:'#7a5a34',b:'#4a7ab0'};
@@ -69200,7 +69249,7 @@ const HM={states:new Map(),homes:new Map(),meta:{},mask:null,day:0,lastTod:-1,si
   spawnWrapped:false,stats:{fills:0,ms:0,maxMs:0,lastMs:0,skipped:0},log:[]};
 let HM_VIS=null, HM_Q=null, HM_ST=0;
 const hmLog=s=>{ HM.log.push((time||0).toFixed(1)+' '+s); if(HM.log.length>40) HM.log.shift(); };
-function hmToast(t){ try{ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(t); }catch(_){} }
+function hmToast(t){ try{ if(typeof HUD2!=='undefined'&&HUD2.say) HUD2.say(t); }catch(_){} }
 function hmSnd(n,v,x,y,o){ try{ snd(n,v,x,y,o); }catch(_){} }
 // ---- beds: furniture objects and pixel beds (old saves), keyed by position ----
 function hmBeds(){ const out=[], seen=new Set();
@@ -69382,8 +69431,8 @@ if(typeof cbRespawn==='function'){ const _rs=cbRespawn; cbRespawn=function(){
   let H=null; try{ const ok=CB.bed&&cbBedOk(CB.bed); H=ok?HM.homes.get(CB.bed.x+','+CB.bed.yb):null;
     if(!ok){ let best=null; for(const q of HM.homes.values()) if(cbBedOk({x:q.bed.x,yb:q.bed.yb})&&(!best||(HM.meta[q.id]||{}).born>(HM.meta[best.id]||{}).born)) best=q; if(best){ CB.bed={x:best.bed.x,yb:best.bed.yb}; H=best; } } }catch(_){}
   if(!H) return _rs.apply(this,arguments);
-  const T=HUD2.toast; HUD2.toast=function(t){ return T.apply(HUD2,[t==='You wake up in your bed'?'You wake up at home':t].concat([].slice.call(arguments,1))); };
-  try{ return _rs.apply(this,arguments); } finally { HUD2.toast=T; hmEmit('respawn',H); } }; }
+  const T=HUD2.say; HUD2.say=function(t){ return T.apply(HUD2,[t==='You wake up in your bed'?'You wake up at home':t].concat([].slice.call(arguments,1))); };
+  try{ return _rs.apply(this,arguments); } finally { HUD2.say=T; hmEmit('respawn',H); } }; }
 // E at a bed: say what is missing for a Home
 if(typeof cbBed==='function'){ const _cb=cbBed; cbBed=function(strict){ const r=_cb(strict); if(!r) return r;
   try{ const b=CB.bed, k=b.x+','+b.yb, H=HM.homes.get(k), st=HM.states.get(k);
@@ -70045,7 +70094,7 @@ function cmpWren(v){ const got=cmpDeliver();
 function cmpVlHook(){ if(typeof Villagers==='undefined'||Villagers._cmp) return; Villagers._cmp=1; const l0=Villagers.line;
   Villagers.line=function(rec,ctx){ if(CMP.on&&CMP.ready&&typeof VL!=='undefined'){ const v=VL.list.find(q=>q.rec===rec); if(v){ const s=cmpLine(v); if(s) return s; } } return l0.apply(this,arguments); }; }
 cmpVlHook();
-function cmpToast(t,ic){ try{ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(t,ic&&ic[0]!=='~'?ic:undefined); }catch(e){} }
+function cmpToast(t,ic){ try{ if(typeof HUD2!=='undefined'&&HUD2.say) HUD2.say(t,ic&&ic[0]!=='~'?ic:undefined); }catch(e){} }
 function cmpSnd(n,o){ try{ if(typeof Audio2!=='undefined') Audio2.play(n,o); }catch(e){} }
 // hand over every part that is ready; returns the ids delivered
 function cmpDeliver(){ const out=[];
@@ -72215,7 +72264,7 @@ function glWrap(){ if(GLG.wrapped) return; GLG.wrapped=true;
   if(typeof Combat!=='undefined'&&Combat.loot&&!Combat._glWrapped){ Combat._glWrapped=true; const l0=Combat.loot;
     Combat.loot=function(kind,size,dpL){ const r=l0.apply(Combat,arguments)||[]; try{ if(glOk()&&Math.random()<.01){ const L=clamp(dpL|0,0,4), hi=typeof LD_BANDS!=='undefined'&&LD_BANDS[L]?LD_BANDS[L].hi:Math.min(4,L+1);
       const i=GearLook.lootPick(hi,0); if(i){ r.push([i.id,1]); GLG.drops++; } } }catch(e){} return r; }; } }
-if(typeof GearLook!=='undefined') GearLook.host={ env:glEnv, frame:glFrame, toast:t=>{ try{ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(t); }catch(e){} } };
+if(typeof GearLook!=='undefined') GearLook.host={ env:glEnv, frame:glFrame, toast:t=>{ try{ if(typeof HUD2!=='undefined'&&HUD2.say) HUD2.say(t); }catch(e){} } };
 
 // ---- probes
 // __gearLook(): what is worn, per-item stats, totals, exposure, live modifiers
@@ -73396,7 +73445,7 @@ if(typeof Weather2!=='undefined') Weather2.noAccum=()=>BIO.on;   // snow piles u
 function bioFrame(dt){ if(typeof Biomes==='undefined') return; if(!BIO.dbg) bioDbg(); if(typeof dsFrame==='function') dsFrame(dt); if(BIO.on&&dt>0){ bioFeet(dt); bioAccum(dt); iceFloat(dt); } snaFrame(dt); if(typeof jgFrame==='function') jgFrame(dt); bidFrame(dt);
   const cx=clamp(Math.round(camX+VW/2),0,W-1), px=clamp(Math.round(player.x+player.w/2),0,W-1);
   const id=BIO.on?Biomes.at(px):'forest'; BIO.cur=id;
-  if(id!==BIO.shown){ if(BIO.shown===null) BIO.shown=id; else if(id===BIO.cand){ BIO.toastT+=dt; if(BIO.toastT>.7){ BIO.shown=id; if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast(Biomes.NAME[id]); } } else { BIO.cand=id; BIO.toastT=0; } } else BIO.cand=null;
+  if(id!==BIO.shown){ if(BIO.shown===null) BIO.shown=id; else if(id===BIO.cand){ BIO.toastT+=dt; if(BIO.toastT>.7){ BIO.shown=id; if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(Biomes.NAME[id]); } } else { BIO.cand=id; BIO.toastT=0; } } else BIO.cand=null;
   const W4=Biomes.weights(cx,BIO.wt), key=BIO.on?W4.map(v=>Math.round(v*8)).join(','):'off';
   if(key===BIO.mixKey) return; BIO.mixKey=key; const on=BIO.on;
   if(typeof Fluids!=='undefined'&&Fluids.tint) Fluids.tint(on?W4[1]:0);
@@ -75682,7 +75731,7 @@ function itPlaceProp(st){
 // ---- level up: toast, chime, sparks, slot flash
 function itLevelUp(st){
   const r=Items.rarity(st), px=player.x+player.w/2, py=player.y+player.h/2;
-  HUD2.toast(Items.name(st)+' reached Lv '+st.lvl+'!',Items.iconURL(st.id),{kind:'levelup'});
+  HUD2.say(Items.name(st)+' reached Lv '+st.lvl+'!',Items.iconURL(st.id),{kind:'levelup'});
   itPlay('pickup',{vol:.7,pitch:1}); setTimeout(()=>itPlay('pickup',{vol:.7,pitch:1.26}),90); setTimeout(()=>itPlay('pickup',{vol:.75,pitch:1.5}),180); setTimeout(()=>itPlay('crystal',{vol:.6}),260);
   for(let k=0;k<30;k++){ const a=k/30*Math.PI*2; parts.push({x:px+Math.cos(a)*4,y:py+Math.sin(a)*6,vx:Math.cos(a)*55,vy:Math.sin(a)*55-25,life:.6+Math.random()*.4,max:1,c:k%3?r.col:'#fff4d0',glow:true}); }
   if(st===itSel()){ Items.select(G,st); HUD2.showLabel(Items.name(st),Items.hint(st),r.col); }
@@ -75705,7 +75754,7 @@ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('pickups',{o
 function itCollect(p){
   const n=p.st.n, left=Inventory.addStack(p.st); if(left){ p.st.n=left; return false; }
   const d=Items.def(p.st); itPlay(p.st.id==='glimmer'?'crystal':'pickup',{vol:.55});
-  HUD2.toast('+'+n+' '+(d?d.name:p.st.id),Items.iconURL(p.st.id));
+  HUD2.say('+'+n+' '+(d?d.name:p.st.id),Items.iconURL(p.st.id));
   itSparkle(p.x,p.y,4,[(d&&d.color)||'#fff4d0','#fff4d0'],25); return true;
 }
 // items also rest on one-way platforms: upper floors, roofs, table tops (1-2 px steps of a sloped roof lift them)
@@ -78253,14 +78302,16 @@ function gtSay(o){ const K=FU_K[o.k]; if(K.gt===2) return 'Read the rune'; if(!K
 function gtShow(x){ if(typeof MF==='undefined'||!MF.fog||MF.fog.length!==MPW*MPH) return; const c=Math.round(x/MAPS), r=Math.round(VW*.4/MAPS), a=Math.max(0,c-r), b=Math.min(MPW-1,c+r); let d=0;
   for(let i=a;i<=b;i++){ const y=Math.min(MPH-1,Math.floor(surf[Math.min(W-1,i*MAPS)]/MAPS)+5); d=Math.max(d,y); for(let j=0;j<=y;j++) MF.fog[j*MPW+i]=1; } MF.fogVer++; mfFogDirty(a,b,0,d); }
 function gtWake(o){ const K=FU_K[o.k]; if(K.on) return; gtSwap(o,o.k.replace('_cold','')); const cx=o.x+o.w/2, cy=o.y+21; itSparkle(cx,cy,36,['#a8f2ff','#46c8f8','#e2fbff'],90); fuSnd('crystal',.8,cx,cy,{pitch:.6}); }
+const gtTell=(o,t)=>HUD2.say(t,null,{x:o.x+o.w/2,y:o.y-3,color:'#a8f2ff'});   // written in the air over the stone or gate
 function gtRead(o){ const cx=o.x+o.w/2; let b=null, bd=1e18;
-  if(MF.pins.length>=10){ HUD2.toast('Your map is full, remove a pin first'); return; }
+  if(MF.pins.length>=10){ gtTell(o,'Your map is full, remove a pin first'); return; }
   for(const s of CH.sites){ const c=chRec(s.chest); if(!c||c.lt||CH.seen[s.id]||MF.pins.some(p=>p.x===s.cx&&p.y===s.cy)) continue; const d=Math.hypot(s.cx-cx,(s.cy-o.y)*1.5)-s.tier*60; if(d<bd){ bd=d; b=s; } }
-  if(!b){ HUD2.toast('The rune is silent, no hidden chest is left'); return; }
+  if(!b){ gtTell(o,'The rune is silent, no hidden chest is left'); return; }
   MF.pins.push({x:b.cx,y:b.cy,name:'Rune: '+CH_TN[b.tier|0]}); MF.pinVer++; gtSwap(o,o.k+'_cold');
-  itSparkle(cx,o.y+12,22,['#a8f2ff','#46c8f8','#fff0a8'],60); fuSnd('crystal',.7,cx,o.y,{pitch:1.1}); HUD2.toast('A hidden chest is marked on your map'); }
+  itSparkle(cx,o.y+12,22,['#a8f2ff','#46c8f8','#fff0a8'],60); fuSnd('crystal',.7,cx,o.y,{pitch:1.1}); const dm=Math.round(Math.max(0,b.cy-o.y)/6);
+  gtTell(o,CH_TN[b.tier|0]+' chest to the '+(b.cx<cx?'west':'east')+(dm>3?', '+dm+' m down':'')+'. Marked on your map.'); }
 function gtUse(){ const o=gtNear(); if(!o) return false; if(GT.cd>0) return true; GT.cd=.35; const K=FU_K[o.k]; if(K.gt===2){ gtRead(o); return true; }
-  const n=gtNext(o); if(!K.on){ gtWake(o); if(n){ gtShow(n.x+22); HUD2.toast('The gate leads to '+gtName(n).split(' · ')[1]); } return true; }
+  const n=gtNext(o); if(!K.on){ gtWake(o); if(n){ gtShow(n.x+22); gtTell(o,'The gate leads to '+gtName(n).split(' · ')[1]); } return true; }
   if(n){ GT.fx={t:0,to:n,done:false}; fuSnd('crystal',.8,o.x+22,o.y+21,{pitch:.45}); } return true; }
 function gtTick(dt){ if(GT.cd>0) GT.cd-=dt; GT.t-=dt; if(GT.mask!==mask){ GT.mask=mask; GT.fx=null; GT.t=0; GT.sig='-'; }
   if(GT.t<=0){ GT.t=.5; gtScan(); }
