@@ -20572,7 +20572,9 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 // visibility (DBG.open / syncDbg); this module only arranges and styles what is inside it.
 //
 //   Debug.add(section, spec) -> element      register a control into a section (tab)
-//     spec.type: 'button'  {label, onClick, on?:()=>bool}
+//     spec.type: 'picker'  {items:()=>[{id,name,g,rare?:colour}], icon:(id,set,img)=>void, pick:(id,event)=>bool, tip?:(id)=>html,
+//                           tabs?:[[group,iconURL()]], hint, big?, foot?:[specs]}   searchable thumbnail grid, click = pick
+//                'button'  {label, onClick, on?:()=>bool}
 //                'toggle'  {label, get:()=>bool, set:(bool)=>void}
 //                'slider'  {label, min, max, step, get, set, fmt?:(v)=>string}
 //                'select'  {label, options:[[value,label],...], get, set}
@@ -20582,15 +20584,38 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 //     spec.id (optional) keeps a second add() with the same id from adding a duplicate.
 //   Debug.adopt(el, section?)   move an existing row into a section (section guessed from its label when omitted)
 //   Debug.open(section) / Debug.close()   open / close a category popover
-//   Debug.SECTIONS              the tab order
+//   Debug.SECTIONS              the tab order. Old names (Biomes, Content, Depth, Save, ...) still work: ALIAS files them.
+// Rarely used rows sit in folds (collapsed groups) inside a section: RULES decides by id / label.
 // Rows that other modules still append to #dbg the old way are adopted automatically (MutationObserver) and filed
 // by their label (see GUESS). New code should call Debug.add instead.
 (function () {
   'use strict';
-  const SECTIONS = ['World', 'Biomes', 'Content', 'Weather & Time', 'Player', 'Creatures', 'Fluids & Fire', 'Depth', 'Map', 'Save', 'Perf & Info', 'Misc'];
-  const SHORT = { 'World': 'World', 'Biomes': 'Biomes', 'Content': 'Content', 'Weather & Time': 'Weather', 'Player': 'Player', 'Creatures': 'Mobs', 'Fluids & Fire': 'Fluids', 'Depth': 'Depth', 'Map': 'Map', 'Save': 'Save', 'Perf & Info': 'Info', 'Misc': 'Misc' };
-  const KEY = 'glimmerdeep.debugui';
-  let st = { tab: 'World', scroll: {}, slim: false, w: 0 };
+  const SECTIONS = ['Items', 'Player', 'Creatures', 'World', 'Features', 'Events', 'Weather & Time', 'More'];
+  // older section names -> [section, fold]
+  const ALIAS = { 'Biomes': ['World', 'Biomes'], 'Content': ['World', 'Trees & buildings'], 'Fluids & Fire': ['World', 'Water & lava'], 'Depth': ['Player', ''],
+    'Map': ['More', 'Map'], 'Save': ['More', 'Save'], 'Perf & Info': ['More', 'Performance'], 'Misc': ['More', 'Other'] };
+  // id + label -> [section, fold] ('' = always visible). First match wins, before the section the row asked for.
+  const RULES = [
+    [/^(dpDbg|chDbg|dxPl) /, 'Player', ''],
+    [/^ At cursor/, 'Player', 'Keys at the cursor'],
+    [/^(cbDbg|bstDbg) |^ Creatures\b/, 'Creatures', 'Fight tools'],
+    [/^vlDbg /, 'Creatures', 'Villagers'],
+    [/^(tlDbg|campDbg) /, 'World', 'Trees & buildings'],
+    [/^(svDbg|svInfo) /, 'More', 'Save'],
+    [/^(bioOnly) |^ (refresh world|size|world)$/i, 'World', ''],
+    [/^ (zoom)\b|^dxZoom /i, 'More', 'Menu & view'],
+    [/^resetAll /, 'More', 'Menu & view'],
+    [/^(lfFreq|lfTp|scrTp|efRow|cvTp) /, 'World', 'Go to a landmark'],
+    [/^(cvDen|cvCav|cvTun) |^ (small caves|cave size)/i, 'World', 'Caves'],
+    [/^ (biome|biome blend)\b/i, 'World', 'Biomes'],
+    [/^ (world width|world depth|shape|height|roughness|ground level|dirt depth|update while dragging|build)\b/i, 'World', 'Ground shape'],
+    [/^(dxSnowAmt|dxFog|dxRainAmt|dxSand|dxSnowCover) |^ (rain|time [\d.]+$)/i, 'Weather & Time', 'Fine tuning'],
+    [/^(evComp|evSim) |^ (simulate|companions)/i, 'Events', 'Event tools'],
+  ];
+  // quick-give buttons and doubles the pickers and the Cheats row replaced
+  const DROP = '#dpGive,#cbGive,#cbGod,#tlDbg [data-t=axes],#tlDbg [data-t=saps],#tlDbg [data-t=fruit],#campDbg [data-c=kit]';
+  const KEY = 'glimmerdeep.debugui2';
+  let st = { tab: 'Items', pop: true, scroll: {}, slim: false, folds: {}, w: 0 };
   try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (_) {}
   let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (_) {} }, 200); };
 
@@ -20608,7 +20633,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     [/^(save|load)\b/i, 'Save'],
     [/^(perf|fps|info|qa|gen)\b/i, 'Perf & Info'],
   ];
-  const ID_GUESS = { itDbg: 'Player', dpDbg: 'Depth', svDbg: 'Save', svInfo: 'Save', vlDbg: 'Creatures', dbgInfo: 'Perf & Info', tgGen: 'World', gearDbg: 'Player', cbDbg: 'Creatures', mfDbg: 'Map' };
+  const ID_GUESS = { dpDbg: 'Depth', svDbg: 'Save', svInfo: 'Save', vlDbg: 'Creatures', dbgInfo: 'Perf & Info', tgGen: 'World', gearDbg: 'Player', cbDbg: 'Creatures', mfDbg: 'Map' };
   function labelOf(el) {
     if (!el || el.nodeType !== 1) return '';
     if (el.classList.contains('k')) return 'At cursor';
@@ -20617,20 +20642,24 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     const b = el.querySelector(':scope > b'); if (b && b.textContent.trim()) return b.textContent.trim();
     return (el.textContent || '').trim().slice(0, 40);
   }
-  let lastSec = 'Misc';
-  function guess(el) {
-    if (el.dataset && el.dataset.dbgSec && SECTIONS.includes(el.dataset.dbgSec)) return el.dataset.dbgSec;
-    if (el.id && ID_GUESS[el.id]) return ID_GUESS[el.id];
-    if (el.id) { const m = /^([a-z]+)Dbg$/i.exec(el.id); if (m) { const s = guessText(m[1]); if (s) return s; } }
-    if (el.tagName === 'PRE' || (el.tagName === 'SMALL' && el.id)) return lastSec; // info lines follow their row
-    return guessText(labelOf(el)) || 'Misc';
+  let lastAt = ALIAS.Misc;
+  // -> [section, fold]
+  function where(el, sec) {
+    if (!sec && el.dataset && el.dataset.dbgSec) sec = el.dataset.dbgSec;
+    if (el.tagName === 'PRE' && !el.id && !sec) return lastAt; // info lines follow their row
+    if (el.classList.contains('sl') && labelOf(el) === 'Time') return ['Weather & Time', 'Fine tuning']; // the old slider; Time of day stays in view
+    const key = (el.id || (el.dataset && el.dataset.dbgId) || '') + ' ' + labelOf(el).replace(/:$/, '');
+    for (const [re, s, f] of RULES) if (re.test(key)) return [s, f];
+    if (!sec && el.id) sec = ID_GUESS[el.id] || ((/^([a-z]+)Dbg$/i.exec(el.id) || [])[1] && guessText(RegExp.$1));
+    if (!sec && el.tagName === 'SMALL' && el.id) return lastAt;
+    if (!sec) sec = guessText(labelOf(el)) || 'Misc';
+    return ALIAS[sec] || (SECTIONS.includes(sec) ? [sec, ''] : ALIAS.Misc);
   }
   function guessText(t) { for (const [re, s] of GUESS) if (re.test(t)) return s; return null; }
 
   let D = null, ui = null, mo = null;
   const Debug = window.Debug = { SECTIONS, add, adopt, open: openTab, close: closePop, refresh, _st: st };
-  const ICON = { 'World': 'dirt', 'Biomes': 'leaf', 'Content': 'chest', 'Weather & Time': 'glass', 'Player': 'pickaxe_worn', 'Creatures': 'stew',
-    'Fluids & Fire': 'tonic', 'Depth': 'copper_ore', 'Map': 'lantern', 'Save': 'workbench', 'Perf & Info': 'torch', 'Misc': 'stick' };
+  const ICON = { 'Items': 'chest', 'Player': 'pickaxe_worn', 'Creatures': 'gel', 'World': 'dirt', 'Features': 'copper_ore', 'Events': 'treasure_map', 'Weather & Time': 'snow', 'More': 'stick' };
 
   // ---------- styles (built from HUD2's frames once it exists) ----------
   // #dbg is a slim menu docked at the right edge (under the clock); each category opens a popover on its left.
@@ -20669,14 +20698,14 @@ html #dbg .dx-pop.flip::before{right:auto;left:calc(var(--u)*-6);clip-path:polyg
 html #dbg .dx-pop h4{margin:0;padding:calc(var(--u)*1) calc(var(--u)*3) calc(var(--u)*2);font:inherit;color:${gold};font-weight:400;display:flex;gap:calc(var(--u)*2);align-items:center}
 html #dbg .dx-pop h4 img{width:calc(var(--u)*8);height:calc(var(--u)*8);image-rendering:pixelated}
 html #dbg .dx-body{overflow-y:auto;overflow-x:hidden;padding:calc(var(--u)*2) calc(var(--u)*3) calc(var(--u)*3);margin:0 calc(var(--u)*1) calc(var(--u)*1);${F('slot')}background:rgba(14,9,14,.35);scrollbar-width:thin;scrollbar-color:#6a4129 transparent}
-html #dbg .dx-sec{display:none;gap:calc(var(--u)*2)}
+html #dbg .dx-sec{display:none;gap:calc(var(--u)*2);grid-template-columns:minmax(0,1fr)}
 html #dbg .dx-sec.on{display:grid}
 html #dbg .dx-sec>.dx-hide{display:none!important}
 html #dbg .dx-sec>.dx-hit{outline:var(--u) solid ${brass};outline-offset:var(--u);animation:dxHit 1s steps(4)}
 @keyframes dxHit{0%{background:rgba(232,178,80,.35)}100%{background:transparent}}
 html #dbg .g{display:flex;flex-wrap:wrap;gap:var(--u);align-items:center}
 html #dbg .g>span:first-child,html #dbg .dx-lb{width:100%;color:${muted};font-size:var(--fs)}
-html #dbg .sl,html #dbg .dx-sl{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) calc(var(--u)*18);gap:calc(var(--u)*2);align-items:center;color:${muted}}
+html #dbg .sl,html #dbg .dx-sl{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr) calc(var(--u)*25);gap:calc(var(--u)*2);align-items:center;color:${muted}}
 html #dbg .sl b,html #dbg .dx-sl b{color:${text};font-weight:400;text-align:right}
 html #dbg input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:calc(var(--u)*5);background:transparent;margin:0}
 html #dbg input[type=range]::-webkit-slider-runnable-track{height:calc(var(--u)*3);background:#130c11;box-shadow:0 0 0 var(--u) ${out},inset 0 var(--u) 0 #000}
@@ -20689,6 +20718,33 @@ html #dbg .k{color:${muted}} html #dbg .k b{color:${text};font-weight:400}
 html #dbg:not(.dx-detail) pre.dx-info{display:none!important}
 html #dbg pre{margin:0;font:inherit;font-size:var(--fs);color:#bdf28a;white-space:pre-wrap;word-break:break-word}
 html #dbg small{color:${muted}}
+html #dbg .dx-fold>.dx-fh{width:100%;border:0;border-image:none;background:none;box-shadow:none;text-align:left;color:${muted};padding:var(--u) 0}
+html #dbg .dx-fold>.dx-fh:hover{color:${gold};background:none;border:0;border-image:none;text-shadow:${T}}
+html #dbg .dx-fold>.dx-fh::before{content:'+ ';color:${brass}} html #dbg .dx-fold.open>.dx-fh::before{content:'- '}
+html #dbg .dx-fb{display:none;grid-template-columns:minmax(0,1fr);gap:calc(var(--u)*2);padding:0 0 calc(var(--u)*2) calc(var(--u)*3)}
+html #dbg .dx-fold.open>.dx-fb,html #dbg.dx-search .dx-fold>.dx-fb{display:grid}
+html #dbg.dx-search .dx-fold:not(.has){display:none} html #dbg .dx-fb>.dx-hide{display:none!important}
+html #dbg .dx-pop.wide{width:calc(400px / var(--dbgz,.6) * var(--dxk,1));max-width:calc((100vw - 24px) / var(--dbgz,.6) - var(--dxmw,120px))}
+/* picker: searchable thumbnail grid */
+html #dbg .ev-list{grid-template-columns:minmax(0,1fr)} html #dbg .ev-row{flex-wrap:nowrap} html #dbg .ev-row span{min-width:0}
+html #dbg .dx-pick{display:grid;gap:calc(var(--u)*2);min-width:0}
+html #dbg .dx-pick input[type=search]{width:100%;box-sizing:border-box;background:#1a131c;font:inherit;font-size:var(--fs);color:${text};border:0;box-shadow:0 0 0 var(--u) ${out};padding:calc(var(--u)*2);outline:none;text-shadow:none}
+html #dbg .dx-pick input[type=search]:focus{box-shadow:0 0 0 var(--u) ${brass}}
+html #dbg .dx-tabs{display:flex;gap:var(--u)}
+html #dbg .dx-tabs button,html #dbg .dx-it{border:0;border-image:none;background:#241a24;box-shadow:inset 0 0 0 var(--u) #3c2a2c;padding:0;display:flex;align-items:center;justify-content:center;min-width:0}
+html #dbg .dx-tabs button{flex:1;padding:var(--u) 0} html #dbg .dx-tabs img{width:var(--dxic);height:var(--dxic);image-rendering:pixelated}
+html #dbg .dx-tabs button:hover,html #dbg .dx-tabs button.on{background:#5a3a22;box-shadow:inset 0 0 0 var(--u) ${brass};border:0;border-image:none}
+html #dbg .dx-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(var(--dxic) + var(--u)*4),1fr));gap:var(--u)}
+html #dbg .dx-big .dx-grid{grid-template-columns:repeat(auto-fill,minmax(calc(var(--dxic)*1.5 + var(--u)*4),1fr))}
+html #dbg .dx-grid>b{grid-column:1/-1;font-weight:400;color:${gold};margin-top:calc(var(--u)*2)}
+html #dbg .dx-grid>i{grid-column:1/-1;font-style:normal;color:${muted}}
+html #dbg .dx-it{height:calc(var(--dxic) + var(--u)*4)} html #dbg .dx-big .dx-it{height:calc(var(--dxic)*1.5 + var(--u)*4)}
+html #dbg .dx-it img{width:var(--dxic);height:var(--dxic);image-rendering:pixelated;object-fit:contain;pointer-events:none} html #dbg .dx-big .dx-it img{width:calc(var(--dxic)*1.5);height:calc(var(--dxic)*1.5)}
+html #dbg .dx-it:hover{background:#5a3a22;box-shadow:inset 0 0 0 var(--u) ${brass};border:0;border-image:none}
+html #dbg .dx-it[data-r]{box-shadow:inset 0 0 0 var(--u) var(--rc)} html #dbg .dx-it.got{animation:dxGot .35s steps(4)}
+@keyframes dxGot{0%{background:#bdf28a}100%{background:#241a24}}
+html #dbg .dx-grid>[hidden]{display:none!important}
+@media (hover:hover){html #dbg .df-row:not(:hover) button[data-how=new]{visibility:hidden}}
 html #dbg .dx-x{flex:none;padding:var(--u) calc(var(--u)*2)}
 /* slim: only the head (a small tab at the right edge) */
 html #dbg.dx-slim>*:not(.dx-head){display:none!important}
@@ -20702,23 +20758,23 @@ html #dbg.dx-slim .dx-head h3{display:none}
     const s = document.createElement('style'); s.id = 'dx-style'; s.textContent = css(); document.head.appendChild(s);
     const head = document.createElement('div'); head.className = 'dx-head';
     head.innerHTML = '<h3>Debug</h3><button class="dx-x" title="Collapse">»</button>';
-    const q = document.createElement('input'); q.className = 'dx-q'; q.type = 'search'; q.placeholder = 'search…'; q.spellcheck = false;
+    const q = document.createElement('input'); q.className = 'dx-q'; q.type = 'search'; q.placeholder = 'search everything…'; q.spellcheck = false;
     const cats = document.createElement('div'); cats.className = 'dx-cats';
     const pop = document.createElement('div'); pop.className = 'dx-pop';
     const ph = document.createElement('h4'); const body = document.createElement('div'); body.className = 'dx-body';
     pop.appendChild(ph); pop.appendChild(body);
     d.insertBefore(head, d.firstChild); d.insertBefore(q, head.nextSibling); d.insertBefore(cats, q.nextSibling); d.insertBefore(pop, cats.nextSibling);
     Object.assign(ui, { head, q, cats, pop, ph, body, x: head.querySelector('.dx-x') });
-    const iconURL = id => { try { return window.Items && Items.def(id) ? Items.iconURL(id) : ''; } catch (_) { return ''; } };
     for (const name of SECTIONS) {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.dxTab = name; b.title = name;
-      const u = iconURL(ICON[name]); b.innerHTML = (u ? `<img alt="" src="${u}">` : '') + '<span></span><i></i>'; b.querySelector('span').textContent = name;
+      b.innerHTML = '<img alt=""><span></span><i></i>'; b.querySelector('span').textContent = name;
       cats.appendChild(b); ui.cats[name] = b; ui.cnt[name] = b.querySelector('i');
       const sec = document.createElement('div'); sec.className = 'dx-sec'; sec.dataset.sec = name; body.appendChild(sec); ui.secs[name] = sec;
     }
     cats.addEventListener('click', e => { const b = e.target.closest('button[data-dx-tab]'); if (!b) return; e.stopPropagation(); const n = b.dataset.dxTab;
       if (ui.open === n) closePop(true); else openTab(n); b.blur(); }, true);
-    q.addEventListener('input', filter);
+    let ft = 0; q.addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(filter, 120); });
+    d.addEventListener('contextmenu', e => { if (e.target.closest('.dx-it')) e.preventDefault(); });
     q.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { q.value = ''; filter(); q.blur(); } if (e.key === 'Enter') { const f = SECTIONS.find(n => ui.cats[n].classList.contains('hit')); if (f) openTab(f); } });
     q.addEventListener('keyup', e => e.stopPropagation());
     ui.x.addEventListener('click', e => { e.stopPropagation(); setSlim(!st.slim); }, true);
@@ -20729,53 +20785,59 @@ html #dbg.dx-slim .dx-head h3{display:none}
     addEventListener('pointerdown', e => { if (ui.open && !D.contains(e.target)) closePop(true); }, true);
     addEventListener('resize', () => { if (ui.open) place(); });
     // reopen the remembered category whenever the panel is shown
-    new MutationObserver(() => { if (!D.hidden && st.pop && !ui.open && SECTIONS.includes(st.tab)) requestAnimationFrame(() => openTab(st.tab)); if (D.hidden && ui.open) closePop(false); })
+    new MutationObserver(() => { if (!D.hidden) icons(); if (!D.hidden && st.pop && !ui.open && SECTIONS.includes(st.tab)) requestAnimationFrame(() => openTab(st.tab)); if (D.hidden && ui.open) closePop(false); })
       .observe(D, { attributes: true, attributeFilter: ['hidden'] });
     adoptAll();
     mo = new MutationObserver(() => adoptAll()); mo.observe(d, { childList: true });
+    // old code inserts its row next to a row that already moved into a section: file those too (they used to pile up in Player)
+    new MutationObserver(ms => { for (const m of ms) if (m.target.matches('.dx-sec,.dx-fb')) for (const n of m.addedNodes) if (n.nodeType === 1 && !n._dxAt && n.isConnected) adopt(n); })
+      .observe(body, { childList: true, subtree: true });
     setSlim(!!st.slim); dbgZoom(0);
-    { let det = false; try { det = localStorage.getItem('gd_dbgdetail') === '1'; } catch (_) {} D.classList.toggle('dx-detail', det);
-      if (ui.x && ui.x.parentNode && !D.querySelector('.dx-det')) { const ib = document.createElement('button'); ib.className = 'dx-x dx-det'; ib.textContent = 'i'; ib.title = 'Show diagnostic details';
-        ib.classList.toggle('on', det); ib.onclick = e => { e.stopPropagation(); const v = !D.classList.contains('dx-detail'); D.classList.toggle('dx-detail', v); ib.classList.toggle('on', v); try { localStorage.setItem('gd_dbgdetail', v ? '1' : '0'); } catch (_) {} if (ui.open) requestAnimationFrame(place); };
-        ui.x.parentNode.insertBefore(ib, ui.x); } }
-    if (ui.x && ui.x.parentNode && !D.querySelector('.dx-zm')) for (const [t, d] of [['A-', -0.1], ['A+', 0.1]]) { const zb = document.createElement('button'); zb.className = 'dx-x dx-zm'; zb.textContent = t; zb.title = 'Debug menu size'; zb.onclick = e => { e.stopPropagation(); dbgZoom(d); }; ui.x.parentNode.insertBefore(zb, ui.x); }
+    let det = false; try { det = localStorage.getItem('gd_dbgdetail') === '1'; } catch (_) {} D.classList.toggle('dx-detail', det);
+    add('More', { id: 'dxMenu', type: 'row', label: 'Menu size', buttons: [{ label: 'A-', onClick: () => dbgZoom(-0.1) }, { label: 'A+', onClick: () => dbgZoom(0.1) }] });
+    add('More', { id: 'dxDet', type: 'toggle', label: 'Show diagnostic text', get: () => D.classList.contains('dx-detail'), set: v => { D.classList.toggle('dx-detail', v); try { localStorage.setItem('gd_dbgdetail', v ? '1' : '0'); } catch (_) {} if (ui.open) requestAnimationFrame(place); } });
     for (const f of pending.splice(0)) f();
     if (!D.hidden && st.pop) openTab(st.tab);
   }
   function dbgZoom(d) { let z = 0.6; try { z = parseFloat(localStorage.getItem('gd_dbgzoom')) || 0.6; } catch (_) {} if (d) z = Math.max(0.4, Math.min(1, Math.round((z + d) * 10) / 10));
-    try { localStorage.setItem('gd_dbgzoom', String(z)); } catch (_) {} if (D) D.style.setProperty('--dbgz', z); if (ui && ui.open) requestAnimationFrame(place); return z; }
+    try { localStorage.setItem('gd_dbgzoom', String(z)); } catch (_) {} if (D) { D.style.setProperty('--dbgz', z); const k = Math.max(1, Math.round(z / .3)); D.style.setProperty('--dxic', k * 16 / z + 'px'); D.style.setProperty('--dxk', k / 2); } if (ui && ui.open) requestAnimationFrame(place); return z; }
   window.__dbgZoom = dbgZoom;
   function setSlim(v) { st.slim = v; save(); D.classList.toggle('dx-slim', v); ui.x.textContent = v ? '«' : '»'; ui.x.title = v ? 'Open the debug menu' : 'Collapse'; if (v) closePop(false); }
+  function icons() { for (const n of SECTIONS) { const im = ui.cats[n].querySelector('img'); if (im && !im.getAttribute('src')) { let u = ''; try { u = window.Items && Items.def(ICON[n]) ? Items.iconURL(ICON[n]) : ''; } catch (_) {} if (u) im.src = u; } } }
+  const rowsOf = n => ui.secs[n].querySelectorAll(':scope > :not(.dx-fold), :scope > .dx-fold > .dx-fb > *');
   function place() {
     const b = ui.cats[ui.open]; if (!b) return;
     const u = (window.HUD2 && HUD2.u) || 2, z = parseFloat(getComputedStyle(D).zoom) || 1, dr0 = D.getBoundingClientRect(), br0 = b.getBoundingClientRect();
     const dr = { top: dr0.top / z, right: dr0.right / z, width: dr0.width / z }, br = { top: br0.top / z, height: br0.height / z }, innerHeight = window.innerHeight / z, innerWidth = window.innerWidth / z;
     D.style.setProperty('--dxmw', Math.round(dr.width) + 'px');
     const pop = ui.pop; pop.classList.remove('flip'); pop.style.top = '0px';
-    ui.body.style.maxHeight = Math.max(120, innerHeight - dr.top - u * 30) + 'px';
+    // wide pickers reach over the hotbar's column: keep it in view, that is where given items land
+    const foot = pop.classList.contains('wide') ? u * 38 / z : 4;
+    ui.body.style.maxHeight = Math.max(120, innerHeight - dr.top - u * 26 - foot) + 'px';
     const pr0 = pop.getBoundingClientRect(), pr = { left: pr0.left, width: pr0.width / z };
     if (pr.left < 4 && dr.right + pr.width + u * 5 < innerWidth) pop.classList.add('flip'); // no room on the left: flip
     // align with the category, kept on screen
-    let top = br.top - dr.top - u * 4; const h = pop.offsetHeight; top = Math.max(-dr.top + 4, Math.min(top, innerHeight - dr.top - h - 4));
+    let top = br.top - dr.top - u * 4; const h = pop.offsetHeight; top = Math.max(-dr.top + 4, Math.min(top, innerHeight - dr.top - h - foot));
     pop.style.top = Math.round(top) + 'px';
     pop.style.setProperty('--ay', Math.round(br.top - dr.top - top + br.height / 2 - u * 4) + 'px');
   }
   function openTab(name) {
-    if (!ui) return; if (!SECTIONS.includes(name)) name = 'Misc';
+    if (!ui) return; if (!SECTIONS.includes(name)) name = (ALIAS[name] || ALIAS.Misc)[0];
     if (st.slim) setSlim(false);
     ui.open = name; st.tab = name; st.pop = true; save();
     for (const n of SECTIONS) { ui.secs[n].classList.toggle('on', n === name); ui.cats[n].classList.toggle('on', n === name); }
     ui.ph.innerHTML = ui.cats[name].querySelector('img') ? ui.cats[name].querySelector('img').outerHTML : ''; ui.ph.appendChild(document.createTextNode(name));
-    ui.pop.classList.add('on'); place(); refresh();
-    const hit = ui.secs[name].querySelector(':scope > .dx-hit-me');
+    ui.pop.classList.toggle('wide', !!ui.secs[name].querySelector(':scope > .dx-pick'));
+    ui.pop.classList.add('on'); for (const r of rowsOf(name)) if (r._dxShow) r._dxShow(); place(); refresh();
+    const hit = [...rowsOf(name)].find(r => r.classList.contains('dx-hit-me'));
     requestAnimationFrame(() => { if (hit) hit.scrollIntoView({ block: 'nearest' }); else ui.body.scrollTop = ui.q.value ? 0 : (st.scroll[name] || 0); place(); });
-    if (ui.q.value) for (const r of ui.secs[name].querySelectorAll(':scope > .dx-hit-me')) { r.classList.remove('dx-hit'); void r.offsetWidth; r.classList.add('dx-hit'); }
+    if (ui.q.value) for (const r of rowsOf(name)) if (r.classList.contains('dx-hit-me') && !r._dxFind) { r.classList.remove('dx-hit'); void r.offsetWidth; r.classList.add('dx-hit'); }
   }
   function closePop(remember) {
     if (!ui || !ui.open) return; ui.cats[ui.open].classList.remove('on'); ui.secs[ui.open].classList.remove('on'); ui.open = null; ui.pop.classList.remove('on');
     if (remember) { st.pop = false; save(); }
   }
-  function markEmpty() { for (const n of SECTIONS) { const has = ui.secs[n].children.length > 0; ui.cats[n].classList.toggle('empty', !has); ui.cats[n].hidden = !has && n === 'Misc'; } }
+  function markEmpty() { for (const n of SECTIONS) { const has = ui.secs[n].children.length > 0; ui.cats[n].classList.toggle('empty', !has); ui.cats[n].hidden = !has; } }
   function adoptAll() {
     if (!D) return;
     for (const c of [...D.children]) {
@@ -20787,8 +20849,24 @@ html #dbg.dx-slim .dx-head h3{display:none}
   }
   function adopt(el, sec) {
     if (!ui) { pending.push(() => adopt(el, sec)); return el; }
-    sec = sec && SECTIONS.includes(sec) ? sec : guess(el); lastSec = sec;
-    ui.secs[sec].appendChild(el); markEmpty(); if (ui.q.value) filter(); if (ui.open) place(); return el;
+    el._dxAt = true;
+    if (labelOf(el) === 'Player' && el.querySelector('[data-a=fly]')) { el.remove(); return el; } // the Cheats row does this
+    const at = lastAt = where(el, sec), S = ui.secs[at[0]];
+    for (const b of el.querySelectorAll(DROP)) b.remove(); if (el.matches(DROP)) { el.remove(); return el; }
+    if (at[1]) fold(at[0], at[1]).appendChild(el); else if (el._dxFirst) S.insertBefore(el, S.firstChild); else S.insertBefore(el, S.querySelector(':scope > .dx-fold'));
+    markEmpty(); if (ui.q.value) filter(); if (ui.open) place(); return el;
+  }
+  function fold(sec, name) {
+    const S = ui.secs[sec], k = sec + '/' + name; let f = [...S.children].find(c => c.dataset.fold === name); if (f) return f.lastChild;
+    f = document.createElement('div'); f.className = 'dx-fold'; f.dataset.fold = name; f._dxAt = true; f.innerHTML = '<button type="button" class="dx-fh"></button><div class="dx-fb"></div>'; f.firstChild.textContent = name;
+    f.classList.toggle('open', !!st.folds[k]);
+    f.firstChild.addEventListener('click', e => { e.stopPropagation(); st.folds[k] = f.classList.toggle('open'); save(); e.target.blur(); place(); });
+    S.appendChild(f); return f.lastChild;
+  }
+  function find(r, q) {
+    if (r._dxFind) return r._dxFind(q);
+    const i = r.querySelector('.df-box input[type=search],.ev-box input[type=search]') || (r.matches('.df-box,.ev-box') && r.querySelector('input[type=search]')); if (!i) return null;
+    if (i.value !== q) { i.value = q; i.dispatchEvent(new Event('input')); } return r.querySelectorAll('.df-row,.ev-row').length;
   }
   // search: rows that match stay (and flash when their category opens); categories without a hit are dimmed
   function filter() {
@@ -20796,10 +20874,13 @@ html #dbg.dx-slim .dx-head h3{display:none}
     let first = null;
     for (const n of SECTIONS) {
       let k = 0;
-      for (const r of ui.secs[n].children) {
-        const hit = !!q && ((r.textContent || '').toLowerCase().includes(q) || (r.title || '').toLowerCase().includes(q) || n.toLowerCase().includes(q));
-        r.classList.toggle('dx-hit-me', hit); r.classList.toggle('dx-hide', !!q && !hit); if (!q) r.classList.remove('dx-hit'); if (hit) k++;
+      for (const r of rowsOf(n)) {
+        // lists with their own search (items, creatures, features, events) get the words too
+        const c = find(r, q), all = !!q && n.toLowerCase().includes(q); if (all && c === 0) find(r, '');
+        const hit = !!q && (all || (c == null ? (r.textContent || '').toLowerCase().includes(q) || (r.title || '').toLowerCase().includes(q) : c > 0));
+        r.classList.toggle('dx-hit-me', hit); r.classList.toggle('dx-hide', !!q && !hit); if (!q) r.classList.remove('dx-hit'); if (hit) k += c || 1;
       }
+      for (const f of ui.secs[n].querySelectorAll(':scope > .dx-fold')) f.classList.toggle('has', !!f.querySelector(':scope > .dx-fb > .dx-hit-me'));
       ui.cats[n].classList.toggle('hit', k > 0); ui.cats[n].classList.toggle('nohit', !!q && !k); ui.cnt[n].textContent = q && k ? String(k) : '';
       if (k && !first) first = n;
     }
@@ -20811,8 +20892,8 @@ html #dbg.dx-slim .dx-head h3{display:none}
   const pending = [], ids = {};
   function add(section, spec) {
     if (spec && spec.id && ids[spec.id] && ids[spec.id].isConnected) return ids[spec.id];
-    const el = make(spec || {}); if (spec && spec.id) ids[spec.id] = el;
-    el.dataset.dbgSec = SECTIONS.includes(section) ? section : 'Misc';
+    const el = make(spec || {}); if (spec && spec.id) { ids[spec.id] = el; el.dataset.dbgId = spec.id; }
+    el.dataset.dbgSec = SECTIONS.includes(section) || ALIAS[section] ? section : 'Misc';
     if (ui) adopt(el, el.dataset.dbgSec); else pending.push(() => adopt(el, el.dataset.dbgSec));
     return el;
   }
@@ -20823,7 +20904,8 @@ html #dbg.dx-slim .dx-head h3{display:none}
   }
   function make(s) {
     let el;
-    if (s.type === 'button') { el = document.createElement('div'); el.className = 'g'; el.appendChild(mkBtn(s)); if (s.on) reg(() => el.firstChild.classList.toggle('on', !!s.on())); }
+    if (s.type === 'picker') el = picker(s);
+    else if (s.type === 'button') { el = document.createElement('div'); el.className = 'g'; el.appendChild(mkBtn(s)); if (s.on) reg(() => el.firstChild.classList.toggle('on', !!s.on())); }
     else if (s.type === 'row') { el = document.createElement('div'); el.className = 'g'; const sp = document.createElement('span'); sp.textContent = s.label || ''; el.appendChild(sp); for (const b of s.buttons || []) { const e = mkBtn(b); el.appendChild(e); if (b.on) reg(() => e.classList.toggle('on', !!b.on())); } }
     else if (s.type === 'toggle') { el = document.createElement('label'); el.className = 'cb'; const i = document.createElement('input'); i.type = 'checkbox'; el.appendChild(i); el.appendChild(document.createTextNode(' ' + s.label));
       i.addEventListener('change', () => { s.set(i.checked); i.blur(); }); i.addEventListener('click', e => e.stopPropagation()); reg(() => { const v = !!s.get(); if (i.checked !== v) i.checked = v; }); }
@@ -20838,6 +20920,40 @@ html #dbg.dx-slim .dx-head h3{display:none}
     else el = s.el || document.createElement('div');
     if (s.title) el.title = s.title;
     el.dataset.dbgSec = el.dataset.dbgSec || '';
+    return el;
+  }
+  // ---------- picker: a searchable grid of thumbnails ----------
+  function picker(s) {
+    const el = document.createElement('div'); el.className = 'dx-pick' + (s.big ? ' dx-big' : ''); el._dxFirst = true;
+    el.innerHTML = '<input type="search" spellcheck="false"><div class="dx-tabs"></div><div class="dx-grid"></div>';
+    const inp = el.firstChild, tabs = el.children[1], grid = el.lastChild; inp.placeholder = s.hint || 'search…'; let sig = -1, tab = '', L = [], none = null, io = null;
+    const icon = b => { const im = b.firstChild; if (im._set) return; im._set = 1; try { s.icon(b.dataset.id, u => { if (u) im.src = u; }, im); } catch (_) {} };
+    const norm = v => v.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    function show() { // built on first open, again when the list grew
+      const A = s.items(); if (A.length === sig) return; sig = A.length; L = []; if (io) io.disconnect();
+      io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); icon(e.target); } }, { root: ui && ui.body, rootMargin: '80px' });
+      const f = document.createDocumentFragment(); let g = null, h = null;
+      for (const it of A) { if (it.g !== g) { g = it.g; h = document.createElement('b'); h.textContent = g; f.appendChild(h); }
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'dx-it'; b.dataset.id = it.id; b.setAttribute('aria-label', it.name); b.innerHTML = '<img alt="">';
+        if (it.rare) { b.dataset.r = 1; b.style.setProperty('--rc', it.rare); }
+        f.appendChild(b); L.push({ b, h, g, t: (it.name + ' ' + g + ' ' + it.id).toLowerCase() }); }
+      none = document.createElement('i'); none.textContent = 'Nothing found'; f.appendChild(none); grid.textContent = ''; grid.appendChild(f);
+      for (const q of L) io.observe(q.b);
+      if (s.tabs && !tabs.firstChild) for (const [n, u] of s.tabs) { const b = document.createElement('button'); b.type = 'button'; b.dataset.g = n; b.title = n; b.innerHTML = '<img alt="">'; b.firstChild.src = u(); tabs.appendChild(b); }
+      run();
+    }
+    function run() { const w = norm(inp.value), on = new Set(); let n = 0;
+      for (const q of L) { const v = w.every(x => q.t.includes(x)) && (w.length || !tab || q.g === tab); q.b.hidden = !v; if (v) { n++; on.add(q.h); } }
+      for (const q of L) q.h.hidden = !on.has(q.h); if (none) none.hidden = n > 0; for (const b of tabs.children) b.classList.toggle('on', !w.length && b.dataset.g === tab); return n; }
+    const pick = (b, e) => { if (s.pick(b.dataset.id, e) === false) return; b.classList.remove('got'); void b.offsetWidth; b.classList.add('got'); };
+    for (const ev of ['keyup', 'keypress']) inp.addEventListener(ev, e => e.stopPropagation());
+    inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const q = L.find(x => !x.b.hidden); if (q) pick(q.b, e); } });
+    inp.addEventListener('input', () => { run(); ui.body.scrollTop = 0; place(); });
+    el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !el.contains(b) || b.closest('.dx-foot')) return; e.stopPropagation(); b.blur();
+      if (b.dataset.g) { tab = tab === b.dataset.g ? '' : b.dataset.g; inp.value = ''; run(); ui.body.scrollTop = 0; place(); } else pick(b, e); });
+    el._dxShow = show; el._dxFind = q => { show(); if (inp.value !== q) inp.value = q; return run(); };
+    if (s.tip) { const hook = () => Tip.provider(t => { const b = t && t.closest && t.closest('.dx-it'); return b && el.contains(b) ? { key: 'dx:' + b.dataset.id, html: s.tip(b.dataset.id) } : null; }); if (window.Tip && Tip.provider) hook(); else addEventListener('load', () => { if (window.Tip && Tip.provider) hook(); }); }
+    if (s.foot) { const ft = document.createElement('div'); ft.className = 'dx-foot'; for (const q of s.foot) ft.appendChild(make(q)); el.insertBefore(ft, grid); }
     return el;
   }
   const regs = [];
@@ -57941,13 +58057,40 @@ function dxGlue(){ if(typeof Debug==='undefined'||dxGlue.done) return; dxGlue.do
   Debug.add('Weather & Time',{id:'dxDay',type:'slider',label:'Time of day',min:0,max:24,step:.25,get:()=>tod*24,set:v=>{ tod=v/24; },
     fmt:v=>String(Math.floor(v)).padStart(2,'0')+':'+String(Math.round((v%1)*60)).padStart(2,'0')});
   Debug.add('World',{id:'dxZoom',type:'info',text:()=>{ let z='auto'; try{ z=+localStorage.getItem('gd_zoom')||'auto'; }catch(_){} return `zoom ${z} · ${typeof S!=='undefined'?(+S).toFixed(2)+' css px per art px':''}`; }});
+  // items: every item with its thumbnail; click puts it in the pack
+  if(typeof Items!=='undefined'&&typeof Inventory!=='undefined'){ let max=false;
+    const IT_G=['Tools','Weapons','Gear','Food & potions','Blocks','Materials','Furniture','Blueprints'];
+    const itG=d=>d.type==='blueprint'?7:d.type==='tool'?0:d.type==='weapon'?1:d.type==='gear'?2:d.type==='consumable'?3:d.type==='block'||d.kind==='block'?4:d.type==='placeable'?6:5;
+    const give=(id,all)=>{ const it=Items.make(id,{lvl:max?Items.MAX_LVL:1}); if(!it) return false; const sm=Items.stackMax(id)||1; if(!Items.isTool(id)) it.n=Math.min(sm,all?999:20);
+      const left=Inventory.addStack(it); if(left){ it.n=left; itDrop(it,player.x+3,player.y+5); } itPlay('pickup',{vol:.6}); return true; };
+    const ic=id=>()=>Items.def(id)?Items.iconURL(id):'';
+    Debug.add('Items',{id:'dxItems',type:'picker',hint:'search items…',
+      items:()=>Items.list().map((d,i)=>({id:d.id,name:Items.name(d.id)||d.name,g:itG(d),rare:d.rarity&&d.type!=='blueprint'?Items.RARITY[d.rarity].col:'',i})).sort((a,b)=>a.g-b.g||a.i-b.i).map(o=>(o.g=IT_G[o.g],o)),
+      icon:(id,set,img)=>{ const e=id.startsWith('bp:')&&CR.byKey[id.slice(3)]; if(e) clLazy(e,set,true); else set(Items.iconURL(id)); },
+      pick:(id,e)=>give(id,e&&e.shiftKey), tip:id=>Tip.item(id),
+      tabs:[['Tools',ic('pickaxe_iron')],['Weapons',ic('sword_iron')],['Gear',ic('leather_cap')],['Food & potions',ic('tonic')],['Blocks',ic('stone')],['Materials',ic('iron_bar')],['Furniture',ic('chest')],['Blueprints',ic('brush_worn')]],
+      foot:[{type:'toggle',label:'Tools at max level',get:()=>max,set:v=>{ max=v; }}]}); }
+  // creatures: click spawns one in front of the player
+  if(typeof Bestiary!=='undefined'&&typeof bstSpawnHere==='function'){
+    const BASE={slime:['Slime','gel'],bigslime:['Big slime','gel'],bat:['Bat','bat_wing'],capling:['Capling','spores']}, D=Bestiary.DEFS, SP=Bestiary.SPIRIT_DEFS||{};
+    const LN=L=>typeof Depth!=='undefined'&&Depth.LAYERS&&Depth.LAYERS[L]?Depth.LAYERS[L].name:'Jungle';
+    const spr=k=>{ const d=D[k], C=window.Creatures2; let q=null; try{ q=SP[k]?Bestiary.spiritSpr(k,0):d.c2&&C?C.frame(d.c2,'idle',0,{v:d.c2v|0}):['eel','serpent'].includes(k)?Bestiary.headSpr(k,0,false):Bestiary.spr(k,'idle',0); }catch(_){} return q&&q.n; };
+    Debug.add('Creatures',{id:'dxMobs',type:'picker',hint:'search creatures…',big:true,
+      items:()=>{ const L=Object.keys(BASE).map(k=>({id:'m:'+k,name:BASE[k][0],g:'Common',o:-2}));
+        for(const k in D) if(!D[k].retired) L.push({id:'b:'+k,name:D[k].name,g:D[k].boss?'Bosses':LN(D[k].L?D[k].L[0]:-1),o:D[k].boss?9:D[k].L&&D[k].L[0]>=0?D[k].L[0]:8});
+        for(const k in SP) L.push({id:'s:'+k,name:SP[k].name,g:'Spirits',o:10}); return L.sort((a,b)=>a.o-b.o); },
+      icon:(id,set)=>{ const k=id.slice(2); if(id[0]==='m'){ set(Items.iconURL(BASE[k][1])); return; } const c=spr(k); set(c&&c.toDataURL?c.toDataURL():Items.iconURL('jungle_orchid')); },
+      pick:id=>{ const k=id.slice(2), m=id[0]==='m'?cbDbgSpawn(k,-1):id[0]==='s'?bstSpiritHere(k):bstSpawnHere(k); if(!m&&HUD2.toast) HUD2.toast('No room for it here'); return !!m; },
+      tip:id=>{ const k=id.slice(2); return Tip.text(id[0]==='m'?BASE[k][0]:(D[k]||SP[k]).name,'Click to spawn'); }});
+    Debug.add('Creatures',{id:'dxClear',type:'button',label:'Clear all creatures',onClick:()=>Mobs.clear()}); }
   // player
   Debug.add('Player',{id:'dxPl',type:'row',label:'Cheats',buttons:[
     {label:'Fly',onClick:()=>{ DBG.fly=!DBG.fly; syncDbg(); },on:()=>DBG.fly},
     {label:'Full bright',onClick:()=>{ DBG.bright=!DBG.bright; syncDbg(); },on:()=>DBG.bright},
     {label:'∞ torches',onClick:()=>{ DBG.infTorch=!DBG.infTorch; syncDbg(); },on:()=>DBG.infTorch},
+    {label:'God mode',onClick:()=>{ DBG.god=!DBG.god; },on:()=>!!DBG.god},
     {label:'Heal',onClick:()=>{ player.hp=player.hpMax; }},
-    {label:'Spawn',onClick:()=>{ if(typeof SPAWN!=='undefined') teleport(SPAWN.x,SPAWN.y+player.h); }}]});
+    {label:'Go to spawn',onClick:()=>{ if(typeof SPAWN!=='undefined') teleport(SPAWN.x,SPAWN.y+player.h); }}]});
   // perf & info
   if(typeof Settings!=='undefined'&&Settings.set) Debug.add('Perf & Info',{id:'dxFps',type:'toggle',label:'FPS chip',get:()=>!!Settings.v('video.fps'),set:v=>Settings.set('video.fps',v)});
   Debug.add('Perf & Info',{id:'dxWorld',type:'info',text:()=>`world ${W}x${H} px · view ${VW}x${VH} · cam ${camX|0},${camY|0}\nplayer ${player.x|0},${player.y|0}${typeof biomeAt==='function'?' · '+biomeAt(clamp(player.x|0,0,W-1)):''}`});
@@ -64370,8 +64513,6 @@ function bstSpiritHere(k){ const D=Bestiary.SPIRIT_DEFS[k]; if(!D) return null; 
 function bstDbgUI(){ const D=window.Debug; const el=document.createElement('div'); el.id='bstDbg'; el.style.cssText='display:flex;flex-direction:column;gap:3px;font-size:11px';
   const LN=typeof Depth!=='undefined'&&Depth.LAYERS?Depth.LAYERS.map(l=>l.name):['L0','L1','L2','L3','L4'];
   let html='<div style="display:flex;gap:4px;flex-wrap:wrap"><span style="color:var(--muted)">Bestiary</span><button data-a="sheet">Sprite sheet</button><button data-a="scan">Rescan caverns</button><button data-a="clear">Clear</button><button data-a="slay">Defeat boss</button><button data-a="old">Old bosses</button><button data-a="hb">Hitboxes</button></div><div id="bstOld" style="display:none;flex-direction:column;gap:3px">'+Object.keys(Bestiary.DEFS).filter(k=>Bestiary.DEFS[k].retired).map(k=>`<div style="display:flex;gap:4px;align-items:center"><button data-k="${k}" style="min-width:44px">Spawn</button><span>${Bestiary.DEFS[k].name}</span><span style="color:var(--muted)">retired procedural boss (debug only)</span></div>`).join('')+'</div>';
-  for(const k in (Bestiary.SPIRIT_DEFS||{})){ const d=Bestiary.SPIRIT_DEFS[k]; html+=`<div style="display:flex;gap:4px;align-items:center"><button data-sp="${k}" style="min-width:44px">Spawn</button><span>${d.name}</span><span style="color:var(--muted)">${LN[d.L]||''} · spirit</span></div>`; }
-  for(const k in Bestiary.DEFS){ const d=Bestiary.DEFS[k]; if(d.retired) continue; html+=`<div style="display:flex;gap:4px;align-items:center"><button data-k="${k}" style="min-width:44px">Spawn</button><span>${d.name}</span><span style="color:var(--muted)">${LN[d.L[0]]||''} · ${d.sz} · ${d.move}</span></div>`; }
   el.innerHTML=html;
   el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('keydown',e=>e.stopPropagation());
   el.addEventListener('click',e=>{ const t=e.target; if(t.tagName!=='BUTTON') return; e.stopPropagation(); t.blur();
@@ -75506,14 +75647,7 @@ function itChestLoot(id,first){ if(typeof ldHouseLoot==='function'&&ldHouseLoot(
   if(it) Inventory.addToChest(id,it); }
 function itDebug(){
   const d=document.getElementById('dbg'); if(!d) return; const k=d.querySelector('.k');
-  const g=document.createElement('div'); g.className='g'; g.id='itDbg';
-  g.innerHTML=`<span>Items</span><select id="itGive">${Items.list().map(x=>`<option value="${x.id}">${Items.name(Items.make(x.id))}${x.tier?'':''}</option>`).join('')}</select><select id="itLvl">${[...Array(Items.MAX_LVL).keys()].map(i=>`<option>${i+1}</option>`).join('')}</select><button id="itGiveB">Give</button><button id="itMax">Max level tools</button>`;
   const st=document.createElement('style'); st.textContent='#dbg select{font:inherit;font-size:10px;color:var(--text);background:#1d1834;border:1px solid var(--line);padding:2px 3px;max-width:150px} #itDbg span{width:52px;color:var(--muted)}'; document.head.appendChild(st);
-  dbgIns(d,g,k);
-  g.addEventListener('pointerdown',e=>e.stopPropagation()); g.addEventListener('keydown',e=>e.stopPropagation());
-  g.querySelector('#itGiveB').addEventListener('click',e=>{ e.stopPropagation(); const id=g.querySelector('#itGive').value, lv=+g.querySelector('#itLvl').value, it=Items.make(id,{lvl:lv}); if(!it) return;
-    if(!Items.isTool(id)) it.n=Math.min(Items.stackMax(id),20); const left=Inventory.addStack(it); if(left){ it.n=left; itDrop(it,player.x+3,player.y+5); } itPlay('pickup',{vol:.6}); e.target.blur(); });
-  g.querySelector('#itMax').addEventListener('click',e=>{ e.stopPropagation(); for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(s&&s.lvl!=null){ s.lvl=Items.MAX_LVL; s.xp=0; } } Inventory.refresh(); itemsApply(true); itPlay('crystal',{vol:.6}); e.target.blur(); });
 }
 function itemsBoot(){
   if(!ITM) return;
