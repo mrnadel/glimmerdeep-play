@@ -17513,7 +17513,13 @@ function idb(){ if(dbp) return dbp;
   return dbp; }
 const LSK=k=>DB+'.save.'+k;
 function b64(u8){ let s=''; for(let i=0;i<u8.length;i+=0x8000) s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000)); return btoa(s); }
-function unb64(s){ const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
+// widedeep: 15 bits per character (U+0100..U+80FF) for the journal; two leading characters hold the byte length
+function b15(u8){ const n=u8.length, o=new Uint16Array(2+Math.ceil(n*8/15)); o[0]=256+(n&32767); o[1]=256+(n>>>15); let k=2, a=0, b=0;
+  for(let i=0;i<n;i++){ a=(a<<8)|u8[i]; b+=8; if(b>=15){ b-=15; o[k++]=256+((a>>>b)&32767); a&=(1<<b)-1; } } if(b) o[k++]=256+((a<<(15-b))&32767);
+  let s=''; for(let i=0;i<k;i+=0x8000) s+=String.fromCharCode.apply(null,o.subarray(i,Math.min(k,i+0x8000))); return s; }
+function unb15(s){ const n=(s.charCodeAt(0)-256)+(s.charCodeAt(1)-256)*32768, u=new Uint8Array(n); let k=0, a=0, b=0;
+  for(let i=2;i<s.length&&k<n;i++){ a=(a<<15)|(s.charCodeAt(i)-256); b+=15; while(b>=8&&k<n){ b-=8; u[k++]=(a>>>b)&255; } a&=(1<<b)-1; } return u; }
+function unb64(s){ if(s.charCodeAt(0)>=256) return unb15(s); const b=atob(s), u=new Uint8Array(b.length); for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i); return u; }
 function lsGet(k){ try{ const s=localStorage.getItem(LSK(k)); if(!s) return null; const o=JSON.parse(s); o.file=unb64(o.file).buffer; return o; }catch(e){ return null; } }
 function lsPut(k,rec){ try{ if(rec.file.byteLength>4e6) return false; localStorage.setItem(LSK(k),JSON.stringify(Object.assign({},rec,{file:b64(new Uint8Array(rec.file))}))); return true; }catch(e){ return false; } }
 async function get(k){ const db=await idb(); if(!db) return lsGet(k);
@@ -17629,7 +17635,7 @@ SaveSys.quickSave=function(reason){ if(!host||!SaveSys.ready||!SaveSys.auto||Sav
     const t0=now(); const st=gather(); if(!st.parts.world) return false; const {tree,arrays}=split(st.parts); const {payload,raw}=C.packSync(makeHeader(st,tree),arrays); const file=C.wrap(payload,false);
     const rec={v:SaveSys.VERSION,savedAt:t,info:Object.assign({},st.info,{bytes:file.byteLength,raw,quick:true}),file:file.buffer};
     let jok=false;
-    if(dbH){ try{ localStorage.removeItem(JK); localStorage.setItem(JK,JSON.stringify(Object.assign({},rec,{file:b64(new Uint8Array(file.buffer))}))); jAt=t; jok=true; }catch(e){ jDrop(); }
+    if(dbH){ try{ localStorage.removeItem(JK); localStorage.setItem(JK,JSON.stringify(Object.assign({},rec,{file:b15(new Uint8Array(file.buffer))}))); jAt=t; jok=true; }catch(e){ jDrop(); }
       writeTx(dbH,rec,true).then(ok=>{ if(!ok) return; jDrop(t); if(quickAt===t){ lastWid=st.info.wid; lastInfo=rec.info; lastStamp=stamp0; gatherAt=t; } }); }
     else jok=lsPut(KEY,rec);          // no IndexedDB: the save lives in localStorage anyway
     writeHint(st); quickDone=true; quickAt=t; quickStamp=stamp0; lastSaveAt=t;
@@ -56502,8 +56508,10 @@ if(TG.deep===undefined){ let v=DP_DEEP_DEF; try{ const q=new URLSearchParams(loc
 const dpBed=()=>Math.round(6+4*VH/270);   // ~ the bedrock top above H (bedrock: 4 + noise*6R + noise*3 px)
 const dpBandT=()=>TG.worldW<=1&&TG.worldH<=1?32:TG.worldW<=4?64:220;
 // setup() of a new world (not a save restore): the height that gives 5 bands of dpBandT() under the surface baseline
-function dpNewH(H0,se){ TG.dpv=TG.deep?2:1; if(!TG.deep) return H0;
-  const U=Math.ceil(5*dpBandT()*1.1)+dpBed(); let h=H0;
+// widedeep: a world over 8 screens wide gets thicker layers the wider it is (16: ~170 px, 24: ~236, 48: ~420)
+const dpWideT=()=>TG.worldW<=8?0:Math.round(95*Math.pow(TG.worldW/8,.83));
+function dpNewH(H0,se){ TG.dpv=TG.deep?2:1; const wt=dpWideT(); if(!TG.deep&&!wt) return H0;
+  const U=Math.ceil(5*(TG.deep?Math.max(dpBandT()*1.1,wt):wt))+dpBed(); let h=H0;
   for(let i=0;i<4;i++){ const Hb=h-se*VH, head=(Hb>VH?Math.round(Math.min(VH*.5,(Hb-VH)*.25)):0)+se*VH; h=Math.max(H0,Math.ceil(head+VH*TG.level+U)); }
   if(TG.worldW<=1&&TG.worldH<=1) h=Math.min(h,Math.floor(VH*1.49));   // a restored Tiny world reads worldH from round(H/VH): stay 1 screen
   return h; }
@@ -61583,7 +61591,11 @@ function mfLayout(cw,ch,d){
   const fw=mw+side*2, fh=mh+top+bot, fx=Math.round((cw-fw)/2), fy=Math.round((ch-fh)/2), ox=fx+side, oy=fy+top;
   // zoom levels: the whole world, then whole device px per map cell where possible, up to 2 device px per world px
   const lv=[s0]; for(const c of [.5,.75,1,1.5,2,3,4,6,8]){ const s=c/MAPS; if(s>lv[lv.length-1]*1.25) lv.push(s); }
-  return {s0,lv,mw,mh,fx,fy,fw,fh,ox,oy,d,fs,hu};
+  // widedeep: a long world would be a thin strip: it opens at sf, where the ground and underground fill the window
+  let sf=s0, t=H; if(surf) for(let x=0;x<W;x++) if(surf[x]<t) t=surf[x]; const land=H-Math.max(0,t-40);
+  if(surf&&land*s0<mh*.66){ sf=Math.min(lv[lv.length-1],mh/land);
+    for(let i=lv.length-1;i>0;i--) if(lv[i]<sf*1.2&&lv[i]>sf/1.2) lv.splice(i,1); lv.push(sf); lv.sort((a,b)=>a-b); }
+  return {s0,sf,lv,mw,mh,fx,fy,fw,fh,ox,oy,d,fs,hu};
 }
 function mfFrameRect(g,x,y,w,h,d){ // wood frame + brass rivets, like the HUD2 panel
   const u=Math.max(1,Math.round(2*d));
@@ -61632,8 +61644,8 @@ const mfInQ=(px,py)=>mfInR(MF.qR,px,py,4);
 // an anchor that stays under the cursor while zooming, and a pan velocity for inertia. Remembered for the session.
 function mfView(L){ const V=MF.v; if(V.ok&&V.W===W&&V.H===H) return V;
   let sv=null; try{ sv=JSON.parse(sessionStorage.getItem('gd_mapview')||'null'); }catch(_){ }
-  Object.assign(V,{ok:true,W,H,velx:0,vely:0}); const s=sv&&sv.W===W&&sv.H===H?clamp(+sv.s||L.s0,L.s0,L.lv[L.lv.length-1]):L.s0; V.s=V.sT=s;
-  const cx=sv&&sv.W===W?+sv.cx:W/2, cy=sv&&sv.W===W?+sv.cy:H/2; V.vx=cx-L.mw/s/2; V.vy=cy-L.mh/s/2; mfClamp(L); return V; }
+  Object.assign(V,{ok:true,W,H,velx:0,vely:0}); const s=sv&&sv.W===W&&sv.H===H?clamp(+sv.s||L.sf,L.s0,L.lv[L.lv.length-1]):L.sf; V.s=V.sT=s;
+  const cx=sv&&sv.W===W?+sv.cx:L.sf>L.s0?player.x:W/2, cy=sv&&sv.W===W?+sv.cy:L.sf>L.s0?H:H/2; V.vx=cx-L.mw/s/2; V.vy=cy-L.mh/s/2; mfClamp(L); return V; }
 function mfClamp(L){ const V=MF.v, ww=L.mw/V.s, wh=L.mh/V.s;
   V.vx=ww>=W?(W-ww)/2:clamp(V.vx,0,W-ww);
   V.vy=wh>=H?H-wh:clamp(V.vy,0,H-wh); } // a short world sits on the bottom edge: the paper above is its sky
