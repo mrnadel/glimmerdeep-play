@@ -67483,92 +67483,58 @@ window.__fl={FL,
 };
 // @@FALLENLOG end
 // @@ROCKFALL begin
-// ---------- rockfall: undercut cliffs and cut-loose rock crack, tip over and fall; loose crumbs trickle down ----------
-// Feedback 20261202-161937 ("check this digging effect ... make it behave like that. and break a cliff would collapse it"),
-// docs/rockfall.md. After a pickaxe swing or a blast breaks natural ground (removePx while RF.arm), rfUpdate checks a box
-// around the hole once:
-//   - support: two 0-cost-vertical searches from the box edges and bedrock, one that may only step right (support from the
-//     left) and one that may only step left. A horizontal step costs round(RF.sc / sqrt(column thickness)) (1..24): a
-//     cantilever's stress grows with length^2 / thickness, so thick rock reaches further and thin ledges little. A natural pixel holds when one side reaches it within its material limit
-//     (RF.lim: px at thickness 12, x8; sand/snow 3 px, dirt 12, stone 21, deep rock 30...), or when BOTH sides reach it
-//     at any cost (a beam: tunnel and cave ceilings never fall). Built pixels carry support but never fall.
-//   - the same search with the broken pixels put back = the "before". Only pixels that held before and not now trigger
-//     (or that are cut loose now and were attached before: a blast can take exactly the part that still held);
-//     the whole unsupported piece they belong to goes (so an old overhang falls once you cut its root).
-//   - a piece of <= RF.grN px trickles down as grains; a bigger one cracks (dark crack line along where it tears, dust
-//     trickling from its underside, creak, rumble) for RF.warn s, then lifts into a rigid body of collapse.js: it tips
-//     over the edge that still holds (or drops), shatters on impact into chunks that settle as rubble. A falling piece
-//     that lands on the player hurts (1, 2 for big ones).
-//   - crumbs: thin bits the swing left (<= 1 solid neighbour, air below) and sand/snow with air under it fall as grains;
-//     grains slide off like sand and settle as terrain of their material.
+// ---------- rockfall: rock that is cut loose on every side falls; loose crumbs trickle down ----------
+// Feedback 20261202-161937 ("break a cliff would collapse it") and 20261203-075404 ("it should happen only if there's
+// nothing holding the ground on any side anymore"), docs/rockfall.md. After a pickaxe swing or a blast breaks natural
+// ground (removePx while RF.arm), rfUpdate checks a box around the hole once:
+//   - support: one flood fill through solid pixels from the box edges and bedrock. Whatever it reaches HOLDS, however far
+//     it sticks out and however thin the part that holds it. Built pixels carry support but never fall.
+//   - only pieces it does not reach, and that the same fill did reach with the broken pixels put back, fall (islets that
+//     already floated stay).
+//   - a piece of <= RF.grN px trickles down as grains; a bigger one sheds dust, creaks and rumbles for RF.warn s, then
+//     lifts into a rigid body of collapse.js: it drops and shatters on impact into chunks that settle as rubble. A
+//     falling piece that lands on the player hurts (1, 2 for big ones).
+//   - crumbs: thin bits the swing left (<= 1 solid neighbour, air below) fall as grains; grains slide off like sand and
+//     settle as terrain of their material.
 // Probes: __rockfall.state() / .set(o) / .run(x0,y0,x1,y1) (check a box now) / .cut(x,y,w,h) (remove a rect the way a dig
 // does) / .grains().
 var RF={on:true, hurt:true, crumbs:true, arm:0, brk:[], bb:[1e9,1e9,-1e9,-1e9], pend:[], gr:[], pset:new Set(),
-  mx:96, up:110, dn:50, maxArea:170000, cap:9000, grN:10, grMax:360, crMax:48, warn:.55, sc:28, jit:6,
-  lim:null, nat:null, W:0, H:0, ms:0,
+  mx:96, up:110, dn:110, maxArea:170000, cap:9000, grN:10, grMax:360, crMax:48, warn:.55,
+  nat:null, W:0, H:0, ms:0,
   stat:{runs:0, ms:0, maxMs:0, coll:0, lift:0, grains:0, crumbs:0, hitP:0, skipBig:0}, warm:0};
-function rfTables(){ if(RF.lim&&RF.W===W&&RF.H===H) return; RF.W=W; RF.H=H; RF.pend.length=0; RF.gr.length=0; RF.pset.clear(); RF.brk.length=0;
-  const nat=sgNat(), L=new Uint16Array(256); RF.nat=nat;
-  for(let m=1;m<256;m++){ if(!nat[m]||m===BED) continue; const hp=(MN.hp&&MN.hp[m])||MN.hpDef; let px=Math.max(4,Math.min(42,15*hp-3));
-    if(m===44||m===42) px=3; else if(m===35) px=5;   // sand, snow, packed snow: loose
-    L[m]=Math.round(px*8); }
-  RF.lim=L; }
+function rfTables(){ if(RF.nat&&RF.W===W&&RF.H===H) return; RF.W=W; RF.H=H; RF.pend.length=0; RF.gr.length=0; RF.pset.clear(); RF.brk.length=0; RF.nat=sgNat(); }
 // removePx hook: remember natural pixels a swing / blast breaks
 function rfNote(i,m){ if(!RF.on||RF.brk.length>=12000) return; rfTables(); if(!RF.nat[m]||m===BED) return; RF.brk.push(i,m);
   const x=i%W, y=(i/W)|0, b=RF.bb; if(x<b[0])b[0]=x; if(y<b[1])b[1]=y; if(x>b[2])b[2]=x; if(y>b[3])b[3]=y; }
-let RF_G=null, RF_SC=null;
-function rfSc(){ RF_SC=new Uint8Array(256); for(let t=0;t<256;t++) RF_SC[t]=Math.min(24,Math.max(1,Math.round(RF.sc/Math.sqrt(Math.max(1,t))))); }
-function rfGrid(n){ let g=RF_G; if(!g||g.cls.length<n){ const k=Math.ceil(n*1.25); g=RF_G={cls:new Uint8Array(k),run:new Uint8Array(k),cl:new Uint16Array(k),cr:new Uint16Array(k),
-  b0:new Uint8Array(k),q:new Int32Array(k),mk:new Uint8Array(k),bk:Array.from({length:25},()=>[])}; } return g; }
-// one directional search: support may step only toward +dir; vertical moves are free
-function rfPass(g,bw,bh,dir,out){ const INF=65535, cls=g.cls, run=g.run, B=g.bk, n=bw*bh; out.fill(INF,0,n);
-  for(const b of B) b.length=0;
-  for(let y=0;y<bh;y++) for(let x=0;x<bw;x++){ const li=y*bw+x; if(!cls[li]) continue;
-    if(x===0||y===0||x===bw-1||y===bh-1||cls[li]===2){ out[li]=0; B[0].push(li); } }
-  let cur=0, left=B[0].length, idle=0;
-  while(left>0&&idle<26){ const bk=B[cur%25]; if(!bk.length){ cur++; idle++; continue; } idle=0;
-    const li=bk.pop(); left--; const d=out[li]; if(d!==cur) continue;
-    const x=li%bw;
-    // vertical: free
-    if(li>=bw){ const u=li-bw; if(cls[u]&&out[u]>d){ out[u]=d; B[cur%25].push(u); left++; } }
-    if(li+bw<n){ const u=li+bw; if(cls[u]&&out[u]>d){ out[u]=d; B[cur%25].push(u); left++; } }
-    // horizontal: one way, costs by the thickness of the column it steps into
-    const nx=x+dir; if(nx>=0&&nx<bw){ const u=li+dir; if(cls[u]){ const nd=d+RF_SC[run[u]];
-      if(nd<out[u]&&nd<60000){ out[u]=nd; B[nd%25].push(u); left++; } } } }
-}
-// vertical solid run length per cell (cap 255)
-function rfRuns(g,bw,bh){ const cls=g.cls, run=g.run;
-  for(let x=0;x<bw;x++){ let y=0; while(y<bh){ if(!cls[y*bw+x]){ run[y*bw+x]=0; y++; continue; } let e=y; while(e<bh&&cls[e*bw+x]) e++; const L=Math.min(255,e-y); for(let k=y;k<e;k++) run[k*bw+x]=L; y=e; } } }
-function rfHold(g,li,m,x,y){ const lim=RF.lim[m]; if(!lim) return true; const j=((Math.imul(x*73856093^y*19349663,0x9E3779B1)>>>27)%(2*RF.jit+1))-RF.jit, L=Math.max(8,lim+j*8);
-  const a=g.cl[li], b=g.cr[li]; return a<=L||b<=L||(a<65535&&b<65535); }
-// support state of a box: fills g.b0 (1 = natural pixel that does NOT hold) for the current mask, with `restore` pixels put back
-function rfSolve(g,x0,y0,bw,bh,restore){ const n=bw*bh, cls=g.cls, nat=RF.nat;
+let RF_G=null;
+function rfGrid(n){ let g=RF_G; if(!g||g.cls.length<n){ const k=Math.ceil(n*1.25); g=RF_G={cls:new Uint8Array(k),at:new Uint8Array(k),q:new Int32Array(k),mk:new Uint8Array(k)}; } return g; }
+// g.at = 1 for every solid pixel of the box that is attached to its edges or bedrock, with `restore` pixels put back
+function rfSolve(g,x0,y0,bw,bh,restore){ const n=bw*bh, cls=g.cls, at=g.at, q=g.q, nat=RF.nat; let qn=0;
   for(let y=0;y<bh;y++){ const r=(y0+y)*W+x0, o=y*bw; for(let x=0;x<bw;x++){ const m=mask[r+x]; let c=0;
     if(m&&!PASS[m]){ if(m===BED) c=2; else if(nat[m]&&!(treeOwn&&treeOwn[r+x])) c=1; else c=3; }
     if(c&&y0+y>=H-4) c=2; cls[o+x]=c; } }
   if(restore) for(let k=0;k<restore.length;k+=2){ const i=restore[k], x=i%W-x0, y=((i/W)|0)-y0; if(x>=0&&y>=0&&x<bw&&y<bh) cls[y*bw+x]=1; }
-  if(!RF_SC) rfSc(); rfRuns(g,bw,bh); rfPass(g,bw,bh,1,g.cl); rfPass(g,bw,bh,-1,g.cr);
-}
+  for(let y=0,li=0;y<bh;y++) for(let x=0;x<bw;x++,li++){ const a=cls[li]&&(x===0||y===0||x===bw-1||y===bh-1||cls[li]===2)?1:0; at[li]=a; if(a) q[qn++]=li; }
+  while(qn>0){ const li=q[--qn], x=li%bw; let u;
+    if(x>0&&cls[u=li-1]&&!at[u]){ at[u]=1; q[qn++]=u; } if(x<bw-1&&cls[u=li+1]&&!at[u]){ at[u]=1; q[qn++]=u; }
+    if(li>=bw&&cls[u=li-bw]&&!at[u]){ at[u]=1; q[qn++]=u; } if((u=li+bw)<n&&cls[u]&&!at[u]){ at[u]=1; q[qn++]=u; } } }
 function rfRun(x0,y0,x1,y1,restore,dry){ rfTables(); const t0=performance.now();
   let bx0=Math.max(0,x0-RF.mx), bx1=Math.min(W-1,x1+RF.mx), by0=Math.max(0,y0-RF.up), by1=Math.min(H-1,y1+RF.dn);
   let bw=bx1-bx0+1, bh=by1-by0+1; if(bw<3||bh<3) return 0;
   if(bw*bh>RF.maxArea){ const cx=(x0+x1)>>1, cy=(y0+y1)>>1, hw=Math.min(bw>>1,260), hh=Math.min(bh>>1,Math.floor(RF.maxArea/(2*hw)/2)); bx0=Math.max(0,cx-hw); bx1=Math.min(W-1,cx+hw); by0=Math.max(0,cy-hh); by1=Math.min(H-1,cy+hh); bw=bx1-bx0+1; bh=by1-by0+1; }
   const n=bw*bh, g=rfGrid(n), cls=g.cls;
-  // now: which natural pixels fail (mk 2). Most swings: none, and the "before" search is skipped
+  // now: which natural pixels are cut loose (mk 2). Most swings: none, and the "before" fill is skipped
   rfSolve(g,bx0,by0,bw,bh,null);
-  const mk=g.mk; mk.fill(0,0,n); let nNew=0;
-  const det=g.b0;
-  for(let li=0;li<n;li++){ if(cls[li]!==1) continue; const x=bx0+li%bw, y=by0+((li/bw)|0); if(rfHold(g,li,mask[y*W+x],x,y)) continue; mk[li]=2; nNew++; det[li]=g.cl[li]===65535&&g.cr[li]===65535?1:0; }
-  // before (the broken pixels back in place): failures that already failed then are old (mk 1)
+  const mk=g.mk, at=g.at; let nNew=0;
+  for(let li=0;li<n;li++){ const l=cls[li]===1&&!at[li]; mk[li]=l?2:0; if(l) nNew++; }
+  // before (the broken pixels back in place): what already floated then stays (mk 1)
   if(nNew&&restore&&restore.length){ rfSolve(g,bx0,by0,bw,bh,restore);
-    for(let li=0;li<n;li++) if(mk[li]===2){ const x=bx0+li%bw, y=by0+((li/bw)|0); if(rfHold(g,li,mask[y*W+x],x,y)) continue;
-      if(det[li]&&(g.cl[li]<65535||g.cr[li]<65535)) continue;   // cut loose now, attached before: new (a blast took the part that held)
-      mk[li]=1; nNew--; } }
+    for(let li=0;li<n;li++) if(mk[li]===2&&!at[li]){ mk[li]=1; nNew--; } }
   if(dry) nNew=0;
   let made=0;
   if(nNew){ const q=g.q;
     for(let s=0;s<n;s++){ if(mk[s]!==2) continue;
-      // the whole unsupported piece this new failure belongs to
+      // the whole loose piece
       let qn=0, cn=0; q[qn++]=s; mk[s]=3; const comp=[];
       while(qn>0){ const li=q[--qn]; comp.push(li); const x=li%bw;
         if(x>0&&mk[li-1]&&mk[li-1]<3){ mk[li-1]=3; q[qn++]=li-1; } if(x<bw-1&&mk[li+1]&&mk[li+1]<3){ mk[li+1]=3; q[qn++]=li+1; }
@@ -67578,20 +67544,14 @@ function rfRun(x0,y0,x1,y1,restore,dry){ rfTables(); const t0=performance.now();
       if(cn<=RF.grN||(loose>cn*.6&&cn<=RF.grMax-RF.gr.length)){ rfGrains(idx,0); made++; continue; }   // sand and snow pour
       if(cn>RF.cap){ RF.stat.skipBig++; continue; }
       let skip=false; for(let k=0;k<cn;k+=7) if(RF.pset.has(idx[k])){ skip=true; break; } if(skip) continue;
-      // which side still holds: cells next to the piece that hold (cl reached = support from the left)
-      let sl=0, sr=0; const isS=j=>{ const m=mask[j]; return !!(m&&!PASS[m]); };
-      for(const li of comp){ const x=li%bw, i=(by0+((li/bw)|0))*W+bx0+x; if(x>0&&mk[li-1]!==3&&isS(i-1)) sl++; if(x<bw-1&&mk[li+1]!==3&&isS(i+1)) sr++; }
-      rfQueue(idx,sl,sr); made++; } }
+      rfQueue(idx); made++; } }
   const ms=performance.now()-t0; RF.stat.runs++; RF.stat.ms=ms; if(ms>RF.stat.maxMs) RF.stat.maxMs=ms; RF.ms=ms; return made;
 }
-// a piece that will fall: crack + dust for RF.warn s, then lift
-function rfQueue(idx,sl,sr){ const cells=idx; let X0=W,Y0=H,X1=0,Y1=0, sx=0, sy=0; const crack=[], under=[]; const set=new Set(cells);
+// a piece that will fall: dust + rumble for RF.warn s, then lift
+function rfQueue(cells){ let X0=W,Y0=H,X1=0,Y1=0, sx=0, sy=0; const under=[], set=new Set(cells), n=cells.length;
   for(const i of cells){ const x=i%W, y=(i/W)|0; if(x<X0)X0=x; if(x>X1)X1=x; if(y<Y0)Y0=y; if(y>Y1)Y1=y; sx+=x; sy+=y; RF.pset.add(i);
-    for(const j of [i-1,i+1,i-W,i+W]){ if(set.has(j)) continue; const mm=mask[j]; if(mm&&!PASS[mm]){ crack.push(i); break; } }
     if(!mask[i+W]||PASS[mask[i+W]]) under.push(i); }
-  crack.sort((a,b)=>((b/W)|0)-((a/W)|0));
-  const dir=sl>sr+2?1:sr>sl+2?-1:0, n=cells.length;
-  RF.pend.push({cells,set,crack,under,dir,t:0,dur:RF.warn*(n>1500?1.25:n<120?.6:1),bb:[X0,Y0,X1,Y1],cx:sx/n,cy:sy/n,dT:0});
+  RF.pend.push({cells,set,under,t:0,dur:RF.warn*(n>1500?1.25:n<120?.6:1),bb:[X0,Y0,X1,Y1],dT:0});
   RF.stat.coll++; snd('creak',Math.min(1,.45+n/900),sx/n,sy/n,{gap:0});
 }
 function rfLift(P){ const pix=[]; let X0=W,Y0=H,X1=0,Y1=0; const nat=RF.nat;
@@ -67604,12 +67564,7 @@ function rfLift(P){ const pix=[]; let X0=W,Y0=H,X1=0,Y1=0; const nat=RF.nat;
   for(const p of pix){ const i=p.y*W+p.x; mask[i]=0; if(fire[i]) fire[i]=0; if(p.x<X0)X0=p.x; if(p.x>X1)X1=p.x; if(p.y<Y0)Y0=p.y; if(p.y>Y1)Y1=p.y; if(MN.D&&MN.D.size) MN.D.delete(i); }
   for(const p of pix){ const i=p.y*W+p.x; if(PASS[p.m]) treeCol[i]=0; else if(bg[i]&&bg[i]!==6) bg[i]=0; }   // its back wall goes with it
   markDirty(X0-2,Y0-2,X1+2,Y1+2);
-  let b;
-  if(P.dir){ // tip over the edge that still holds: pivot at the lowest crack pixel on that side
-    let px=P.dir>0?X0:X1, py=Y1; let best=-1;
-    for(const i of P.crack){ const x=i%W, y=(i/W)|0; if(P.dir>0?x<=X0+((X1-X0)>>1):x>=X0+((X1-X0)>>1)){ if(y>best){ best=y; px=x; py=y; } } }
-    b=makeBody(pix,{mode:'tip',px:P.dir>0?px-.2:px+1.2,py:py+1,dir:P.dir,av:P.dir*.35});
-  } else b=makeBody(pix,{vy:6,av:(Math.random()-.5)*.5});
+  const b=makeBody(pix,{vy:6,av:(Math.random()-.5)*.5});
   b.rf=1; RF.stat.lift++;
   sfx(40,1.1,'sawtooth',.05,25); sfx(70+Math.random()*30,.5,'triangle',.04,40); shake=Math.max(shake,2.5+Math.min(4,pix.length/500));
   if(typeof Critters!=='undefined') Critters.disturb(b.x,b.y,90);
@@ -67619,20 +67574,20 @@ function rfLift(P){ const pix=[]; let X0=W,Y0=H,X1=0,Y1=0; const nat=RF.nat;
 function rfGrains(idx,kind){ const nat=RF.nat; for(const i of idx){ if(RF.gr.length>=RF.grMax) break; const m=mask[i]; if(!m||PASS[m]||!nat[m]||m===BED) continue; const x=i%W, y=(i/W)|0;
     const c=termAt(x,y)||packc(MAT[m].tones[2]); mask[i]=0; if(fire[i]) fire[i]=0; if(MN.D&&MN.D.size) MN.D.delete(i); markDirty(x-1,y-1,x+1,y+1);
     RF.gr.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*8,vy:kind?0:-Math.random()*10,m,c,css:unpackCss(c),t:0}); if(kind) RF.stat.crumbs++; else RF.stat.grains++; } }
-// thin crumbs the hole left, and loose sand/snow undercut by it
+// thin crumbs the hole left
 function rfCrumbs(x0,y0,x1,y1){ if(!RF.crumbs) return; const nat=RF.nat, out=[]; const isS=(x,y)=>{ if(x<0||y<0||x>=W||y>=H) return true; const m=mask[y*W+x]; return !!(m&&!PASS[m]); };
   const X0=Math.max(1,x0-3), X1=Math.min(W-2,x1+3), Y0=Math.max(1,y0-14), Y1=Math.min(H-5,y1+3);
   for(let y=Y1;y>=Y0&&out.length<RF.crMax;y--) for(let x=X0;x<=X1&&out.length<RF.crMax;x++){ const i=y*W+x, m=mask[i]; if(!m||PASS[m]||!nat[m]||m===BED||(treeOwn&&treeOwn[i])) continue;
-    if(isS(x,y+1)) continue; const loose=m===44||m===42;
+    if(isS(x,y+1)) continue;
     const nb=(isS(x-1,y)?1:0)+(isS(x+1,y)?1:0)+(isS(x,y-1)?1:0);
-    if(nb<=1||(loose&&!(isS(x-1,y+1)&&isS(x+1,y+1)&&nb>=2))) out.push(i); }
+    if(nb<=1) out.push(i); }
   if(out.length) rfGrains(out,1); }
 function rfUpdate(dt){ if(!RF.on){ RF.brk.length=0; return; } rfTables();
   // warm the solver up once, a few seconds in (the first run pays JIT + buffers, ~30 ms), on a box around the player
   if(!RF.warm&&time>3){ RF.warm=1; const px=Math.round(player.x), py=Math.round(player.y); rfRun(px-60,py-20,px+60,py+40,null,true); RF.stat.warmMs=+RF.ms.toFixed(1); }
   if(RF.brk.length&&!RF.arm){ const b=RF.bb, L=RF.brk; RF.brk=[]; RF.bb=[1e9,1e9,-1e9,-1e9];
     rfCrumbs(b[0],b[1],b[2],b[3]); rfRun(b[0],b[1],b[2],b[3],L); }
-  // pieces about to go: the crack runs up, dust trickles, rumble
+  // pieces about to go: dust trickles, rumble
   for(let k=RF.pend.length-1;k>=0;k--){ const P=RF.pend[k]; P.t+=dt; P.dT-=dt;
     if(P.dT<=0&&P.under.length){ P.dT=.045; for(let r=0;r<2;r++){ const i=P.under[(Math.random()*P.under.length)|0], x=i%W, y=(i/W)|0; if(!mask[i]) continue; const c=termAt(x,y); if(c) parts.push({x:x+.5,y:y+1,vx:(Math.random()-.5)*6,vy:8+Math.random()*20,life:.5+Math.random()*.6,max:1.1,c:unpackCss(c),glow:false,bounce:true}); } }
     shake=Math.max(shake,.5+P.t/P.dur*1.2);
@@ -67663,16 +67618,12 @@ function rfUpdate(dt){ if(!RF.on){ RF.brk.length=0; return; } rfTables();
 // settleBody hook: a falling piece (any body, also house rubble) never settles inside the player (it would pop them out on top); those pixels crumble
 function rfInPl(x,y){ const p=player; return x>=p.x-1&&x<=p.x+p.w&&y>=p.y-1&&y<=p.y+p.h; }
 function rfPlDust(x,y,c){ if(Math.random()<.5) parts.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*40,vy:-Math.random()*30,life:.5+Math.random()*.5,max:1,c:unpackCss(c),glow:false,bounce:true}); }
-// world layer (lit like the rock): the crack opening up, and the grains
-function rfDraw(){ if(!RF.pend.length&&!RF.gr.length) return; const g=nctx;
-  if(RF.pend.length){ g.fillStyle='#120a06';
-    for(const P of RF.pend){ const k=Math.min(1,P.t/(P.dur*.8)), n=Math.ceil(P.crack.length*k); g.globalAlpha=.55+.3*k;
-      for(let j=0;j<n;j++){ const i=P.crack[j]; if(!mask[i]) continue; g.fillRect(i%W,(i/W)|0,1,1); } }
-    g.globalAlpha=1; }
+// world layer (lit like the rock): the grains
+function rfDraw(){ if(!RF.gr.length) return; const g=nctx;
   for(const q of RF.gr){ g.fillStyle=q.css; g.fillRect(Math.floor(q.x),Math.floor(q.y),1,1); }
 }
-window.__rockfall={ state:()=>({on:RF.on,pend:RF.pend.map(P=>({n:P.cells.length,t:+P.t.toFixed(2),dir:P.dir,bb:P.bb})),grains:RF.gr.length,bodies:bodies.filter(b=>b.rf&&!b.done).length,ms:+RF.ms.toFixed(2),stat:{...RF.stat}}),
-  set:o=>{ Object.assign(RF,o); RF.lim=null; RF_SC=null; return true; },
+window.__rockfall={ state:()=>({on:RF.on,pend:RF.pend.map(P=>({n:P.cells.length,t:+P.t.toFixed(2),bb:P.bb})),grains:RF.gr.length,bodies:bodies.filter(b=>b.rf&&!b.done).length,ms:+RF.ms.toFixed(2),stat:{...RF.stat}}),
+  set:o=>{ Object.assign(RF,o); return true; },
   run:(x0,y0,x1,y1)=>rfRun(x0,y0,x1,y1,null),
   cut:(x,y,w,h)=>{ RF.arm=1; for(let yy=y;yy<y+h;yy++) for(let xx=x;xx<x+w;xx++) if(xx>=0&&yy>=0&&xx<W&&yy<H) removePx(xx,yy,false,false); RF.arm=0; markDirty(x-2,y-2,x+w+2,y+h+2); return RF.brk.length/2; },
   grains:()=>RF.gr.length };
