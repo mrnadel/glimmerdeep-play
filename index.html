@@ -12951,8 +12951,27 @@ function createEngine(ctx, seed, opt) {
   const sfxVoices = [], perVoices = {};
   let pick_ = { t: -9, k: 0 };
   function duckMusic(t, depth) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(depth, t, .03); duck.gain.setTargetAtTime(1, t + .35, .9); }
+  // @@NATURE begin: the land speaks, a slow bass murmur on the music's chord (tools/patch_windvoice.py). o.n = syllables
+  let nat = null;
+  function natureVoice(t, vol, n, pan) {
+    const pc = M.chord ? M.chord.r : 2, f = mtof(pc >= 8 ? 24 + pc : 36 + pc), per = 1.3, end = t + .1 + n * per + 1, stop = end + 4;   // G#1..G2
+    if (nat) nat.gain.setTargetAtTime(0, t, .5);
+    const out = nat = G(1), env = G(0), p = P(pan), dry = G(.5 * vol), wet = G(.5 * vol); env.connect(out).connect(p); p.connect(dry).connect(sfxBus); p.connect(wet).connect(sfxWet);
+    const lo = F('lowpass', 240, .5), f1 = F('bandpass', 300, 4), f2 = F('bandpass', 700, 6), mouth = G(1), w = [], VOW = [[290, 620], [430, 820], [350, 960], [520, 900]];
+    mouth.connect(lo).connect(G(.5)).connect(env); mouth.connect(f1).connect(G(1.1)).connect(env); mouth.connect(f2).connect(G(.8)).connect(env);
+    const osc = (mul, det, g, dest) => { const o = ctx.createOscillator(); if (dest === mouth) o.setPeriodicWave(WAVES.warm); o.frequency.value = f * mul; o.detune.value = det; o.connect(G(g)).connect(dest); o.start(t); o.stop(stop); w.push([o, mul]); return o; };
+    osc(1, -5, .34, mouth); osc(1, 6, .34, mouth); osc(1.5, 2, .1, mouth); const last = osc(1, 0, .3, env);
+    const br = F('bandpass', 300, 1.1); if (BUF.pink) { const s = ctx.createBufferSource(); s.buffer = BUF.pink; s.loop = true; s.connect(br).connect(G(.5)).connect(env); s.start(t, R() * 3); s.stop(stop); }   // breath
+    for (let k = 0; k < n; k++) { const at = t + .1 + k * per, v = pick(VOW), st = k === 0 || k === n - 1 ? 0 : pick([-5, 0, 2]);
+      env.gain.setTargetAtTime(k ? .85 : 1, at, .38); env.gain.setTargetAtTime(.4, at + .8, .3);
+      f1.frequency.setTargetAtTime(v[0], at, .3); f2.frequency.setTargetAtTime(v[1], at, .35); br.frequency.setTargetAtTime(260 + 420 * R(), at, .5);
+      for (const [o, mul] of w) o.frequency.setTargetAtTime(f * mul * Math.pow(2, st / 12), at, .25); }
+    env.gain.setTargetAtTime(0, end - .6, .8); last.onended = () => { try { p.disconnect(); } catch (_) { } if (nat === out) nat = null; };
+  }
+  // @@NATURE end
   E.play = function (name, o) {
     o = o || {}; const t = Math.max(now(), o.when != null ? o.when : now()), vol = o.vol != null ? o.vol : 1;
+    if (name === 'nature') { natureVoice(t, vol, o.n || 3, clamp(o.pan || 0, -1, 1)); return; }
     if (name === 'pickup') { // climbing in-key notes when picked up in quick succession
       if (t - pick_.t < .9) pick_.k = Math.min(pick_.k + 1, 7); else pick_.k = 0; pick_.t = t;
       const d = [4, 5, 6, 7, 9, 11, 12, 14][pick_.k], m1 = degMidi(d + 7, LYD), m2 = degMidi(d + 9, LYD), pan = o.pan || 0;
@@ -40265,7 +40284,8 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   const NAMECOL = ['#ffd47e', '#9fe3ff', '#ffa8c8', '#b8f08a', '#ffb87a', '#d0b8ff', '#7ae8c8', '#ff9f8a', '#f2e27a'];
   const FONT = "8px Silkscreen, 'Courier New', monospace";
   const MAXW = 112, PAGEROWS = 3;         // text px, rows per bubble page
-  const FADE_IN = .18, FADE_OUT = .4;
+  const FADE_IN = .45, FADE_OUT = .9;      // speech and gains
+  const WIN = 2.2, WOUT = 2.2, WHAND = 1.2;   // world text: s to drift in, to drift away, into its leaving when the next one may start
   const CLUSTER = 70, PER_CLUSTER = 2, MAXFULL = 5;   // world px, full lines per crowd, full lines on screen
   const AMB_GAP = 1.6, AMB_SELF = 5;     // s between any two ambient lines, s between one speaker's ambient lines
   const cfg = { scale: 'normal', chatter: true, plate: true };
@@ -40389,12 +40409,43 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const v = bakeRows(rows); v.named = !!name;
     if (cache.size > 160) cache.delete(cache.keys().next().value); cache.set(k, v); return v;
   }
-  /** world text: bare outlined letters in one colour */
+  // ---------------------------------------------------------------- big world text: every letter rides the wind (docs/speech.md "The voice of the land")
+  const MX = 26, MY = 10, letters = new Map(), RMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+  /** one letter, outlined, at u device px per font px */
+  function letter(ch, col, u) {
+    const k = ch + col + u; let v = letters.get(k); if (v) return v;
+    const b = bakeRows([[ch, col]], true), c = cv(b.w * u, b.h * u), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(b.c, 0, 0, c.width, c.height);
+    v = { c, x: Math.floor((b.w - Math.ceil(mctx.measureText(ch).width) + 1) / 2) };
+    if (letters.size > 240) letters.delete(letters.keys().next().value); letters.set(k, v); return v;
+  }
+  function windArt(it) {
+    const rows = it.pages[it.page], RH = metrics().h + 2, ws = rows.map(r => Math.ceil(mctx.measureText(r).width)), w = (Math.max(1, ...ws) + 4) | 1, L = [];
+    rows.forEach((r, i) => { const x0 = Math.floor((w - ws[i] + 1) / 2); for (let j = 0; j < r.length; j++) if (r[j] !== ' ') { const x = x0 + Math.round(mctx.measureText(r.slice(0, j)).width);
+      L.push({ ch: r[j], x, y: i * RH, q: x / w + i * .14, r: (hash(r + j) % 100) / 100 }); } });
+    it.glyphs = L; return { w, h: rows.length * RH + 3 };
+  }
+  /** draws the letters where the wind has them now; returns without work when nothing would visibly change */
+  function drawWind(it, u) {
+    const t = it.t, out = t - it.life, still = t > WIN && out < 0; if (it.u === u && clock - it.drawn < (still ? .03 : .014)) return; it.drawn = clock;
+    const e = it.el, w = (it.cw + 2 * MX) * u, h = (it.ch + 2 * MY) * u; if (e.width !== w || e.height !== h) { e.width = w; e.height = h; } it.u = u;
+    const g = e.getContext('2d'), d = it.dir, calm = RMQ.matches ? 0 : 1; g.clearRect(0, 0, w, h); g.fillStyle = it.col;
+    for (const l of it.glyphs) {
+      const a = ease((t - l.q * .8 - l.r * .25) / 1.0), b = out > 0 ? ease((out - l.q * .8 - l.r * .25) / 1.0) : 0, al = a * (1 - b); if (al <= .004) continue;
+      const i = 1 - a, wave = Math.sin(clock * 1.2 - l.q * 4), s = letter(l.ch, it.col, u);
+      const dx = calm * (d * (b * b * 14 - i * 11) + .35 * Math.sin(clock * .8 - l.q * 3)), dy = calm * (wave * .7 + i * 4 * Math.sin(l.q * 6 + 1) - b * (4 + 3 * l.r));
+      g.globalAlpha = al; g.drawImage(s.c, (MX + l.x - s.x + dx) * u, (MY + l.y + dy) * u);
+      const m = a < 1 ? a : b; if (calm && m > 0 && m < 1 && l.r < .6) { g.globalAlpha = m * (1 - m) * 2.4;   // a mote of it blows ahead
+        g.fillRect((MX + l.x + 3 + d * (a < 1 ? (m - 1) * 20 : m * 22)) * u, (MY + l.y + 4 + dy - 6 * m * l.r) * u, u, u); }
+    }
+    g.globalAlpha = 1;
+  }
+  /** small world text (gains): bare outlined letters in one colour */
   function bakeWorld(it) {
     const rows = it.pages[it.page], k = 'w:' + it.col + '\u0001' + rows.join('\u0002'); if (cache.has(k)) return cache.get(k);
     const v = bakeRows(rows.map(r => [r, it.col]), true); if (cache.size > 160) cache.delete(cache.keys().next().value); cache.set(k, v); return v;
   }
-  function rebake() { const keep = [...cache.entries()].filter(e => e[0].startsWith('g:')); cache.clear(); for (const [k, v] of keep) cache.set(k, v); for (const it of items.values()) setArt(it); }
+  function rebake() { letters.clear(); const keep = [...cache.entries()].filter(e => e[0].startsWith('g:')); cache.clear(); for (const [k, v] of keep) cache.set(k, v); for (const it of items.values()) setArt(it); }
 
   // ---------------------------------------------------------------- DOM
   function ensureRoot() {
@@ -40403,14 +40454,22 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   }
   function setArt(it) {
     const pg = it.pages && it.pages[it.page], more = !!(it.pages && it.page < it.pages.length - 1);
-    const art = it.wt ? bakeWorld(it) : it.mode === 'mark' ? bakeGlyph(it.glyph, it.gcol) : bakeLine(it.text, it.showName ? it.name : '', it.col, pg, more);
-    if (!it.el) { it.el = document.createElement('canvas'); it.el.className = 'spk' + (it.talk ? ' talk' : it.wt === 2 ? ' big' : ''); ensureRoot().appendChild(it.el);
+    const art = it.wt === 2 ? windArt(it) : it.wt ? bakeWorld(it) : it.mode === 'mark' ? bakeGlyph(it.glyph, it.gcol) : bakeLine(it.text, it.showName ? it.name : '', it.col, pg, more);
+    if (!it.el) { it.el = document.createElement('canvas'); it.el.className = 'spk' + (it.talk ? ' talk' : ''); ensureRoot().appendChild(it.el);
       if (it.talk) it.el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); if (!SP.panel.next()) SP.panel.hide(it.key); }); }
-    it.el.width = art.w; it.el.height = art.h; const g = it.el.getContext('2d'); if (art.id) g.putImageData(art.id, 0, 0); else { g.clearRect(0, 0, art.w, art.h); g.drawImage(art.c, 0, 0); }   // perf7: setting width clears the canvas
+    if (it.wt === 2) it.u = 0; else { it.el.width = art.w; it.el.height = art.h; const g = it.el.getContext('2d'); if (art.id) g.putImageData(art.id, 0, 0); else { g.clearRect(0, 0, art.w, art.h); g.drawImage(art.c, 0, 0); } }   // perf7: setting width clears the canvas
     it.cw = art.w; it.ch = art.h; it.px = 0; it.sz = '';
     it.el.setAttribute('aria-label', (it.name ? it.name + ': ' : '') + it.text);
   }
   function drop(it) { if (it.el) it.el.remove(); if (it.tail) it.tail.remove(); items.delete(it.key); }
+  /** nothing on screen vanishes: the line lets go of its speaker and fades where it is */
+  let gone = 0;
+  function leave(it) {
+    if (it.gone) return; if (!it.el || it.lx == null || it.el.style.display === 'none') { drop(it); return; }
+    const p = { x: it.ax, y: it.ay }; items.delete(it.key); it.from = it.key; it.key = '~' + (++gone); it.gone = 1; it.anchor = () => p; it.alive = it.keep = null; it.talk = it.hold = false;
+    it.pages = it.pages.slice(0, it.page + 1); it.life = Math.min(it.life, it.t); it.el.style.pointerEvents = 'none'; items.set(it.key, it);
+  }
+  function unleave(key) { for (const q of [...items.values()]) if (q.gone && q.from === key) drop(q); }   // the speaker talks again: its old line makes room
   function hide(it) { if (it.el.style.display !== 'none') it.el.style.display = 'none'; if (it.tail && it.tail.style.display !== 'none') it.tail.style.display = 'none'; }
 
   // ---------------------------------------------------------------- saying
@@ -40437,7 +40496,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const name = opt.name || '', col = opt.color || SP.colorFor(name);
     const showName = !!name && (opt.showName === true || (opt.showName !== false && clock - (last.has(key) ? last.get(key) : -99) > 14));
     last.set(key, clock); if (last.size > 300) last.delete(last.keys().next().value);
-    const old = items.get(key); if (old) drop(old);
+    const old = items.get(key); if (old) drop(old); unleave(key);
     const pages = paginate(text);
     const it = { key, text, name, col, showName, anchor, alive: opt.alive, ambient: !!opt.ambient, born: clock, t: 0, pages, page: 0, sec: pages.length > 1 ? 0 : opt.sec,
       life: pages.length > 1 ? pageLife(pages[0]) : (opt.sec || pageLife(pages[0])), dist: pdist(p), mode: 'full', glyph: glyphFor(text), gcol: '#ffd27a', ox: 0, oy: 0, fresh: true };
@@ -40454,11 +40513,11 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   const BIGW = 136, MAXWT = 5, GAIN = /^([+-])\s?(\d+)\s+(.+)$/;
   const overPlayer = () => { const p = view && view.player; return p ? { x: p.x + p.w / 2, y: p.y - 4 } : null; };
   const byPlayer = () => { const p = view && view.player; return p ? { x: p.x + p.w + 14, y: p.y + 2 } : null; };   // gains: beside the player
-  const pend = [], bigNow = () => { for (const q of items.values()) if (q.wt === 2) return q; return null; };
+  const pend = [], bigNow = () => { for (const q of items.values()) if (q.wt === 2 && !q.gone && !(q.page >= q.pages.length - 1 && q.t > q.life + WHAND)) return q; return null; };
   function pump() {
     if (!pend.length) return; const c = bigNow();
-    if (c) { if (c.page >= c.pages.length - 1 && c.t > 1.8) c.life = Math.min(c.life, c.t); return; }
-    const q = pend.shift(); if (clock - q.t < 10) SP.world(q.text, q.at ? Object.assign({}, q.o, { anchor: q.at }) : q.o);
+    if (c) { if (c.page >= c.pages.length - 1 && c.t > (pend[0].at ? 1.8 : WIN + Math.max(1, c.text.length * .045))) c.life = Math.min(c.life, c.t); return; }
+    const q = pend.shift(); if (clock - q.t < 16) SP.world(q.text, q.at ? Object.assign({}, q.o, { anchor: q.at }) : q.o);
   }
   SP.world = function (text, o) {
     o = o || {}; text = String(text == null ? '' : text).trim(); if (!text || !view || !view.player) return false; settingsInit(); checkFont();
@@ -40467,27 +40526,33 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     let n = m ? +m[2] : 0;
     if (old && old.t < old.life) {
       if (m) { old.n += n; old.text = m[1] + old.n + ' ' + m[3]; old.pages = [[old.text]]; setArt(old); }
-      if (at) old.anchor = at; if (m || old.pages.length === 1) old.t = FADE_IN * 1.5; return true;
+      if (at) old.anchor = at; if (m) old.t = Math.min(old.t, FADE_IN); else if (old.pages.length === 1) old.t = Math.min(old.t, WIN); return true;
     }
     if (!m) {   // one big text at a time: the rest waits its turn, a thing you just used goes before messages with no place
       const cur = bigNow();
-      if (cur && at && !cur.at) { drop(cur); if (cur.t < 1) pend.unshift({ text: cur.text, at: null, o: { color: cur.col }, t: clock }); }   // barely seen: again later
+      if (cur && at && !cur.at) { const k = cur.t < WIN; leave(cur); if (k) pend.unshift({ text: cur.text, at: null, o: { color: cur.col }, t: clock }); }   // barely seen: again later
       else if (cur) {
         if (!pend.some(q => q.text === text)) { const k = at ? pend.findIndex(q => !q.at) : -1; pend.splice(k < 0 ? pend.length : k, 0, { text, at, o, t: clock }); if (pend.length > 4) pend.pop(); }
         return true;
       }
     } else { const L = [...items.values()].filter(q => q.wt === 1); if (L.length >= MAXWT) drop(L[0]); }
     if (old && items.get(key) === old) drop(old);
-    const pages = m ? [[text]] : paginate(text, BIGW);
+    const pages = m ? [[text]] : paginate(text, BIGW); let wd = 0; try { wd = Weather2.state().wind || 0; } catch (_) {}
     const it = { key, at: !!at, wt: m ? 1 : 2, k: m ? 1 : 2, n, text, name: '', col: o.color || (m ? '#d8f4b0' : '#fff0c4'), anchor: at || (m ? byPlayer : overPlayer), born: clock, t: 0, pages, page: 0,
-      life: m ? 1.5 : pages.length > 1 ? pageLife(pages[0]) : (o.sec || pageLife(pages[0]) + .4), sec: 0, dist: 0, mode: 'full', ox: 0, oy: 0, fresh: true };
-    items.set(key, it); setArt(it); return true;
+      life: m ? 1.9 : (pages.length === 1 && o.sec || pageLife(pages[0])) + WIN * .7, sec: 0, dir: wd < 0 ? -1 : 1, drawn: -9, dist: 0, mode: 'full', ox: 0, oy: 0, fresh: true };
+    items.set(key, it); setArt(it); if (!m) voice(text); return true;
   };
+  /** the land speaks: a slow bass voice, as long as the text, softer when it spoke a moment ago */
+  let spoke = -99;
+  function voice(text) {
+    if (!window.Audio2 || !Audio2.play) return; const soft = clock - spoke < 10; spoke = clock;
+    try { Audio2.play('nature', { vol: soft ? .5 : 1, n: Math.max(2, Math.min(4, Math.round(text.length / 14))) }); } catch (_) {}
+  }
   if (window.HUD2) HUD2.say = function (text, icon, o) {   // HUD2.toast's arguments; a toast only while there is no world on screen
     if (o && o.kind === 'levelup' && window.Settings && Settings.v && Settings.v('gameplay.levelToasts') === false) return;
     if (!SP.world(text, o)) HUD2.toast(text, icon, o);
   };
-  SP.unsay = key => { const it = items.get(key); if (it) drop(it); };
+  SP.unsay = key => { const it = items.get(key); if (it) leave(it); };
   SP.has = key => { const it = items.get(key); return !!(it && it.t < it.life); };
   SP.clear = () => { pend.length = 0; for (const it of [...items.values()]) drop(it); };
   SP.stats = () => ({ lines: [...items.values()].filter(i => i.mode === 'full').length, marks: [...items.values()].filter(i => i.mode === 'mark').length, cache: cache.size, px: textPx(), panel: SP.panel.owner(),
@@ -40516,9 +40581,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const L = [...items.values()].sort((a, b) => (b.talk ? 1 : 0) - (a.talk ? 1 : 0) || (a.wt ? 3 - a.wt : 0) - (b.wt ? 3 - b.wt : 0) || a.born - b.born);   // the talk line is placed first, world text last
     for (const it of L) {
       it.t += dt; const p = it.anchor && it.anchor(), sc = sc1 * (it.k || 1);
-      if (it.pages && it.page < it.pages.length - 1 && it.t > it.life) nextPage(it);
+      if (it.pages && it.page < it.pages.length - 1 && it.t > it.life + (it.wt === 2 ? WOUT : 0)) nextPage(it);
       if (!p && it.talk && it.t < .6) { hide(it); continue; }   // the caller's first point() may come later this frame
-      if (!p || (it.alive && !it.alive()) || (it.keep && !it.keep()) || (!it.hold && it.t > it.life + FADE_OUT)) { drop(it); continue; }
+      if (!it.hold && it.t > it.life + (it.wt === 2 ? WOUT : FADE_OUT)) { drop(it); continue; }
+      if (!p || (it.alive && !it.alive()) || (it.keep && !it.keep())) { leave(it); continue; }
       // the speaker's own steps (animation, stairs, 60 Hz ticks) are smoothed in the world; the camera is followed exactly
       if (it.ax == null || Math.abs(p.x - it.ax) > 40 || Math.abs(p.y - it.ay) > 40) { it.ax = p.x; it.ay = p.y; } else { it.ax += (p.x - it.ax) * ka; it.ay += (p.y - it.ay) * ka; }
       const sx = (it.ax - cx) * S + vx, sy = (it.ay - cy) * S + vy, off = sx < -80 || sx > W + 80 || sy < -60 || sy > Hh + 120;
@@ -40528,25 +40594,26 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
       const free = (dx, dy, pr) => { const r = { x: x0 + dx, y: y0 - dy, w, h }; if (r.x < 2 || r.x + w > W - 2 || r.y < 2 || r.y + h > Hh - 2) return false; for (const o of placed) if (hit(r, o, gap)) return false; for (const o of obs) if (hit(r, o, gap)) return false; return !(pr && PR && hit(r, PR, gap)); };
       // a spot that works is kept: the search runs again only when it is blocked, or every HOLD s (the player passing or
       // jumping through the bubble does not push it around)
+      const left = it.gone || (it.wt === 2 && it.t > it.life && it.page >= it.pages.length - 1 && it.tx != null);   // fading away: stays put, in nobody's way
       it.lt = (it.lt || 0) + dt; const ok = it.tx != null && free(it.tx, it.ty, false);
-      if (!ok || it.lt > HOLD) {
+      if (!left && (!ok || it.lt > HOLD)) {
         it.lt = 0; let best = null, bc = 1e9;
         for (let dy = 0, top = it.talk || it.wt ? Hh : 96; dy <= top; dy += 4) { for (const f of [0, -.35, .35, -.7, .7]) { const dx = f * w, cost = dy + Math.abs(dx) * 1.4; if (cost >= bc) continue; if (free(dx, dy, true)) { bc = cost; best = [dx, dy]; } } if (best && dy > bc) break; }
         if (ok && (!best || (free(it.tx, it.ty, true) && it.ty + Math.abs(it.tx) * 1.4 <= bc + 10))) best = null; else if (!best && it.tx == null) best = [0, 0];
         if (best) { it.tx = best[0]; it.ty = best[1]; }
       }
-      if (it.fresh) { it.ox = it.tx; it.oy = it.ty; it.fresh = false; } else { it.ox += (it.tx - it.ox) * ko; it.oy += (it.ty - it.oy) * ko; }
-      placed.push({ x: x0 + it.tx, y: y0 - it.ty, w, h });
+      if (it.fresh) { it.ox = it.tx; it.oy = it.ty; it.fresh = false; } else { it.ox += (it.tx - it.ox) * ko; it.oy += (it.ty - it.oy) * (it.wt === 2 ? ko * .5 : ko); }
+      if (!left) placed.push({ x: x0 + it.tx, y: y0 - it.ty, w, h });
       show(it, Math.max(2, Math.min(W - w - 2, x0 + it.ox)), Math.max(2, Math.min(Hh - h - 2, y0 - it.oy)), sc, R, sx, sy);   // always on screen
     }
     for (const [it, sx, sy] of marks) { const sc = sc1, w = it.cw * sc, h = it.ch * sc, bob = Math.round(Math.sin(it.t * 7) * 1) * sc; show(it, sx - w / 2, sy - h - 2 * sc + bob, sc, R); }
   };
   function show(it, x, y, sc, R, ax, ay) {
-    const t = it.t, end = !it.hold && t > it.life, a = t < FADE_IN ? t / FADE_IN : end ? 1 - (t - it.life) / FADE_OUT : 1;
-    const lift = t < FADE_IN * 1.5 ? Math.round(3 * (1 - t / (FADE_IN * 1.5))) : end ? -Math.round(3 * (t - it.life) / FADE_OUT) : 0;
-    y += lift * sc; x = Math.round(x * R) / R; y = Math.round(y * R) / R;
-    const op = Math.max(0, Math.min(1, Math.round(a * 4) / 4)), sz = it.cw * sc + 'x' + it.ch * sc;
-    if (it.sz !== sz) { it.sz = sz; it.el.style.width = it.cw * sc + 'px'; it.el.style.height = it.ch * sc + 'px'; }
+    const t = it.t, end = !it.hold && t > it.life, big = it.wt === 2, u = Math.round(sc * R), i = ease(t / FADE_IN), o = end ? ease((t - it.life) / FADE_OUT) : 0;
+    if (big) { drawWind(it, u); x -= MX * sc; y -= MY * sc; } else y += ((1 - i) * 4 - o * 5) * sc;
+    x = Math.round(x * R) / R; y = Math.round(y * R) / R;
+    const op = big ? 1 : Math.round(i * (1 - o) * 32) / 32, ew = it.cw + (big ? 2 * MX : 0), eh = it.ch + (big ? 2 * MY : 0), sz = ew * sc + 'x' + eh * sc;
+    if (it.sz !== sz) { it.sz = sz; it.el.style.width = ew * sc + 'px'; it.el.style.height = eh * sc + 'px'; }
     if (it.lx !== x || it.ly !== y) { it.lx = x; it.ly = y; it.el.style.transform = `translate(${x}px,${y}px)`; }
     it.lw = it.cw * sc; it.lh = it.ch * sc;
     if (it.op !== op) { it.op = op; it.el.style.opacity = op; if (it.tail) it.tail.style.opacity = op; }
@@ -40566,7 +40633,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   function nextPage(it) {
     it.spent = (it.spent || 0) + it.t; it.page++; const last = it.page >= it.pages.length - 1;
     it.life = last && it.sec ? Math.max(pageLife(it.pages[it.page]), it.sec - it.spent) : pageLife(it.pages[it.page]);
-    it.t = FADE_IN * 1.5; it.hold = !!(it.talk && last && !it.sec); setArt(it);
+    if (it.wt === 2) { it.t = 0; it.life += WIN * .7; } else it.t = FADE_IN; it.hold = !!(it.talk && last && !it.sec); setArt(it);
   }
   const talkItem = owner => { for (const it of items.values()) if (it.talk && (!owner || it.key === owner)) return it; return null; };
   const pt = { x: null, y: null, t: -9 };
@@ -40574,7 +40641,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     show(o) {
       o = o || {}; settingsInit(); checkFont();
       const key = o.owner || 'panel', text = String(o.text == null ? '' : o.text).trim(); if (!text) return false;
-      for (const q of [...items.values()]) if (q.talk || q.key === key) drop(q);
+      for (const q of [...items.values()]) if (q.key === key) drop(q); else if (q.talk) leave(q); unleave(key);
       const anchor = typeof o.anchor === 'function' ? o.anchor
         : () => (view && pt.x != null && clock - pt.t < .5 ? { x: pt.x / (view.S || 1) + view.cam.x, y: pt.y / (view.S || 1) + view.cam.y } : null);
       const pages = paginate(text), one = pages.length === 1;
@@ -40583,7 +40650,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
         life: one && o.sec ? Math.max(pageLife(pages[0]), o.sec) : pageLife(pages[0]), dist: 0, mode: 'full', glyph: 'note', gcol: '#ffd27a', ox: 0, oy: 0, fresh: true };
       last.set(key, clock); items.set(key, it); setArt(it); hudT = 0; return true;
     },
-    hide(owner) { const it = talkItem(owner); if (it) drop(it); },
+    hide(owner) { const it = talkItem(owner); if (it) leave(it); },
     isOpen: owner => !!talkItem(owner),
     owner: () => { const it = talkItem(); return it ? it.key : null; },
     point(x, y) { pt.x = x; pt.y = y; pt.t = clock; },
@@ -40624,12 +40691,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     s.textContent = `
 #speech{position:fixed;left:0;top:0;width:0;height:0;z-index:6;pointer-events:none}
 #speech .spk{position:fixed;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;will-change:transform;opacity:0}
-#speech .spk.big{animation:spkbig .45s steps(14) both}
-@keyframes spkbig{from{clip-path:inset(0 50%)}to{clip-path:inset(0 0)}}
 #speech .spk.talk{pointer-events:auto;cursor:pointer}
 .spk-cap{position:fixed;left:50%;bottom:calc(var(--u,2px)*60);transform:translateX(-50%);z-index:6;pointer-events:none;max-width:min(60vw,calc(var(--fs,16px)*28));
   text-align:center;font-family:'Silkscreen','Courier New',monospace;-webkit-font-smoothing:none;font-size:var(--fs,16px);line-height:1.3;color:${text};text-shadow:${T};
-  opacity:0;transition:opacity .3s steps(3)}
+  opacity:0;transition:opacity 1.2s ease}
 .spk-cap.on{opacity:.9}
 `;
     document.head.appendChild(s);
