@@ -56009,6 +56009,9 @@ function hfHeadroom(d){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.
   let rf=fy; for(let i=b;i>=a;i--) if(K[i]===1){ rf=F[i]; break; } for(let i=b+1;i<n;i++){ K[i]=hfCol(lo+i,rf,i); if(K[i]===1) rf=F[i]; }
   rf=fy; for(let i=a;i<=b;i++) if(K[i]===1){ rf=F[i]; break; } for(let i=a-1;i>=0;i--){ K[i]=hfCol(lo+i,rf,i); if(K[i]===1) rf=F[i]; }
   for(let i=0;i<n;i++) if(K[i]===1&&F[i]-C[i]-1<HF_LOW) K[i]=-1; let L=a, R=b; while(L>0&&K[L-1]!==-1) L--; while(R<n-1&&K[R+1]!==-1) R++;
+  // (roofcrawl) on a slope, look as high as a box on the highest floor nearby needs: the end of a low column's scan is not a ceiling
+  for(let i=L;i<=R;i++){ if(K[i]!==1) continue; let ft=F[i]; for(let k=Math.max(L,i-w+1);k<=R&&k<i+w;k++) if(K[k]===1&&F[k]<ft) ft=F[k];
+    while(C[i]>ft-HF_STAND-3&&!solid(lo+i,C[i])) C[i]--; }
   let room=99;
   for(let j=L;j+w-1<=R;j++){ let ft=1e9, tp=-1e9, any=false; for(let k=j;k<j+w;k++){ if(K[k]!==1) continue; any=true; if(F[k]<ft) ft=F[k]; if(C[k]>tp) tp=C[k]; }
     if(any){ const r=ft-tp-1; if(r<room) room=r; } }
