@@ -8880,22 +8880,23 @@ function makeCloud(rnd,w,stratus){
 }
 
 // ---------------------------------------------------------------- init
-function sky2Init(w,h,seedRnd,pw){
-  W=Math.max(w,pw||w); VW0=w; H=h; R=H/290; SEED=(seedRnd()*2147483647)|0; lastSig=-1; MKOK=false; GV++; /*perfrain*/
+function sky2Init(w,h,seedRnd,pw,o){ /*@@PORTRAIT o={rh: the height the art is scaled for, rw, keep: the phone turned, keep the clouds}*/
+  const ow=VW0, oh=H; W=Math.max(w,pw||w); VW0=w; H=h; R=(o&&o.rh||H)/290; SEED=(seedRnd()*2147483647)|0; lastSig=-1; MKOK=false; GV++; /*perfrain*/
   NT=new Float32Array(256); for(let i=0;i<256;i++) NT[i]=seedRnd();
   code=new Uint8Array(W*H); lim=new Int16Array(W); base=new Uint32Array(W*H);
   rowLo=new Uint32Array(H); rowHi=new Uint32Array(H); rowM=new Uint8Array(H); rowDLo=new Uint32Array(H); rowDHi=new Uint32Array(H); rowDM=new Uint8Array(H); DFB=Math.ceil(H*.62);
   gxs=new Float32Array(W); glowLUT=new Float32Array(GN+1); rowGlow=new Uint32Array(H*(NL+1));
-  buildIslands(seedRnd); buildMountains(); buildHills(seedRnd); buildForest(seedRnd);
+  if(!(o&&o.keep&&window.__BD2ON)){ buildIslands(seedRnd); buildMountains(); buildHills(seedRnd); buildForest(seedRnd); }
   if(window.__BD2ON){ code.fill(0); DFB=1e9; } /*bd2-sky2*/ /*bd2-sky2b: Backdrop2 also replaces the floating islands*/
   { let z=true; for(let i=0;i<code.length;i++) if(code[i]){ z=false; break; } PCZ=z; } /*perfrain: panorama has no scenery*/
   PW=W; pcode=code; W=w; code=new Uint8Array(W*H); lim=new Int16Array(W); base=new Uint32Array(W*H); gxs=new Float32Array(W); LIMOK=ROWOK=false; sky2View(0,0);
-  if(!(clouds.length&&cloudKey===w+'x'+h)){ cloudKey=w+'x'+h; clouds=[]; const nc=6+Math.floor(seedRnd()*3);
+  if(o&&o.keep&&clouds.length){ cloudKey=w+'x'+h; for(const c of clouds){ c.x0*=w/ow; c.y=c.rain?Math.round(c.y*h/oh):Math.round((c.y+c.h*.6)*h/oh-c.h*.6); } }
+  else if(!(clouds.length&&cloudKey===w+'x'+h)){ cloudKey=w+'x'+h; clouds=[]; const nc=6+Math.floor(seedRnd()*3);
   for(let k=0;k<nc;k++){ const z=k/(nc-1), cw=Math.round((48+z*100+seedRnd()*25)*R);
     const c=makeCloud(seedRnd,cw,false); c.z=z; c.x0=((k*.618+seedRnd()*.15)%1)*(W+cw); c.y=Math.round(H*(.2-z*.16+seedRnd()*.04)-c.h*.6);
     c.sp=(.9+z*3)*R; c.rain=0; clouds.push(c); }
   const so=seedRnd();
-  for(let k=0;k<3;k++){ const cw=Math.round(W*(.8+seedRnd()*.3)), c=makeCloud(seedRnd,cw,true);
+  for(let k=0;k<3;k++){ const cw=Math.round(Math.max(W,o&&o.rw||0)*(.8+seedRnd()*.3)), c=makeCloud(seedRnd,cw,true);
     c.z=.04+k*.12; c.x0=((so+k*.37)%1)*(W+cw+20); c.y=Math.round(H*(-.025+k*.035)); c.sp=(2+k*1.6)*R; c.rain=1; clouds.push(c); }
   clouds.sort((a,b)=>a.z-b.z); }
   stars=[]; const ns=Math.round(W*H/520), tints=[[255,255,255],[205,220,255],[255,238,210],[220,230,255]];
@@ -25382,9 +25383,10 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 //          E (interact; hold to rest), and a small secondary button (right click: torch / back-wall erase / take back)
 //   world: tap or drag uses the held item there; two fingers pinch the integer zoom
 //   top:   Inventory, Crafting, Map, (Create browser), (inventory tap mode), Aim mode, More (every other key), Pause
-//   always landscape: the first tap goes fullscreen and locks landscape; where that fails (iOS, or the lock is refused)
-//          a phone held in portrait shows the game rotated 90 degrees, with innerWidth/innerHeight, pointer coordinates,
-//          getBoundingClientRect and elementFromPoint remapped so every module keeps working in landscape coordinates
+//   screen direction (Settings > Gameplay): Auto = the game follows the phone, upright or sideways (docs/mobile.md
+//          "Screen direction"). Landscape = locked to landscape; where the lock fails (iOS) a phone held upright shows the
+//          game rotated 90 degrees, with innerWidth/innerHeight, pointer coordinates, getBoundingClientRect and
+//          elementFromPoint remapped so every module keeps working in landscape coordinates
 //   long-press: tooltips (inventory, hotbar, trade, crafting, Create picker); on the map: long-press = pin, tap = travel
 // Auto quality: in Settings > Video > Auto quality ("Phones" by default) it steps the video options down while fps < 52.
 (function () {
@@ -25404,14 +25406,18 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     },
     // integer world zoom when the player has not chosen one: the short side shows ~140-200 world px
     // (from the screen, not the window, so browser bars and fullscreen do not flip it)
-    autoZoom() { let m = Math.min(innerWidth, innerHeight); try { if (screen && screen.width && screen.height) m = Math.min(screen.width, screen.height); } catch (_) {} return Math.max(2, Math.min(8, Math.round(m / 150))); },
+    // portrait: the short side shows ~195-260 world px, so there is something to see left and right
+    autoZoom(port) { let m = Math.min(innerWidth, innerHeight); try { if (screen && screen.width && screen.height) m = Math.min(screen.width, screen.height); } catch (_) {} return Math.max(2, Math.min(8, port ? Math.floor(m / 200) : Math.round(m / 150))); },
     state: null, quality: null
   };
   if (!on) return;
   document.documentElement.classList.add('t2on');
 
-  // ---------------------------------------------------------------- always landscape: rotate the page while held in portrait
-  const RT = { rot: false, pw: -1, ph: -1 };
+  // ---------------------------------------------------------------- screen direction: portrait layout, or (Landscape setting) the rotated page
+  const RT = { rot: false, port: false, pw: -1, ph: -1 };
+  // 'auto' | 'landscape' | 'portrait'. Own key: it is needed before Settings knows this option
+  let orient = 'auto'; try { const o = localStorage.getItem('gd_orient'); if (o === 'landscape' || o === 'portrait') orient = o; } catch (_) {}
+  T.portrait = () => false; T.canPortrait = () => false;
   const LOGICAL = T._logical = new WeakSet();   // synthetic events already in landscape coordinates
   let pW = () => 0, pH = () => 0;
   (function rotation() {
@@ -25422,14 +25428,16 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     const de = document.documentElement;
     function sync() {
       const w = pW(), h = pH(); if (w === RT.pw && h === RT.ph) return RT.rot;
-      RT.pw = w; RT.ph = h; RT.rot = Q.get('rotate') !== '0' && h > w;
+      RT.pw = w; RT.ph = h; RT.rot = orient === 'landscape' && Q.get('rotate') !== '0' && h > w; RT.port = h > w && !RT.rot;
       const lw = RT.rot ? h : w, lh = RT.rot ? w : h, st = de.style;
       st.setProperty('--t2pw', w + 'px'); st.setProperty('--t2lw', lw + 'px'); st.setProperty('--t2lh', lh + 'px');
       st.setProperty('--rotvw', lw / 100 + 'px'); st.setProperty('--rotvh', lh / 100 + 'px');
       st.setProperty('--rotvmin', Math.min(lw, lh) / 100 + 'px'); st.setProperty('--rotvmax', Math.max(lw, lh) / 100 + 'px');
-      de.classList.toggle('t2rot', RT.rot);
+      de.classList.toggle('t2rot', RT.rot); de.classList.toggle('t2port', RT.port);
       return RT.rot;
     }
+    T.portrait = () => { sync(); return RT.port; }; T.canPortrait = () => orient !== 'landscape';
+    T._orient = v => { orient = v; try { localStorage.setItem('gd_orient', v); } catch (_) {} RT.pw = -1; sync(); };
     T.rotated = () => sync(); T.physical = () => ({ w: pW(), h: pH() });
     try {
       Object.defineProperty(window, 'innerWidth', { configurable: true, enumerable: true, get() { return sync() ? pH() : pW(); }, set(_) {} });
@@ -25620,6 +25628,21 @@ html.t2on .h2 .hb{gap:calc(var(--u)*2)}
 html.t2on .h2 .bot{bottom:calc(var(--u)*3)}
 html.t2on .h2 .tst{bottom:calc(var(--tu2,1px)*188)!important;left:calc(var(--tu2,1px)*12)!important}
 html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
+/* portrait: the top bar has its own row, the HUD sits under it, the stick and the buttons stand on the hotbar (--pbar) */
+html.t2port .t2{bottom:var(--pbar,48px)}
+html.t2port .h2 .vit{top:calc(var(--tu2,1px)*38 + var(--u)*4)}
+html.t2port .h2 .clk{top:calc((var(--tu2,1px)*38 + var(--u)*4)/var(--z,1))!important}
+html.t2port .h2 .dpq{top:calc((var(--tu2,1px)*38 + var(--u)*25)/var(--z,1))!important}
+html.t2port .h2 .pol-hint{top:calc((var(--tu2,1px)*38 + var(--u)*46)/var(--z,1))!important}
+html.t2port .h2 .prm{bottom:calc(var(--tu2,1px)*142 + var(--pbar,48px))}
+html.t2port .h2 .tst{bottom:calc((var(--tu2,1px)*166 + var(--pbar,48px))/var(--z,1))!important}
+html.t2port .spk-cap{bottom:calc(var(--tu2,1px)*172 + var(--pbar,48px))!important;max-width:88vw}
+html.t2port .h2 .pz .box.wide{width:auto}
+html.t2port .h2 .pz .keys{grid-template-columns:max-content 1fr}
+html.t2port .h2 .pz .keys span.d{white-space:normal}
+html.t2port .ofw .ow-box{grid-template-columns:auto!important;justify-items:center}
+html.t2port #dbg{z-index:9!important}
+html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;pointer-events:none!important}
 `;
     document.head.appendChild(st);
   }
@@ -25632,6 +25655,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     tu = Math.max(.72, Math.min(1.45, m / 400)) * (+sv('gameplay.touchSize', 1) || 1);
     for (const r of [el.root, el.top]) if (r) r.style.setProperty('--tu', tu + 'px');
     document.documentElement.style.setProperty('--tu2', tu + 'px');
+    document.documentElement.style.setProperty('--pbar', Math.round(((window.HUD2 && HUD2.u) || 1.5) * 32) + 'px'); // the hotbar's height
     layout();
   }
   function mk(cls, parent, tag) { const e = document.createElement(tag || 'div'); e.className = cls; (parent || el.root).appendChild(e); return e; }
@@ -25659,8 +25683,8 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     el.Sp = btn('bS', ICON.plus); el.Sm = btn('bS', ICON.minus);
     // top bar
     el.top = mk('t2t', document.body); el.zm = mk('zm', el.root);
-    el.tInv = topBtn(ICON.bag, 'Inventory', () => tapKey(code('inventory', 'KeyI')));
-    el.tCraft = topBtn(ICON.craft, 'Crafting', () => tapKey(code('crafting', 'KeyC')));
+    el.tInv = topBtn(ICON.bag, 'Inventory', () => packKey(false));
+    el.tCraft = topBtn(ICON.craft, 'Crafting', () => packKey(true));
     el.tMap = topBtn(ICON.map, 'Map', () => { const g = G(); if (g && g.setMap) g.setMap(!g.st().map); else tapKey(code('map', 'Tab')); });
     el.tAim = topBtn(ICON.aimTap, 'Aim: tap / auto', () => { const v = aimMode() === 'auto' ? 'tap' : 'auto'; try { Settings.set('gameplay.touchAim', v); } catch (_) {} syncTop(); toast(v === 'auto' ? 'Aim: auto · Use digs where the stick points' : 'Aim: tap · Use acts where you last tapped'); });
     el.tBrowse = topBtn(ICON.grid, 'Create browser', () => { const g = G(); if (g && g.browse) g.browse(); }); el.tBrowse.classList.add('off');
@@ -25671,7 +25695,16 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     buildMore(); el.top.appendChild(el.tPause);
     wire();
     sizeUnit(); syncTop();
-    addEventListener('resize', () => setTimeout(sizeUnit, 60));
+    addEventListener('resize', () => { sizeUnit(); setTimeout(sizeUnit, 60); });
+  }
+  // portrait: Inventory opens gear + pack (the player stays in view below), Crafting adds the recipes under them
+  function packKey(craft) {
+    const key = craft ? code('crafting', 'KeyC') : code('inventory', 'KeyI'), P = window.InvPoe;
+    if (T.portrait() && P && P.on && P.on() && window.Inventory && Inventory.isOpen) {
+      const was = !!P.pcraft; P.pcraft = craft;
+      if (Inventory.isOpen() && was !== craft) { P.lay(); return; }
+    }
+    tapKey(key);
   }
   function layout() {
     if (!el.root) return;
@@ -25681,19 +25714,20 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     el.joy.style.bottom = sb;
   }
   let fsFailed = false; // a refused request is not retried on every tap (each refusal can blur the page)
-  let fsAuto = true; // the first tap goes fullscreen + landscape; after the player leaves it from the menu, only the menu brings it back
+  let fsAuto = true; // the first tap goes fullscreen; after the player leaves it from the menu, only the menu brings it back
   function fullscreen(toggle) {
     const d = document.documentElement;
     try {
       if (document.fullscreenElement || document.webkitFullscreenElement) { if (toggle) { fsAuto = false; (document.exitFullscreen || document.webkitExitFullscreen).call(document); } return; }
       if (toggle) { fsAuto = true; fsFailed = false; }
-      if (!(d.requestFullscreen || d.webkitRequestFullscreen)) { lockLandscape(); return; }
+      if (!(d.requestFullscreen || d.webkitRequestFullscreen)) { lockScreen(); return; }
       const r = (d.requestFullscreen || d.webkitRequestFullscreen).call(d, { navigationUI: 'hide' });
-      if (r && r.then) r.then(lockLandscape).catch(() => { fsFailed = true; lockLandscape(); }); else lockLandscape();
+      if (r && r.then) r.then(lockScreen).catch(() => { fsFailed = true; lockScreen(); }); else lockScreen();
     } catch (_) {}
   }
-  function lockLandscape() { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').then(() => { T.locked = true; }).catch(() => { T.locked = false; }); } catch (_) {} }
-  // first tap (a pointerup is a user activation): fullscreen + landscape lock; portrait without a lock stays rotated
+  // Auto: no lock, the game turns with the phone (and respects its own rotation lock)
+  function lockScreen() { try { const o = screen.orientation; if (!o) return; if (orient === 'auto') { T.locked = false; if (o.unlock) o.unlock(); } else if (o.lock) o.lock(orient).then(() => { T.locked = true; }).catch(() => { T.locked = false; }); } catch (_) {} }
+  // first tap (a pointerup is a user activation): fullscreen, then the screen direction
   let fsLast = 0;
   addEventListener('pointerup', e => {
     if (e.pointerType !== 'touch' || mine.has(e) || !fsAuto || fsFailed || !sv('gameplay.touchFullscreen', true)) return;
@@ -25837,7 +25871,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   const isMine = t => !!(t && t.closest && t.closest('.t2,.t2t,.t2m'));
   const zoomNow = () => { const s = st(); return s ? (s.Z || Math.round(s.S)) : 4; };
   function zoomTo(z) {
-    z = Math.max(1, Math.min(8, z)); try { localStorage.setItem('gd_zoom', String(z)); } catch (_) {}
+    z = Math.max(1, Math.min(8, z)); try { localStorage.setItem(T.portrait() ? 'gd_zoomp' : 'gd_zoom', String(z)); } catch (_) {}
     el.zm.textContent = 'Zoom x' + z; el.zm.classList.add('on'); clearTimeout(el.zm._t); el.zm._t = setTimeout(() => el.zm.classList.remove('on'), 900);
     clearTimeout(zoomTo.t); zoomTo.t = setTimeout(() => dispatchEvent(new Event('resize')), 250);
   }
@@ -25981,15 +26015,19 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     }
   }
 
+  function dirChanged() { const v = sv('gameplay.touchDir', 'auto'); if (v === orient || !T._orient) return; T._orient(v); lockScreen(); dispatchEvent(new Event('resize')); }
+
   // ---------------------------------------------------------------- settings rows (touch devices only)
   function settingsRows() {
     const s = S(); if (!s || !s.addOption || settingsRows.done) return; settingsRows.done = true;
     s.addOption('gameplay', 'touchAim', 'tap', ['choice', 'Touch aim', [['tap', 'Tap'], ['auto', 'Auto']], 'Tap: the Use button acts where you last tapped the world. Auto: it digs next to you, in the direction the stick points (or the way you face).']);
     s.addOption('gameplay', 'touchSize', 1, ['choice', 'Touch controls size', [[1, 'Normal'], [.85, 'Small'], [1.2, 'Large']], 'Size of the joystick and the buttons.']);
     s.addOption('gameplay', 'haptics', true, ['choice', 'Vibration', [[true, 'On'], [false, 'Off']], 'Light ticks on jump, use and when you get hurt (phones that support it).']);
-    s.addOption('gameplay', 'touchFullscreen', true, ['choice', 'Fullscreen on tap', [[true, 'On'], [false, 'Off']], 'The first tap goes fullscreen and locks landscape. Without a lock (iOS) a phone held upright shows the game turned sideways.']);
+    s.addOption('gameplay', 'touchFullscreen', true, ['choice', 'Fullscreen on tap', [[true, 'On'], [false, 'Off']], 'The first tap goes fullscreen.']);
+    s.addOption('gameplay', 'touchDir', 'auto', ['choice', 'Screen direction', [['auto', 'Auto'], ['landscape', 'Landscape'], ['portrait', 'Portrait']], 'Auto: hold the phone upright or sideways, the game follows. Landscape / Portrait: keep it that way.']);
     if (!(window.MobPerf && MobPerf.mobile)) s.addOption('video', 'autoq', 'phones', ['choice', 'Auto quality', [['phones', 'Phones'], ['on', 'On'], ['off', 'Off']], 'Lowers Pixel density, Lighting, Glow, God rays and Weather step by step while the game runs under 52 fps, to hold a steady 60. Phones: only on touch devices.']); /* mobileperf: on phones Video > Quality replaces it */
-    s.onChange(p => { if (p === 'gameplay.touchSize') sizeUnit(); if (p === 'gameplay.touchAim') syncTop(); });
+    s.onChange(p => { if (p === 'gameplay.touchSize') sizeUnit(); if (p === 'gameplay.touchAim') syncTop(); if (p === 'gameplay.touchDir') dirChanged(); });
+    if (sv('gameplay.touchDir', 'auto') !== orient) dirChanged();
   }
 
   // ---------------------------------------------------------------- auto quality (fps < 45 -> step the video options down)
@@ -26018,7 +26056,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   }
 
   // ---------------------------------------------------------------- boot
-  T.state = () => ({ rot: RT.rot, locked: !!T.locked, invMode, joy: { ...joy.dir, x: +joy.x.toFixed(2), y: +joy.y.toFixed(2) }, aim: { ...aim }, use: use.held, modal, tu, aimMode: aimMode(), pinch: !!pinch, quality: { level: AQ.level, fps: +AQ.fps.toFixed(1), active: aqActive() } });
+  T.state = () => ({ rot: RT.rot, port: RT.port, orient, locked: !!T.locked, invMode, joy: { ...joy.dir, x: +joy.x.toFixed(2), y: +joy.y.toFixed(2) }, aim: { ...aim }, use: use.held, modal, tu, aimMode: aimMode(), pinch: !!pinch, quality: { level: AQ.level, fps: +AQ.fps.toFixed(1), active: aqActive() } });
   T.zoomTo = zoomTo; T.fullscreen = fullscreen;
   function releaseAll() {
     try { if (joy.id !== null || joy.dir.l || joy.dir.r || joy.dir.u || joy.dir.d || joy.dir.run) joyEnd(); } catch (_) {}
@@ -43869,7 +43907,7 @@ const PRE=new Map(); // fastgen: programs whose compile + link started early (G.
 function prog(vs,fs,unis){ const key=vs+' '+fs; let p=PRE.get(key); if(p) PRE.delete(key); else { p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,vs)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs));
   gl.bindAttribLocation(p,0,'aP'); gl.bindAttribLocation(p,1,'aT'); gl.bindAttribLocation(p,2,'aC'); gl.linkProgram(p); }
   if(!gl.getProgramParameter(p,gl.LINK_STATUS)&&!gl.isContextLost()) throw new Error('link: '+gl.getProgramInfoLog(p));
-  const o={p,u:{}}; for(const n of unis) o.u[n]=gl.getUniformLocation(p,n); return o; }
+  const o={p,key,u:{}}; for(const n of unis) o.u[n]=gl.getUniformLocation(p,n); return o; }
 function texParams(){ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE); }
 function tex1(w,h){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t); texParams(); // one float channel (input)
@@ -43890,7 +43928,7 @@ function setup(){
   const opt={alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,preserveDrawingBuffer:true,powerPreference:'high-performance'};
   gl=forceGL1?null:cvs.getContext('webgl2',opt); isGL2=!!gl; if(!gl) gl=cvs.getContext('webgl',opt)||cvs.getContext('experimental-webgl',opt);
   if(!gl) throw new Error('no WebGL');
-  cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); lost=true; ready=false; G.active=false; info.state='context lost (CPU)'; },false);
+  cvs.addEventListener('webglcontextlost',e=>{ e.preventDefault(); lost=true; ready=false; PRE.clear(); P={}; G.active=false; info.state='context lost (CPU)'; },false);
   cvs.addEventListener('webglcontextrestored',()=>{ lost=false; info.state='restored'; try{ // extensions have to be enabled again
     for(const x of isGL2?['EXT_color_buffer_float','EXT_float_blend']:['OES_texture_float','WEBGL_color_buffer_float','EXT_float_blend']) gl.getExtension(x);
     pbos=null; rbQ=[]; rbFly=null; build(); }catch(err){ fail(err); } },false);
@@ -43909,6 +43947,7 @@ function build(){
   for(const k in T) if(T[k]&&T[k].w) gl.deleteTexture(T[k]); for(const k in F) if(F[k]) gl.deleteFramebuffer(F[k]); T={}; F={};
   const u=['tXG','tXEnv','uXT','uXS','uXW','uXH','uLWIN','uRowW','tRow','tGeo','tEnv','tRF','tBand','tSrc','tSkv','tRay','tAtlas','tT','tS','tExp','uK','uBase','uNR','uLr','uBW','uSky','uColL','uColH','uRays','uAS','uSz',
     'uD','uKR','uKdR','uKE','uKdE','uAmb','uC','uRayC','uGk','uFull','uMode','uTop','uHc','uA','uView','uCool','uNB'];
+  if(PRE.size>48) PRE.clear(); for(const k in P) if(P[k]&&P[k].key) PRE.set(P[k].key,P[k].p); // @@PORTRAIT keep the programs of the last size: the phone turns back
   P={}; for(const k in FS) P[k]=prog(k==='light'||k==='lightNB'?VSL:VS,HEAD()+FS[k],u); P.copyL=prog(VSL,HEAD()+FS.copy,u);
   T.geo=tex8(LW,LH); T.skv=tex1(LW,LH); T.env=tex1(LW,1); T.rf=tex1(512,1); T.exp=tex1(256,1); T.band=tex1(LW+LH+256,1); T.row=tex1(LH+80,2); ROWB=new Float32Array(2*(LH+80)); T.xg=null; T.xenv=null; xgPrev=null; xgFull=true; xver=-1; T.atlas=tex1(atlasSz,atlasSz);
   for(const n of ['raw','rt','ray','A','B','TB']) T[n]=texRT(LW,LH);
@@ -44119,7 +44158,7 @@ G.canvas=function(){ const c=document.createElement('canvas'); c.width=LW; c.hei
 G.resize=function(){ if(!ready||!gl) return; const k=L2._k();
   if(k.LW===LW&&k.LH===LH){ K=k; geoDirtyAll=true; geoPrev=null; skvPrev=null; xver=-1; xgPrev=null; xgFull=true; stencilDirty=true; atlasGen++; shelfX=shelfY=shelfH=0; rbStart=-1e9; rbUsed=1; return; } // same size: keep programs and targets (@@RBFIX2: and the readback)
   try{ build(); }catch(err){ fail(err); } };
-G.prewarm=function(){ if(!enabled||failed||lost) return 0; try{ if(!gl) setup(); const k=L2._k(); if(ready&&k.LW===LW&&k.LH===LH) return 0; // fastgen: compile + link now, ask later
+G.prewarm=function(k0){ if(!enabled||failed||lost) return 0; try{ if(!gl) setup(); const k=k0||L2._k(); if(ready&&k.LW===LW&&k.LH===LH) return 0; // fastgen: compile + link now, ask later
   const lw=LW, lh=LH; LW=k.LW; LH=k.LH; let n=0; try{ gl.getExtension('KHR_parallel_shader_compile'); }catch(_){}
   const pre=(vs,fs)=>{ const key=vs+' '+fs; if(PRE.has(key)) return; const p=gl.createProgram(); for(const [t,src] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){ const s=gl.createShader(t); gl.shaderSource(s,src); gl.compileShader(s); gl.attachShader(p,s); }
     gl.bindAttribLocation(p,0,'aP'); gl.bindAttribLocation(p,1,'aT'); gl.bindAttribLocation(p,2,'aC'); gl.linkProgram(p); PRE.set(key,p); n++; };
@@ -44271,7 +44310,7 @@ const lum=c=>(c[0]*.3+c[1]*.59+c[2]*.11)/255;
 const pk=c=>((255<<24)|((c[2]<0?0:c[2]>255?255:c[2]|0)<<16)|((c[1]<0?0:c[1]>255?255:c[1]|0)<<8)|(c[0]<0?0:c[0]>255?255:c[0]|0))>>>0;
 const css=c=>'rgb('+(c[0]|0)+','+(c[1]|0)+','+(c[2]|0)+')';
 
-let VW=320,VH=180,W=320,R=1,SEED=1,CW=256, ids=['forest','swamp','snow','autumn','desert'];
+let RVW=320,RVH=180; /*@@PORTRAIT the view the scenery is made for*/ let VW=320,VH=180,W=320,R=1,SEED=1,CW=256, ids=['forest','swamp','snow','autumn','desert'];
 let LW=[], masks=null, tmpC=null, tmpX=null;  // per layer width; dissolve masks; scratch canvas
 let chunks=[]; let NQ=null;                   // chunks[d] = Map(ci -> chunk)
 const LUT=[]; const lutKey=new Array(NL).fill(''); let lutVer=new Int32Array(NL);
@@ -44288,7 +44327,7 @@ function ridge(x,s,o){ let t=0,a=.5,n=0; for(let k=0;k<o;k++){ const v=1-Math.ab
 
 // ---------------------------------------------------------------- ground per biome per layer (height above baseline, px)
 // slots follow Biomes.IDS: forest, swamp, snow, autumn, desert
-function heroDist(d,sl,u){ let m=1e9; for(const H of heroList(sl)){ const q=Math.abs(u-(H.cam*F[d]+VW/2)); if(q<m) m=q; } return m; }
+function heroDist(d,sl,u){ let m=1e9; for(const H of heroList(sl)){ const q=Math.abs(u-(H.cam*F[d]+RVW/2)); if(q<m) m=q; } return m; }
 function lakeW(d,b,u){ if(d!==3||b===4) return 0; const hl=1-sstep(26*R,46*R,heroDist(3,b,u)+14*R*(vn(u*.02/R,4100+b)-.5)); return Math.max(hl,sstep(.56,.64,fbm(u*.0032/R,4000+b*7,3))); }   // calm lakes in the valley layer (one in front of every hero)
 function ground(d,b,u){ const lw=lakeW(d,b,u), g0=ground0(d,b,u); return lw>0?g0*(1-lw)+1.2*R*lw:g0; }
 function ground0(d,b,u){
@@ -44359,8 +44398,8 @@ function featSpec(d,b){
 // two slots' strips are dissolved through 4x4 ordered-dither masks.
 function init(o){
   isleSet(IN_WORKER?!!o.isle:!!(self.HearthLook&&self.HearthLook.isle()));   /*@@HEARTHLOOK*/
-  VW=o.VW|0; VH=o.VH|0; W=Math.max(VW,o.W|0); SEED=(o.seed|0)||7; R=VH/180; CW=512; if(o.ids) ids=o.ids;
-  for(let d=0;d<NL;d++){ LW[d]=Math.ceil((W-VW)*F[d]+VW)+2;
+  VW=o.VW|0; VH=o.VH|0; W=Math.max(VW,o.W|0); SEED=(o.seed|0)||7; RVW=o.RVW|0||VW; RVH=o.RVH|0||VH; R=RVH/180; VKEEP.clear(); frameSpr=null; milkC=null; CW=512; if(o.ids) ids=o.ids;
+  for(let d=0;d<NL;d++){ LW[d]=Math.ceil((W-RVW)*F[d]+RVW)+2;
     TOP[d]=Math.ceil((d<=1?92:d===2?165:d===3?118:d===4?96:d===6?84:66)*R); EXT[d]=Math.ceil((24+6*d)*R); HC[d]=TOP[d]+EXT[d]; }
   chunks=[]; for(let d=0;d<NL;d++){ chunks.push(new Map()); lutKey[d]=''; }
   landmarks.length=0; falls.length=0; HL.length=0; if(!IN_WORKER) loadArt(); SEGS=(o.segs&&o.segs.length?o.segs:[{x0:0,x1:W,id:'forest'}]).map(g=>({x0:g.x0,x1:g.x1,sl:Math.max(0,ids.indexOf(g.id))})); placeLandmarks(); st.gen=0; masks=null; tmpC=null;
@@ -44369,7 +44408,7 @@ function init(o){
 
 // ---------------------------------------------------------------- landmarks (castle, ruin, waterfall, hamlet, watchtower)
 function placeLandmarks(){
-  for(const d of [1,2,3]) for(let b=0;b<NS;b++){ const cell=Math.round(VW*(d===3?1.2:1.6));
+  for(const d of [1,2,3]) for(let b=0;b<NS;b++){ const cell=Math.round(RVW*(d===3?1.2:1.6));
     for(let c=0;c*cell<LW[d];c++){ if(h1(c,d*77+b*13+5)>(d===3?.5:.42)) continue;
       const u=Math.round((c+.15+.7*h1(c,d*77+b*13+6))*cell); if(u<8||u>=LW[d]-8) continue; const r=h1(c,d*77+b*13+7);
       let type; if(ISLE&&b===0&&d<3&&!(d===1&&r<.55)) continue; if(b===6) continue;   /* futuristic: the skyline heroes are the landmarks */   /*@@HEARTHLOOK no castles or ruins (distant falls stay)*/
@@ -44548,22 +44587,22 @@ let SEGS=[]; let ISLE=false; /*@@HEARTHLOOK Hearthwood Isle: a round, calm fores
 function isleSet(on){ ISLE=!!on; HERO[0]=on?['gianttree','blossom','gianttree']:ISLE0.H; FLANKK[0]=on?[['blossom','gianttree'],['blossom','blossom']]:ISLE0.F; STRUCT[0]=on?['blossom','gianttree','blossom']:ISLE0.S; SPEC[0]=on?[['oak','oak','poplar','oak','bush'],['oak','bush','oak','poplar','oak','oak'],['oak','oak','poplar','bush','oak','bush','oak'],['oak','bush','oak','bush','oak']]:ISLE0.P; }
 const HL=[]; // per slot: [{cam (camera x that centres the hero), kind, r, k}]
 function heroList(sl){ if(HL[sl]) return HL[sl]; const o=[]; let k=0;
-  for(const g of SEGS){ if(g.sl!==sl) continue; const len=g.x1-g.x0, n=len>VW*5?2:1;
-    for(let j=0;j<n;j++){ const wx=g.x0+len*(j+.5)/n+(h1(k,77)-.5)*VW*.3, kind=k===0?HERO[sl][0]:HERO[sl][(k+(h1(k,78)*HERO[sl].length|0))%HERO[sl].length]; o.push({cam:wx-VW/2,kind,r:h1(k,79),k}); k++; } }
+  for(const g of SEGS){ if(g.sl!==sl) continue; const len=g.x1-g.x0, n=len>RVW*5?2:1;
+    for(let j=0;j<n;j++){ const wx=g.x0+len*(j+.5)/n+(h1(k,77)-.5)*RVW*.3, kind=k===0?HERO[sl][0]:HERO[sl][(k+(h1(k,78)*HERO[sl].length|0))%HERO[sl].length]; o.push({cam:wx-RVW/2,kind,r:h1(k,79),k}); k++; } }
   return HL[sl]=o; }
 // flanking landmarks that frame each hero: layer 3 at about a third of the view to each side, layer 4 further out
 const FLANK={3:[[-.37,0],[.39,1]],4:[[-.7,2],[.66,3]]};
 function heroesFor(d,sl,u0,u1,out,hw){
   if(d===2){ // one hero per biome segment (two in long ones), centred where the camera stands mid-segment
-    for(const H of heroList(sl)){ const u=Math.round(H.cam*F[2]+VW/2); if(u>u0-hw&&u<u1+hw) out.push({u,sl,kind:H.kind,sz:R,z:-2,r:H.r,hero:true}); }
+    for(const H of heroList(sl)){ const u=Math.round(H.cam*F[2]+RVW/2); if(u>u0-hw&&u<u1+hw) out.push({u,sl,kind:H.kind,sz:R,z:-2,r:H.r,hero:true}); }
     return; }
   const spec=d===3?{cell:.95,p:.42,list:STRUCT[sl]}:d===4?{cell:1.1,p:.3,list:STRUCT[sl]}:null; if(!spec) return;
-  const fl=[]; for(const H of heroList(sl)) for(const [off,j] of FLANK[d]){ const u=Math.round(H.cam*F[d]+VW/2+off*VW); fl.push(u);
+  const fl=[]; for(const H of heroList(sl)) for(const [off,j] of FLANK[d]){ const u=Math.round(H.cam*F[d]+RVW/2+off*RVW); fl.push(u);
     if(u>u0-hw&&u<u1+hw){ const list=FLANKK[sl][j&1], kind=list[(h1(H.k*4+j,d*55+sl)*list.length)|0]; out.push({u,sl,kind,sz:R*(d===3?.78:.62),z:-2,r:h1(H.k*4+j,d*55+sl+1),hero:true}); } }
-  const cell=Math.round(VW*spec.cell);
+  const cell=Math.round(RVW*spec.cell);
   for(let c=Math.floor((u0-hw)/cell);c<=Math.floor((u1+hw)/cell);c++){ if(c<0||h1(c,d*911+sl*31)>spec.p) continue;
     const u=Math.round((c+.3+.4*h1(c,d*911+sl*31+1))*cell), kind=spec.list[(h1(c,d*911+sl*31+2)*spec.list.length)|0];
-    if(u<u0-hw||u>u1+hw||fl.some(q=>Math.abs(q-u)<VW*.45)) continue; out.push({u,sl,kind,sz:R*(d===3?.62:.45),z:-2,r:h1(c,d*911+sl*31+3),hero:true}); }
+    if(u<u0-hw||u>u1+hw||fl.some(q=>Math.abs(q-u)<RVW*.45)) continue; out.push({u,sl,kind,sz:R*(d===3?.62:.45),z:-2,r:h1(c,d*911+sl*31+3),hero:true}); }
 }
 function lineV(put,x,ya,yb,sl,t){ for(let y=Math.min(ya,yb);y<=Math.max(ya,yb);y++) put(x,y,sl,t); }
 // ---- painterly primitives: every shade is a step on a material ramp (MT(material, K_*)); rims are baked by side
@@ -45020,14 +45059,14 @@ function startWorker(o){ if(worker){ worker.terminate(); worker=null; } pend.cle
       for(const q of r.falls) if(!falls.some(f=>f.d===q.d&&f.sl===q.sl&&f.u===q.u&&f.y0===q.y0)) falls.push(q);
       for(const [i,sm] of r.smoke) if(landmarks[i]) landmarks[i].smoke=sm; };
     worker.onerror=()=>{ worker=null; };
-    worker.postMessage({init:{isle:ISLE,VW:o.VW,VH:o.VH,W:o.W,seed:o.seed,segs:o.segs?o.segs.map(g=>({x0:g.x0,x1:g.x1,id:g.id})):null,ids:o.ids?o.ids.slice():null}}); }catch(e){ worker=null; } }
+    worker.postMessage({init:{isle:ISLE,VW:o.VW,VH:o.VH,RVW,RVH,W:o.W,seed:o.seed,segs:o.segs?o.segs.map(g=>({x0:g.x0,x1:g.x1,id:g.id})):null,ids:o.ids?o.ids.slice():null}}); }catch(e){ worker=null; } }
 function wGen(d,ci,sl){ const n0=falls.length, code=genChunk(d,ci,sl), smoke=[];
   landmarks.forEach((L,i)=>{ if(L.d===d&&L.b===sl&&L.smoke.length) smoke.push([i,L.smoke]); });
   return {d,ci,sl,code,falls:falls.slice(n0),smoke}; }
 function want(d,ci,sl){ if(!worker||ci<0||ci*CW>=LW[d]) return; const k=d*1e7+ci*8+sl; if(pend.has(k)||chunks[d].has(ci*8+sl)) return; pend.add(k); worker.postMessage({d,ci,sl,ep:wEpoch}); }
 function prefetch(v){ if(!worker||st.frames%3) return; const sls=[];
   for(const off of [-1.3,0,1.3]){ const r=v.bio?v.bio(v.camX+VW/2+off*VW):null; const a=r?r[0]:0, b=r?r[1]:0; if(!sls.includes(a)) sls.push(a); if(r&&r[2]>.02&&!sls.includes(b)) sls.push(b); }
-  for(let d=0;d<NL;d++){ const ul=v.camX*F[d], c0=Math.floor(ul/CW)-1, c1=Math.floor((ul+VW)/CW)+1; for(const sl of sls) for(let ci=c0;ci<=c1;ci++) want(d,ci,sl); } }
+  for(let d=0;d<NL;d++){ const ul=ulOf(d,v), c0=Math.floor(ul/CW)-1, c1=Math.floor((ul+VW)/CW)+1; for(const sl of sls) for(let ci=c0;ci<=c1;ci++) want(d,ci,sl); } }
 function getChunk(d,ci,sl){
   let c=chunks[d].get(ci*8+sl);
   if(!c){ const t0=performance.now(); const code=genChunk(d,ci,sl), gdt=performance.now()-t0; st.gen++; st.genMs+=gdt; if(gdt>st.genMax) st.genMax=gdt; c=addChunk(d,ci,sl,code); }
@@ -45039,7 +45078,12 @@ function getChunk(d,ci,sl){
 let colBudget=0, lastTod=-1;
 // camsmooth_2: positions snap to SNP px per art px: 1 (art canvas) or S*dpr when the layers are drawn at screen scale
 let SNP=1; const SN=x=>Math.round(x*SNP)/SNP;
-function layerY(d,v){ return SN(VH*BASE[d]-(v.camY-v.ref)*PV[d])-TOP[d]; }
+// @@PORTRAIT left edge of the view in layer space (the screen centre shows the same scenery in both directions)
+function ulOf(d,v){ return VW===RVW?v.camX*F[d]:v.camX*F[d]+(RVW-VW)/2*(1-F[d]); }
+const VKEEP=new Map();   // view-sized sprites per view size
+function view(o){ const a=VW+'x'+VH, b=(o.VW|0)+'x'+(o.VH|0); if(a===b) return; VKEEP.set(a,[frameSpr,milkC]); const k=VKEEP.get(b)||[null,null]; if(VKEEP.size>4) VKEEP.clear();
+  VW=o.VW|0; VH=o.VH|0; frameSpr=k[0]; milkC=k[1]; masks=null; tmpC=null; motes.length=0; }
+function layerY(d,v){ return SN((VH===RVH?VH*BASE[d]:VH*.48+RVH*(BASE[d]-.48))-(v.camY-v.ref)*PV[d])-TOP[d]; }
 const BW=[0,0,0];
 function bioOf(d,v){ const r=v.bio?v.bio(v.camX+VW/2+(d-3)*VW*.1):null; if(!r){ BW[0]=BW[1]=0; BW[2]=0; } else { BW[0]=r[0]; BW[1]=r[1]; BW[2]=Math.round(r[2]*BQ)/BQ; } return BW; }
 function prep(v){
@@ -45053,7 +45097,7 @@ function prep(v){
 const ART=[]; let artReq=false;
 function loadArt(){ if(artReq) return; artReq=true; try{ fetch('assets/backdrops/manifest.json').then(r=>r.ok?r.json():null).then(m=>{ if(!m||!m.layers) return;
   for(const id in m.layers){ const sl=ids.indexOf(id); if(sl<0) continue; for(const k in m.layers[id]){ const img=new Image(); img.onload=()=>{ (ART[sl]||(ART[sl]=[]))[+k]=img; }; img.src='assets/backdrops/'+m.layers[id][k]; } } }).catch(()=>{}); }catch(e){} }
-function artStrip(g,d,v,img,Sd){ const sc2=R, w=img.width*sc2, h=img.height*sc2, ul=v.camX*F[d], yb=layerY(d,v)+TOP[d], y0=yb-h, s=Sd||1;
+function artStrip(g,d,v,img,Sd){ const sc2=R, w=img.width*sc2, h=img.height*sc2, ul=ulOf(d,v), yb=layerY(d,v)+TOP[d], y0=yb-h, s=Sd||1;
   for(let x=-(ul%w);x<VW;x+=w) g.drawImage(img,Sd?Math.round(x*s):SN(x),Sd?Math.round(y0*s):SN(y0),Math.ceil(w*s),Math.ceil(h*s)); }
 // Biome cross-fade (perf): a blended copy of each chunk, A*(1-w)+B*w, is cached per (slot pair, blend step of 1/16,
 // colour versions of both chunks), so a layer near a biome border draws like any other layer; it is re-blended only when
@@ -45081,7 +45125,7 @@ function blendChunk(d,ci,a,b,q){ const m=blends[d]||(blends[d]=new Map()), key=c
   x.globalAlpha=1-w; x.drawImage(cA.cv,0,0); x.globalCompositeOperation='lighter'; x.globalAlpha=w; x.drawImage(cB.cv,0,0); x.globalCompositeOperation='source-over'; x.globalAlpha=1;
   e.q=q; e.A=cA; e.B=cB; e.va=cA.ver; e.vb=cB.ver; e.y0=Math.min(cA.y0,cB.y0); e.y1=Math.max(cA.y1,cB.y1); e.used=st.frames; blendBudget--; st.blend++; return e; }
 function strip(g,d,v,sl,Sd,time,sl2,q){ if(sl2==null&&ART[sl]&&ART[sl][d]){ artStrip(g,d,v,ART[sl][d],Sd); return; }
-  const ul=v.camX*F[d], y0=layerY(d,v), c0=Math.floor(ul/CW), c1=Math.floor((ul+VW)/CW); let H=0; const cs=SCS; cs.length=0;
+  const ul=ulOf(d,v), y0=layerY(d,v), c0=Math.floor(ul/CW), c1=Math.floor((ul+VW)/CW); let H=0; const cs=SCS; cs.length=0;
   if(sl2!=null) q=layerQ(d,sl,sl2,q,c0,c1); layerCol(d,sl,sl2,c0,c1);   // hline (VIS-011)
   for(let ci=c0;ci<=c1;ci++){ if(ci<0||ci*CW>=LW[d]) continue; const c=sl2==null?getChunk(d,ci,sl):blendChunk(d,ci,sl,sl2,q); cs.push(ci,c); if(c.y1>H) H=c.y1; } blendForce=false; colForce=colHold=false;
   if(!H) H=HC[d]; STRIPH=H;
@@ -45121,7 +45165,7 @@ function fxSprites(){ streakC=document.createElement('canvas'); streakC.width=8;
   ribbonC=document.createElement('canvas'); ribbonC.width=64; ribbonC.height=64; x=ribbonC.getContext('2d');
   for(let i=0;i<64;i++){ const a=.25+.75*Math.pow(h1(i,9),2); const gr=x.createLinearGradient(0,0,0,64); gr.addColorStop(0,'rgba(255,255,255,0)'); gr.addColorStop(.55,'rgba(255,255,255,'+a*.6+')'); gr.addColorStop(.92,'rgba(255,255,255,'+a+')'); gr.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=gr; x.fillRect(i,0,1,64); } }
 function slotW(d,v,sl){ const b=bioOf(d,v); return (b[0]===sl?1-(b[0]===b[1]?0:b[2]):0)+(b[1]===sl&&b[1]!==b[0]?b[2]:0); }
-function drawFalls(g,d,v){ if(!streakC) fxSprites(); const ul=v.camX*F[d], y0=layerY(d,v), t=v.time;
+function drawFalls(g,d,v){ if(!streakC) fxSprites(); const ul=ulOf(d,v), y0=layerY(d,v), t=v.time;
   for(const f of falls){ if(f.d!==d) continue; const x=f.u-ul; if(x<-20||x>VW+20) continue; const wt=slotW(d,v,f.sl); if(wt<.05) continue;
     const ya=y0+f.y0, h=f.y1-f.y0; if(ya>VH||ya+h<0) continue;
     if(!f.ice){ const X=SN(x), off=(t*26*R)%32; g.globalAlpha=.55*wt;   // scrolling streaks cut to the fall by source rects (no clip)
@@ -45279,7 +45323,7 @@ function smoke(g,Sd,v){
   const t=v.time; g.save(); const sm=smkOn(g); // perfarch10 (smokespr)
   for(const L of landmarks){ if((L.type!=='hamlet'&&L.type!=='hut')||!L.smoke.length) continue; const d=L.d, b=bioOf(d,v);
     const wt=(b[0]===L.b?1-b[2]:0)+(b[1]===L.b&&b[1]!==b[0]?b[2]:0); if(wt<.05) continue;
-    const ul=v.camX*F[d], y0=layerY(d,v)+TOP[d];
+    const ul=ulOf(d,v), y0=layerY(d,v)+TOP[d];
     for(let k=0;k<L.smoke.length;k++){ const [u,dy]=L.smoke[k], sx=u-ul; if(sx<-10||sx>VW+10) continue;
       for(let p=0;p<6;p++){ const a=((t*.22+p/6+k*.13)%1), px=sx+Math.sin(a*4+k)*2*R+a*6*R, py=y0+dy-a*22*R, rr=(1+a*3)*R;
         const al=(1-a)*.26*wt*(v.rain>.5?.4:1), col=css(mix(FILLC[d][L.b],[235,235,235],.45));
@@ -45464,7 +45508,7 @@ function drawFg(g,Sd,v){ if(!FG_ON) return; const t0=performance.now(); if(!fgSp
 }
 
 function stats(){ let n=0; for(const m of chunks) n+=m.size; const N=st.msN||1, r={avgMs:st.ms/N,far:st.far/N,near:st.near/N,fg:st.fg/N,gen:st.gen,genMs:st.genMs,genMax:st.genMax,wgen:st.wgen,blend:st.blend,sky:st.sky,worker:!!worker,parts:Object.fromEntries(Object.entries(PT).map(([k,q])=>[k,+(q/N).toFixed(3)])),steady:(st.ms-st.genMs)/N,col:st.col,chunks:n,layers:NL,F,PV}; st.ms=st.far=st.near=st.fg=st.genMs=st.genMax=0; for(const k in PT) PT[k]=0; st.msN=0; return r; }
-(IN_WORKER?self:window).Backdrop2={_wGen:wGen,heroCams:(sl,d)=>{ d=d||2; const o=[]; heroesFor(d,sl,0,LW[d],o,0); return o.map(f=>({kind:f.kind,camX:Math.round((f.u-VW/2)/F[d])})); },init,render,drawNear,drawFg,stats,NL,F,PV,BASE,landmarks,_layerY:layerY};
+(IN_WORKER?self:window).Backdrop2={_wGen:wGen,heroCams:(sl,d)=>{ d=d||2; const o=[]; heroesFor(d,sl,0,LW[d],o,0); return o.map(f=>({kind:f.kind,camX:Math.round((f.u-RVW/2)/F[d])})); },init,view,render,drawNear,drawFg,stats,NL,F,PV,BASE,landmarks,_layerY:layerY};
 })();
 
 </script>
@@ -50585,6 +50629,12 @@ html.ipoe body .vltr > .pnl .ofs{flex:none}
 @keyframes ipoeR{0%{transform:translateX(100%)}25%{transform:translateX(56%)}50%{transform:translateX(24%)}75%{transform:translateX(6%)}100%{transform:none}}
 @keyframes ipoeL{0%{transform:translateX(-100%)}25%{transform:translateX(-56%)}50%{transform:translateX(-24%)}75%{transform:translateX(-6%)}100%{transform:none}}
 @keyframes ipoeRo{0%{transform:none}50%{transform:translateX(40%)}100%{transform:translateX(100%)}}
+/* @@PORTRAIT a phone held upright: the column is a full-width sheet under the touch top bar; a chest / the trader's
+   offers / the craft dock go below it, not beside it. The world under the sheet stays playable (panY). */
+html.t2port body .gdinv{top:calc(var(--sat,0px) + var(--tu2,1px)*40)}
+html.t2port.ipoe body .gdinv .wrap > .pnl.cp{right:auto;left:50%;transform:translateX(-50%);top:var(--ipgp);max-width:100%;max-height:calc(100% - var(--ipgp));animation:none!important}
+html.t2port.ipoe body .gdinv .wrap.ipoe-noc > .pnl.cdock{display:none!important}
+html.t2port.ipoe.ipoe-trade body .vltr > .pnl{left:0;right:0;width:100vw!important;max-width:100vw;top:calc(var(--sat,0px) + var(--tu2,1px)*40 + var(--ipgpx,0px));max-height:calc(100% - var(--sat,0px) - var(--tu2,1px)*40 - var(--ipgpx,0px));animation:none!important}
 ${S} .gdinv.um-open .wrap::before,${S} .gdinv.um-open .wrap > .pnl.gp,${S} .gdinv.um-open .wrap > .pnl.ipk{animation:ipoeR .16s steps(1,end) both}
 ${S} .gdinv.um-open .wrap > .pnl.cdock{animation:ipoeR .2s steps(1,end) both}
 ${S} .gdinv.um-open .wrap > .pnl.cp{animation:ipoeR .16s steps(1,end) both}
@@ -50706,8 +50756,9 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     if (laying || !IP.on() || !parts()) return; laying = true;
     try {
       IP.stats.lays++;
-      const u = U(), W = innerWidth, Hh = innerHeight, d = dprOf(), K = Kof(), hi = hiOf(K), T = touch();
-      const inv = wrapEl.parentNode, gp = wrapEl.querySelector('.gp');
+      const P = port(), u = U(), W = innerWidth, d = dprOf(), K = Kof(), hi = hiOf(K) + (P ? 1 : 0), T = P || touch();
+      const inv = wrapEl.parentNode, Hh = P ? inv.clientHeight || innerHeight : innerHeight, Hm = P ? Hh - ctlH() - 70 : Hh;   // portrait: leave room for the player and the controls
+      const  gp = wrapEl.querySelector('.gp');
       const pg = pk.querySelector(':scope > .grid'), hr = pk.querySelector('.hrow'), dl = gp && gp.querySelector('.gdoll');
       // candidates, best first: the biggest squares that fit. Always 9 wide, so the hotbar sits on ONE line (feedback
       // 20261202-162623 "wide enough to have the hotbar in one line"; it was a slim 6-wide column with the hotbar 6+3).
@@ -50731,15 +50782,17 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
       };
       wrapEl.classList.add('ipoe-m');   // measure the doll at its natural width (the tray stretches to the column)
       for (const q of C) { if (q.z === 3 && 3 * (16 * q.ik / d + 6 * u) < 96 * u) continue;   // 3x only when three slots stand as tall as the character
-        m = apply(q); if (m.h <= Hh && m.ipw <= Math.max(share(q.c) * W, 0)) { pick = q; break; } }
+        m = apply(q); if (m.h <= Hm && m.ipw <= (P ? W : share(q.c) * W)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
       wrapEl.classList.remove('ipoe-m');
-      const ipw = Math.round(Math.min(W - 8, m.ipw));
+      const ipw = P ? W : Math.round(Math.min(W - 8, m.ipw));
       // the craft dock under the pack when one row of recipes fits below gear + pack (else it stays left of the column)
       const dk = wrapEl.querySelector('.cdock'), gpH = m.gh + m.ph;
+      wrapEl.classList.toggle('ipoe-noc', P && !IP.pcraft);
       const dkOn = !!dk && !IP.craftSide && !H.classList.contains('ipoe-trade') && !(wrapEl.querySelector('.cp') && !wrapEl.querySelector('.cp').hidden) && getComputedStyle(dk).display !== 'none';
-      const cdb = dkOn && Hh - gpH >= 1.6 * (16 * pick.ik / d + 6 * u) + 44 * u;   // a whole row of tiles + the header, else beside
-      wrapEl.classList.toggle('ipoe-cdb', cdb); wrapEl.style.setProperty('--ipgp', gpH + 'px'); IP.cdb = cdb;
+      const cdb = dkOn && !(P && !IP.pcraft) && Hh - gpH >= 1.6 * (16 * pick.ik / d + 6 * u) + 44 * u;   // a whole row of tiles + the header, else beside
+      wrapEl.classList.toggle('ipoe-cdb', cdb); wrapEl.style.setProperty('--ipgp', gpH + 'px'); H.style.setProperty('--ipgpx', gpH + 'px'); IP.cdb = cdb; IP.gpH = gpH;
+      H.classList.toggle('ipoe-pcraft', P && cdb && open());
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (cdb ? Hh : gpH) + 'px');
       IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.cols = pick.c; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
@@ -50750,9 +50803,11 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
   // ------------------------------------------------------------------ camera: the player centred in the world left in view
   // pan = (screen centre - centre of the uncovered strip) in CSS px, eased over 250 ms; the game adds pan / S to camX
   // (camClamp). Panels covering the sides: chest / trader on the left, the craft dock + this column on the right.
-  const PAN = { from: 0, to: 0, t0: 0 };
+  const PAN = { from: 0, to: 0, t0: 0 }, PANY = { from: 0, to: 0, t0: 0 };
+  const port = () => H.classList.contains('t2port');
+  const px = n => parseFloat(H.style.getPropertyValue(n)) || 0, ctlH = () => px('--pbar') + px('--tu2') * 150;   // the touch controls + hotbar
   const rm = () => (root.UIMotion && UIMotion.off) || (root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  function panVal(now) { const t = rm() ? 1 : Math.max(0, Math.min(1, (now - PAN.t0) / 250)), e = t * t * (3 - 2 * t); return PAN.from + (PAN.to - PAN.from) * e; }
+  function panVal(now, P) { P = P || PAN; const t = rm() ? 1 : Math.max(0, Math.min(1, (now - P.t0) / 250)), e = t * t * (3 - 2 * t); return P.from + (P.to - P.from) * e; }
   // the open world between the panels: a chest / trader docked against the column (or, the old way, on the left edge),
   // the craft dock and the column on the right. offsetLeft (not the rect) so the slide-in transform does not count.
   function free(ipw) {
@@ -50766,11 +50821,22 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     return [L, R];
   }
   function strip() {
-    if (!IP.on() || !open() || !wrapEl) return null;
+    if (!IP.on() || !open() || !wrapEl || port()) return null;
     const [L, R] = free(IP.w || 0);
     return R - L > 40 ? [L, R] : null;
   }
+  // portrait: the sheet covers the top, so the player is centred between it and the touch controls (CSS px, like PAN)
+  function repanY() {
+    let v = 0;
+    if (port() && IP.on() && open() && wrapEl) {
+      const cp = wrapEl.querySelector('.cp'), b = wrapEl.parentNode.offsetTop + (IP.gpH || 0) + (cp && !cp.hidden ? cp.offsetHeight : 0), e = innerHeight - ctlH();
+      if (e - b > 40) v = Math.min(0, Math.round(innerHeight / 2 - (b + e) / 2));
+    }
+    if (v === PANY.to) return; const now = performance.now(); PANY.from = panVal(now, PANY); PANY.to = v; PANY.t0 = now;
+  }
+  IP.panY = S => { if (!PANY.to && !PANY.from) return 0; const v = panVal(performance.now(), PANY); if (v === PANY.to) PANY.from = v; return v / (S || 1); };
   function repan() {
+    repanY();
     const s = strip(), v = s ? Math.round(innerWidth / 2 - (s[0] + s[1]) / 2) : 0;
     if (s) { H.style.setProperty('--ipL', s[0] + 'px'); H.style.setProperty('--ipR', (innerWidth - s[1]) + 'px'); H.classList.add('ipoe-pan'); } else H.classList.remove('ipoe-pan');
     if (v === PAN.to) return; const now = performance.now(); PAN.from = panVal(now); PAN.to = v; PAN.t0 = now;
@@ -50782,7 +50848,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
   // moves into the free strip of world left of the panels (a chest / trader, the dock, the column)
   function t2(ipw) {
     const bar = document.querySelector('.t2t');
-    if (!bar || !bar.offsetWidth || !open()) { H.classList.remove('ipoe-t2'); return; }
+    if (!bar || !bar.offsetWidth || !open() || port()) { H.classList.remove('ipoe-t2', 'ipoe-t2low'); return; }
     const [L, Rr] = free(ipw);
     const bw = bar.offsetWidth, x = Math.round(Math.max(4, Math.min(Rr - bw - 4, L + (Rr - L - bw) / 2)));
     H.style.setProperty('--ipt2x', x + 'px'); H.classList.add('ipoe-t2');
@@ -50816,7 +50882,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
   }
   function onInvClass() {
     if (open()) { requestAnimationFrame(lay); lay(); }
-    else { H.classList.remove('ipoe-t2'); H.classList.remove('ipoe-t2low'); repan(); }
+    else { H.classList.remove('ipoe-t2', 'ipoe-t2low', 'ipoe-pcraft'); repan(); }
     if (!open() && H.classList.contains('ipoe-trade') && root.Villagers && Villagers.trade.isOpen()) Villagers.trade.close();   // Esc / I closed the inventory: the trade goes too
   }
 
@@ -53041,7 +53107,7 @@ function palette(t){ let a=KEYS[0],b=KEYS[1]; for(let k=0;k<KEYS.length-1;k++) i
 window.__BD2ON=BD2.on; window.__bd2=()=>BD2.on?Backdrop2.stats():null; window.__surfAt=x=>surf[clamp(x|0,0,W-1)];
 function bd2View(){ let fog=0; try{ if(typeof Weather2!=='undefined') fog=Weather2.state().fog||0; }catch(e){}
   const cx=clamp(Math.round(camX+VW/2),0,W-1);
-  return {camX:typeof csIX==='function'?csIX():camX,camY:typeof csIY==='function'?csIY():camY,snap:typeof csBdSub==='function'&&csBdSub()?S*dpr:0, /*camsmooth_2*/ ref:HEAD+VH*TG.level-VH*.48,P:BD2.P0,tod,time,rain:weather.rain||0,fog,bio:bd2Bio,
+  return {camX:typeof csIX==='function'?csIX():camX,camY:typeof csIY==='function'?csIY():camY,snap:typeof csBdSub==='function'&&csBdSub()?S*dpr:0, /*camsmooth_2*/ ref:HEAD+GVH*TG.level-VH*.48,P:BD2.P0,tod,time,rain:weather.rain||0,fog,bio:bd2Bio,
     px:player.x+player.w/2-camX,py:player.y+player.h/2-camY,depth:camY+VH/2-surf[cx]}; }
 const BD2W=[0,0,0,0,0,0], BD2R=[0,0,0];
 function bd2Bio(x){ if(!BIO.on||typeof Biomes==='undefined') return null; Biomes.weights(clamp(Math.round(x),0,W-1),BD2W); let a=0; for(let k=1;k<BD2W.length;k++) if(BD2W[k]>BD2W[a]) a=k;
@@ -53092,8 +53158,9 @@ function renderBackdrop(P){ BD2.P0=P; if(BIO.on) P=Biomes.sky(P,clamp(Math.round
   if(typeof sky2Render!=='undefined'){
     // the painted panorama is wider than the view and scrolls slowly (parallax); sky, sun and clouds stay screen-fixed
     const PW=VW+Math.round(Math.max(0,W-VW)*.15);
-    if(!sky2Ready){ sky2Init(VW,VH,rnd,PW); sky2Ready=true; skyOff=null; if(BD2.on) Backdrop2.init({VW,VH,W,seed:TG.seed||7,segs:BIO.on&&Biomes.segments?Biomes.segments():null,ids:typeof Biomes!=='undefined'?Biomes.IDS:null}); }
-    const pox=W>VW?Math.round(camX*(PW-VW)/(W-VW)):0, poy=Math.round((camY-(HEAD+VH*TG.level-VH*.48))*.3);
+    if(BDT&&sky2Ready){ sky2Init(VW,VH,rnd,PW,{rh:BDR[1],rw:BDR[0],keep:true}); skyOff=null; if(BD2.on) Backdrop2.view({VW,VH}); } BDT=false; /*@@PORTRAIT*/
+    if(!sky2Ready){ BDR=[GVW,GVH]; sky2Init(VW,VH,rnd,PW,GVH===VH?undefined:{rh:GVH,rw:GVW}); sky2Ready=true; skyOff=null; if(BD2.on) Backdrop2.init({VW,VH,RVW:GVW,RVH:GVH,W,seed:TG.seed||7,segs:BIO.on&&Biomes.segments?Biomes.segments():null,ids:typeof Biomes!=='undefined'?Biomes.IDS:null}); }
+    const pox=W>VW?Math.round(camX*(PW-VW)/(W-VW)):0, poy=Math.round((camY-(HEAD+GVH*TG.level-VH*.48))*.3);
     if(!skyOff||skyOff[0]!==pox||skyOff[1]!==poy){ skyOff=[pox,poy]; if(window.sky2View) sky2View(pox,poy); }
     sky2Render(back32,VW,VH,P,tod,time,weather.rain,null);
     // below the ground line the backdrop is the far forest's dark base (only visible through holes)
@@ -54385,8 +54452,8 @@ function raise(cx,cy,r,dt){
 function explode(x,y,RK){ vlScare(x,y,(RK|0)+85,'boom'); evHook('blast',{x,y,r:RK|0});
   if(typeof Foliage!=='undefined'&&foliageReady) Foliage.impulse(x,y,40,3);
   if(typeof Critters!=='undefined') Critters.disturb(x,y,60);
-  if(typeof Mobs!=='undefined') Mobs.hit(x,y,Math.round(18*VH/270),3,Math.sign(x-player.x)||1);
-  x=Math.round(x); y=Math.round(y); const R=(RK|0)+Math.round(15*VH/270);
+  if(typeof Mobs!=='undefined') Mobs.hit(x,y,Math.round(18*GVH/270),3,Math.sign(x-player.x)||1);
+  x=Math.round(x); y=Math.round(y); const R=(RK|0)+Math.round(15*GVH/270);
   ubBlast(x,y,R); /* unitbreak */ if(RF) RF.arm=1; /* rockfall */
   for(let dy=-R-3;dy<=R+3;dy++) for(let dx=-R-3;dx<=R+3;dx++){ const xx=x+dx, yy=y+dy; if(xx<0||yy<0||xx>=W||yy>=H) continue; const d=Math.hypot(dx,dy);
     if((d<=R||(d<=R+3&&Math.random()<.5))&&!ubKeep(yy*W+xx)){ const a=Math.atan2(dy,dx), sp=60+Math.random()*140; removePx(xx,yy,Math.random()<.22,true,Math.cos(a)*sp,Math.sin(a)*sp-60); } }
@@ -54450,12 +54517,12 @@ function boom(){ if(typeof Audio2!=='undefined'){ Audio2.play('blast'); return; 
 
 // ---------- wands ----------
 const WANDS=[{name:'Delver',hint:'hold · dig',color:'#ffb347'},{name:'Shatter',hint:'click · blast',color:'#ff6b5a'},{name:'Eraser',hint:'hold · erase all · wheel size',color:'#b28cff'},{name:'Create',hint:'paint · place',color:'#7fd46a'}];
-const REACH=()=>Math.round(64*VH/270);
+const REACH=()=>Math.round(64*GVH/270);
 function target(){ const h=handPos(); let tx=mx, ty=my; const dx=tx-h.x, dy=ty-h.y, d=Math.hypot(dx,dy), r=REACH(); if(d>r){ tx=h.x+dx/d*r; ty=h.y+dy/d*r; } return {x:Math.round(tx),y:Math.round(ty),far:d>r}; }
 function useWand(dt){
   if(rmbErase&&wand===2&&!paused){ eraseBgOnly=true; try{ godErase(Math.round(mx),Math.round(my),UB_R); } finally { eraseBgOnly=false; } }
   if(rmbErase&&wand!==2) rmbErase=false; bkFrame(dt); if(ITM&&itemsUse(dt)) return;
-  if(!lmb&&!lmbPressed) return; const t=target(), R=Math.round(5*VH/270);
+  if(!lmb&&!lmbPressed) return; const t=target(), R=Math.round(5*GVH/270);
   if(wand===0) return;
   else if(wand===3){ if(GOD.mode==='stamp'){ if(lmbPressed) godStamp(Math.round(mx),Math.round(my)); } else if(lmb||keys.Mouse0) godPaint(Math.round(mx),Math.round(my),dt); }
   else if(wand===1&&cd<=0){ cd=.45; const h=rig.tip, a=Math.atan2(my-h.y,mx-h.x); projs.push({x:h.x,y:h.y,vx:Math.cos(a)*230,vy:Math.sin(a)*230,life:2}); snd('whoosh',.7,h.x,h.y); }
@@ -55104,7 +55171,7 @@ function dbgInit(){
     if(b.dataset.ws){ const [w,h]=b.dataset.ws.split('x').map(Number); setWorldSize(w,h); b.blur(); return; } if(a==='map'){ setMap(true); b.blur(); return; } if((a==='flood'||a==='lavarain'||a==='dry')&&typeof Fluids2!=='undefined'){ Fluids2.debug(a,fluidView()); try{ for(const q of document.querySelectorAll('#dbg button[data-a="flood"],#dbg button[data-a="lavarain"]')) q.classList.toggle('on',!!(Fluids2.isOn&&Fluids2.isOn(q.dataset.a))); }catch(_){} b.blur(); }
     if(b.dataset.sh){ TG.shape=b.dataset.sh; regen(); }
     if(a==='bigcaves'){ TG.bigCaves=!TG.bigCaves; regen(); } if(a==='houses'){ TG.houses=!TG.houses; regen(); } if(a==='ruins'){ TG.ruins=!TG.ruins; regen(); } if(a==='lock') TG.lock=!TG.lock; if(a==='regen') regen();
-    if(b.dataset.z!==undefined){ try{ localStorage.setItem('gd_zoom',b.dataset.z); }catch(_){} if(typeof HUD2!=='undefined') HUD2.toast('Zoom '+(b.dataset.z==='0'?'auto':'x'+b.dataset.z)); dispatchEvent(new Event('resize')); return; }
+    if(b.dataset.z!==undefined){ try{ localStorage.setItem(portV()?'gd_zoomp':'gd_zoom',b.dataset.z); }catch(_){} if(typeof HUD2!=='undefined') HUD2.toast('Zoom '+(b.dataset.z==='0'?'auto':'x'+b.dataset.z)); dispatchEvent(new Event('resize')); return; }
     if(a==='snowfall'){ weather.target=0; weather.rain=0; weather.storm=false; weather.timer=1e9; window.__forceSnow=1; if(typeof Weather2!=='undefined') Weather2.set({rain:0,storm:0,snow:1},true); }
     if(a==='clear'||a==='rain'||a==='storm'){ window.__forceSnow=0; if(typeof Weather2!=='undefined') Weather2.set({snow:0},true); weather.target=a==='clear'?0:1; weather.storm=a==='storm'; weather.timer=1e9; if(typeof Weather2!=='undefined'){ Weather2.set({rain:weather.target,storm:weather.storm?1:0},true); if(a==='storm') Weather2.strike(.3); } else { weather.rain=weather.target; if(a==='storm'){ weather.thunderT=.5; } drops.length=a==='clear'?0:drops.length; } }
     if(a==='dawn') tod=.25; if(a==='noon') tod=.5; if(a==='dusk') tod=.74; if(a==='night') tod=.0;
@@ -57352,7 +57419,7 @@ function gearBridge(dt){
       trv:()=>typeof TRV!=='undefined'&&TRV?(TRV.mode||(TRV.swim>.35?'swim':null)):null,
       below:n=>gearBelow(n), heat:(x,y)=>gearHeat(x,y),
       lamp:()=>{ if(typeof Outfit==='undefined') return null; const f=Outfit.frame(rig.frame); if(!f||!f.lamp) return null; const t=hfPoseT(); return GEARG.toWorld(f.lamp[0]+Math.round(2*t),f.lamp[1]+Math.round(10*t)); } }; }
-  const G=GEARG; G.p=player; G.time=time; G.face=player.face; G.fly=!!(typeof DBG!=='undefined'&&DBG.fly); G.k=VH/270; if(dt!=null) G.dt=dt;
+  const G=GEARG; G.p=player; G.time=time; G.face=player.face; G.fly=!!(typeof DBG!=='undefined'&&DBG.fly); G.k=GVH/270; if(dt!=null) G.dt=dt;
   return G; }
 // free fall room under the player's feet (solid ground or a platform top), up to n px
 function gearBelow(n){ const p=player, y0=Math.round(p.y+p.h), xs=[Math.round(p.x+1),Math.round(p.x+p.w-1)];
@@ -57661,7 +57728,7 @@ function cbAttack(dt){
 }
 function cbThrow(a){
   if(typeof Inventory!=='undefined') Inventory.remove('stone',1);
-  const h=rig.hand||{x:player.x+3,y:player.y+6}, sp=a.s.radius, g=300*VH/270, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1;
+  const h=rig.hand||{x:player.x+3,y:player.y+6}, sp=a.s.radius, g=300*GVH/270, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1;
   const t=Math.min(.9,Math.max(.12,d/sp)); let vx=dx/t, vy=dy/t-g*t/2; const v=Math.hypot(vx,vy); if(v>sp*1.25){ vx*=sp*1.25/v; vy*=sp*1.25/v; }
   CB.proj.push({x:h.x,y:h.y,vx,vy,g,life:2.2,s:a.s,it:a.it,hit:new Set()});
   cbSnd('cb_twang',.55,h.x,h.y); cbXp(a.it,.3);
@@ -57980,7 +58047,7 @@ const GQ_TREE=m=>m===TRUNK||m===LEAF||m===BRANCH;
 function gqHard(i){ const m=mask[i]; return m!==0&&!PASS[m]; }
 // stand-cell reachability in a world rect, with the player's own reach: 4 px step-up, crouch 12 px, jump + double jump
 let GQ_J=0;
-function gqJump(){ if(GQ_J) return GQ_J; const k=Math.sqrt(VH/270), g=520*VH/270, dt=1/60; let y=0, vy=-178*k, top=0, dbl=false;
+function gqJump(){ if(GQ_J) return GQ_J; const k=Math.sqrt(GVH/270), g=520*GVH/270, dt=1/60; let y=0, vy=-178*k, top=0, dbl=false;
   for(let f=0;f<400;f++){ vy=Math.min(vy+g*dt,320); y+=vy*dt; if(y<top) top=y; if(vy>=0&&!dbl){ dbl=true; vy=-165*k; } if(dbl&&vy>0&&y>top+1) break; }
   GQ_J=Math.floor(-top*.95); return GQ_J; }
 function gqReach(X0,Y0,X1,Y1,starts,wall,FL){ // @@CAVEREACH: wall(x,y) optional extra cells treated as rock (shuts the surface off around a cave entrance); FL longest fall followed (default 200 px; the game has no fall damage)
@@ -58751,7 +58818,7 @@ function campGen(){
 // column checks: houses, ruins, the giant, pools, cave mouths, the spawn area
 // @@DBGFEAT Debug > Features: a scenic spot of `kind` (knoll, cliff, lake, ruin) as near x as one fits; o.gen: generation time
 function campAt(kind,x,o){ o=o||{}; const lk=typeof LF!=='undefined'?LF.campOK:0; CAMP.dfFree=!o.gen; if(!o.gen&&typeof LF!=='undefined') LF.campOK=true; try{ return campAt0(kind,x,o); } finally{ CAMP.dfFree=false; if(typeof LF!=='undefined') LF.campOK=lk; } }
-function campAt0(kind,x,o){ const R=VH/270, rng=campRng((WSEED^0x2c3a5f)+(x|0)), taken=new Set(CAMP.spots.map(s=>s.name));
+function campAt0(kind,x,o){ const R=GVH/270, rng=campRng((WSEED^0x2c3a5f)+(x|0)), taken=new Set(CAMP.spots.map(s=>s.name));
   for(let k=0;k<Math.ceil(W/11);k++){ const xx=Math.round(clamp(x+(k?((k&1)?1:-1)*Math.ceil(k/2)*22:0),40,W-40)); let sp=null;
     if(kind==='ruin'){ const rs=trees.filter(t=>t.ruin&&t.bb&&t.alive!==false&&!CAMP.spots.some(s=>s.ruin===t)); if(!rs.length) return 'no ruin to camp beside';
       const r=rs.reduce((b,t)=>Math.abs((t.bb[0]+t.bb[1])/2-xx)<Math.abs((b.bb[0]+b.bb[1])/2-xx)?t:b), side=k&1?-1:1, xr=side<0?r.bb[0]-Math.round((34+rng()*14)*R):r.bb[1]+Math.round((34+rng()*14)*R);
@@ -59615,7 +59682,7 @@ function tlStyleFor(bio,seed,x){ let st=null, hMul=1;
     if(seg){ const cx=(seg.x0+seg.x1)>>1; for(let k=0;k<8;k++){ const r=Biomes.tree(cx,(seed+k*104729)|0,false); if(r&&r.style&&r.style.kind!=='dead'){ st=JSON.parse(JSON.stringify(r.style)); hMul=r.hMul||1; break; } } } }
   if(st&&typeof Biomes!=='undefined'&&BIO.on&&Biomes.pickCol(x)===2) st.snow=1;
   return {st,hMul}; }
-function tlNewSap(x,y,bio,nat){ const seed=(Math.random()*1e9)|0, S=tlStyleFor(bio,seed,x), R=VH/270, th=Math.round((50+Math.pow(Math.random(),1.2)*44)*R*S.hMul);
+function tlNewSap(x,y,bio,nat){ const seed=(Math.random()*1e9)|0, S=tlStyleFor(bio,seed,x), R=GVH/270, th=Math.round((50+Math.pow(Math.random(),1.2)*44)*R*S.hMul);
   const sp={x,y,bio,seed,born:TL.day,stage:0,tid:0,nat:nat?1:0,style:S.st,th,yh:Math.max(24,Math.round(th*.5)),wait:0}; TL.saps.push(sp); return sp; }
 // grow a sapling to stage 1 (young) or 2 (full): redraw with drawTree at the new height, keep it only when it is whole
 function tlGrow(sp,stage){ const h=stage>=2?sp.th:sp.yh, prev=sp.tid?tlTree(sp.tid):null;
@@ -62824,7 +62891,7 @@ function fuArc(a0,a1){ if(!FU.list.length) return null; const sh=rig.sh, aim=Mat
       for(const o of FU.list.slice()){ const nx=clamp(cx,o.x,o.x+o.w-1), ny=clamp(cy,o.y,o.y+o.h-1); if(Math.hypot(nx-cx,ny-cy)>r) continue; fuRemove(o); try{ if(typeof VFX!=='undefined') VFX.emit('land_dust',o.x+o.w/2,o.y+o.h-1,{power:1}); }catch(_){} } }
     return _ge(cx,cy,rad); }; }
 // blasts: damage by distance; wood near the centre may catch fire
-{ const _ex=explode; explode=function(x,y,RK){ _ex(x,y,RK); if(!FU.list.length) return; const R=(RK|0)+Math.round(15*VH/270)+10;
+{ const _ex=explode; explode=function(x,y,RK){ _ex(x,y,RK); if(!FU.list.length) return; const R=(RK|0)+Math.round(15*GVH/270)+10;
     for(const o of FU.list.slice()){ const nx=clamp(x,o.x,o.x+o.w), ny=clamp(y,o.y,o.y+o.h), d=Math.hypot(nx-x,ny-y); if(d>R) continue;
       const K=fuK(o.k); if(K.mat==='wood'&&d<R*.6&&Math.random()<.3&&!o.burn) o.burn=.01;
       fuHit(o,(6*(1-d/R)+2)/((FU_MAT[K.mat]||FU_MAT.wood).hits),Math.sign(o.x+o.w/2-x),true); } }; }
@@ -65504,7 +65571,7 @@ function cvEnsureArenas(){ const R=CAV.R; CAV.stats.arenaFix=CAV.stats.arenaFix|
 // ---- cavern records (for Spatial.find({kind:'cavern'}), the enemy spawner, rooms and monuments)
 // @@DBGFEAT Debug > Features: a large cavern (o.arena: a flat-floored boss arena) of layer o.L under x, linked by a tunnel to
 // the nearest cavern of that layer; y is its floor row when that lies in the layer. Returns the cavern record or a reason.
-function cvCaveAt(x,y,o){ o=o||{}; if(!CAV.gen||!CAV.nodes) return 'no cave network (an older save)'; const L=clamp(o.L|0,0,4); CAV.R=CAV.R||clamp(VH/270,1,1.4);
+function cvCaveAt(x,y,o){ o=o||{}; if(!CAV.gen||!CAV.nodes) return 'no cave network (an older save)'; const L=clamp(o.L|0,0,4); CAV.R=CAV.R||clamp(GVH/270,1,1.4);
   const R=CAV.R, B=cvBands(), ar=!!o.arena, rx=Math.round(ar?Math.max(VW*.42,100*R):Math.max(VW*.32,80*R)), ry=Math.round((o.tall?46:ar?38:L?32:24)*R); x=Math.round(clamp(x,rx+30,W-rx-30));
   if(o.gen&&Math.abs(x-SPAWN.x)<VW*.6) return 'spawn'; const top=B.top(L,x), bot=B.bot(L,x);
   let fy=y!=null&&y>top+ry&&y<bot+8?Math.round(y):Math.round(bot-6*R); fy=Math.min(Math.max(fy,Math.round(top+ry*1.3)),CAV.ymax-8); if(fy-ry*1.6<surf[x]+12) return 'no room under the surface here';
@@ -65540,7 +65607,7 @@ function cavRecord(n,cols){ const R=CAV.R||1; if(cols.length<3) return null;
     bridge:n.bridge||null}; }
 function cavMeasure(){ const out=[]; for(const n of CAV.nodes){ const r=cavRecord(n,cvCols(n)); if(r) out.push(r); } CAV.caverns=out; }
 // old saves: find big open spaces by scanning the terrain (no node list exists)
-function cavScan(){ const R=clamp(VH/270,1,1.4), out=[]; if(!mask) return out; const step=4, gw=Math.ceil(W/step), gh=Math.ceil(H/8), seen=new Uint8Array(gw*gh); let id=1000;
+function cavScan(){ const R=clamp(GVH/270,1,1.4), out=[]; if(!mask) return out; const step=4, gw=Math.ceil(W/step), gh=Math.ceil(H/8), seen=new Uint8Array(gw*gh); let id=1000;
   const lay=(x,y)=>typeof layerAt==='function'?layerAt(x,y):0;
   for(let gx=2;gx<gw-2;gx++){ const x=gx*step;
     for(let y=surf[x]+30;y<H-20;y++){ if(mask[y*W+x]||!mask[(y+1)*W+x]||seen[(y>>3)*gw+gx]) continue; let c=y; while(c>surf[x]+20&&!mask[(c-1)*W+x]) c--; if(y-c<34*R) continue;
@@ -68636,7 +68703,7 @@ const DLX={on:true,blend:true,parts:[],em:[],t:0,perf:{f:0,d:0,g:0},n:0,BW:0,B:n
 const DLK=['dripstone','mosscurtain','shroomring','roots','geode','spire','quartz','basalt','obsidian','crust','vent','ash','coral','tubes','pillar','drum','stele','tendril','pods'];
 function dlBlob(){ return DLX.B||(DLX.B=DepthLook.blob); }
 // the layer whose look a pixel of layer L shows: near a boundary it is dithered with the neighbour (wide, organic fingers)
-function dlLook(L,x,y){ if(!dpB||!DLX.blend) return L; const xi=x<0?0:x>=W?W-1:x, BW=DLX.BW||(DLX.BW=Math.max(10,Math.round(20*VH/270))), top=y-dpB[L][xi];
+function dlLook(L,x,y){ if(!dpB||!DLX.blend) return L; const xi=x<0?0:x>=W?W-1:x, BW=DLX.BW||(DLX.BW=Math.max(10,Math.round(20*GVH/270))), top=y-dpB[L][xi];
   if(top<BW){ const p=.5*(1-top/BW); if(p>0&&dlDith(x,y)<p) return L-1; }
   if(L<4){ const bot=dpB[L+1][xi]-y; if(bot<BW){ const p=.5*(1-bot/BW); if(p>0&&dlDith(x,y)<p) return L+1; } }
   return L; }
@@ -70949,7 +71016,7 @@ function dfPoolAt(k,x,gen){ const pw=k===1?28:22, C=[];
     dfClearTrees(a-4,b+4); const Lv=dfLevel(a,b); const n0=BIO.pools.length; bioPool(x0,pw,k); if(BIO.pools.length===n0) continue;
     const p=BIO.pools[BIO.pools.length-1], keep=BIO.pools; BIO.pools=[p]; try{ bioWater(); } finally{ BIO.pools=keep; } markDirty(a-4,Lv-40,b+4,Lv+20); return {x:a-8,y:dfFloor(a-8,Lv-30)}; }
   return C.length?'the ground would not hold a pool here':'no open ground for a pool near here'; }
-function dfGeodeAt(x,y){ const C=DBGF.hooks.crys; if(!C) return 'not available (make a new world once)'; const R=VH/270, r=Math.round((7.5+3*Math.random())*R);
+function dfGeodeAt(x,y){ const C=DBGF.hooks.crys; if(!C) return 'not available (make a new world once)'; const R=GVH/270, r=Math.round((7.5+3*Math.random())*R);
   for(let d=0;d<VW*.6;d+=8) for(const s of d?[1,-1]:[1]){ const cx=Math.round(clamp(x+s*d,r+6,W-r-6)), top=surf[cx]+r+26; let cy=Math.round(clamp(Math.max(y,top),top,H-r-12));
     for(let k=0;k<12;k++,cy+=12){ if(cy>H-r-12) break; let n=0, t=0; for(let yy=cy-r-3;yy<=cy+r+3;yy+=2) for(let xx=cx-r-3;xx<=cx+r+3;xx+=2){ t++; if(mask[yy*W+xx]&&mask[yy*W+xx]!==BED) n++; } if(n<t*.8) continue;
       C(cx,cy,r); (window.__vtyP||(window.__vtyP=[])).push({t:'geode',x:cx-r,y:cy-r,v:'df'+cx,a:r}); for(let yy=cy-2;yy<=cy+2;yy++) for(let xx=cx-3;xx<=cx+3;xx++){ const i=yy*W+xx; if(mask[i]&&mask[i]!==BED){ mask[i]=0; } }
@@ -72753,7 +72820,7 @@ function rchAt(t){ // where the thing is, in the world
   natAct=function(t){ const p=player, at=REACHING.on||!r3dOn()||TRV.mode||rig.sw.phase||TRV.swim>.35?null:rchAt(t); if(!at) return act(t);
     const cx=p.x+p.w/2, dx=at[0]-cx, up=p.y+p.h-at[1], R=REACHING.on={t:0,tr:t,x:at[0],y:at[1],got:0,air:false}; NAT.cd=.5;
     if(Math.abs(dx)>1.5) p.face=dx>0?1:-1;
-    if(up>REACHING.top+2&&p.onGround&&!(p.hfCrA>.3)){ const h=Math.min(REACHING.jump,up-REACHING.top+2), g=(keys.Space?520:1100)*VH/270, v=Math.sqrt(2*g*h); // just high enough for his hand
+    if(up>REACHING.top+2&&p.onGround&&!(p.hfCrA>.3)){ const h=Math.min(REACHING.jump,up-REACHING.top+2), g=(keys.Space?520:1100)*GVH/270, v=Math.sqrt(2*g*h); // just high enough for his hand
       p.vy=-v; p.onGround=false; p.coyote=0; R.air=true; if(Math.abs(dx)>5) p.vx=clamp(dx/(v/g),-95,95); if(typeof Audio2!=='undefined') Audio2.play('jump',{vol:.6}); }
     else if(Math.abs(dx)>10&&p.onGround) p.vx+=Math.sign(dx)*38;   // a small step into it
     return true; };
@@ -72985,11 +73052,11 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   gearPre(dt);
   if(jumpPressed&&!hfJumpOk()) jumpPressed=false;
   mvfPreJump();
-  if(jumpPressed&&p.coyote>0){ p.vy=-178*Math.sqrt(VH/270); p.coyote=0; if(typeof Audio2!=='undefined') Audio2.play('jump'); else sfx(300,.07,'square',.02,520); }
-  else if(jumpPressed&&p.airJumps>0&&!DBG.fly){ p.airJumps--; p.vy=-165*Math.sqrt(VH/270); if(typeof Audio2!=='undefined') Audio2.play('jump',{pitch:1.25}); else sfx(420,.08,'square',.02,700); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:.7}); for(let k=0;k<8;k++) parts.push({x:p.x+p.w/2,y:p.y+p.h,vx:(Math.random()-.5)*60,vy:20+Math.random()*30,life:.35,max:.35,c:'#e8f4ff',glow:true}); }
+  if(jumpPressed&&p.coyote>0){ p.vy=-178*Math.sqrt(GVH/270); p.coyote=0; if(typeof Audio2!=='undefined') Audio2.play('jump'); else sfx(300,.07,'square',.02,520); }
+  else if(jumpPressed&&p.airJumps>0&&!DBG.fly){ p.airJumps--; p.vy=-165*Math.sqrt(GVH/270); if(typeof Audio2!=='undefined') Audio2.play('jump',{pitch:1.25}); else sfx(420,.08,'square',.02,700); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:.7}); for(let k=0;k<8;k++) parts.push({x:p.x+p.w/2,y:p.y+p.h,vx:(Math.random()-.5)*60,vy:20+Math.random()*30,life:.35,max:.35,c:'#e8f4ff',glow:true}); }
   mvfPostJump(dt);
   const held=Keys.is('jump'); const sub=typeof Fluids!=='undefined'&&Fluids.count()?Fluids.playerBuoyancy(p.x,p.y,p.w,p.h):0;
-  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*VH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,sub); trvPhys(dt,ax,sp,sub); mvfPhys(dt,ax,sp,sub);
+  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*GVH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,sub); trvPhys(dt,ax,sp,sub); mvfPhys(dt,ax,sp,sub);
   const wasG=p.onGround, preVy=p.vy;
   useWand(dt); if(DBG.fly){ p.vx=ax*110; p.vy=((keys.KeyS?1:0)-(keys.KeyW||keys.Space?1:0))*110; p.x=clamp(p.x+p.vx*dt,0,W-p.w); p.y=clamp(p.y+p.vy*dt,0,H-p.h); p.onGround=false; } else if(!trvMove(dt)) movePlayer(dt); const cuS=!wasG&&p.onGround?cuLand(preVy):0; /* @@CUSHION */ mvfAfter(dt,wasG,preVy*(1-.3*cuS)); if(!wasG&&p.onGround&&preVy>120){ rig.landT=.12; polLand(preVy); if(typeof Audio2!=='undefined') Audio2.play('land',{vol:1-.7*cuS}); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:clamp(preVy/250,.5,1.6)}); }
   if(typeof Audio2!=='undefined'&&p.onGround&&Math.abs(p.vx)>20){ p.strideT=(p.strideT||0)-dt; if(p.strideT<=0){ p.strideT=Math.abs(p.vx)>60?.24:.32; const fm=mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]; mvfStep(fm,p); } }
@@ -73342,7 +73409,7 @@ function render(){
   hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); drawVignette(); campVig(Sd); csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } if(ITM){ VT(); itemsDraw(); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
   if(typeof HUD2==='undefined') drawPrompt(Sd);
   // reticle
-  const t=target(), wc=WANDS[wand].color, rr=wand===2?UB_R:wand===1?2:wand===3?(GOD.mode==='stamp'?3:GOD.mat===0?Math.round(GOD.size*2.2+4):GOD.size):Math.round(5*VH/270);
+  const t=target(), wc=WANDS[wand].color, rr=wand===2?UB_R:wand===1?2:wand===3?(GOD.mode==='stamp'?3:GOD.mat===0?Math.round(GOD.size*2.2+4):GOD.size):Math.round(5*GVH/270);
   const cx=(wand===2||wand===3)?Math.round(mx):t.x, cy=(wand===2||wand===3)?Math.round(my):t.y;
   ctx.fillStyle=mnRetCol(wc); /* mining */ ctx.globalAlpha=.85*(1-CAMP.hud)*(typeof clRetA==='function'?clRetA():1); const seen=new Set();
   if(cx===(cx|0)&&cy===(cy|0)){ let R=RETO.get(rr); if(!R){ R=[]; const sn=new Set(); for(let a=0;a<Math.PI*2;a+=1/(rr+2)){ const dx=Math.round(Math.cos(a)*rr), dy=Math.round(Math.sin(a)*rr), k=dx+','+dy; if(sn.has(k)) continue; sn.add(k); R.push(dx,dy); } RETO.set(rr,R); } // perf3
@@ -73512,7 +73579,7 @@ function setWand(i){ if(i===wand) return; wand=i; buildBar(); syncGod(); if(type
 // Terrain is shaded lazily in 64x64 tiles into a toroidal ring cache (view + margin), so neither memory nor
 // time for shading depends on the world size. Trees, plants and cave decoration are materialised in strips
 // around the camera; fire, water, particles, weather, critters and lighting run in windows around the view.
-let VW=480, VH=270, camX=0, camY=0, cfx=0, cfy=0, camLook=0, smx=0, smy=0, HEAD=0, SPAWN={x:0,y:0};
+let GVW=480, GVH=270, VFIT=false, VW=480, VH=270, /*@@PORTRAIT GV*: the landscape view, the scale of the world*/ camX=0, camY=0, cfx=0, cfy=0, camLook=0, smx=0, smy=0, HEAD=0, SPAWN={x:0,y:0};
 const WSTAT={genMs:0,regenMs:0};
 // @@BIOMES-GLUE-BEGIN@@
 // ---------- BIOMES: forest / swamp / snow / autumn laid out across the world width (tools/biomes_game.js) ----------
@@ -75316,11 +75383,11 @@ function texInit(){ if(TEXT) return; const sv=WSEED; WSEED=1234567; TEXT=new Flo
   WSEED=sv; }
 
 // ---- ring cache of shaded tiles ----
-const TS=64, RM=128;
+const TS=64, RM=128; let RAX=0, RAY=0; /*@@PORTRAIT extra reach of the other direction's view*/
 let slotEm=null, tilesX=1, tilesY=1, RTX=1, RTY=1, RCW=TS, RCH=TS, slotOwn=null, T32=null, E32=null;
 function ringInit(){
   tilesX=Math.ceil(W/TS); tilesY=Math.ceil(H/TS);
-  RTX=Math.min(tilesX,Math.ceil((VW+2*RM)/TS)+1); RTY=Math.min(tilesY,Math.ceil((VH+2*RM)/TS)+1); RCW=RTX*TS; RCH=RTY*TS;
+  const A=viewAlt(); RAX=Math.max(0,(A[0]-VW+16)>>1); RAY=Math.max(0,(A[1]-VH+16)>>1); /*@@PORTRAIT*/ RTX=Math.min(tilesX,Math.ceil((Math.max(VW,A[0])+2*RM)/TS)+1); RTY=Math.min(tilesY,Math.ceil((Math.max(VH,A[1])+2*RM)/TS)+1); RCW=RTX*TS; RCH=RTY*TS;
   terrC.width=RCW; terrC.height=RCH; emisC.width=RCW; emisC.height=RCH;
   termImg=tctx.createImageData(RCW,RCH); T32=new Uint32Array(termImg.data.buffer); term32=T32;
   emisImg=ectx.createImageData(RCW,RCH); E32=new Uint32Array(emisImg.data.buffer); emis32=E32;
@@ -75419,7 +75486,7 @@ function vbSnap(a,f,pp,mx){ const S_=VBS[a]; let c=Math.round(f);
   if(a===1&&S_.f!==null&&S_.c!==null&&c!==S_.c&&((c-S_.c)*(f-S_.f)<=0||(Math.abs(S_.c-f)<.5&&Math.abs(f-S_.f)<.15))&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;
   if(a===0&&S_.f!==null&&S_.c!==null&&c!==S_.c&&(c-S_.c)*(f-S_.f)<0&&Math.abs(S_.c-f)<=1.5&&mx>0&&f>0&&f<mx) c=S_.c;   // @@RENV-003 x: never step against the float camera's motion (walk/jump start shook the world)   // y: never step against the float camera's motion, nor while a slow float (<.15 px/frame, a landing dip turning round) is still within half a pixel of the view: a bump or a dip must not bob the world
   S_.f=f; S_.c=c; return c; }
-function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx+(window.InvPoe&&InvPoe.pan?InvPoe.pan(S):0)/*@@INVSLIM pan*/,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); csClamp(); /*camsmooth*/ if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
+function camClamp(){ cfx=W<=VW?(W-VW)/2:clamp(cfx,0,W-VW); cfy=H<=VH?(H-VH)/2:clamp(cfy,0,H-VH); camX=vbSnap(0,W<=VW?cfx:clamp(cfx+CAMP.cx+(window.InvPoe&&InvPoe.pan?InvPoe.pan(S):0)/*@@INVSLIM pan*/,0,W-VW),player.x+player.w/2,W-VW); camY=vbSnap(1,H<=VH?cfy:clamp(cfy+(POLC.oy||0)+CAMP.cy+(window.InvPoe&&InvPoe.panY?InvPoe.panY(S):0)/*@@PORTRAIT pan*/,0,H-VH),player.y+player.h+(player.hfVy||0),H-VH); csClamp(); /*camsmooth*/ if(CAMPIN){ camX=clamp(CAMPIN[0]|0,0,Math.max(0,W-VW)); camY=clamp(CAMPIN[1]|0,0,Math.max(0,H-VH)); } }
 function updateCamera(dt,snap){
   const p=player, pcx=p.x+p.w/2, pcy=p.y+p.h/2;
   const lk=clamp(mvfLook(p)*.42,-VW*.16,VW*.16); camLook=snap?lk:polLook(lk,dt);
@@ -75493,7 +75560,7 @@ const L2lum=(x,y)=>L2?Lighting2.lum(x-LX0,y-LY0):1, L2ray=(x,y)=>L2?Lighting2.ra
 
 // ---- simulation window for fire + water (view + margin, snapped to 64 px) ----
 let SWW=64, SWH=64, SX0=0, SY0=0, wpark=null, parkN=0;
-function simInit(){ SWW=Math.min(W,Math.ceil((VW+512)/64)*64); SWH=Math.min(H,Math.ceil((VH+384)/64)*64); SX0=simOrgX(); SY0=simOrgY(); parkN=0; wpark=null; }
+function simInit(){ const A=viewAlt(); SWW=Math.min(W,Math.max(Math.ceil((VW+512)/64),Math.ceil((A[0]+192)/64))*64); SWH=Math.min(H,Math.max(Math.ceil((VH+384)/64),Math.ceil((A[1]+192)/64))*64); /*@@PORTRAIT*/ SX0=simOrgX(); SY0=simOrgY(); parkN=0; wpark=null; }
 const simOrgX=()=>clamp(Math.round((camX+VW/2-SWW/2)/64)*64,0,Math.max(0,W-SWW)), simOrgY=()=>clamp(Math.round((camY+VH/2-SWH/2)/64)*64,0,Math.max(0,H-SWH));
 function simUpdate(force){
   const m=64, inside=camX-m>=SX0&&camX+VW+m<=SX0+SWW&&camY-m>=SY0&&camY+VH+m<=SY0+SWH;
@@ -75605,7 +75672,7 @@ let caveRnd=Math.random;
 
 // ---- critter window (view + half a screen each side), shifted in 64 px steps ----
 let CRX=0, CRY=0, CRW=64, CRH=64;
-function critWinInit(){ CRW=Math.min(W,VW+2*Math.max(64,Math.round(VW*.5/64)*64)); CRH=Math.min(H,VH+128); CRX=critOrgX(); CRY=critOrgY(); }
+function critWinInit(){ const A=viewAlt(); CRW=Math.min(W,Math.max(VW+2*Math.max(64,Math.round(VW*.5/64)*64),A[0]+128)); CRH=Math.min(H,Math.max(VH,A[1])+128); /*@@PORTRAIT*/ CRX=critOrgX(); CRY=critOrgY(); }
 const critOrgX=()=>clamp(Math.round((camX+VW/2-CRW/2)/64)*64,0,Math.max(0,W-CRW)), critOrgY=()=>clamp(Math.round((camY+VH/2-CRH/2)/32)*32,0,Math.max(0,H-CRH));
 function critUpdateWin(){
   if(typeof Critters==='undefined'||!Critters.origin) return;
@@ -75639,7 +75706,9 @@ function streamFrame(sync){
     sjRun(order,late,tEnd); } /*perf7: was one whole strip part per call*/
   if(!late()){ const _rm=window.__MPG&&__MPG.rm?__MPG.rm(look):null, px0=Math.max(0,(camX-(_rm?_rm[0]:RM))>>6), px1=Math.min(tilesX-1,(camX+VW+(_rm?_rm[1]:RM))>>6), py0=Math.max(0,(camY-(_rm?_rm[2]:RM))>>6), py1=Math.min(tilesY-1,(camY+VH+(_rm?_rm[2]:RM))>>6); /*mobperf_3*/
     const need=[]; for(let ty=py0;ty<=py1;ty++) for(let tx=px0;tx<=px1;tx++) if(!tileRes(tx,ty)) need.push([tx,ty,Math.abs(tx*TS+32-lx)+Math.abs(ty*TS+32-ly)*1.3]);
-    need.sort((p,q)=>p[2]-q[2]); for(const t of need){ if(late()) break; shadeTile(t[0],t[1]); } }
+    need.sort((p,q)=>p[2]-q[2]); for(const t of need){ if(late()) break; shadeTile(t[0],t[1]); }
+    if((RAX>8||RAY>8)&&!need.length&&!late()){ const ax1=Math.min(tilesX-1,(camX+VW+RAX)>>6), ay1=Math.min(tilesY-1,(camY+VH+RAY)>>6); // @@PORTRAIT one tile a frame for the other direction
+      out: for(let ty=Math.max(0,(camY-RAY)>>6);ty<=ay1;ty++) for(let tx=Math.max(0,(camX-RAX)>>6);tx<=ax1;tx++) if(!tileRes(tx,ty)){ shadeTile(tx,ty); break out; } } }
   // 3. let go of what is far behind
   for(let s=0;s<stripF.length;s++) if(stripF[s]&&(s*64+64<camX-2*VW||s*64>camX+3*VW)) stripUnpop(s);
   if(treeLeafC.size>48) for(const [tr] of treeLeafC) if(!tr.box||tr.box[2]<camX-VW||tr.box[0]>camX+2*VW) treeLeafC.delete(tr);
@@ -75736,15 +75805,15 @@ function vbScale(z){ const dR=window.devicePixelRatio||1, d=Math.min(2,dR,window
   const a0=Math.round(N/d*65536); for(let i=0;i<400;i++){ const s=(a0+(i&1?-1:1)*(i>>1))/65536, e=N/s; if(s*e===N) return {S:s,d:e,snap:true}; }
   return {S:z,d,snap:false}; }
 function vbCssPx(dev,css,q){ return q.snap?dev/(window.devicePixelRatio||1):css; }
-function regen(){ const t0=performance.now(), px=player.x; generate(); dirty=null;
+function regen(){ const t0=performance.now(), px=player.x; if(portV()){ VW=GVW; VH=GVH; VFIT=true; } /*@@PORTRAIT*/ generate(); dirty=null;
   if(TG.liveNow||TG.keepPlayer){ player.x=clamp(px,0,W-player.w); let y=0; while(y<H-1&&boxFree(player.x,y+1,player.w,player.h)) y++; player.y=y; player.vy=0; }
   worldReady(); WSTAT.regenMs=performance.now()-t0; syncWorldUI(); }
 function setup(){
   const t0=performance.now(); if(typeof cmpTG==='function') cmpTG(); /* @@CAMPAIGN story island parameters */ tod=.30; /* @@ONRAMP a new world starts in the morning (a save restores its own time) */
   dpr=Math.min(2,window.devicePixelRatio||1,window.Settings&&Settings.dprCap?Settings.dprCap():2);
-  const iw=innerWidth||document.documentElement.clientWidth||1280, ih=innerHeight||document.documentElement.clientHeight||720;
+  const prt=portV(), iw0=innerWidth||document.documentElement.clientWidth||1280, ih0=innerHeight||document.documentElement.clientHeight||720, iw=prt?ih0:iw0, ih=prt?iw0:ih0; /*@@PORTRAIT worlds are always made in landscape*/
   const zAuto=(window.Touch2&&Touch2.on)?Touch2.autoZoom():5; /* @@TOUCH-Z */ let zO=0; try{ const q=new URLSearchParams(location.search).get('zoom'); zO=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){}
-  SZ=zO>=1&&zO<=8?Math.round(zO):zAuto; const vbQ=vbScale(SZ); S=vbQ.S; dpr=vbQ.d; window.__zoomAuto=zAuto; VW=Math.ceil(iw/S); VH=Math.ceil(ih/S); if(TG.skyH===undefined){ TG.skyH=2; try{ const q=new URLSearchParams(location.search).get('sky'); if(q!==null) TG.skyH=clamp(+q|0,0,4); }catch(_){} }
+  SZ=zO>=1&&zO<=8?Math.round(zO):zAuto; const vbQ=vbScale(SZ); S=vbQ.S; dpr=vbQ.d; window.__zoomAuto=zAuto; VW=Math.ceil(iw/S); VH=Math.ceil(ih/S); GVW=VW; GVH=VH; VFIT=prt; viewResize.p=false; if(TG.skyH===undefined){ TG.skyH=2; try{ const q=new URLSearchParams(location.search).get('sky'); if(q!==null) TG.skyH=clamp(+q|0,0,4); }catch(_){} }
   const skyEff=(TG.worldW>1||TG.worldH>1)?TG.skyH:0; if(typeof cyWide==='function') cyWide(); W=VW*TG.worldW; H=VH*(TG.worldH+skyEff); if(typeof dpNewH==='function'&&!(window.SaveSys&&SaveSys.dims)) H=dpNewH(H,skyEff); /* @@DEPTHBANDS deep worlds */ if(typeof cmpDims==='function') cmpDims(); /* @@HEARTHISLE fixed island size */
   if(window.SaveSys&&SaveSys.dims){ W=SaveSys.dims[0]; H=SaveSys.dims[1]; TG.worldW=clamp(Math.round(W/VW),1,48); TG.worldH=clamp(Math.round(H/VH)-skyEff,1,6); } // a save restores its exact world size
   LW=Math.ceil(W/2); LH=Math.ceil(H/2);
@@ -75808,21 +75877,31 @@ cv.addEventListener('wheel',e=>{ e.preventDefault(); if(ITM){ itemsWheel(e); ret
   if(wand===2){ UB_R=clamp(UB_R+(e.deltaY>0?-1:1)*(UB_R>20?4:2),4,90); e.preventDefault&&e.preventDefault(); return; }
   if(wand===3){ GOD.size=clamp(GOD.size+(e.deltaY>0?-1:1)*(GOD.size>12?2:1),2,40); const sz=document.getElementById('godSize'); if(sz){ sz.value=GOD.size; sz.nextElementSibling.textContent=GOD.size; } return; }
   setWand((wand+(e.deltaY>0?1:3))%4); },{passive:false});
-function zoomTarget(){ let z=0; try{ const q=new URLSearchParams(location.search).get('zoom'); z=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){} return z>=1&&z<=8?Math.round(z):((window.Touch2&&Touch2.on)?Touch2.autoZoom():5); } /* @@TOUCH-ZT */ /* @@RENV-001 auto zoom 5 like setup() */
+// @@PORTRAIT the phone is held upright (touch only). zoomTarget(0 / 1): the zoom for landscape / portrait
+function portV(){ return !!(window.Touch2&&Touch2.portrait&&Touch2.portrait()); }
+function zoomTarget(o){ const P=o===undefined?portV():!!o; let z=0; try{ const q=new URLSearchParams(location.search).get('zoom'); z=q!==null?+q:(+localStorage.getItem(P?'gd_zoomp':'gd_zoom')||0); }catch(_){} return z>=1&&z<=8?Math.round(z):((window.Touch2&&Touch2.on)?Touch2.autoZoom(P):5); }
+// the largest view of the two directions (a phone that may turn), else the view itself
+var BDR=null, BDT=false; // the view the scenery was made for; the view changed since
+function viewAlt(){ viewAlt.on=!!(window.Touch2&&Touch2.canPortrait&&Touch2.canPortrait()); if(!viewAlt.on) return [VW,VH]; const L=Math.max(innerWidth,innerHeight); return [Math.max(VW,Math.ceil(L/vbScale(zoomTarget(0)).S)),Math.max(VH,Math.ceil(L/vbScale(zoomTarget(1)).S))]; }
+// compile the light shaders of the other direction ahead (they depend on the size of the light window)
+function viewWarm(){ try{ const P=portV(), s=vbScale(zoomTarget(P?0:1)).S, w=Math.ceil(innerHeight/s), h=Math.ceil(innerWidth/s); let a=Math.min(W,w+2*LMG+LGR), b=Math.min(H,h+2*LMG+LGR); a-=a&1; b-=b&1; if(a>2&&b>2&&L2&&typeof GPULight!=='undefined'&&GPULight.G&&GPULight.G.prewarm) GPULight.G.prewarm({LW:a>>1,LH:b>>1}); }catch(_){} } /* @@TOUCH-ZT */ /* @@RENV-001 auto zoom 5 like setup() */
 // @@VIEWRESIZE begin
 // the window changed size: resize the view, keep the world (tools/patch_viewresize.py). false = it does not fit, rebuild
 function viewResize(){
   if(!mask||!(VW>0)) return false;
-  const z=zoomTarget(), q=vbScale(z), vw=Math.ceil(innerWidth/q.S), vh=Math.ceil(innerHeight/q.S);
-  if(!(vw>0&&vh>0)||vw>W||vh>H) return false;
-  if(Math.min(W,vw+128)>SWW||Math.min(H,vh+128)>SWH||Math.min(W,vw+128)>CRW||Math.min(H,vh+64)>CRH) return false; // water/fire and creature windows
+  if(VFIT&&PF3.pend) return true; // @@PORTRAIT a save is still loading: frame() fits the view after it
+  const P=portV(); let z=zoomTarget(), q, vw, vh;
+  for(;;z++){ q=vbScale(z); vw=Math.ceil(innerWidth/q.S); vh=Math.ceil(innerHeight/q.S); if(!(vw>0&&vh>0)) return false;
+    if(vw<=W&&vh<=H&&!(Math.min(W,vw+128)>SWW||Math.min(H,vh+128)>SWH||Math.min(W,vw+128)>CRW||Math.min(H,vh+64)>CRH)) break; // water/fire and creature windows
+    if(!P||z>=8) return false; } // portrait: the next closer zoom that fits (rebuilding would start in landscape again)
   const t0=performance.now(); processDirty(); if(viewResize.w!==WSEED+':'+W){ viewResize.w=WSEED+':'+W; viewResize.k=[VW,VH]; } // what the sky was made for
-  SZ=z; S=q.S; dpr=q.d; VW=vw; VH=vh;
+  SZ=z; S=q.S; dpr=q.d; VW=vw; VH=vh; viewResize.p=P; if(P){ const s=vbScale(zoomTarget(0)).S; GVW=Math.ceil(innerHeight/s); GVH=Math.ceil(innerWidth/s); } else { GVW=VW; GVH=VH; }
   cv.width=Math.round(VW*S*dpr); cv.height=Math.round(VH*S*dpr); cv.style.width=vbCssPx(cv.width,VW*S,q)+'px'; cv.style.height=vbCssPx(cv.height,VH*S,q)+'px'; fgC.width=cv.width; fgC.height=cv.height;
   nat.width=VW; nat.height=VH; backC.width=VW; backC.height=VH; backImg=nctx.createImageData(VW,VH); back32=new Uint32Array(backImg.data.buffer);
   fxC.width=VW; fxC.height=VH; fxImg=fxctx.createImageData(VW,VH); fx32=new Uint32Array(fxImg.data.buffer);
   if(typeof VFX!=='undefined') VFX.init(VW,VH); if(typeof Weather2!=='undefined') Weather2.init(VW,VH);
-  if(!viewResize.k||!sky2Ready||VW>viewResize.k[0]||VW<viewResize.k[0]*.75||VH!==viewResize.k[1]){ sky2Ready=false; viewResize.k=[VW,VH]; } // a slightly narrower view keeps the sky and backdrop (cropped)
+  if(sky2Ready&&BDR&&viewAlt.on&&Math.abs(GVH/BDR[1]-1)<.25&&Math.abs(GVW/BDR[0]-1)<.25) BDT=true; // @@PORTRAIT a phone turned (or a bar came or went): the same scenery, another part of it
+  else if(!viewResize.k||!sky2Ready||VW>viewResize.k[0]||VW<viewResize.k[0]*.75||VH!==viewResize.k[1]){ sky2Ready=false; viewResize.k=[VW,VH]; } // a slightly narrower view keeps the sky and backdrop (cropped)
   if(Math.min(tilesX,Math.ceil((VW+2*RM)/TS)+1)>RTX||Math.min(tilesY,Math.ceil((VH+2*RM)/TS)+1)>RTY) ringInit();
   if(Math.min(W,VW+2*LMG+LGR)-1>LWW||Math.min(H,VH+2*LMG+LGR)-1>LWH) lightInit(); else lightDirtyF=true;
   updateCamera(0,true); simUpdate(false); streamFrame(true); processDirty(); lastCam=[camX,camY];
@@ -75830,7 +75909,7 @@ function viewResize(){
   WSTAT.viewMs=performance.now()-t0; WSTAT.viewN=(WSTAT.viewN|0)+1; return true;
 }
 // @@VIEWRESIZE end
-let rt=0; addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>{ const vbS=vbScale(zoomTarget()).S; if(innerWidth&&(Math.ceil(innerWidth/vbS)!==VW||Math.ceil(innerHeight/vbS)!==VH||vbS!==S)) { if(viewResize()) return; if(window.SaveSys&&SaveSys.ready){ SaveSys.keepWorld(); ringInit(); streamFrame(true); lightDirtyF=true; /* the tile cache still held the freshly generated world */ } else setup(); } else if(typeof stgResize==='function') stgResize(); },300); });
+let rt=0; addEventListener('resize',()=>{ if(viewResize.p!==undefined&&viewResize.p!==portV()&&!PF3.pend){ try{ viewResize(); }catch(e){ console.warn('turn',e); } } clearTimeout(rt); rt=setTimeout(()=>{ /*@@PORTRAIT*/ const vbS=vbScale(zoomTarget()).S; if(innerWidth&&(Math.ceil(innerWidth/vbS)!==VW||Math.ceil(innerHeight/vbS)!==VH||vbS!==S)) { if(viewResize()) return; if(window.SaveSys&&SaveSys.ready){ SaveSys.keepWorld(); ringInit(); streamFrame(true); lightDirtyF=true; /* the tile cache still held the freshly generated world */ } else setup(); } else if(typeof stgResize==='function') stgResize(); },300); });
 (()=>{ const arm=()=>{ try{ const mq=matchMedia('(resolution: '+(window.devicePixelRatio||1)+'dppx)'); mq.addEventListener('change',()=>{ dispatchEvent(new Event('resize')); arm(); },{once:true}); }catch(_){} }; arm(); })(); /* @@RENV-001 dpr watch */
 
 let last=performance.now();
@@ -75972,7 +76051,7 @@ function ftsRateOK(now){ if(!FTS.auto) return true; const d=FTS.lr?now-FTS.lr:0;
   if(!FTS.slow){ if(FTS.rr>1000/70){ if(++FTS.rn>30){ FTS.slow=true; FTS.rn=0; if(FTS.pend){ try{ ftsB(); }catch(e){ console.warn(e); } } FTS.acc=0; } } else FTS.rn=0; }
   else { if(FTS.rr&&FTS.rr<1000/85){ if(++FTS.rn>60){ FTS.slow=false; FTS.rn=0; FTS.acc=0; FTS.tick++; FTS.cp=FTS.cc=null; FTS.lit=true; } } else FTS.rn=0; }
   return !FTS.slow; }
-function frame(now){ if(window.__menuOpaque&&typeof cmpHold==='function'&&cmpHold()){ last=now; requestAnimationFrame(frame); return; } /* @@MAINMENU the title scene covers the world: nothing to draw */
+function frame(now){ if(window.__menuOpaque&&typeof cmpHold==='function'&&cmpHold()){ last=now; requestAnimationFrame(frame); return; } if(VFIT&&!PF3.pend){ VFIT=false; viewResize(); } if(!viewAlt.pw&&viewAlt.on&&sky2Ready){ viewAlt.pw=1; setTimeout(viewWarm,2500); } /*@@PORTRAIT*/ /* @@MAINMENU the title scene covers the world: nothing to draw */
   if(FTS.on&&!FTS.bypass&&ftsRateOK(now)) return ftsFrame(now);
   const dt=Math.min(.033,(now-last)/1000); last=now;
   const cmpH=typeof cmpHold==='function'&&cmpHold(); /* @@CAMPAIGN the main menu holds the world still and draws it at half rate */
@@ -78789,7 +78868,7 @@ function cuSoft(){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x), x
 CU.gMin=4; CU.gRange=8;
 // landed at speed vy: starts a dent, plays the soft sound, returns the softness (0 = hard ground)
 function cuLand(vy){ if(!CU.on||vy<CU.min||(typeof mvfSwim==='function'&&mvfSwim())) return 0; const c=cuSoft(); CU.last=c; if(!c.s) return 0;
-  const p=player, x=p.x+p.w/2, y=Math.round(p.y+p.h), a=clamp(vy/Math.sqrt(VH/270)*.056,4.5,9)*c.s;
+  const p=player, x=p.x+p.w/2, y=Math.round(p.y+p.h), a=clamp(vy/Math.sqrt(GVH/270)*.056,4.5,9)*c.s;
   CU.q.push({x,y,t:0,a,k:c.k,bed:c.bed}); if(CU.q.length>CU.max) CU.q.shift();
   if(typeof Audio2!=='undefined') Audio2.play(c.k==='snow'||c.k==='sand'||c.k==='mud'?'step_'+c.k:'rustle',{vol:clamp(.45+vy/400,.5,1),pitch:.72});
   if((c.k==='leaf'||c.k==='grass')&&typeof Foliage!=='undefined'&&Foliage.impulse&&vy<=120) Foliage.impulse(x,y,12,.8);
