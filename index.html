@@ -6816,7 +6816,7 @@ const HOUSE_RAMPS = {
   const G_WOOD = 1, G_ROOF = 2, G_STONE = 3, G_GLASS = 4, G_LAMP = 5, G_MOSS = 6, G_METAL = 7, G_CLOTH = 8, G_ADOBE = 9;
   const OUT = { 1: RI.wood[0], 2: RI.roof[0], 3: RI.stone[0], 6: RI.moss[0], 7: RI.metal[0], 8: RI.cloth[0], 9: RI.adobe[0] };
   const DARK = { 1: RI.wood[1], 2: RI.roof[1], 3: RI.stone[1], 6: RI.moss[1], 7: RI.metal[1], 8: RI.cloth[1], 9: RI.adobe[1] };
-  const F_MORTAR = 1, F_KEEPP = 2, F_NOSEAM = 4, F_MASS = 8, F_THIN = 16;   // F_MASS: part of the painted frame/roof mass (paintMass)
+  const F_MORTAR = 1, F_KEEPP = 2, F_NOSEAM = 4, F_MASS = 8, F_THIN = 16, F_OBJ = 32;   // F_MASS: part of the painted frame/roof mass (paintMass)
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const BAY = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + .5) / 16);
 
@@ -6847,6 +6847,11 @@ const HOUSE_RAMPS = {
     if (!hsG || hsG.N !== N) hsG = { N, role: new Uint8Array(N).fill(46), col: new Int16Array(N).fill(-1), part: new Int32Array(N), grp: new Uint8Array(N), flag: new Uint8Array(N), zone: new Uint8Array(N) };
     else if (KY1 >= KY0) { const a = Math.max(0, KY0) * WW, b = Math.min(HH, KY1 + 1) * WW; hsG.role.fill(46, a, b); hsG.col.fill(-1, a, b); hsG.part.fill(0, a, b); hsG.grp.fill(0, a, b); hsG.flag.fill(0, a, b); hsG.zone.fill(0, a, b); }
     KX0 = WW; KX1 = -1; KY0 = HH; KY1 = -1;
+    // house objects (windows, lanterns, wall torches, banners, railings): every pixel put() draws while curObj is set belongs
+    // to that object; what was there before is kept, so the game can take the whole object out (docs/housepaint.md)
+    if (!hsG.OB) Object.assign(hsG, { OB: new Uint8Array(N), UR: new Uint8Array(N), UC: new Int16Array(N) });
+    const OB = hsG.OB, UR = hsG.UR, UC = hsG.UC, objs = []; let curObj = 0;
+    const asObj = (k, f) => function () { if (curObj || objs.length > 250) return f.apply(null, arguments); curObj = objs.push({ k, px: new Map() }); try { return f.apply(null, arguments); } finally { curObj = 0; } };
     const role = hsG.role, col = hsG.col, part = hsG.part, grp = hsG.grp, flag = hsG.flag, zone = hsG.zone;
     let pid = 0;
     const newPart = () => ++pid;
@@ -6866,6 +6871,7 @@ const HOUSE_RAMPS = {
       if (i !== Math.floor(i) || i >= N) { if (!((f & F_KEEPP) && FRB && FRB.get(i) === 'P')) (FRB || (FRB = new Map())).set(i, r); return; }
       if ((f & F_KEEPP) && role[i] === 80) { col[i] = c; grp[i] = g; part[i] = pid; flag[i] = (f & ~F_KEEPP) | F_NOSEAM; return; }
       const rc = r.charCodeAt(0); if (rc === 82) { const ry = (i / WW) | 0; if (ry < RY0) RY0 = ry; if (ry > RY1) RY1 = ry; }   // genperf4: rows that ever got an R
+      if (curObj) { if (!(flag[i] & F_OBJ)) { UR[i] = role[i]; UC[i] = role[i] === 66 || role[i] === 46 ? -1 : col[i]; } OB[i] = curObj; objs[curObj - 1].px.set(i, c); f = (f || 0) | F_OBJ; }
       kb(i); role[i] = rc; grp[i] = g; col[i] = c; part[i] = pid; flag[i] = f || 0;
     }
     const setB = (x, y, z) => { if (x < 0 || y < 0 || x >= WW || y >= HH) return; const i = y * WW + x; if (role[i] === 46) { kb(i); role[i] = 66; zone[i] = z; col[i] = -1; grp[i] = 0; part[i] = 0; } };
@@ -7233,7 +7239,7 @@ const HOUSE_RAMPS = {
       if (mossy) for (let k = 0; k < MG.length; k++) MG[k] = hsh(k % 40, (k / 40) | 0, 76);
       if (!hsBL || hsBL.length !== WW * HH) hsBL = new Int32Array(WW * HH);
       const SOLB = new Uint8Array(WW * HH), BL = hsBL; let nB = 0;   // genperf3: one pass: solid map, top of the back wall, back-wall pixels (row-major)
-      for (let y = KY0; y <= KY1; y++) for (let i = y * WW + KX0, ie = y * WW + KX1; i <= ie; i++) { /* genperf4: the box only */ const r = role[i]; if (r === 66) { BL[nB++] = i; const x = i % WW; if (topB[x] < 0) topB[x] = (i - x) / WW; } SOLB[i] = (r !== 46 && r !== 66 && r !== 68 && r !== 71) ? 1 : 0; }
+      for (let y = KY0; y <= KY1; y++) for (let i = y * WW + KX0, ie = y * WW + KX1; i <= ie; i++) { /* genperf4: the box only */ const r = role[i]; if (r !== 66 && (flag[i] & F_OBJ) && UR[i] === 66) BL[nB++] = i; if (r === 66) { BL[nB++] = i; const x = i % WW; if (topB[x] < 0) topB[x] = (i - x) / WW; } SOLB[i] = (r !== 46 && r !== 66 && r !== 68 && r !== 71) ? 1 : 0; }
       const solidAt = (x, y) => x >= 0 && y >= 0 && x < WW && y < HH && SOLB[y * WW + x] === 1;
       let pcM = NaN, pvM = 0, pqM = -1, pwM = 0, pkP = NaN, phP = 0, pcP = NaN, pvP = 0, pcS = NaN, pvS = 0, pcB = NaN, pvB = 0, pZc = -1, pZ = '', pRamp = '', pN = 0, pRI = null;   // genperf4: last brick's hsh values, last zone's ramp
       const GLOW = new Map(), DLL = new Int32Array(WW), DLR = new Int32Array(WW); let gLastK = NaN, gLastV = 0, dlRow = -1;   // genperf3
@@ -7290,10 +7296,11 @@ const HOUSE_RAMPS = {
         // drop shadow down-right of frame members
         if (solidAt(x - 1, y - 1) || solidAt(x - 2, y - 2) || solidAt(x, y - 2) || solidAt(x - 2, y)) idx -= 1;
         if (solidAt(x, y - 1) || solidAt(x - 1, y)) idx -= 1;
-        col[i] = pRI[clamp(idx, 0, n - 1)];
+        const CB = role[i] === 66 ? col : UC;   // behind an object: the wall that shows once it is taken out
+        CB[i] = pRI[clamp(idx, 0, n - 1)];
         if (mossy && z !== 'plank' && z !== 'soot' && z !== 'mud') { const gx = x / 11, gy = y / 8, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
           const q = iy * 40 + ix, m = (MG[q] * (1 - fx) + MG[q + 1] * fx) * (1 - fy) + (MG[q + 40] * (1 - fx) + MG[q + 41] * fx) * fy;
-          if (m + (mortar ? .07 : 0) > .78) col[i] = RI.wallmoss[clamp(idx >> 1, 0, 4)]; }
+          if (m + (mortar ? .07 : 0) > .78) CB[i] = RI.wallmoss[clamp(idx >> 1, 0, 4)]; }
       }
     }
 
@@ -7354,6 +7361,9 @@ const HOUSE_RAMPS = {
     function fillet(x, y, dir, L, H, r) { newPart();
       for (let j = 0; j < H; j++) for (let i = 0; i < L; i++) { if (Math.hypot(1 - (i + .5) / L, 1 - (j + .5) / H) < 1) continue;
         const xx = dir > 0 ? x + i : x - 1 - i, r0 = at(xx, y + j); if (r0 === 'B' || r0 === '.') put(xx, y + j, r || 'F', G_WOOD, RI.wood[4], F_MASS); } }
+
+    roundWindow = asObj('window_round', roundWindow); squareWindow = asObj('window', squareWindow); lantern = asObj('lantern', lantern);
+    sconce = asObj('sconce', sconce); banner = asObj('banner', banner); railing = asObj('railing', railing); archWindow = asObj('window', archWindow);
 
     // =====================================================================
     // structure builders
@@ -8239,6 +8249,7 @@ const HOUSE_RAMPS = {
       role.copyWithin(0, L); role.fill(46, N - L); col.copyWithin(0, L); col.fill(-1, N - L);   // genperf4: typed role grid; R rows and the box move up with it
       RY0 = Math.max(0, RY0 - liftH); RY1 -= liftH; KY0 = Math.max(0, KY0 - liftH); KY1 -= liftH;
       part.copyWithin(0, L); part.fill(0, N - L); grp.copyWithin(0, L); grp.fill(0, N - L);
+      OB.copyWithin(0, L); UR.copyWithin(0, L); UC.copyWithin(0, L); for (const o of objs) o.px = new Map([...o.px].map(q => [q[0] - L, q[1]]));
       flag.copyWithin(0, L); flag.fill(0, N - L); zone.copyWithin(0, L); zone.fill(0, N - L);
       for (const a of [doors, floorsOut, lamps, slots, info.storeys]) for (const q of a) q.y -= liftH;
     }
@@ -8447,8 +8458,16 @@ const HOUSE_RAMPS = {
       else { roles.push(String.fromCharCode.apply(null, role.subarray(o, o + w))); colors.push(String.fromCharCode.apply(null, ccb)); }
     }
     const tr = s => Object.assign({}, s, { x: s.x - minX, y: s.y - minY });
+    // objects out: px = [x, y, colour, role, role behind ('.', 'B' or structure), colour behind]
+    const skin = c => { const k = RI.wood.indexOf(c); return k < 0 ? c : RI[FRAME][k]; }, objOut = [];
+    objs.forEach((o, n) => { const px = []; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      for (const [i, c0] of o.px) { if (i < 0 || !(flag[i] & F_OBJ)) continue; const x = i % WW - minX, y = ((i / WW) | 0) - minY, top = OB[i] === n + 1; if (x < 0 || y < 0 || x >= w || y >= h) continue;
+        const u = UR[i], uc = UC[i] < 0 ? -1 : u === 66 ? UC[i] : skin(UC[i]); px.push([x, y, PAL[top ? col[i] : skin(c0)], top ? HSRC[role[i]] : RI.glass.includes(c0) ? 'G' : 'F', HSRC[u], uc < 0 ? null : PAL[uc]]);
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (px.length > 3) objOut.push({ k: o.k, x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, px }); });
     return {
       type, w, h, roles, colors, palette: PAL.slice(),
+      objs: objOut,
       slots: slots.map(tr),
       doors: doors.map(d => ({ x0: d.x0 - minX, x1: d.x1 - minX, y: d.y - minY, h: d.h })),
       floors: floorsOut.map(f => ({ y: f.y - minY, x0: f.x0 - minX, x1: f.x1 - minX })),
@@ -54028,7 +54047,7 @@ function movePlayer(dt){
   const p=player, wasG=p.onGround;
   let dx=p.vx*dt; const sx=Math.sign(dx);
   while(Math.abs(dx)>1e-6){ const s=Math.abs(dx)>1?sx:dx;
-    if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===39||mask[r*W+x]===58)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } }
+    if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===39||mask[r*W+x]===58||mask[r*W+x]===BP_ROOF||mask[r*W+x]===BP_STONE)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } }
     else { let ok=false; for(let up=1;up<=4;up++) if(boxFree(p.x+s,p.y-up,p.w,p.h)){ p.x+=s; p.y-=up; p.hfVy=Math.min(6,(p.hfVy||0)+up); ok=true; break; }
       if(!ok&&wasG&&p.vy>=0) for(let dn=1;dn<=4&&!ok;dn++){ if(!boxFree(p.x+s,p.y+dn,p.w,p.h)) continue; const q={x:p.x+s,y:p.y,w:p.w,h:p.h}; let pl=false; for(let k=1;k<=dn&&!pl;k++) if(platAt(q,k)) pl=true; if(pl) break; p.x+=s; p.y+=dn; p.hfVy=Math.max(-6,(p.hfVy||0)-dn); ok=true; } /* @@PLAY-004 step down into a lower opening */
       if(!ok&&hfHop(s)) break; if(!ok&&hfAutoCrouch(s)) ok=true; if(!ok){ p.vx=0; break; } }
@@ -54887,7 +54906,12 @@ function stampAsset(a,x0,scale){
 }
 function lampAlive(t){ for(let dy=-5;dy<=-3;dy++) for(let dx=-1;dx<=1;dx++){ const x=t.x+dx, y=t.y+dy; if(x>=0&&y>=0&&x<W&&y<H&&mask[y*W+x]===LAMP) return true; } return false; }
 // one-way platforms: roofs, balconies and floors hold you from above; hold S to drop through
-function platTop(x,r){ const m=mask[r*W+x]; if(!isPlat(m)||isPlat(mask[(r-1)*W+x])) return false; if(m===BRANCH) return true; let n=1; for(let k=1;k<6&&n<6;k++){ if(x-k>=0&&isPlat(mask[r*W+x-k])&&!isPlat(mask[(r-1)*W+x-k])) n++; else break; } for(let k=1;k<6&&n<6;k++){ if(x+k<W&&isPlat(mask[r*W+x+k])&&!isPlat(mask[(r-1)*W+x+k])) n++; else break; } return n>=6; }
+// the roof line runs on behind a chimney: the line between the roof tops on its two sides
+function roofEdge(x,r,d){ for(let k=1;k<20;k++){ const X=x+d*k; if(X<1||X>=W-1) return null; if(mask[r*W+X]===BP_STONE) continue;
+    for(let q=0;q<=20;q++) for(const y of q?[r-q,r+q]:[r]) if(y>0&&y<H&&mask[y*W+X]===BP_ROOF&&mask[(y-1)*W+X]!==BP_ROOF) return [k,y]; } return null; }
+function roofBehind(x,r){ const a=roofEdge(x,r,-1); if(!a) return false; const b=roofEdge(x,r,1); return !!b&&Math.round(a[1]+(b[1]-a[1])*a[0]/(a[0]+b[0]))===r; }
+function platTop(x,r){ const m=mask[r*W+x]; if(m===BP_ROOF&&r>0){ const u=mask[(r-1)*W+x]; if(u!==BP_ROOF&&u!==BP_FLOOR) return true; } else if(m===BP_STONE&&roofBehind(x,r)) return true;
+  if(!isPlat(m)||isPlat(mask[(r-1)*W+x])) return false; if(m===BRANCH) return true; let n=1; for(let k=1;k<6&&n<6;k++){ if(x-k>=0&&isPlat(mask[r*W+x-k])&&!isPlat(mask[(r-1)*W+x-k])) n++; else break; } for(let k=1;k<6&&n<6;k++){ if(x+k<W&&isPlat(mask[r*W+x+k])&&!isPlat(mask[(r-1)*W+x+k])) n++; else break; } return n>=6; }
 function platAt(p,s){ const r0=Math.floor(p.y+p.h-.001), r1=Math.floor(p.y+p.h-.001+s); if(r1===r0||r1<1||r1>=H||Keys.is('down')) return false;
   for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++){ if(x<0||x>=W) continue; if(platTop(x,r1)) return true; } return false; }
 function placeAssets(){
@@ -55932,7 +55956,7 @@ function hfFixAll(){ for(const t of trees){ if(!t.bb||t.alive===false) continue;
 const HF_KEEP=new Uint8Array(256); for(const m of [TRUNK,BRANCH,LEAF,LAMP,SGLASS,GLASS,SCLOTH]) HF_KEEP[m]=1;
 function hfLook(c,m,x,y){ if(!c||!PASS[m]||HF_KEEP[m]) return c;
   let r=c&255, g=(c>>>8)&255, b=(c>>>16)&255;
-  if(isPlat(m)&&y>0){ if(platTop(x,y)){ r+=(255-r)*.72; g+=(236-g)*.62; b+=(176-b)*.4; return ((c&0xff000000)|((b|0)<<16)|((g|0)<<8)|(r|0))>>>0; }
+  if(isPlat(m)&&y>0){ if(platTop(x,y)){ if(m===BP_ROOF||m===BP_STONE&&roofBehind(x,y)) return c;   /* roofs keep their own lit edge and moss */ r+=(255-r)*.72; g+=(236-g)*.62; b+=(176-b)*.4; return ((c&0xff000000)|((b|0)<<16)|((g|0)<<8)|(r|0))>>>0; }
     if(y>1&&platTop(x,y-1)) return c; } // the lit edge, then one row of the slab's own art, then the softened body
   const l=r*.3+g*.59+b*.11; r=(r*.85+l*.15)*.86; g=(g*.85+l*.15)*.86; b=(b*.85+l*.15)*.9;
   return ((c&0xff000000)|((b|0)<<16)|((g|0)<<8)|(r|0))>>>0; }
@@ -62342,6 +62366,10 @@ const FU_ROWS=[
   ['rug',          'Rug',            'rug',          'rug',    'cloth', 1, 0, {recipe:{cloth:3},desc:'A woven rug. Furniture can stand on it.'}],
   ['painting',     'Painting',       'painting',     'wall',   'wood',  1, 0, {recipe:{plank:1,stick:2,cloth:2},desc:'A little landscape in a wooden frame. Needs a back wall.'}],
   ['banner',       'Banner',         'banner',       'wall',   'cloth', 1, 0, {recipe:{cloth:3,stick:1},desc:'A red cloth banner on a brass rod. Needs a back wall.'}],
+  ['window',       'Window',         'window',       'wall',   'glass', 1, 0, {back:1,icon:'window_icon',recipe:{plank:2,glass:2},desc:'A framed window. Lets daylight in and glows in the evening. Needs a back wall.'}],
+  ['window_round', 'Round Window',   'window_round', 'wall',   'glass', 1, 0, {back:1,icon:'window_round_icon',recipe:{plank:3,glass:2},desc:'A round window with a wooden ring. Needs a back wall.'}],
+  ['sconce',       'Wall Torch',     'sconce',       'wall',   'metal', 1, 0, {recipe:{stick:2,cloth:1},desc:'A small torch on an iron bracket. Needs a back wall.'}],
+  ['railing',      'Railing',        'railing',      'floor',  'wood',  1, 0, {recipe:{plank:1,stick:3},desc:'A wooden railing for balconies and roofs. You can walk past it.'}],
   ['pot',          'Clay Pot',       'pot',          'table',  'clay',  1, 0, {recipe:{dirt:4},desc:'A fired clay pot.'}],
   ['cauldron',     'Cauldron',       'cauldron',     'floor',  'metal', 5, 0, {recipe:{iron_bar:3},alt:{stone:6,stick:1},desc:'An iron cauldron with something green in it.'}],
   ['campfire',     'Campfire',       'campfire',     'floor',  'stone', 3, 0, {camp:1}],
@@ -62365,8 +62393,19 @@ const FU_BIOME={
 };
 const FU_VARY=['bed','chest','table','chair','stool','shelf','bookshelf','barrel','crate'];
 const FU_BIO_OF={desert:'desert',snow:'snow',swamp:'swamp',jungle:'swamp'};
+// windows, wall torch and railing a player places (a house's own ones keep the exact pixels the house drew)
+const FU_OBJPAL={o:'#1e120a',1:'#56381e',2:'#845832',3:'#9c6c3e',4:'#b88650',a:'#6a93b3',b:'#9cc4dc',c:'#c9e6f3',m:'#2a2830',n:'#66646e',x:'#c06a20',y:'#f2a445',z:'#fff3c8'};
+function fuWinRows(w,h,round){ const rows=[], R=w/2; for(let y=0;y<h;y++){ let r=''; for(let x=0;x<w;x++){ const dx=x+.5-R, dy=y+.5-h/2, d=round?Math.max(0,R-Math.hypot(dx,dy)):Math.min(x,y,w-1-x,h-1-y)+.5;
+    if(round&&Math.hypot(dx,dy)>R){ r+='.'; continue; } const bar=Math.abs(dx)<1&&w%2===0||Math.floor(x)===(w>>1)&&w%2===1||Math.abs(dy)<1&&h%2===0||y===(h>>1)&&h%2===1, lit=dx+dy<0;
+    r+=d<1?'o':d<2?(lit?'4':'2'):d<3?(lit?'3':'1'):bar?'3':(x+y)%9<2?'c':dy>h*.2?'a':'b'; } rows.push(r); } return rows; }
+function fuObjArt(){ const M={a:'glass',b:'glass',c:'glass',m:'metal',n:'metal',x:'lamp',y:'lamp',z:'lamp'}, sill=r=>r.map(q=>'.'+q+'.').concat('o'+'4'.repeat(r[0].length)+'o','o'+'1'.repeat(r[0].length)+'o');
+  const A={window:sill(fuWinRows(17,14)),window_round:fuWinRows(17,17,1),window_icon:sill(fuWinRows(12,11)),window_round_icon:fuWinRows(14,14,1),
+    sconce:['..x..','.xyx.','.yzy.','.yzy.','mnnnm','.mnm.','..m..'],railing:['o'.repeat(18),'o'+'4'.repeat(16)+'o','o'+'2'.repeat(16)+'o','o'.repeat(18),...Array(7).fill('o3o..o2o..o2o..o3o')]};
+  for(const k in A){ const rows=A[k], pal={}, mat={}; for(const r of rows) for(const ch of r) if(ch!=='.'){ pal[ch]=FU_OBJPAL[ch]; mat[ch]=M[ch]||'wood'; }
+    PROPS[k]={w:rows[0].length,h:rows.length,rows,pal,mat,interact:null,pane:/^window(_round)?$/.test(k)?1:0}; }
+  PROPS.sconce.light={x:2,y:2,r:255,g:190,b:110,rad:30}; }
 function fuRegisterArt(){
-  if(typeof PROPS==='undefined') return;
+  if(typeof PROPS==='undefined') return; fuObjArt();
   const INK=typeof PROP_INK!=='undefined'?PROP_INK:(window.PROP_INK||{});
   for(const k in FU_ART){ if(PROPS[k]) continue; const rows=FU_ART[k], pal={}, mat={};
     for(const r of rows) for(const ch of r) if(ch!=='.'&&!pal[ch]&&INK[ch]){ pal[ch]=INK[ch][0]; mat[ch]=INK[ch][1]; }
@@ -62414,7 +62453,11 @@ function fuSprite(name,plat){
 function fuSpr(o){ const K=fuK(o.k); return fuSprite(o.k,K&&K.plat); }
 // ---- world bookkeeping
 function fuEnsure(){ if(FU.mask!==mask||!FPL||FPL.length!==W*H){ if(FU.mask!==mask){ FU.list=[]; FU.live=false; } FU.mask=mask; FPL=new Uint8Array(W*H); FPM=mask; for(const o of FU.list) fuPaint(o,1); FU.sorted=null; } }
-function fuPaint(o,s){ const S=fuSpr(o); if(!S||!FPL) return; for(const [c,r] of S.tops){ const x=o.x+c, y=o.y+r; if(x<0||y<0||x>=W||y>=H) continue; const i=y*W+x; FPL[i]=Math.max(0,FPL[i]+s); } }
+// window panes are real glass in the world (light and the evening glow read it); the frame is only the sprite
+function fuPane(o,s){ const P=fuP(o.k); if(!P||!P.pane) return; let n=0; for(let r=0;r<P.h;r++) for(let c=0;c<P.w;c++){ const q=P.rows[r][c]; if(q==='.'||!P.mat||P.mat[q]!=='glass') continue; const x=o.x+c, y=o.y+r; if(x<0||y<0||x>=W||y>=H) continue; const i=y*W+x;
+    if(s>0&&!mask[i]){ mask[i]=SGLASS; treeCol[i]=packc(hex(P.pal[q])); n++; } else if(s<0&&mask[i]===SGLASS){ mask[i]=0; treeCol[i]=0; n++; } }
+  if(n) markDirty(o.x-1,o.y-1,o.x+o.w+1,o.y+o.h+1); }
+function fuPaint(o,s){ fuPane(o,s); const S=fuSpr(o); if(!S||!FPL) return; for(const [c,r] of S.tops){ const x=o.x+c, y=o.y+r; if(x<0||y<0||x>=W||y>=H) continue; const i=y*W+x; FPL[i]=Math.max(0,FPL[i]+s); } }
 function fuNew(k,x0,yb,opt){ fuEnsure(); const P=fuP(k), K=fuK(k); if(!P||!K) return null;
   const o=Object.assign({id:FU.uid++,k,x:Math.round(x0),y:Math.round(yb)-P.h,w:P.w,h:P.h,hp:K.hits,shake:0,open:false,burn:0,vy:0,fall:0,gen:FU.auto>0||!FU.live?1:0,chk:0},opt||{});
   if(o.id>=FU.uid) FU.uid=o.id+1;
@@ -62431,7 +62474,7 @@ function fuRemove(o){ const i=FU.list.indexOf(o); if(i<0) return; FU.list.splice
 }
 const fuAt=(x,y)=>{ let best=null; for(const o of FU.list){ if(x<o.x||y<o.y||x>=o.x+o.w||y>=o.y+o.h) continue; const S=fuSpr(o); if(!S||!S.op[(y-o.y)*o.w+(x-o.x)]) continue; if(!best||fuLayer(o)>fuLayer(best)) best=o; } return best; };
 const fuNear=(x,y)=>fuAt(x,y)||fuAt(x+1,y)||fuAt(x-1,y)||fuAt(x,y+1)||fuAt(x,y-1);
-function fuOverlap(x,y,w,h,skip,rugOK){ for(const o of FU.list){ if(o===skip) continue; if(rugOK&&fuK(o.k).place==='rug') continue; if(o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y) return o; } return null; }
+function fuOverlap(x,y,w,h,skip,rugOK){ for(const o of FU.list){ if(o===skip) continue; if(rugOK&&(fuK(o.k).place==='rug'||fuK(o.k).back)) continue; if(o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y) return o; } return null; }
 function fuChestAt(c){ return FU.mask===mask&&FU.list.some(o=>fuK(o.k).container&&o.x===c.x&&o.y===c.y); }
 function fuChestRec(o){ if(typeof chests==='undefined') return null; let c=o.cid?chests.find(q=>q.id===o.cid):null; if(!c){ c=chests.find(q=>q.x===o.x&&q.y===o.y); if(c) o.cid=c.id; } return c||null; }
 // ---- support: floor pieces need ground, a floor or a furniture top under their feet; wall decor a back wall;
@@ -62523,7 +62566,7 @@ function fuArc(a0,a1){ if(!FU.list.length) return null; const sh=rig.sh, aim=Mat
     const o=fuNew(k,x0,yb); if(!o) return null; return {x:o.x,y:o.y,w:o.w,h:o.h}; }; }
 { const _rf=roomFor; roomFor=function(x0,yb,w,h){ if(!_rf(x0,yb,w,h)) return false; fuEnsure(); return !fuPixOverlap(x0,yb-h,w,h); }; }
 // pixel-exact like the old mask test: a chest may tuck under a chair's open frame as it did before
-function fuPixOverlap(x,y,w,h){ for(const o of FU.list){ if(fuK(o.k).place==='rug'||!(o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y)) continue; const S=fuSpr(o); if(!S) continue;
+function fuPixOverlap(x,y,w,h){ for(const o of FU.list){ if(fuK(o.k).place==='rug'||fuK(o.k).back||!(o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y)) continue; const S=fuSpr(o); if(!S) continue;
     for(let yy=Math.max(y,o.y);yy<Math.min(y+h,o.y+o.h);yy++) for(let xx=Math.max(x,o.x);xx<Math.min(x+w,o.x+o.w);xx++) if(S.op[(yy-o.y)*o.w+(xx-o.x)]) return o; } return null; }
 { const _pt=platTop; platTop=function(x,r){ return _pt(x,r)||(FPM===mask&&FPL!==null&&x>=0&&x<W&&r>=0&&r<H&&FPL[r*W+x]>0); }; }
 // structures stamped over older ones take their furniture with them (as the pixel stamp used to); builders set FU.auto
@@ -62540,7 +62583,23 @@ stampHouse2=fuWrapBuild(stampHouse2,true); stampRuin=fuWrapBuild(stampRuin); bui
 { const _vf=vlFurnish; vlFurnish=function(v){ FU.auto++; try{ return _vf(v); } finally{ FU.auto--; } }; }
 // ---- hanging lanterns drawn by houses2 (role L glass + metal F frame and chain) become lantern objects with the exact
 //      pixels the house drew; they drop a Lantern. Wall sconces and anything that does not match stay part of the house.
-function fuDynKind(key,spr){ if(!PROPS[key]) PROPS[key]=spr; if(!FU_K[key]) FU_K[key]=Object.assign({},FU_K.lantern,{k:key,base:'lantern',dyn:1,name:'Lantern'}); return key; }
+// (the key says what it is: hl_ lantern, hw_ window, hr_ round window, hs_ wall torch, hb_ banner, hf_ railing)
+const FU_DYN={hl:'lantern',hw:'window',hr:'window_round',hs:'sconce',hb:'banner',hf:'railing'};
+function fuDynKind(key,spr){ const b=FU_DYN[key.slice(0,2)]||'lantern'; if(!PROPS[key]) PROPS[key]=spr; if(!FU_K[key]) FU_K[key]=Object.assign({},FU_K[b],{k:key,base:b,dyn:1,name:FU_K[b].name}); return key; }
+// houses2 lists its objects with the wall behind them: take each one's pixels out of the house and make it one piece
+function fuHouseObjs(hs,r){ const pre={}; for(const q in FU_DYN) pre[FU_DYN[q]]=q; const CHS='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', y00=r.g-hs.h; let n=0, dx0=1e9,dy0=1e9,dx1=-1,dy1=-1;
+  for(const b of hs.objs){ if(!pre[b.k]) continue; const G=Array.from({length:b.h},()=>Array(b.w).fill('.')), pal={}, mat={}, map={}; let idx=0, lx=0, ly=0, ln=0, ok=true;
+    for(const [x,y,c,ro] of b.px){ const m=ro==='G'?'glass':ro==='L'?'lamp':ro==='C'?'cloth':b.k==='lantern'||b.k==='sconce'?'metal':'wood', key=c+m; if(!map[key]){ if(idx>=CHS.length){ ok=false; break; } const ch=map[key]=CHS[idx++]; pal[ch]=c; mat[ch]=m; } G[y-b.y][x-b.x]=map[key]; if(m==='lamp'){ lx+=x-b.x; ly+=y-b.y; ln++; } }
+    if(!ok) continue; const X=r.x0+b.x, Y=y00+b.y;
+    // give the pixels back to what was behind (skipping any already cut by a doorway)
+    for(const [x,y,c,ro,ur,uc] of b.px){ const xx=r.x0+x, yy=y00+y; if(xx<0||yy<0||xx>=W||yy>=H-3) continue; const i=yy*W+xx; if(!mask[i]||mask[i]===SGLASS&&ro!=='G') continue; const um=ur==='.'||ur==='B'||ur==='D'||ur==='A'?0:ur==='S'?BP_STONE:ur==='W'?BP_BEAM:H2ROLE[ur]||0;   // never solid: you could walk there before
+     
+      mask[i]=um; treeCol[i]=um&&uc?packc(hex(uc)):0; if(ur==='.'||ur==='D') bg[i]=0; else { bg[i]=6; if((ur==='B'||ur==='A')&&uc) bgCol[i]=packc(hex(uc)); } }
+    const spr={w:b.w,h:b.h,rows:G.map(q=>q.join('')),pal,mat,interact:null}; if(/^window/.test(b.k)) spr.pane=1; if(ln) spr.light={x:Math.round(lx/ln),y:Math.round(ly/ln),r:255,g:190,b:110,rad:30};
+    let hv=0; const str=JSON.stringify([spr.rows,pal]); for(let k=0;k<str.length;k++) hv=(Math.imul(hv,31)+str.charCodeAt(k))|0;
+    const o=fuNew(fuDynKind(pre[b.k]+'_'+(hv>>>0).toString(36),spr),X,Y+b.h,{gen:1,chk:1}); if(o){ n++; if(!fuSupport(o)) o.anchor=1; }
+    dx0=Math.min(dx0,X); dy0=Math.min(dy0,Y); dx1=Math.max(dx1,X+b.w); dy1=Math.max(dy1,Y+b.h); }
+  if(n) markDirty(dx0-1,dy0-1,dx1+1,dy1+1); FU.stats.houseObjs=(FU.stats.houseObjs||0)+n; return n; }
 function fuHouseLamps(hs,r){ const R=hs.roles, C=hs.colors, h=R.length, w=hs.w, CH=typeof HOUSE_CHARS!=='undefined'?HOUSE_CHARS:null; if(!CH) return 0; let n=0;
   const role=(i,j)=>j>=0&&j<h&&i>=0&&i<w?R[j][i]:'.', done=new Set();
   for(const l of hs.lamps||[]){ let si=-1, sj=-1; for(let d=0;d<=4&&si<0;d++) for(let j=l.y-d;j<=l.y+d&&si<0;j++) for(let i=l.x-d;i<=l.x+d;i++) if(role(i,j)==='L'){ si=i; sj=j; break; }
@@ -62565,7 +62624,7 @@ function fuHouseLamps(hs,r){ const R=hs.roles, C=hs.colors, h=R.length, w=hs.w, 
     for(let j=0;j<rows.length;j++) for(let i=0;i<rows[j].length;i++){ if(rows[j][i]==='.') continue; const x=X+i, y=Y+j; if(x<0||y<0||x>=W||y>=H) continue; const k2=y*W+x; mask[k2]=0; treeCol[k2]=0; }
     const o=fuNew(kind,X,Y+spr.h,{gen:1}); if(o){ n++; if(!fuSupport(o)) o.anchor=1; } markDirty(X-1,Y-1,X+spr.w+1,Y+spr.h+1); }
   FU.stats.houseLamps=(FU.stats.houseLamps||0)+n; return n; }
-{ const _sh=stampHouse2; stampHouse2=function(hs,x0,gy){ const r=_sh(hs,x0,gy); try{ if(r&&hs&&hs.lamps&&hs.roles) fuHouseLamps(hs,r); }catch(e){ if(!FU.err){ FU.err=String(e); console.error('furniture lamps',e); } } return r; }; }
+{ const _sh=stampHouse2; stampHouse2=function(hs,x0,gy){ const r=_sh(hs,x0,gy); try{ if(r&&hs&&hs.objs) fuHouseObjs(hs,r); else if(r&&hs&&hs.lamps&&hs.roles) fuHouseLamps(hs,r); }catch(e){ if(!FU.err){ FU.err=String(e); console.error('furniture lamps',e); } } return r; }; }
 // ---- records other systems keep by position
 { const _vp=vlPropOK; vlPropOK=function(p){ if(FU.mask===mask&&FU.list.some(o=>o.x===p.x&&fuYb(o)===p.yb&&fuBase(o.k)===p.name)) return true; return _vp(p); }; }
 { const _nc=nearChest; nearChest=function(){ const px=player.x+player.w/2, py=player.y+player.h/2; let best=null,bd=22;
@@ -62676,7 +62735,7 @@ function fuPlan(kind,tx,ty,free){ const K=fuK(kind), P=fuP(kind); tx=Math.round(
   else { const fy=fuFloorY(tx,ty,34); if(fy==null) return {kind,x,y:ty-h,w,h,ok:false,why:'needs a floor'}; y=fy-h; }
   const fake={k:kind,x,y,w,h,id:-1};
   const sup=fuSupport(fake,x,y), bur=fuBuried(fake,x,y,K.place==='wall'||K.place==='ceiling'?0:2)>0, ov=fuOverlap(x,y,w,h,null,K.place!=='rug'?true:false), ovR=K.place==='rug'&&FU.list.some(o=>fuK(o.k).place==='rug'&&o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y);
-  const occ=K.place==='rug'?ovR:!!ov, out=x<1||y<1||x+w>=W-1||y+h>=H-3;
+  const occ=K.back?FU.list.some(o=>fuK(o.k).place==='wall'&&o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y):K.place==='rug'?ovR:!!ov, out=x<1||y<1||x+w>=W-1||y+h>=H-3;
   const why=far?'out of reach':out?'blocked':bur?'blocked':!sup?(K.place==='wall'?'needs a wall behind':K.place==='ceiling'?'needs a ceiling':'needs a floor'):occ?'occupied':'';
   return {kind,x,y,w,h,ok:!why,why}; }
 function fuPlace(p,free){ const K=fuK(p.kind); FU.auto=0; const rr=stampProp(p.kind,p.x,p.y+p.h); if(!rr) return null;
@@ -62708,7 +62767,7 @@ function fuRegisterItems(){
     const desc=(K.desc||old.desc||'')+' · '+rule+(K.plat?' · walkable top':'')+(K.sit?' · E to sit':'')+(P&&P.light?' · light':'')+' · Break it with a pickaxe or axe to pick it up.';
     Items.register(Object.assign({},old,{id,name:had&&!K.variant&&id!=='furnace'?old.name:K.name,type:'placeable',kind:'prop',stack:old.stack||20,desc,
       color:old.color||(P&&P.pal&&(P.pal['3']||P.pal['c']||P.pal['n']||P.pal['R']||P.pal['X']))||'#b07a44',
-      icon:had&&!K.variant?old.icon:fuIcon(k),art:had?old.art:null,place:null,fuKind:k,
+      icon:had&&!K.variant?old.icon:fuIcon(K.icon||k),art:had?old.art:null,place:null,fuKind:k,
       onUse(G,it,inp){ fuUseItem(G,it,inp,k); } })); }
   if(typeof Crafting!=='undefined'&&Crafting.RECIPES){ const RC=Crafting.RECIPES, put=r=>{ const i=RC.findIndex(q=>q.id===r.id); if(i>=0) RC[i]=r; else RC.push(r); };
     for(const k in FU_K){ const K=FU_K[k]; if(K.camp) continue; const base=FU_K[K.base]; let needs=base.recipe||(K.variant&&(RC.find(q=>q.id===base.item)||{}).needs); if(!needs) continue; if(base.alt&&!ironOK) needs=base.alt;
@@ -62723,7 +62782,7 @@ function fuQA(bb,g,add){ if(FU.mask!==mask) return; fuSettleGen();
     let hit=0; for(let r=0;r<o.h;r++) for(let c=0;c<o.w;c++) if(S.op[r*o.w+c]&&solid(o.x+c,o.y+r)) hit++;
     if(hit>2) add('prop_in_wall',o.x+o.w/2,o.y+o.h/2,{name:o.k,px:hit});
     if(!o.anchor&&!fuSupport(o)) add('prop_floating',o.x+o.w/2,fuYb(o),{name:o.k,place:fuK(o.k).place});
-    const ov=fuOverlap(o.x,o.y,o.w,o.h,o,true); if(ov&&ov.id<o.id&&fuK(o.k).place!=='rug') add('prop_overlap',o.x+o.w/2,o.y+o.h/2,{name:o.k,with:ov.k}); } }
+    const ov=fuOverlap(o.x,o.y,o.w,o.h,o,true); if(ov&&ov.id<o.id&&fuK(o.k).place!=='rug'&&!(fuK(o.k).dyn&&fuK(ov.k).dyn)&&!fuK(o.k).back) add('prop_overlap',o.x+o.w/2,o.y+o.h/2,{name:o.k,with:ov.k}); } }
 // ---- save: every piece with a stable id; no part (an old save) = its stamped pixels stay as they are
 function fuReset(){ for(const o of FU.list) o.dead=true; FU.list=[]; FU.mask=mask; FPL=mask?new Uint8Array(W*H):null; FPM=mask; FU.sorted=null;
   try{ if(typeof CAMP!=='undefined'&&CAMP.seats) CAMP.seats=CAMP.seats.filter(s=>!s.fu); }catch(_){} }
