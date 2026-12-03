@@ -2359,6 +2359,11 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     wear: (name, i) => wearAt(name || 'player', i),   // @@DBLWEAR
     trashed: () => clone(trashArr[0]),
     trash(name, i) { return trashSlot(name || 'player', i); },
+    untrash(i) { const t = trashArr[0]; if (!t) return false;   // @@HOTBIN take the last trashed stack back: into slot i if it is free, else anywhere it fits
+      if (i >= 0 && i < HOT + PACK && !player[i]) { player[i] = t; trashArr[0] = null; changed('untrash'); bump('player', [i]); return true; }
+      const touched = [], left = stackInto(player, ORDER_ALL, t, touched); if (left === t.n) return false;
+      if (left) t.n = left; else trashArr[0] = null; changed('untrash'); bump('player', touched); return !left; },
+    binURL: () => binURL || (binURL = binIcon()),
     dropSlot(name, i, one, x, y) { return dropSlot(name || 'player', i, one, x, y); },
     swapSlots(a, b) { if (a === b || !(a >= 0 && b >= 0 && a < HOT + PACK && b < HOT + PACK)) return false; const A = player[a], B = player[b]; if (!A && !B) return false;   // @@HOTDRAG
       if (A && B && plain(A) && canMerge(B, A.id) && B.n < maxOf(A.id)) { const k = Math.min(maxOf(A.id) - B.n, A.n); B.n += k; A.n -= k; if (!A.n) player[a] = null; changed('move'); return 'merge'; }
@@ -49299,6 +49304,8 @@ window.HearthLook = (() => {
 // Release beside the bar or on other UI (or Esc, or a second button) cancels. A press + release without moving
 // selects the slot, as before. The press never reaches the world, so a drag can never mine or use the held item.
 // Touch: long-press a slot (~0.35 s, it lifts and buzzes), then drag. A quick touch / swipe still picks slots.
+// Trash: while an item is dragged a bin shows right of the hotbar; release over it destroys the stack. The bin then keeps the
+// stack for 6 s: click it to take it back (the same one-level undo as the pack's bin, Inventory.trash / untrash).
 // The selected slot follows the item when you drag the selected one. The order lives in the inventory, so it is saved.
 //
 //   HotDrag.active()      a drag (or an armed long-press) is in progress
@@ -49332,6 +49339,31 @@ window.HearthLook = (() => {
     return r;
   };
 
+  // ---------------- the bin beside the hotbar ----------------
+  const UNDO = 6000, inBin = (x, y) => { if (!bin || !bin.classList.contains('on')) return false; const r = bin.getBoundingClientRect(), m = 6; return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m; };
+  let bin = null, undo = null;   // undo: {i, t} = the trashed stack's old slot and the hide timer
+  function binShow() {
+    const I = window.Inventory, hb = slotsEl(), l = hb && hb.querySelectorAll('.hs')[8]; if (!l || !I || !I.untrash) return;
+    binHide();
+    if (!bin) {
+      bin = document.createElement('div'); bin.className = 'hdbin'; bin.setAttribute('aria-label', 'Trash');
+      bin.appendChild(document.createElement('img')).className = 'it'; const b = bin.appendChild(document.createElement('img')); b.className = 'b'; b.src = I.binURL();
+      document.body.appendChild(bin);
+      if (window.Tip && Tip.provider) Tip.provider(t => (undo && bin.contains(t) ? { key: 'hdbin', html: Tip.text('Take it back') } : null));
+    }
+    const r = l.getBoundingClientRect(), gap = Math.round(r.width * .3), w = r.width, top = l.offsetTop + hb.getBoundingClientRect().top;
+    const right = r.right + gap + w + 4 <= innerWidth;      // no room on the right (narrow phones): above the last slot
+    bin.style.width = bin.style.height = w + 'px'; bin.style.left = (right ? r.right + gap : r.left) + 'px'; bin.style.top = (right ? top : top - gap - w) + 'px';
+    bin.classList.add('on');
+  }
+  function binHide() { if (undo) { clearTimeout(undo.t); undo = null; } if (bin) bin.classList.remove('on', 'over', 'full', 'gone'); }
+  function binDrop(D) {
+    const I = window.Inventory, s = I.get(D.i); if (!s || s.id !== D.item || !I.trash('player', D.i)) return false;   // the slot changed under the drag
+    bin.classList.remove('over'); bin.firstChild.src = D.icon; bin.classList.add('full', 'gone');
+    undo = { i: D.i, t: setTimeout(binHide, UNDO) }; return true;
+  }
+  function binUndo() { const i = undo.i; if (window.Inventory.untrash(i)) { snd('ui_click', { vol: .5 }); binHide(); } else snd('ui_click', { vol: .3, pitch: .8 }); }
+
   function style() {
     if (document.getElementById('hotdrag-style')) return; const s = document.createElement('style'); s.id = 'hotdrag-style';
     s.textContent = `
@@ -49341,6 +49373,21 @@ window.HearthLook = (() => {
 .h2 .hb .hs.hdg-src img.i{opacity:.25}
 .h2 .hb .hs.hdg-over{box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ffd47e!important}
 .h2 .hb .hs.hdg-armed{transform:translateY(calc(var(--u,2px)*-3))!important}
+/* the bin: a hotbar slot in the trash's red-brown */
+.hdbin{position:fixed;z-index:39;display:none;box-sizing:border-box;background:#34140f;image-rendering:pixelated;
+  box-shadow:0 0 0 var(--u,2px) #1e1418,inset var(--u,2px) var(--u,2px) 0 #160806,inset calc(var(--u,2px)*-1) calc(var(--u,2px)*-1) 0 #7c3a2a}
+.hdbin.on{display:block}
+.hdbin img{position:absolute;left:50%;top:50%;image-rendering:pixelated;pointer-events:none}
+.hdbin .b{width:calc(var(--u,2px)*10);height:calc(var(--u,2px)*12);margin:calc(var(--u,2px)*-6) 0 0 calc(var(--u,2px)*-5)}
+.hdbin .it{display:none;width:calc(var(--u,2px)*16);height:calc(var(--u,2px)*16);margin:calc(var(--u,2px)*-8) 0 0 calc(var(--u,2px)*-8);opacity:.55;filter:grayscale(.5)}
+.hdbin.over{background:#8a2c1c;box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ff8a5c}
+.hdbin.over .b{transform:translateY(calc(var(--u,2px)*-1))}
+.hdbin.full{cursor:pointer}
+.hdbin.full .it{display:block}
+.hdbin.full .b{left:0;top:0;margin:0;width:calc(var(--u,2px)*5);height:calc(var(--u,2px)*6)}
+.hdbin.full:hover{filter:brightness(1.25)}
+.hdbin.gone{animation:hdbin .28s steps(3)}
+@keyframes hdbin{0%{transform:none}35%{transform:translateY(calc(var(--u,2px)*-2))}70%{transform:translateY(var(--u,2px))}100%{transform:none}}
 html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     document.head.appendChild(s);
   }
@@ -49351,6 +49398,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
     const im = document.createElement('img'); im.src = img.src; g.appendChild(im); document.body.appendChild(g);
     d.ghost = g; d.gw = r.width; d.gh = r.height; d.drag = true; s.classList.add('hdg-src'); document.documentElement.classList.add('hdg-on');
+    const st = window.Inventory && Inventory.get(d.i); d.item = st && st.id; d.icon = img.src; binShow();
     snd('ui_click', { vol: .45, pitch: 1.3 }); return true;
   }
   function move(x, y) {
@@ -49358,6 +49406,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     d.tilt = Math.max(-1, Math.min(1, (d.tilt || 0) * .7 + vx * .08));             // lean toward the motion (uimotion: 8 deg)
     const R = devicePixelRatio || 1, px = Math.round((x - d.gw / 2) * R) / R, py = Math.round((y - d.gh * .75) * R) / R;
     d.ghost.style.transform = `translate(${px}px,${py}px) rotate(${(Math.round(d.tilt * 4) * 2)}deg)`;
+    if (bin) bin.classList.toggle('over', inBin(x, y));
     const o = slotAt(x, y), ov = o && o !== d.src ? o : null;
     if (ov !== d.over) { if (d.over) d.over.classList.remove('hdg-over'); d.over = ov; if (ov) ov.classList.add('hdg-over'); }
   }
@@ -49365,6 +49414,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     const D = d; d = null; if (!D) return; clearTimeout(D.timer);
     if (D.ghost) D.ghost.remove(); if (D.over) D.over.classList.remove('hdg-over'); D.src.classList.remove('hdg-src', 'hdg-armed'); document.documentElement.classList.remove('hdg-on');
     if (!D.drag) return;
+    if (drop && inBin(x, y)) { if (!binDrop(D)) binHide(); return; }
+    binHide();
     const t = drop ? slotAt(x, y) : null, b = idxOf(t);
     if (t && b >= 0 && b !== D.i) {
       const r = HD.swap(D.i, b);
@@ -49377,6 +49428,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   addEventListener('pointerdown', e => {
     if (HD.off) return;
     if (d) { if (d.drag) { e.preventDefault(); e.stopImmediatePropagation(); end(false); } return; }   // a second button cancels
+    if (undo && bin.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); if (!modal()) binUndo(); return; }
     const s = e.target && e.target.closest && e.target.closest('.h2 .hb .hs'); if (!s || modal()) return;
     const i = idxOf(s); if (i < 0 || i > 8) return;
     const touch = e.pointerType === 'touch';
