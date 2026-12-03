@@ -62955,7 +62955,7 @@ function ifxPileOutline(id,thin){ const key=thin?id+'|':id;   // thin: the crisp
   if(ifxPile.oc[key]) return ifxPile.oc[key];
   const src=itMiniIcon(id), c=document.createElement('canvas'); c.width=c.height=13; const g=c.getContext('2d');
   const a=src.getContext('2d').getImageData(0,0,9,9).data, on=(x,y)=>x>=0&&y>=0&&x<9&&y<9&&a[(y*9+x)*4+3]>0;
-  const col=(typeof ItemFX!=='undefined'&&ItemFX.rarityCol(id))||'#ffd47e';
+  const col=(thin&&typeof lootCol==='function'&&lootCol(id))||(typeof ItemFX!=='undefined'&&ItemFX.rarityCol(id))||'#ffd47e';
   for(let y=-2;y<11;y++) for(let x=-2;x<11;x++){ if(on(x,y)) continue;
     let d1=false,d2=false; for(let oy=-2;oy<=2;oy++) for(let ox=-2;ox<=2;ox++){ if(!on(x+ox,y+oy)) continue; const m=Math.abs(ox)+Math.abs(oy); if(m===1) d1=true; else if(m<=2) d2=true; }
     if(d1){ g.globalAlpha=.85; g.fillStyle=col; g.fillRect(x+2,y+2,1,1); } else if(d2&&!thin){ g.globalAlpha=.22; g.fillStyle=col; g.fillRect(x+2,y+2,1,1); } }
@@ -75753,7 +75753,7 @@ function itemsDraw(){
   const Sd=S*dpr, [CX,CY]=itCam(); ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false; ctx.globalCompositeOperation='source-over'; ifxPileFrame();
   for(const p of pickups){ if(p.x<CX-12||p.x>CX+VW+12||p.y<CY-12||p.y>CY+VH+14) continue; const bob=p.free?0:Math.round(Math.sin(time*3+p.b)*1.3)-3, X=Math.round(p.x-4.5), Y=Math.round(p.y-8+bob);
     ctx.globalAlpha=.35; ctx.fillStyle='#fff4d0'; if(!p.free&&((time*2+p.b)%3)<.15) ctx.fillRect((X+4)*Sd,(Y-1)*Sd,Sd,Sd);
-    const sc=p.pop>0?1+p.pop*.8:1, w9=Math.round(9*sc); ctx.globalAlpha=1; const hv=ifxPileHv(p); if(hv) ifxPileGlow(p,X,Y-1,Sd); else if(!p.free&&!(p.pop>0)) ifxPileGlow(p,X,Y,Sd,.45); ctx.drawImage(itMiniIcon(p.st.id),(X-((w9-9)>>1))*Sd,(Y-hv-((w9-9)>>1))*Sd,w9*Sd,w9*Sd);
+    const sc=p.pop>0?1+p.pop*.8:1, w9=Math.round(9*sc); ctx.globalAlpha=1; const hv=ifxPileHv(p); if(hv) ifxPileGlow(p,X,Y-1,Sd); else if(!p.free&&!(p.pop>0)) ifxPileGlow(p,X,Y,Sd,p._jr>0?.6+.1*p._jr:.45); ctx.drawImage(itMiniIcon(p.st.id),(X-((w9-9)>>1))*Sd,(Y-hv-((w9-9)>>1))*Sd,w9*Sd,w9*Sd);
     if(p.st.n>1){ const t=p.st.n>999?'999+':String(p.st.n); ctx.font=(window.Typo?Typo.px(ctx.canvas):Math.max(6,Math.round(4*Sd)))+'px Silkscreen, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
       ctx.fillStyle='#1a1008'; ctx.fillText(t,(X+7)*Sd+1,(Y+5)*Sd+1); ctx.fillStyle='#fff4d0'; ctx.fillText(t,(X+7)*Sd,(Y+5)*Sd); } }
   const st=itSel(), d=itDef(st);
@@ -78346,46 +78346,69 @@ if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@GLOWBACK end
 // @@LOOTFX begin
 // ---------- loot glow (tools/lootfx_game.js, docs/juice.md "Loot glow"): the rarer a ground item, the more it shines ----------
-// Uncommon: a glow on the ground. Rare: + a short beam. Epic: + a taller beam and rising sparks. Legendary: + a tall
-// golden beam, turning rays, more sparks. Epic and Legendary also light their surroundings.
-// Cheap: every piece is a small sprite painted once per rarity colour (GL2D's atlas: one batch; normal blending, so gold
-// stays gold against a bright sky), nothing is allocated per frame, piles off screen and common items are skipped.
-//              beam w,h  glow w  sparks  light r,g,b,radius
-const LOOTFX={on:true,max:24,maxSpark:8,maxLight:3,n:0,spr:{},L:[],
-  T:[null,[0,0,15,0,null],[5,24,17,0,null],[7,44,19,4,[.95,.6,1.35,34]],[9,74,25,7,[1.9,1.35,.5,52]]]};
-function lootSpr(r){ const col=jcRarCol(r), o=LOOTFX.spr[r]; if(o&&o.col===col) return o;   // colour-blind palettes repaint them
-  const T=LOOTFX.T[r], c0=[1,3,5].map(i=>parseInt(col.substr(i,2),16)), lo=Math.min(...c0)*.65, hi=Math.max(...c0)-lo, c=c0.map(v=>Math.round((v-lo)*255/hi)), mix=(k)=>c.map(v=>Math.round(v+(255-v)*k)).join(',');
+// Uncommon: a glow on the ground. Rare: + a beam with a pulse running up it and a glint. Epic: + a taller beam, a halo, sparks.
+// Legendary: an orange fire column with turning rays, shock rings, embers and glints. Rare and up light their surroundings.
+// Cheap: every piece is a small sprite painted once (GL2D's atlas: one batch; normal blending with saturated, nearly solid
+// colours, because added light turns white against a bright sky), nothing is allocated per frame, piles off screen and
+// common items are skipped.
+// T: beam w,h | ground glow w | sparks | pulses | glints | halo radius | light r,g,b,radius
+// C: edge, body, hot, core colour
+const LOOTFX={on:true,max:16,maxSpark:5,maxLight:3,n:0,spr:{},L:[],
+  T:[null,[0,0,19,0,0,1,0,null],[5,34,23,3,1,2,0,[.3,.9,2.2,36]],[9,60,29,8,2,3,11,[1.5,.5,2.6,52]],[15,104,43,18,3,5,17,[3.6,1.35,.2,88]]],
+  C:[null,['18,150,40','50,230,60','190,255,110','240,255,210'],['0,80,255','20,145,255','110,225,255','235,252,255'],['120,0,255','185,40,255','240,130,255','255,235,255'],['235,28,0','255,82,0','255,142,0','255,236,150']],
+  STD:['','#8fdc6a','#6ab4ff','#c690ff','#ffc850']};
+const lootHex=s=>'#'+s.split(',').map(v=>(+v).toString(16).padStart(2,'0')).join('');
+function lootRamp(r){ const col=jcRarCol(r); if(col===LOOTFX.STD[r]) return LOOTFX.C[r];   // a colour-blind palette: shades of its own colour
+  const c=[1,3,5].map(i=>parseInt(col.substr(i,2),16)), m=k=>c.map(v=>Math.round(k<0?v*(1+k):v+(255-v)*k)).join(','); return [m(-.25),m(0),m(.45),m(.85)]; }
+// the outline colour of a ground item (itemfx_glue.js)
+function lootCol(id){ const r=jcRar({id}); return r?lootHex(lootRamp(r)[r===4?1:2]):null; }
+function lootSpr(r){ const col=jcRarCol(r), o=LOOTFX.spr[r]; if(o&&o.col===col) return o;
+  const T=LOOTFX.T[r], [E,B,H,K]=lootRamp(r), S={col}, bw=T[0], bh=T[1], cx=bw>>1;
   const mk=(w,h,f)=>{ const e=document.createElement('canvas'); e.width=w; e.height=h; const g=e.getContext('2d');
-    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const q=f(x,y); if(q&&q[0]>0){ g.fillStyle='rgba('+q[1]+','+q[0]+')'; g.fillRect(x,y,1,1); } } return e; };
-  const G=r===4?1.3:1, C0=mix(r===4?.12:0), C1=mix(r===4?.35:.25), C2=mix(.7), S={col};
-  // the beam: three flat bands (edge, body, core) that get narrower and dimmer in steps toward the top
-  if(T[1]) S.beam=mk(T[0],T[1],(x,y)=>{ const u=1-(y+1)/T[1], st=Math.pow(Math.ceil((1-u)*6)/6,.75), d=Math.abs(x-(T[0]>>1)), hw=(T[0]>>1)-(u>.45?1:0)-(u>.8?1:0); if(d>hw) return null;
-    return d===0?[Math.min(1,st*G),C2]:d<=hw*.5?[Math.min(1,.78*st*G),C1]:[.42*st*G,C0]; });
-  S.glow=mk(T[2],5,(x,y)=>{ const dx=(x-(T[2]>>1))/(T[2]/2), dy=(y-2)/2.6, d=dx*dx+dy*dy; return d>1?null:d<.2?[.95,C1]:d<.55?[.65,C0]:[.32,C0]; });
-  S.dot=mk(1,1,()=>[1,C2]);
-  // legendary: 8 rays, 4 turned frames of one 45 degree step
-  if(r===4) S.rays=[0,1,2,3].map(f=>mk(27,27,(x,y)=>{ const dx=x-13, dy=y-13, d=Math.hypot(dx,dy); if(d<3||d>13) return null; let a=(Math.atan2(dy,dx)+Math.PI*2+f*Math.PI/16)/(Math.PI/4); const k=Math.round(a), off=Math.abs(a-k)*Math.PI/4*d;
-    return off>.9||d>(k&1?9:13)?null:[d<7?.6:d<10?.42:.24,C1]; }));
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const q=f(x,y); if(q&&q[0]>0){ g.fillStyle='rgba('+q[1]+','+Math.min(1,q[0])+')'; g.fillRect(x,y,1,1); } } return e; };
+  // beam: solid for the lower half, then dimmer in steps; white-hot in the middle. Legendary: the edges lick like fire (4 frames)
+  if(bw) S.beam=(r===4?[0,1,2,3]:[0]).map(f=>mk(bw,bh,(x,y)=>{ const up=bh-1-y, u=up/bh, st=u<.4?1:Math.ceil((1-u)/.6*5)/5, d=Math.abs(x-cx);
+    let hw=cx*(1-u*.55); if(r===4) hw+=1.5*Math.sin(up*Math.PI/6-f*Math.PI/2+(x<cx?1.7:0))-.8; else hw=Math.round(hw);
+    if(d>hw) return null; return d<=hw*.14?[st,K]:d<=hw*.4?[.95*st,H]:d<=hw*.72?[.82*st,B]:[.6*st,E]; }));
+  S.glow=mk(T[2],7,(x,y)=>{ const dx=(x-(T[2]>>1))/(T[2]/2), dy=(y-3)/3.5, d=dx*dx+dy*dy; return d>1?null:d<.12?[1,K]:d<.32?[.95,H]:d<.62?[.75,B]:[.45,E]; });
+  if(T[6]){ const R=T[6]; S.halo=mk(R*2+1,R*2+1,(x,y)=>{ const d=Math.hypot(x-R,y-R)/(R+.5); return d>1?null:d<.45?[.5,H]:d<.75?[.34,B]:[.2,E]; }); }
+  if(T[4]) S.pulse=mk(bw,7,(x,y)=>{ const d=Math.abs(x-cx)/(cx+.5)+Math.abs(y-3)/3.5; return d>1?null:[d<.5?1:.7,d<.6?K:H]; });
+  S.glint=[1,2,3].map(n=>mk(7,7,(x,y)=>{ const a=Math.abs(x-3), b=Math.abs(y-3); return (a===0&&b<=n)||(b===0&&a<=n)?[1,a+b<n?'255,255,255':H]:null; }));
+  S.dot=[mk(1,1,()=>[1,H]),mk(1,1,()=>[1,K]),mk(1,1,()=>[1,B])];
+  if(r===4){ // 10 thick rays (4 turned frames of one step) and a shock ring that runs out over the ground (6 frames)
+    const st=Math.PI/5; S.rays=[0,1,2,3].map(f=>mk(53,53,(x,y)=>{ const dx=x-26, dy=y-26, d=Math.hypot(dx,dy); if(d<4||d>26) return null; const a=(Math.atan2(dy,dx)+Math.PI*2+f*st/4)/st, k=Math.round(a), off=Math.abs(a-k)*st*d, L=k&1?17:26;
+      return d>L||off>2.6*(1-d/L)+.5?null:[d<10?.9:d<17?.75:.55,d<9?H:d<16?B:E]; }));
+    S.ring=[0,1,2,3,4,5].map(f=>mk(61,9,(x,y)=>{ const w=8+f*4.4, dx=(x-30)/w, dy=(y-4)/(1.4+f*.5), d=Math.abs(Math.sqrt(dx*dx+dy*dy)-1); return d<1.6/w+.05?[1-f*.15,f<2?K:f<4?H:B]:null; })); }
   return (LOOTFX.spr[r]=S); }
 // how far up the beam may go before a ceiling or floor (checked when the pile moves, then twice a second)
 function lootRoom(p,h){ const k=(p.y|0)*W+(p.x|0); if(p._fk===k&&time<p._ft) return p._fh; p._fk=k; p._ft=time+.5+(p.b||0)*.02;
   const x=p.x|0, y=p.y|0; let n=4; while(n<h&&y-n>0&&!solid(x,y-n)&&!platTop(x,y-n)) n++; return (p._fh=n); }
+// a sprite at world X,Y: straight to the screen, or around the player's silhouette when it touches the player's box
+function lootPut(s,X,Y,w,h,sy){ const Z=LOOTFX.Sd, G=GB; (G.on&&X<G.x1&&X+w>G.x0&&Y<G.y1&&Y+h>G.y0?G.cut:ctx).drawImage(s,0,sy||0,w,h,X*Z,Y*Z,w*Z,h*Z); }
 // in the glow pass (world transform), behind the player
 function lootFx(Sd){ const F=LOOTFX; F.n=0; F.L.length=0; if(!F.on||!ITM||!pickups.length) return;
-  const x0=camX-16, x1=camX+VW+16, y0=camY-16, y1=camY+VH+80, lite=window.MobPerf&&MobPerf.on; let sp=0; const op=ctx.globalCompositeOperation; ctx.globalCompositeOperation='source-over';
+  const x0=camX-32, x1=camX+VW+32, y0=camY-32, y1=camY+VH+110, lite=window.MobPerf&&MobPerf.on; let sp=0; const op=ctx.globalCompositeOperation; ctx.globalCompositeOperation='source-over';
+  const put=lootPut; F.Sd=Sd;
   for(let i=0;i<pickups.length&&F.n<F.max;i++){ const p=pickups[i]; if(p.dead||p.free||p.x<x0||p.x>x1||p.y<y0||p.y>y1) continue;
     const r=p._jr==null?(p._jr=jcRar(p.st)):p._jr; if(r<1) continue;
     if(p.vy!==0){ if(p._lt==null||time-p._lt>.15) p._lt=null; continue; } if(p._lt==null||p._lt>time) p._lt=time;
-    const T=F.T[r], A=lootSpr(r), X=Math.round(p.x), Y=(p.y|0)+1, u=Math.min(1,(time-p._lt)/.3), k=u*(2-u), pu=.86+.14*Math.sin(time*2.2+p.b); F.n++;
-    ctx.globalAlpha=k*pu; GB.cut.drawImage(A.glow,0,0,T[2],5,(X-(T[2]>>1))*Sd,(Y-3)*Sd,T[2]*Sd,5*Sd);
-    if(A.rays){ ctx.globalAlpha=k; GB.cut.drawImage(A.rays[(time*5|0)&3],0,0,27,21,(X-13)*Sd,(Y-21)*Sd,27*Sd,21*Sd); }
-    if(A.beam){ const h=Math.max(1,Math.round(Math.min(T[1]*k,lootRoom(p,T[1])))); ctx.globalAlpha=pu; GB.cut.drawImage(A.beam,0,T[1]-h,T[0],h,(X-(T[0]>>1))*Sd,(Y-h)*Sd,T[0]*Sd,h*Sd);
-      if(T[3]&&sp<F.maxSpark&&!lite){ sp++; for(let j=0;j<T[3];j++){ const v=(time*(.3+.05*(j&3))+j*.37+p.b)%1, yy=Math.round(v*T[1]*.8); if(yy>=h) continue; const xx=X+Math.round(Math.sin(v*7+j*2.4)*(T[0]*.5+1)); if(gbAt(xx,Y-yy)) continue;
-        ctx.globalAlpha=v<.15?.5:v>.75?.35:.95; ctx.drawImage(A.dot,xx*Sd,(Y-yy)*Sd,Sd,Sd); } } }
-    if(T[4]&&!lite&&F.L.length<F.maxLight) F.L.push(p); }
+    const T=F.T[r], A=lootSpr(r), X=Math.round(p.x), Y=(p.y|0)+1, age=time-p._lt, u=Math.min(1,age/.3), k=u*(2-u), b=p.b, rich=!lite&&sp<F.maxSpark; F.n++; if(rich) sp++;
+    const room=T[1]?lootRoom(p,T[1]):99, h=Math.max(1,Math.round(Math.min(T[1]*k,room)));
+    if(A.rays){ const R=A.rays[(time*7|0)&3], t=Math.max(0,26-room+8); ctx.globalAlpha=k*(.8+.2*Math.sin(time*5+b)); put(R,X-26,Y-34+t,53,34-t,t); }
+    if(A.halo){ const R=T[6]; ctx.globalAlpha=k*(.8+.2*Math.sin(time*4+b)); put(A.halo,X-R,Y-8-R,R*2+1,Math.min(R*2+1,R+8)); }
+    ctx.globalAlpha=k*(.88+.12*Math.sin(time*3+b)); put(A.glow,X-(T[2]>>1),Y-5,T[2],6);
+    if(A.ring){ const q=(time*.9+b)%1; if(q<.6){ ctx.globalAlpha=1; put(A.ring[q*10|0],X-30,Y-6,61,7); } }
+    if(A.beam){ ctx.globalAlpha=1; put(A.beam[A.beam.length>1?(time*12|0)&3:0],X-(T[0]>>1),Y-h,T[0],h,T[1]-h);
+      for(let j=0;j<T[4];j++){ const v=(time*.75+j/T[4]+b*.3)%1, yy=Math.round(v*T[1]*.85); if(yy+4>h||yy<4) continue; ctx.globalAlpha=1-v*.7; put(A.pulse,X-(T[0]>>1),Y-yy-4,T[0],7); } }
+    if(rich){
+      for(let j=0;j<T[3];j++){ const v=(time*(.35+.07*(j&3))+j*.37+b)%1, yy=Math.round(v*T[1]*.9); if(yy>=room) continue; const xx=X+Math.round(Math.sin(v*6+j*2.4)*(T[0]*.6+1+v*T[0]*.5)); if(gbAt(xx,Y-yy)) continue;
+        const z=r===4&&j%3===0&&v<.6?2:1; ctx.globalAlpha=v>.75?.5:1; ctx.drawImage(A.dot[j%3],xx*Sd,(Y-yy)*Sd,z*Sd,z*Sd); }
+      for(let j=0;j<T[5];j++){ const c=time*1.1+j*.41+b, v=c%1, n=c|0; if(v>.45) continue; const a=(n*2.399+j*1.7), R=5+r*1.6, gx=X+Math.round(Math.cos(a)*R), gy=Y-8+Math.round(Math.sin(a)*R*.7); if(gbAt(gx,gy)) continue;
+        ctx.globalAlpha=1; put(A.glint[v<.1||v>.35?0:v<.17||v>.28?1:2],gx-3,gy-3,7,7); } }
+    if(T[7]&&!lite&&F.L.length<F.maxLight) F.L.push(p); }
   ctx.globalAlpha=1; ctx.globalCompositeOperation=op; }
 // steady lights (no flicker, so the light engine has nothing to redo while the item lies there)
-function lootLights(L){ for(const p of LOOTFX.L){ if(p.dead||p.free) continue; const q=LOOTFX.T[p._jr][4], o=p._lo||(p._lo={}); o.x=Math.round(p.x); o.y=(p.y|0)-5; o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); } }
+function lootLights(L){ for(const p of LOOTFX.L){ if(p.dead||p.free) continue; const q=LOOTFX.T[p._jr][7], o=p._lo||(p._lo={}); o.x=Math.round(p.x); o.y=(p.y|0)-5; o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); } }
 if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); lootLights(L); }; }
 // @@LOOTFX end
 if(typeof Inventory!=='undefined') Inventory.init(document.body);
