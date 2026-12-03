@@ -1709,6 +1709,8 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
 //   Trash slot (beside the hotbar): drop/place a held stack on it to destroy it; click it again to take the last one back
 //   (one level, cleared when the panel closes, never saved). Ctrl+click a stack = quick-trash. Gear held from a gear slot is refused.
 //   Drop: release / click a held stack outside the panels throws it toward the cursor (right click: one). onDrop(id,n,stack,{x,y}).
+//   One slot system (docs/ui.md "J. Item slots"): any element with data-inv + data-i that slotAt() knows is an item slot: pack, chest, gear,
+//   the on-screen hotbar and both bins. slotAt(x,y)  lift(stack,x,y) = show it on the cursor  drop(src,x,y)  press(e)
 //   Inventory.trashed() -> the recoverable stack   Inventory.trash(name,i)   Inventory.dropSlot(name,i,one)
 (function (root) {
   'use strict';
@@ -1950,8 +1952,39 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     if (one && s.n > 1) { st = Object.assign(clone(s), { n: 1 }); s.n--; } else { st = s; arr[i] = null; }
     API.onDrop(st.id, st.n, st, x == null ? null : { x, y }); changed('throw'); return true;   // no point: thrown the way the player faces
   }
-  // a point over the world (not over any inventory panel)?
-  function overWorld(x, y) { const t = document.elementFromPoint(x, y); return !(t && t.closest && t.closest('.gdinv .pnl')); }
+  // ---------------- one slot system: every item slot on screen ----------------
+  const SLOTS = '.gdinv .s,.h2 .hb .hs,.hdbin';
+  const slotOf = t => { const s = t && t.closest && t.closest(SLOTS); return s ? { name: s.dataset.inv, i: +s.dataset.i, el: s } : null; };
+  // what is under a screen point; the inventory's own full-screen layers do not count (they cover the on-screen hotbar)
+  const under = (x, y) => document.elementsFromPoint(x, y).find(t => t !== el.root && t !== el.shade && t !== el.wrap);
+  const slotAt = (x, y) => slotOf(under(x, y));
+  // open world under the point? (the game canvas or the touch joystick zone; a near miss around the hotbar is not a throw)
+  function overWorld(x, y) {
+    const t = under(x, y); if (!t || !(t.id === 'game' || t.closest('.t2 .joy'))) return false;
+    const hb = document.querySelector('.h2 .hb.on'); if (!hb || !hb.firstElementChild) return true;
+    const r = hb.getBoundingClientRect(), m = hb.firstElementChild.getBoundingClientRect().height / 2;
+    return x < r.left - m || x > r.right + m || y < r.top - m || y > r.bottom + m;
+  }
+  // the stack left on the cursor after a drop (a swap, a refusal, a cancel) goes to the slot the drag came from, else anywhere it fits
+  function goHome(from) {
+    if (!held) return;
+    const a = from && from.inv !== 'trash' && inv(from.inv);
+    if (a && !a[from.i] && (from.inv !== 'gear' || API.gear.accepts(from.i, held))) { a[from.i] = held; held = heldFrom = null; bump(from.inv, [from.i]); }
+    else returnHeld();
+  }
+  // a drag let go at a screen point, whatever it came from (from = null: a new stack) -> 'move' | 'trash' | 'throw' | ''
+  function release(from, x, y) {
+    const t = slotAt(x, y), h = held, n = h.n; let r = '';
+    if (t && t.name === 'trash') { if (from && from.inv !== 'trash' && trashHeld(false)) r = 'trash'; }
+    else if (t && !(from && t.name === from.inv && t.i === from.i)) { placeHeld(t.name, t.i, false); if (held !== h || h.n !== n) r = 'move'; }
+    else if (!t && overWorld(x, y) && dropHeld(false, x, y)) { changed('throw'); return 'throw'; }
+    if (!from && !r) held = null; else goHome(from);
+    if (r === 'move') {
+      if (t.el.matches('.hs')) { t.el.classList.remove('um-pop'); void t.el.offsetWidth; t.el.classList.add('um-pop'); }
+      if (from && from.inv === 'player' && from.i === sel && t.name === 'player' && t.i < HOT && root.HUD2 && root.HUD2.onSlot) root.HUD2.onSlot(t.i);   // the selection follows the dragged item
+    }
+    changed('drop'); return r;
+  }
 
   // put the held stack back where it came from (or anywhere it fits)
   function returnHeld() {
@@ -2027,6 +2060,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   background:0 0/100% 100% no-repeat;image-rendering:pixelated;color:transparent!important;text-shadow:none!important;overflow:hidden}
 .gdinv .s.shake{animation:gdshake .2s linear}
 .gdinv .s.src .ic{opacity:.35}
+.gdinv .s.drop,.h2 .hb .hs.drop{box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ffd47e!important}
 @keyframes gdbump{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
 @keyframes gdshake{0%,100%{transform:none}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
 .gdinv .held{position:fixed;left:0;top:0;width:var(--slot);height:var(--slot);pointer-events:none;z-index:3;display:none}
@@ -2133,26 +2167,12 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   }
 
   let px = 0, py = 0;
-  function slotFromEvent(e) {
-    const t = document.elementFromPoint(e.clientX, e.clientY);
-    const s = t && t.closest && t.closest('.gdinv .s');
-    return s ? { name: s.dataset.inv, i: +s.dataset.i, el: s } : null;
-  }
-  // @@GEARPANEL2 after a swap onto a gear slot, the item that came off goes home: the slot the new one left, else that
-  // container, else the pack; if all are full it stays on the cursor
-  function gearHome(from) {
-    if (!held || !from || from.inv === 'gear' || from.inv === 'trash') return;
-    const src = inv(from.inv), t = [];
-    if (src && !src[from.i]) { src[from.i] = held; held = null; heldFrom = null; bump(from.inv, [from.i]); }
-    else if (src && !stackInto(src, from.inv === 'chest' ? ORDER_CHEST : ORDER_ALL, held, t)) { held = null; heldFrom = null; bump(from.inv, t); }
-    else if (!stackInto(player, ORDER_ALL, held, t)) { held = null; heldFrom = null; bump('player', t); }
-  }
   function onDown(e) {
     if (!open) return;
     px = e.clientX; py = e.clientY; lastPtr = e.pointerType || '';
-    const hit = e.target.closest && e.target.closest('.s');
-    if (!hit) { if (e.target.closest('.pnl')) return; if (held) { if (dropHeld(e.button === 2, e.clientX, e.clientY)) changed('throw'); else { returnHeld(); changed('return'); } } return; }
-    const name = hit.dataset.inv, i = +hit.dataset.i, arr = inv(name);
+    const hit = slotOf(e.target) || (held && slotAt(px, py));
+    if (!hit) { if (held && overWorld(px, py)) { if (dropHeld(e.button === 2, px, py)) changed('throw'); else { returnHeld(); changed('return'); } } return; }
+    const name = hit.name, i = hit.i, arr = inv(name);
     if (name === 'trash') { if (e.button === 0 || e.button === 2) trashClick(e); return; }
     if (name === 'gear' && chestId && !held && arr[i] && (e.button === 2 || (e.button === 0 && (e.ctrlKey || e.metaKey)))) { // @@GEARPANEL2 gear -> chest
       const t = []; if (stackInto(chests[chestId], ORDER_CHEST, arr[i], t)) { shake(name, i); return; } arr[i] = null; bump('chest', t); changed('unequip'); return; }
@@ -2168,7 +2188,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       pickUp(name, i, false);
       drag = { x: e.clientX, y: e.clientY, name, i, moved: false };
     } else {
-      const from = heldFrom; placeHeld(name, i, false); if (name === 'gear') gearHome(from);
+      const from = heldFrom; placeHeld(name, i, false); if (name === 'gear' && from) goHome(from);
       drag = null;
     }
     changed('pick');
@@ -2180,19 +2200,14 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   function onMove(e) {
     px = e.clientX; py = e.clientY;
     if (drag && !drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
-    if (held) positionHeld();
+    if (held) carry();
     if (open) updateTip(e);
   }
   function onUp(e) {
     if (!drag || e.button !== 0) return;
     const d = drag; drag = null;
     if (!d.moved || !held) return;            // a plain click keeps the stack on the cursor
-    const tgt = slotFromEvent(e);
-    if (tgt && tgt.name === 'trash') { if (d.name !== 'trash') trashHeld(false); else returnHeld(); }
-    else if (tgt && !(tgt.name === d.name && tgt.i === d.i)) { placeHeld(tgt.name, tgt.i, false); if (tgt.name === 'gear') gearHome(d.name === 'trash' ? null : { inv: d.name, i: d.i }); }
-    else if (!tgt && overWorld(e.clientX, e.clientY) && dropHeld(false, e.clientX, e.clientY)) { changed('throw'); return; }
-    else returnHeld();
-    changed('drop');
+    release({ inv: d.name, i: d.i }, e.clientX, e.clientY);
   }
   function onKey(e) {
     if (!open) return;
@@ -2252,12 +2267,20 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     if (chestId) { const c = chests[chestId]; for (let i = 0; i < CHEST; i++) paintSlot(el.cslots[i], c[i], held && heldFrom && heldFrom.inv === 'chest' && heldFrom.i === i && !c[i]); }
     if (API.gear && API.gear.els) { const g = API.gear.slots; API.gear.els.forEach((e, i) => { if (e) paintSlot(e, g[i], held && heldFrom && heldFrom.inv === 'gear' && heldFrom.i === i && !g[i]); }); }
     if (el.trash) { const t = trashArr[0]; paintSlot(el.trash, t, held && heldFrom && heldFrom.inv === 'trash' && !t); el.trash.classList.toggle('full', !!t); }
-    el.root.classList.toggle('holding', !!held);
-    el.held.style.display = held ? 'block' : 'none';
-    if (held) { paintSlot(el.held, held); positionHeld(); }
+    const c = held || lifted;
+    el.root.classList.toggle('holding', !!c);
+    el.held.style.display = c ? 'block' : 'none';
+    if (c) paintSlot(el.held, c);
+    carry();
     updateTip();
   }
-  function positionHeld() { const r = el.held.offsetWidth || 46; el.held.style.transform = `translate(${px - r / 2}px,${py - r / 2}px)`; }
+  // the carried stack follows the cursor and the slot under it gets a ring. lifted = shown on the cursor but still in its slot
+  let lifted = null, over = null;
+  function carry() {
+    const c = held || lifted, t = c && slotAt(px, py), o = t && !t.el.matches('.hdg-src') ? t.el : null;
+    if (c) { const r = el.held.offsetWidth || 46; el.held.style.transform = `translate(${px - r / 2}px,${py - r / 2}px)`; }
+    if (o !== over) { if (over) over.classList.remove('drop'); over = o; if (o) o.classList.add('drop'); }
+  }
   function updateTip() {
     const t = el.tip; if (!t) return;
     const s = hover && open && !held ? inv(hover.dataset.inv)[+hover.dataset.i] : null;
@@ -2370,16 +2393,14 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       const touched = [], left = stackInto(player, ORDER_ALL, t, touched); if (left === t.n) return false;
       if (left) t.n = left; else trashArr[0] = null; changed('untrash'); bump('player', touched); return !left; },
     binURL: () => binURL || (binURL = binIcon()),
-    put(name, i, st) {   // @@DBGDRAG a new stack dropped on a slot, by the same rules as a held one; what was there goes to the pack (no room: the ground)
-      if (!st || name === 'trash' || !inv(name)) return false;
-      if (held) returnHeld();
-      held = st; heldFrom = null; placeHeld(name, i, false);
-      if (held === st && name === 'gear') { held = null; return false; }   // refused: not for this slot
-      returnHeld(); changed('drop'); return true; },
+    slotAt, press: onDown,
+    lift(st, x, y) { lifted = st || null; if (st) { px = x; py = y; } if (lifted && el.held.style.display === 'block') carry(); else render(); },
+    drop(src, x, y) {   // let a lifted stack go: src = {inv, i} (a slot) or a new stack
+      lifted = null; if (held) returnHeld();
+      if (src.id) { held = src; heldFrom = null; return release(null, x, y); }
+      if (pickUp(src.inv, src.i, false)) return release(src, x, y);
+      render(); return ''; },
     dropSlot(name, i, one, x, y) { return dropSlot(name || 'player', i, one, x, y); },
-    swapSlots(a, b) { if (a === b || !(a >= 0 && b >= 0 && a < HOT + PACK && b < HOT + PACK)) return false; const A = player[a], B = player[b]; if (!A && !B) return false;   // @@HOTDRAG
-      if (A && B && plain(A) && canMerge(B, A.id) && B.n < maxOf(A.id)) { const k = Math.min(maxOf(A.id) - B.n, A.n); B.n += k; A.n -= k; if (!A.n) player[a] = null; changed('move'); return 'merge'; }
-      player[a] = B || null; player[b] = A || null; changed('move'); return 'swap'; },
     gearSwap(i, k) { const g = API.gear; const s = player[i]; if (!g || !s || !g.accepts(k, s)) return false; player[i] = g.slots[k]; g.slots[k] = s; changed('equip'); return true; },
     onChange: null, onDrop: null, onChestOpen: null,
   };
@@ -3602,7 +3623,7 @@ HUD2.setBar = function(slots, selected){
   if(!el.hb.classList.contains('on')){ el.hb.classList.add('on'); el.bar.style.display='none'; }
   const key=slots.map(s=>s?[s.key,s.count,s.lvl,s.xp==null?'':Math.round(s.xp*16),s.rc].join(','):'-').join('|')+'#'+selected;
   if(key===hbKey) return; hbKey=key;
-  while(el.hb.children.length<slots.length){ const i=el.hb.children.length, s=document.createElement('div'); s.className='hs empty';
+  while(el.hb.children.length<slots.length){ const i=el.hb.children.length, s=document.createElement('div'); s.className='hs empty'; s.dataset.inv='player'; s.dataset.i=i;
     const im=document.createElement('img'); im.className='i'; im.alt=''; im.draggable=false; s.appendChild(im);
     for(const c of ['k','lv','n']){ const e=document.createElement('img'); e.className=c; e.alt=''; s.appendChild(e); }
     const xp=document.createElement('div'); xp.className='xp'; xp.appendChild(document.createElement('i')); s.appendChild(xp);
@@ -49533,59 +49554,37 @@ window.HearthLook = (() => {
 </script>
 <script>
 /* @@HOTDRAG begin */
-// ===== hotdrag.js: reorder the always-visible hotbar by dragging (docs/ui.md "J. Hotbar drag") =====
-// Mouse: press a hotbar slot and move > 5 px: the icon lifts into a ghost that follows the cursor and leans toward the
-// motion (the uimotion lift and lean); release over another hotbar slot swaps the two slots, or merges the stack into
-// the same item there. Release over the world throws the stack out that way, like dragging it out of the inventory.
-// Release beside the bar or on other UI (or Esc, or a second button) cancels. A press + release without moving
-// selects the slot, as before. The press never reaches the world, so a drag can never mine or use the held item.
+// ===== hotdrag.js: the gestures of the on-screen hotbar (docs/ui.md "J. Item slots") =====
+// The hotbar's slots are ordinary item slots: what a drop does, the picture on the cursor and the ring on the target all live in
+// inventory.js (Inventory.lift / drop / press). This file only decides when a press on the HUD is a click or a drag.
+// Mouse: a click selects the slot, moving > 5 px drags its stack. With the inventory open, Shift / Ctrl / right click do what they do in the pack.
 // Touch: long-press a slot (~0.35 s, it lifts and buzzes), then drag. A quick touch / swipe still picks slots.
-// Trash: while an item is dragged a bin shows right of the hotbar; release over it destroys the stack. The bin then keeps the
-// stack for 6 s: click it to take it back (the same one-level undo as the pack's bin, Inventory.trash / untrash).
-// The selected slot follows the item when you drag the selected one. The order lives in the inventory, so it is saved.
+// The press never reaches the world, so a drag can never mine or use the held item. Esc, a second button or a lost focus cancels.
+// Trash: while a stack is dragged with the inventory closed, a bin shows right of the hotbar. It keeps the stack for 6 s: click it to take it back.
 //
 //   HotDrag.active()      a drag (or an armed long-press) is in progress
-//   HotDrag.swap(a, b)    the same move from code (hotbar indices 0-8), returns 'swap' | 'merge' | false
-//   HotDrag.from(e, el, make)  drag a new item out of any element (the debug menu's item grid): call it on its pointerdown.
-//                         make() -> the stack, asked for on release. Also drops on the open pack, chest and gear slots
+//   HotDrag.from(e, el, make)  drag a new item out of any element (the debug menu's item grid): call it on its pointerdown. make() -> the stack
 //   HotDrag.off = true    switches it off
 (function () {
   'use strict';
   const HD = window.HotDrag = { off: false };
-  const MOVE = 5, HOLD = 350;
+  const MOVE = 5, HOLD = 350, INV = () => window.Inventory;
   let ate = -1e9;               // when a new item was dropped: its click must not also count as a click on the grid
-  let d = null;                 // {id, i, x0, y0, touch, armed, drag, ghost, over, lx, tilt, timer, src}
-  const slotsEl = () => document.querySelector('.h2 .hb.on');
-  const slotAt = (x, y) => { const h = document.elementFromPoint(x, y); return h && h.closest && h.closest(d && d.make ? '.h2 .hb .hs,.gdinv .s:not(.trash)' : '.h2 .hb .hs'); };
-  // open world under the point? (the game canvas or the touch joystick zone; a near miss around the bar is not a throw)
-  const overWorld = (x, y) => {
-    const h = document.elementFromPoint(x, y); if (!h || !(h.id === 'game' || (h.closest && h.closest('.t2 .joy')))) return false;
-    const hb = slotsEl(); if (!hb || !hb.firstElementChild) return true;
-    const r = hb.getBoundingClientRect(), m = hb.firstElementChild.getBoundingClientRect().height / 2;
-    return x < r.left - m || x > r.right + m || y < r.top - m || y > r.bottom + m;
-  };
-  const idxOf = s => (s && s.parentNode ? [...s.parentNode.children].indexOf(s) : -1);
-  const selIdx = () => { const hb = slotsEl(); if (!hb) return -1; return [...hb.children].findIndex(c => c.classList.contains('on')); };
+  let d = null;                 // {id, i, x0, y0, touch, armed, drag, src, has, make, st, timer}
   const select = i => { if (window.HUD2 && typeof HUD2.onSlot === 'function') HUD2.onSlot(i); };
   const snd = (k, o) => { try { if (window.Audio2 && Audio2.play) Audio2.play(k, o); } catch (_) {} };
-  const modal = () => { try { if (window.Inventory && Inventory.isOpen && Inventory.isOpen()) return true; if (window.HUD2 && HUD2.isPaused && HUD2.isPaused()) return true; } catch (_) {} return false; };
+  const paused = () => !!(window.HUD2 && HUD2.isPaused && HUD2.isPaused());
+  const eat = e => { e.preventDefault(); e.stopImmediatePropagation(); };
   HD.active = () => !!(d && (d.drag || d.armed));
 
-  HD.swap = function (a, b) {
-    const I = window.Inventory; if (!I || a === b || a < 0 || b < 0 || a > 8 || b > 8) return false;
-    const r = I.swapSlots ? I.swapSlots(a, b) : false; if (!r) return false;
-    const sel = selIdx(); if (sel === a) select(b);      // the selection follows the dragged item
-    return r;
-  };
-
   // ---------------- the bin beside the hotbar ----------------
-  const UNDO = 6000, inBin = (x, y) => { if (!bin || !bin.classList.contains('on')) return false; const r = bin.getBoundingClientRect(), m = 6; return x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m; };
+  const UNDO = 6000;
   let bin = null, undo = null;   // undo: {i, t} = the trashed stack's old slot and the hide timer
   function binShow() {
-    const I = window.Inventory, hb = slotsEl(), l = hb && hb.querySelectorAll('.hs')[8]; if (!l || !I || !I.untrash) return;
+    const I = INV(), hb = document.querySelector('.h2 .hb.on'), l = hb && hb.querySelectorAll('.hs')[8]; if (!l || I.isOpen()) return;   // the open pack has its own bin
     binHide();
     if (!bin) {
-      bin = document.createElement('div'); bin.className = 'hdbin'; bin.setAttribute('aria-label', 'Trash');
+      bin = document.createElement('div'); bin.className = 'hdbin'; bin.dataset.inv = 'trash'; bin.dataset.i = 0; bin.setAttribute('aria-label', 'Trash');
       bin.appendChild(document.createElement('img')).className = 'it'; const b = bin.appendChild(document.createElement('img')); b.className = 'b'; b.src = I.binURL();
       document.body.appendChild(bin);
       if (window.Tip && Tip.provider) Tip.provider(t => (undo && bin.contains(t) ? { key: 'hdbin', html: Tip.text('Take it back') } : null));
@@ -49595,22 +49594,14 @@ window.HearthLook = (() => {
     bin.style.width = bin.style.height = w + 'px'; bin.style.left = (right ? r.right + gap : r.left) + 'px'; bin.style.top = (right ? top : top - gap - w) + 'px';
     bin.classList.add('on');
   }
-  function binHide() { if (undo) { clearTimeout(undo.t); undo = null; } if (bin) bin.classList.remove('on', 'over', 'full', 'gone'); }
-  function binDrop(D) {
-    const I = window.Inventory, s = I.get(D.i); if (!s || s.id !== D.item || !I.trash('player', D.i)) return false;   // the slot changed under the drag
-    bin.classList.remove('over'); bin.firstChild.src = D.icon; bin.classList.add('full', 'gone');
-    undo = { i: D.i, t: setTimeout(binHide, UNDO) }; return true;
-  }
-  function binUndo() { const i = undo.i; if (window.Inventory.untrash(i)) { snd('ui_click', { vol: .5 }); binHide(); } else snd('ui_click', { vol: .3, pitch: .8 }); }
+  function binHide() { if (undo) { clearTimeout(undo.t); undo = null; } if (bin) bin.classList.remove('on', 'full', 'gone'); }
+  function binKeep(D) { bin.firstChild.src = INV().iconURL(D.st); bin.classList.add('full', 'gone'); undo = { i: D.i, t: setTimeout(binHide, UNDO) }; }
+  function binUndo() { const i = undo.i; if (INV().untrash(i)) { snd('ui_click', { vol: .5 }); binHide(); } else snd('ui_click', { vol: .3, pitch: .8 }); }
 
   function style() {
     if (document.getElementById('hotdrag-style')) return; const s = document.createElement('style'); s.id = 'hotdrag-style';
     s.textContent = `
-.hdg{position:fixed;left:0;top:0;z-index:60;pointer-events:none;image-rendering:pixelated;will-change:transform;
-  filter:drop-shadow(0 calc(var(--u,2px)*3) 0 rgba(10,6,12,.45))}
-.hdg img{display:block;width:100%;height:100%;image-rendering:pixelated}
 .h2 .hb .hs.hdg-src img.i{opacity:.25}
-.h2 .hb .hs.hdg-over,.gdinv .s.hdg-over{box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ffd47e!important}
 .h2 .hb .hs.hdg-armed{transform:translateY(calc(var(--u,2px)*-3))!important}
 /* the bin: a hotbar slot in the trash's red-brown */
 .hdbin{position:fixed;z-index:39;display:none;box-sizing:border-box;background:#34140f;image-rendering:pixelated;
@@ -49619,8 +49610,8 @@ window.HearthLook = (() => {
 .hdbin img{position:absolute;left:50%;top:50%;image-rendering:pixelated;pointer-events:none}
 .hdbin .b{width:calc(var(--u,2px)*10);height:calc(var(--u,2px)*12);margin:calc(var(--u,2px)*-6) 0 0 calc(var(--u,2px)*-5)}
 .hdbin .it{display:none;width:calc(var(--u,2px)*16);height:calc(var(--u,2px)*16);margin:calc(var(--u,2px)*-8) 0 0 calc(var(--u,2px)*-8);opacity:.55;filter:grayscale(.5)}
-.hdbin.over{background:#8a2c1c;box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ff8a5c}
-.hdbin.over .b{transform:translateY(calc(var(--u,2px)*-1))}
+.hdbin.drop{background:#8a2c1c;box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ff8a5c}
+.hdbin.drop .b{transform:translateY(calc(var(--u,2px)*-1))}
 .hdbin.full{cursor:pointer}
 .hdbin.full .it{display:block}
 .hdbin.full .b{left:0;top:0;margin:0;width:calc(var(--u,2px)*5);height:calc(var(--u,2px)*6)}
@@ -49631,94 +49622,67 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     document.head.appendChild(s);
   }
 
-  function lift() {
-    style(); const s = d.src, img = s.querySelector('img.i') || s.querySelector('img'); if (!img || !img.src) return false;
-    const r = img.getBoundingClientRect(), g = document.createElement('div'); g.className = 'hdg';
-    g.style.width = r.width + 'px'; g.style.height = r.height + 'px';
-    const im = document.createElement('img'); im.src = img.src; g.appendChild(im); document.body.appendChild(g);
-    d.ghost = g; d.gw = r.width; d.gh = r.height; d.drag = true; s.classList.add('hdg-src'); document.documentElement.classList.add('hdg-on');
-    const st = window.Inventory && Inventory.get(d.i); d.item = st && st.id; d.icon = img.src; if (!d.make) binShow();
-    snd('ui_click', { vol: .45, pitch: 1.3 }); return true;
-  }
-  function move(x, y) {
-    if (!d.ghost) return; const vx = x - (d.lx == null ? x : d.lx); d.lx = x;
-    d.tilt = Math.max(-1, Math.min(1, (d.tilt || 0) * .7 + vx * .08));             // lean toward the motion (uimotion: 8 deg)
-    const R = devicePixelRatio || 1, px = Math.round((x - d.gw / 2) * R) / R, py = Math.round((y - d.gh * .75) * R) / R;
-    d.ghost.style.transform = `translate(${px}px,${py}px) rotate(${(Math.round(d.tilt * 4) * 2)}deg)`;
-    if (bin) bin.classList.toggle('over', inBin(x, y));
-    const o = slotAt(x, y), ov = o && o !== d.src ? o : null;
-    if (ov !== d.over) { if (d.over) d.over.classList.remove('hdg-over'); d.over = ov; if (ov) ov.classList.add('hdg-over'); }
-  }
-  function landed(...a) { snd('place', { vol: .45, pitch: 1.4 }); for (const s of a) { s.classList.remove('um-pop'); void s.offsetWidth; s.classList.add('um-pop'); } }
-  // a new item (HotDrag.from): into the slot under the cursor, or out into the world
-  function putNew(D, t, x, y) {
-    const I = window.Inventory; if (!t && !overWorld(x, y)) return false;
-    const st = D.make(); if (!st) return false;
-    if (!t) { I.onDrop(st.id, st.n, st, { x, y }); return true; }
-    if (!I.put(t.dataset.inv || 'player', t.dataset.inv ? +t.dataset.i : idxOf(t), st)) return false;
-    landed(t); return true;
+  function lift(x, y) {
+    const st = d.make ? d.make() : INV().get(d.i); if (!st) return false;
+    style(); d.st = Object.assign({}, st); d.drag = true; d.src.classList.add('hdg-src'); document.documentElement.classList.add('hdg-on');
+    if (!d.make) binShow();
+    INV().lift(d.st, x, y); snd('ui_click', { vol: .45, pitch: 1.3 }); return true;
   }
   function end(drop, x, y) {
-    const D = d, t = drop && D ? slotAt(x, y) : null; d = null; if (!D) return; clearTimeout(D.timer);
-    if (D.ghost) D.ghost.remove(); if (D.over) D.over.classList.remove('hdg-over'); D.src.classList.remove('hdg-src', 'hdg-armed'); document.documentElement.classList.remove('hdg-on');
+    const D = d, I = INV(); d = null; if (!D) return; clearTimeout(D.timer);
+    D.src.classList.remove('hdg-src', 'hdg-armed'); document.documentElement.classList.remove('hdg-on');
     if (!D.drag) return;
-    if (D.make) { ate = performance.now(); if (!drop || !putNew(D, t, x, y)) snd('ui_click', { vol: .3, pitch: .8 }); return; }
-    if (drop && inBin(x, y)) { if (!binDrop(D)) binHide(); return; }
-    binHide();
-    const b = idxOf(t);
-    if (t && b >= 0 && b !== D.i) {
-      const r = HD.swap(D.i, b);
-      if (r) landed(t, D.src);
-    } else if (drop && !t && !modal() && window.Inventory && Inventory.dropSlot && overWorld(x, y) && Inventory.dropSlot('player', D.i, false, x, y)) return;   // thrown into the world (onDrop plays the sound)
-    else snd('ui_click', { vol: .3, pitch: .8 });
+    I.lift(null); if (D.make) ate = performance.now();
+    const ok = drop && (D.make || (I.get(D.i) || {}).id === D.st.id);      // not if the slot changed under the drag
+    const r = ok ? I.drop(D.make ? D.st : { inv: 'player', i: D.i }, x, y) : '';
+    if (r === 'trash' && bin && bin.classList.contains('on')) binKeep(D); else binHide();
+    if (r === 'move') snd('place', { vol: .45, pitch: 1.4 }); else if (!r) snd('ui_click', { vol: .3, pitch: .8 });   // thrown or trashed: those play their own sound
   }
 
   // press on a slot (or on an element that hands out new items): a mouse drag starts on move, a touch drag after a long press
   function press(e, s, o) {
     const touch = e.pointerType === 'touch';
     d = Object.assign({ id: e.pointerId, x0: e.clientX, y0: e.clientY, touch, armed: false, drag: false, src: s }, o);
-    if (touch && d.has) d.timer = setTimeout(() => { if (!d || d.id !== e.pointerId || d.drag) return; d.armed = true; s.classList.add('hdg-armed'); try { navigator.vibrate && navigator.vibrate(12); } catch (_) {} lift(); move(d.x0, d.y0); }, HOLD);
+    if (touch && d.has) d.timer = setTimeout(() => { if (!d || d.id !== e.pointerId || d.drag) return; d.armed = true; if (!lift(d.x0, d.y0)) { d = null; return; } s.classList.add('hdg-armed'); try { navigator.vibrate && navigator.vibrate(12); } catch (_) {} }, HOLD);
   }
   HD.from = (e, el, make) => { if (!HD.off && !d && (e.pointerType === 'touch' || e.button === 0)) press(e, el, { i: -1, has: true, make }); };
 
   // capture phase: runs before the slot's own select and before anything that digs or uses the held item
   addEventListener('pointerdown', e => {
     if (HD.off) return;
-    if (d) { if (d.drag) { e.preventDefault(); e.stopImmediatePropagation(); end(false); } return; }   // a second button cancels
-    if (undo && bin.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); if (!modal()) binUndo(); return; }
-    const s = e.target && e.target.closest && e.target.closest('.h2 .hb .hs'); if (!s || modal()) return;
-    const i = idxOf(s); if (i < 0 || i > 8) return;
-    const touch = e.pointerType === 'touch';
+    if (d) { if (d.drag) { eat(e); end(false); } return; }   // a second button cancels
+    if (undo && bin.contains(e.target)) { eat(e); if (!paused()) binUndo(); return; }
+    const s = e.target && e.target.closest && e.target.closest('.h2 .hb .hs'), I = INV(); if (!s || !I || paused()) return;
+    const touch = e.pointerType === 'touch', i = +s.dataset.i;
+    if (I.isOpen() && (I.heldItem() || (!touch && (e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey)))) { eat(e); I.press(e); return; }   // the pack's own clicks
     if (!touch && e.button !== 0) return;
-    const has = !!(window.Inventory && Inventory.get && Inventory.get(i));
-    press(e, s, { i, has });
-    if (touch) return;   // touch: the slot is picked as before (swipe-select); a long press arms the drag
-    e.preventDefault(); e.stopImmediatePropagation();   // mouse: decide on release (click = select) or on move (drag)
+    press(e, s, { i, has: !!I.get(i) });
+    if (!touch) eat(e);   // mouse: decide on release (click = select) or on move (drag). touch: the slot is picked as before (swipe-select)
   }, true);
   addEventListener('pointermove', e => {
     if (!d || e.pointerId !== d.id) return;
-    if (d.touch) {
-      if (!d.drag) { if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 9) { clearTimeout(d.timer); d = null; } return; }   // moved before the hold: a swipe, not a drag
-      e.preventDefault(); e.stopImmediatePropagation(); move(e.clientX, e.clientY); return;
-    }
+    const far = Math.hypot(e.clientX - d.x0, e.clientY - d.y0);
+    if (d.touch && !d.drag) { if (far > 9) { clearTimeout(d.timer); d = null; } return; }   // moved before the hold: a swipe, not a drag
+    if (d.touch) e.preventDefault();
     e.stopImmediatePropagation();
-    if (!d.drag) { if (!d.has || Math.hypot(e.clientX - d.x0, e.clientY - d.y0) <= MOVE) return; if (!lift()) { d = null; return; } }
-    move(e.clientX, e.clientY);
+    if (d.drag) INV().lift(d.st, e.clientX, e.clientY);
+    else if (d.has && far > MOVE && !lift(e.clientX, e.clientY)) d = null;
   }, true);
   const up = e => {
     if (!d || e.pointerId !== d.id) return;
     if ((d.touch || d.make) && !d.drag) { clearTimeout(d.timer); d = null; return; }   // a plain click on a new item is its own
-    e.preventDefault(); e.stopImmediatePropagation();
+    eat(e);
     if (!d.drag) { const i = d.i; d = null; if (e.type === 'pointerup') select(i); return; }   // a plain click selects
     end(e.type === 'pointerup', e.clientX, e.clientY);
   };
   addEventListener('pointerup', up, true);
   addEventListener('pointercancel', up, true);
   // compat mouse events of a drag never reach the game (no stray dig on release)
-  for (const t of ['mousedown', 'mouseup', 'click']) addEventListener(t, e => { if ((d && d.drag) || performance.now() - ate < 60) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  for (const t of ['mousedown', 'mouseup', 'click']) addEventListener(t, e => { if ((d && d.drag) || performance.now() - ate < 60) eat(e); }, true);
+  addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.h2 .hb .hs')) e.preventDefault(); }, true);
   addEventListener('touchmove', e => { if (d && d.drag && e.cancelable) e.preventDefault(); }, { capture: true, passive: false });   // a lifted item never scrolls its list
   addEventListener('dragstart', e => { if (d) e.preventDefault(); }, true);
-  addEventListener('keydown', e => { if (d && d.drag && e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); end(false); } }, true);
+  addEventListener('keydown', e => { if (d && d.drag && e.code === 'Escape') { eat(e); end(false); } }, true);
   addEventListener('blur', () => { if (d) end(false); });
 })();
 /* @@HOTDRAG end */
