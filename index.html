@@ -2259,13 +2259,14 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     if (n.textContent !== txt) { n.textContent = txt;   // the text stays for readers; the number shown is HUD2's pixel digits
       const q = txt && window.HUD2 && HUD2.num && HUD2.num(txt); n.classList.toggle('px', !!q);
       if (q) { n.style.backgroundImage = `url(${q.src})`; n.style.setProperty('--nw', q.w); n.style.setProperty('--nh', q.h); } }
-    s.classList.toggle('src', !!src);
+    s.classList.toggle('src', !!src); s.classList.toggle('has', !!st);
   }
   function render() {
     if (!rootEl) return;
     for (let i = 0; i < HOT + PACK; i++) paintSlot(el.pslots[i], player[i], held && heldFrom && heldFrom.inv === 'player' && heldFrom.i === i && !player[i]);
     if (chestId) { const c = chests[chestId]; for (let i = 0; i < CHEST; i++) paintSlot(el.cslots[i], c[i], held && heldFrom && heldFrom.inv === 'chest' && heldFrom.i === i && !c[i]); }
     if (API.gear && API.gear.els) { const g = API.gear.slots; API.gear.els.forEach((e, i) => { if (e) paintSlot(e, g[i], held && heldFrom && heldFrom.inv === 'gear' && heldFrom.i === i && !g[i]); }); }
+    if (API.handEl) { API.handEl.dataset.i = sel; paintSlot(API.handEl, player[sel]); }   // the hero's hand: the selected hotbar slot (invpoe.js)
     if (el.trash) { const t = trashArr[0]; paintSlot(el.trash, t, held && heldFrom && heldFrom.inv === 'trash' && !t); el.trash.classList.toggle('full', !!t); }
     const c = held || lifted;
     el.root.classList.toggle('holding', !!c);
@@ -3092,14 +3093,14 @@ window.Mobs=Mobs;
 const HUD2 = {};
 window.HUD2 = HUD2;
 
-// ---------- palette (warm timber + brass, dark warm ink, never pure black) ----------
+// ---------- palette (dark plum, copper and gold lines, warm ink; the same colours as tools/uisys.js) ----------
 const P = {
-  out:'#1e1418', line:'#2c1d22',
-  woodHi:'#d3995e', wood:'#9a643b', woodLo:'#6a4129', woodDk:'#4a2c1e',
-  brassHi:'#fff0b4', brass:'#e8b250', brassLo:'#9c6428',
-  ink:'rgba(24,17,26,.84)', inkTop:'rgba(12,8,14,.9)',
-  well:'rgba(46,34,42,.78)', wellHi:'#5c4652', wellLo:'#130c11',
-  text:'#f6ecd8', muted:'#c4ae90', gold:'#ffd47e', bad:'#ff7a62'
+  out:'#150c13', line:'#2a1a23',
+  woodHi:'#c98248', wood:'#8a4e36', woodLo:'#5b3033', woodDk:'#3a212b',
+  brassHi:'#ffd892', brass:'#eaa84e', brassLo:'#7c4230',
+  ink:'rgba(26,16,23,.87)', inkTop:'rgba(18,10,16,.92)',
+  well:'rgba(33,21,28,.82)', wellHi:'#553646', wellLo:'#150c13',
+  text:'#fbeeda', muted:'#cbb0a4', gold:'#ffd892', bad:'#ff7a62'
 };
 HUD2.palette = P;
 
@@ -3141,7 +3142,7 @@ function buildFrames(){
     for(const [x,y] of [[2,2],[s-3,2],[2,s-3],[s-3,s-3]]){ rect(g,x,y,1,1,P.brass); }
     rect(g,2,2,1,1,P.brassHi);
     FRAMES.panel={url:url(c),slice:5};
-    const c2=cv(s,s), g2=c2.getContext('2d'); g2.drawImage(c,0,0); g2.globalCompositeOperation='destination-over'; rect(g2,3,3,s-6,s-6,'#1a131c'); FRAMES.panelSolidURL=url(c2); }
+    const c2=cv(s,s), g2=c2.getContext('2d'); g2.drawImage(c,0,0); g2.globalCompositeOperation='destination-over'; rect(g2,3,3,s-6,s-6,'#3d2632'); FRAMES.panelSolidURL=url(c2); }
   // thin panel (chips, toasts, prompt): outline + 1px wood bevel + ink
   { const s=10, c=cv(s,s), g=c.getContext('2d');
     rect(g,2,2,6,6,P.ink);
@@ -3158,7 +3159,7 @@ function buildFrames(){
     FRAMES.slot={url:url(c),slice:3}; }
   // selected slot: brass rim, warm lit well
   { const s=12, c=cv(s,s), g=c.getContext('2d');
-    rect(g,2,2,8,8,'rgba(96,64,40,.82)');
+    rect(g,2,2,8,8,'#5a3836');
     ring(g,s,0,P.out,P.out,P.out,P.out);
     ring(g,s,1,P.brassHi,P.brassHi,P.brassLo,P.brassLo);
     ring(g,s,2,P.brass,P.brass,'#c48838','#c48838');
@@ -3175,10 +3176,10 @@ function buildFrames(){
     FRAMES.bar={url:url(c),slice:2}; }
   // menu button (wood face) and hovered button (brass)
   { const s=10, c=cv(s,s), g=c.getContext('2d');
-    rect(g,2,2,6,6,'#7a4d2f'); ring(g,s,0,P.out,P.out,P.out,P.out); ring(g,s,1,P.woodHi,P.woodHi,P.woodDk,P.woodDk); rect(g,2,7,6,1,'#5e3a24'); cut(g,s);
+    rect(g,2,2,6,6,'#51323f'); ring(g,s,0,P.out,P.out,P.out,P.out); ring(g,s,1,P.woodHi,P.woodHi,P.woodDk,P.woodDk); rect(g,2,7,6,1,'#3d2632'); cut(g,s);
     FRAMES.btn={url:url(c),slice:3}; }
   { const s=10, c=cv(s,s), g=c.getContext('2d');
-    rect(g,2,2,6,6,'#b07a34'); ring(g,s,0,P.out,P.out,P.out,P.out); ring(g,s,1,P.brassHi,P.brassHi,P.brassLo,P.brassLo); rect(g,2,7,6,1,'#8e5e28'); cut(g,s);
+    rect(g,2,2,6,6,'#f2dcae'); ring(g,s,0,P.out,P.out,P.out,P.out); ring(g,s,1,P.brassHi,P.brassHi,P.brassLo,P.brassLo); rect(g,2,7,6,1,'#cdb088'); cut(g,s);
     FRAMES.btnOn={url:url(c),slice:3}; }
 }
 // CSS for a frame: usable by other modules (inventory) to match the look
@@ -3280,11 +3281,11 @@ const HEARTS = {
 const GLY={'L':'100100100100111','0':'111101101101111','1':'010110010010111','2':'111001111100111','3':'111001011001111','4':'101101111001001','5':'111100111001111','6':'111100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001111','+':'000010111010000','-':'000000111000000','x':'000101010101000'};
 GLY.k='100101110101101'; GLY['.']='000000000000010'; // @@GEARPANEL3 glyphs for 3.3k
 const pxtCache=new Map();
-function pxText(str,col){
-  const key=str+'|'+col; if(pxtCache.has(key)) return pxtCache.get(key);
-  const ch=[...String(str)].filter(c=>GLY[c]), w=ch.length*4+1, h=7, c=cv(Math.max(1,w),h), g=c.getContext('2d');
-  const put=(ox,oy,cl)=>{ g.fillStyle=cl; ch.forEach((k,i)=>{ const b=GLY[k]; for(let j=0;j<15;j++) if(b[j]==='1') g.fillRect(1+i*4+(j%3)+ox,1+((j/3)|0)+oy,1,1); }); };
-  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[1,1],[-1,1],[1,-1],[-1,-1]]) put(dx,dy,P.out);
+function pxText(str,col,flat){ // flat: no outline (digits on a key plate)
+  const key=str+'|'+col+(flat?'|f':''); if(pxtCache.has(key)) return pxtCache.get(key);
+  const ch=[...String(str)].filter(c=>GLY[c]), e=flat?0:1, w=ch.length*4-1+2*e, h=5+2*e, c=cv(Math.max(1,w),h), g=c.getContext('2d');
+  const put=(ox,oy,cl)=>{ g.fillStyle=cl; ch.forEach((k,i)=>{ const b=GLY[k]; for(let j=0;j<15;j++) if(b[j]==='1') g.fillRect(e+i*4+(j%3)+ox,e+((j/3)|0)+oy,1,1); }); };
+  if(!flat) for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[1,1],[-1,1],[1,-1],[-1,-1]]) put(dx,dy,P.out);
   put(0,0,col);
   const v={src:url(c),w:c.width,h:c.height}; pxtCache.set(key,v); return v;
 }
@@ -3295,7 +3296,7 @@ HUD2.num=function(str,short){ const key=str+(short?'|':''); let v=numCache.get(k
   const put=(ox,oy,cl)=>{ g.fillStyle=cl; ch.forEach((k,i)=>R.forEach((r,y)=>{ for(let x=0;x<3;x++) if(GLY[k][r*3+x]==='1'&&!(k==='.'&&y<R.length-1)) g.fillRect(1+i*4+x+ox,1+y+oy,1,1); })); };
   for(let oy=-1;oy<2;oy++) for(let ox=-1;ox<2;ox++) if(ox||oy) put(ox,oy,P.out); put(0,0,'#ffffff');
   v={c,src:url(c),w:c.width,h:c.height}; numCache.set(key,v); return v; };
-function setPx(im,str,col){ const k=str+'|'+col; if(im._k===k) return; im._k=k; if(!str){ im.style.display='none'; return; } im.style.display=''; setIcon(im,pxText(str,col)); }
+function setPx(im,str,col,flat){ const k=str+'|'+col; if(im._k===k) return; im._k=k; if(!str){ im.style.display='none'; return; } im.style.display=''; setIcon(im,pxText(str,col,flat)); }
 const iconCache = new Map(); // key -> {src,w,h}
 function iconFromCanvas(key,c){ const v={src:url(c),w:c.width,h:c.height}; iconCache.set(key,v); return v; }
 function toolIcon(t){
@@ -3380,6 +3381,7 @@ function drawDial(c,tod){
 }
 
 // ---------- styles ----------
+const FLW=52, FLH=54;
 const CSS = `
 .h2{--u:2px;position:fixed;inset:0;pointer-events:none;z-index:3;font-family:'Silkscreen','Courier New',monospace;font-size:calc(var(--u)*8);line-height:calc(var(--u)*8);color:${P.text};letter-spacing:0;-webkit-font-smoothing:none;font-smooth:never}
 .h2 *{box-sizing:border-box}
@@ -3432,28 +3434,43 @@ const CSS = `
 .h2 .lbl.show{opacity:1;transform:none}
 .h2 .lbl i{font-style:normal;color:${P.muted}}
 .h2 .lbl em{font-style:normal;color:var(--tc)}
-/* item hotbar (9 slots, 16px icons): HUD2.setBar */
-.h2 .hb{display:none;gap:var(--u);padding:calc(var(--u)*3) calc(var(--u)*2) calc(var(--u)*2)}
+/* item hotbar (9 slots, 16px icons): HUD2.setBar. A plum tray with copper lines, a framed slot each, the key number on a
+   cream plate under it, and the health flask at its left end (touch keeps the hearts, and has no keys to show) */
+.h2 .bot{align-items:safe center}
+.h2 .hbw{position:relative}
+html:not(.t2on) .h2 .hbw{margin-left:calc(var(--u)*45)}
+.h2 .hb{display:none;gap:calc(var(--u)*2);padding:calc(var(--u)*5) calc(var(--u)*6) calc(var(--u)*11) calc(var(--u)*9);border-style:solid;border-width:0;border-image:var(--ui-img-tray) 4 fill / calc(var(--u)*4) stretch;image-rendering:pixelated}
 .h2 .hb.on{display:flex}
 .h2 .hs{position:relative;width:calc(var(--u)*18);height:calc(var(--u)*18);display:grid;place-items:center;pointer-events:auto;cursor:pointer;
-  background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 70%),rgba(34,24,32,.74);
-  box-shadow:0 0 0 var(--u) ${P.out},inset var(--u) var(--u) 0 rgba(8,4,8,.45),inset calc(var(--u)*-1) calc(var(--u)*-1) 0 rgba(255,236,200,.07);transition:transform .08s steps(2)}
-.h2 .hs:hover{background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 70%),rgba(62,44,52,.8)}
-.h2 .hs.on{z-index:1;transform:translateY(calc(var(--u)*-2));background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 75%),rgba(104,70,42,.9);
-  box-shadow:0 0 0 var(--u) ${P.out},0 0 0 calc(var(--u)*2) ${P.brass},0 0 0 calc(var(--u)*3) ${P.out},inset 0 var(--u) 0 ${P.brassHi},inset var(--u) 0 0 rgba(255,240,180,.35),0 calc(var(--u)*3) 0 calc(var(--u)*2) rgba(20,12,16,.35)}
+  border-style:solid;border-width:0;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch;image-rendering:pixelated;transition:transform .08s steps(2)}
+.h2 .hs.empty{border-image-source:var(--ui-img-slot)}
+.h2 .hs.on{z-index:1;transform:translateY(calc(var(--u)*-2));border-image-source:var(--ui-img-slotOn)}
+.h2 .hs:hover{filter:brightness(1.15)}
+.h2 .hs[data-r]::before{content:'';position:absolute;inset:calc(var(--u)*2);border:var(--u) solid var(--rcol);opacity:.55;pointer-events:none}
 .h2 .hs img.i{width:calc(var(--u)*16);height:calc(var(--u)*16);image-rendering:pixelated;filter:drop-shadow(0 var(--u) 0 rgba(10,6,10,.5))}
 .h2 .hs.empty img.i{display:none}
-.h2 .hs .k{position:absolute;left:calc(var(--u)*-1);top:calc(var(--u)*-1);opacity:.85}
-.h2 .hs.on .k{opacity:1}
-.h2 .hs .n{position:absolute;right:calc(var(--u)*-1);bottom:calc(var(--u)*-1)}
-.h2 .hs .lv{position:absolute;right:calc(var(--u)*-1);top:calc(var(--u)*-1)}
-.h2 .hs .xp{position:absolute;left:calc(var(--u)*2);right:calc(var(--u)*2);bottom:var(--u);height:var(--u);background:rgba(8,4,8,.7);display:none}
+.h2 .hs .k{position:absolute;left:50%;top:100%;translate:-50% 0;box-sizing:content-box;padding:var(--u) calc(var(--u)*2);margin-top:var(--u);background:#e0c69c;
+  box-shadow:0 var(--u) 0 #a98762,0 calc(var(--u)*-1) 0 ${P.out},var(--u) 0 0 ${P.out},calc(var(--u)*-1) 0 0 ${P.out},var(--u) var(--u) 0 ${P.out},calc(var(--u)*-1) var(--u) 0 ${P.out},0 calc(var(--u)*2) 0 ${P.out}}
+.h2 .hs.on .k{background:#fff2d2}
+.h2 .hs .n,.h2 .hs .lv{position:absolute;right:calc(var(--u)*-1);bottom:calc(var(--u)*1);z-index:2;filter:drop-shadow(0 var(--u) 0 rgba(10,6,10,.6))}
+.h2 .hs .xp{position:absolute;left:calc(var(--u)*3);right:calc(var(--u)*3);bottom:calc(var(--u)*1);height:var(--u);background:rgba(8,4,8,.7);display:none}
 .h2 .hs .xp i{display:block;height:100%;width:0;background:var(--xc,#8ff0ff)}
 .h2 .hs.tool .xp{display:block}
 .h2 .hs.pick img.i{animation:h2pop .26s steps(3)}
 .h2 .hs.lvup{animation:h2lv .9s steps(6)}
 .h2 .hs.lvup img.i{animation:h2pop .4s steps(4) 2}
 .h2 .hs.deny{animation:h2bump2 .2s steps(2)}
+.h2 .flk{position:absolute;right:calc(100% - var(--u)*7);bottom:calc(var(--u)*-1);width:calc(var(--u)*${FLW});height:calc(var(--u)*${FLH});display:none;z-index:2}
+.h2 .hb.on~.flk{display:block}
+.h2 .flk.hit{animation:h2hit .5s steps(6)}
+.h2 .flk.gain{animation:h2bump2 .3s steps(3)}
+.h2 .flk.low{animation:h2low 1s steps(4) infinite}
+@keyframes h2low{50%{filter:brightness(1.45)}}
+html:not(.t2on) .h2 .hearts{display:none}
+html:not(.t2on) body .h2 .dpq{top:calc(var(--u)*6/var(--z))}
+html:not(.t2on) body .h2 .tst{bottom:calc(var(--u)*62/var(--z))}
+html.t2on .h2 .flk,html.t2on .h2 .hs .k{display:none!important}
+html.t2on .h2 .hb{padding:calc(var(--u)*3) calc(var(--u)*2) calc(var(--u)*2);border-image:none}
 @keyframes h2lv{0%,40%,80%{filter:brightness(2.2) saturate(1.4)}20%,60%,100%{filter:none}}
 /* context prompt */
 .h2 .prm{position:absolute;left:0;right:0;bottom:calc(var(--u)*58);display:flex;justify-content:center}
@@ -3549,11 +3566,11 @@ HUD2.init = function(container){
     <div class="cnt"><div class="chip g fr-thin tx"></div><div class="chip t fr-thin tx"></div></div></div>
   <div class="tst"></div>
   <div class="prm"><div class="fr-thin tx"></div></div>
-  <div class="bot"><div class="lbl fr-thin tx"></div><div class="bar fr-panel"><div class="grp tools"></div><div class="sep"></div><div class="grp items"></div></div><div class="hb"></div></div>
+  <div class="bot"><div class="lbl fr-thin tx"></div><div class="bar fr-panel"><div class="grp tools"></div><div class="sep"></div><div class="grp items"></div></div><div class="hbw"><div class="hb"></div><canvas class="flk" width="${FLW}" height="${FLH}"></canvas></div></div>
   <div class="pz"><div class="box fr-panel tx"></div></div>`;
   const q=s=>root.querySelector(s);
   el={hearts:q('.hearts'),sta:q('.sta'),staFill:q('.sta i'),dial:q('.clk canvas'),time:q('.clk .time'),chG:q('.chip.g'),chT:q('.chip.t'),
-      tst:q('.tst'),prm:q('.prm'),prmIn:q('.prm>div'),lbl:q('.lbl'),tools:q('.tools'),items:q('.items'),sep:q('.sep'),bar:q('.bar'),hb:q('.hb'),pz:q('.pz'),pzBox:q('.pz .box')};
+      tst:q('.tst'),prm:q('.prm'),prmIn:q('.prm>div'),lbl:q('.lbl'),tools:q('.tools'),items:q('.items'),sep:q('.sep'),bar:q('.bar'),hb:q('.hb'),flk:q('.flk'),pz:q('.pz'),pzBox:q('.pz .box')};
   setIcon(root.querySelector('.bolt'),iconFromCanvas('bolt',sprite(["...ooo","..oYYo",".oYYo.","oYYYYo","..oYo.",".oYo..",".oo..."],{Y:'#d8f07a'})));
   el.chG.innerHTML=''; el.chG.appendChild(imgEl(itemIcon('glimmer'))); el.chG.appendChild(document.createElement('b'));
   el.chT.innerHTML=''; el.chT.appendChild(imgEl(itemIcon('torch'))); el.chT.appendChild(document.createElement('b'));
@@ -3632,7 +3649,7 @@ HUD2.setBar = function(slots, selected){
     el.hb.appendChild(s); }
   slots.forEach((sl,i)=>{
     const s=el.hb.children[i], [im,k,lv,n,xp]=s.children, on=i===selected;
-    setPx(k,String(i+1),on?P.gold:P.muted);
+    setPx(k,String(i+1),'#3a2028',1);
     if(!sl){ s.classList.add('empty'); s.classList.remove('tool'); s._id=''; setPx(lv,'',''); setPx(n,'',''); n._v=''; s.style.removeProperty('--rc'); }
     else{
       s.classList.remove('empty');
@@ -3661,6 +3678,48 @@ HUD2.showLabel = function(name, hint, col){
 };
 HUD2.denySlot = function(i){ const s=el.hb&&el.hb.children[i]; if(s){ s.classList.remove('deny'); void s.offsetWidth; s.classList.add('deny'); } };
 
+// ---------- health flask ----------
+// Left of the hotbar. The glass is marked once per heart. Drawn only when the health changes (a 0.3 s pour).
+const FLASK={cx:28,cy:33,r:15}; let flBack=null, flTop=null, flAt=-1, flTo=0, flRaf=0, flN=5;
+function flaskArt(){
+  const {cx,cy,r}=FLASK, b=flBack=cv(FLW,FLH), t=flTop=cv(FLW,FLH), g=b.getContext('2d'), f=t.getContext('2d');
+  const disc=(R,fn)=>{ for(let y=0;y<FLH;y++) for(let x=0;x<FLW;x++){ const dx=x-cx+.5, dy=y-cy+.5, d=Math.hypot(dx,dy); if(d<=R){ const c=fn(d,dx,dy); if(c) rect(g,x,y,1,1,c); } } };
+  // copper hoop behind the glass
+  disc(r+5.4,(d,dx,dy)=>d>r+4.4?P.out:d>r+2.2?(dx+dy<-8?P.brass:dx+dy<6?'#bd763e':P.brassLo):'#2c1922');
+  // neck, collar, cork
+  rect(g,cx-5,9,10,10,P.out); rect(g,cx-4,9,8,10,'#6a5a72'); rect(g,cx-3,10,2,8,'#b9a9bd'); rect(g,cx+2,10,2,9,'#4d3f57');
+  rect(g,cx-7,6,14,5,P.out); rect(g,cx-6,7,12,3,'#bd763e'); rect(g,cx-6,7,12,1,P.brassHi); rect(g,cx-6,9,12,1,P.brassLo);
+  rect(g,cx-5,0,10,7,P.out); rect(g,cx-4,1,8,5,'#a9683c'); rect(g,cx-4,1,8,1,'#d79a60'); rect(g,cx+1,2,3,4,'#864c32'); rect(g,cx-2,3,1,1,'#864c32');
+  // glass
+  disc(r+1.6,(d,dx,dy)=>d>r+.7?P.out:d>r-.6?(dx+dy<0?'#d6c8d8':'#8f7f9a'):dy<-4?'#4a3c54':'#392d42');
+  rect(g,cx-3,cy-r-2,6,3,'#4a3c54');
+  // in front: shine on the glass, the foot, leaves
+  for(const [x,y,w,h] of [[-10,-9,2,5],[-8,-11,4,2],[-11,-1,1,4]]) rect(f,cx+x,cy+y,w,h,'rgba(255,246,240,.85)');
+  rect(f,cx+9,cy-8,1,5,'rgba(255,240,245,.35)'); rect(f,cx+10,cy-5,1,5,'rgba(255,240,245,.35)');
+  rect(f,cx-13,FLH-5,26,5,P.out); rect(f,cx-12,FLH-4,24,3,'#bd763e'); rect(f,cx-12,FLH-4,24,1,P.brassHi); rect(f,cx-12,FLH-2,24,1,P.brassLo);
+  for(const s of [-1,1]){ const x=s<0?cx-18:cx+12; rect(f,x,FLH-8,6,7,P.out); rect(f,x+1,FLH-7,4,5,P.brass); rect(f,x+1,FLH-7,4,1,P.brassHi); rect(f,x+2,FLH-5,2,2,P.brassLo); }
+  for(let i=0;i<40;i++){ const q=2.2+i*.042, x=Math.round(cx+Math.cos(q)*(r+8)), y=Math.round(cy-Math.sin(q)*(r+8)); rect(f,x,y,1,1,'#546930'); } // the leaves' stem
+  const leaf=sprite(['..ooo.','.oLLLo','oLLllo','oLlldo','.oddo.','..oo..'],{L:'#a9b95a',l:'#7f9440',d:'#546930'});
+  for(const [x,y] of [[9,11],[4,16],[1,23],[2,30],[4,37]]) f.drawImage(leaf,x,y);
+}
+function flaskDraw(v){
+  if(!flBack) flaskArt(); const {cx,cy,r}=FLASK, g=el.flk.getContext('2d'), H=2*r-2, rows=v<=0?0:Math.max(2,Math.round(H*v)), top=cy+r-1-rows;
+  g.clearRect(0,0,FLW,FLH); g.drawImage(flBack,0,0);
+  for(let y=top;y<cy+r;y++) for(let x=cx-r;x<cx+r;x++){ const dx=x-cx+.5, dy=y-cy+.5, d=Math.hypot(dx,dy); if(d>r-.6) continue;
+    rect(g,x,y,1,1,y===top?'#ff9a84':y===top+1?'#f0564e':d>r-4&&dx+dy>5?'#8e1b36':d<r-3&&d>r-6&&dx<-4&&dy>-4?'#f0564e':'#d22f3e'); }
+  for(let i=1;i<flN;i++){ const y=cy+r-1-Math.round(H*i/flN), w=Math.floor(Math.sqrt(Math.max(0,r*r-(y-cy+.5)**2)))-1; rect(g,cx+w-3,y,3,1,y>=top?'#ffb4a0':'#8f7f9a'); }
+  g.drawImage(flTop,0,0);
+}
+function flask(hp,max,hearts){
+  const to=Math.max(0,Math.min(1,hp/max)), first=flAt<0; if(!first&&to===flTo&&hearts===flN) return;
+  el.flk.dataset.tip=(hp/2)+' of '+(max/2)+' hearts'; flN=hearts;
+  if(!first){ el.flk.classList.remove('hit','gain'); void el.flk.offsetWidth; if(to!==flTo) el.flk.classList.add(to<flTo?'hit':'gain'); clearTimeout(flask.t); flask.t=setTimeout(()=>el.flk.classList.remove('hit','gain'),500); }
+  el.flk.classList.toggle('low',to>0&&to<=.25); flTo=to;
+  if(first){ flAt=to; flaskDraw(to); return; }
+  const from=flAt, t0=performance.now(); cancelAnimationFrame(flRaf);
+  (function step(now){ const t=Math.max(0,Math.min(1,(now-t0)/300)); flAt=from+(to-from)*t; flaskDraw(flAt); if(t<1) flRaf=requestAnimationFrame(step); })(t0);
+}
+
 // ---------- stats ----------
 const heartURL={};
 function heartSrc(kind){
@@ -3677,6 +3736,7 @@ HUD2.setStats = function(s){
     const max=s.hpMax||s.hp||10, per=HUD2.config.hpPerHeart||(max<=20?2:max/10), nh=Math.max(1,Math.min(20,Math.ceil(max/per)));
     while(el.hearts.children.length<nh){ const im=document.createElement('img'); im.alt=''; el.hearts.appendChild(im); }
     while(el.hearts.children.length>nh) el.hearts.lastChild.remove();
+    flask(Math.max(0,s.hp),max,nh);
     const halves=Math.round(Math.max(0,s.hp)/per*2), oldH=p.hp==null?halves:Math.round(Math.max(0,p.hp)/per*2);
     [...el.hearts.children].forEach((im,i)=>{
       const v=Math.max(0,Math.min(2,halves-i*2)), ov=Math.max(0,Math.min(2,oldH-i*2)), kind=v===2?'full':v===1?'half':'empty', src=heartSrc(kind);
@@ -22822,6 +22882,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   function hudDefaults() {
     const txt = s => { const e = document.querySelector(s); return e ? e.textContent.trim() : ''; };
     Tip.hud('.h2 .vit .hearts', () => { const hs = document.querySelectorAll('.h2 .vit .hearts img').length; return { key: 'hp', html: Tip.text('Health', hs + ' hearts · food and tonics heal') }; });
+    Tip.hud('.h2 .flk', e => ({ key: 'hp:' + e.dataset.tip, html: Tip.text('Health', e.dataset.tip + ' · food and tonics heal') }));
     Tip.hud('.h2 .vit .sta', () => ({ key: 'sta', html: Tip.text('Stamina', 'running and climbing use it') }));
     Tip.hud('.h2 .dpq .gl', e => ({ key: 'goal', html: Tip.text('Goal ' + txt('.h2 .dpq .gk i'), (e.querySelector('.gx') || {}).dataset ? e.querySelector('.gx').dataset.tip || 'the next step' : '') }));
     Tip.hud('.h2 .dpq .dm', () => ({ key: 'depth', html: Tip.text('Depth: ' + txt('.h2 .dpq .dm b'), (txt('.h2 .dpq .dm span') || 'at the surface') + ' · ' + document.querySelectorAll('.h2 .dpq .dm .sg i.seen').length + '/5 layers found') }));
@@ -45543,56 +45604,15 @@ window.CREATURE_ART = Object.assign(window.CREATURE_ART || {}, {});
 </script>
 <script>
 /* @@GEARPANEL begin */
-// GearPanel: warm wood panels, recessed slot wells with rarity borders + underline bars, engraved ghost silhouettes in
-// empty gear slots, and the paper-doll layout (body slots left, back + the grouped charms right, the live character in
-// the middle). Plain script, its own <script> block; it only adds CSS, moves the two charm slots into a group and sets
-// data-r on hotbar slots. Docs: docs/items.md "Icon style" and "Slots and the gear panel".
+// GearPanel: engraved ghost silhouettes in empty gear slots, and the rarity (data-r) of hotbar slots. Plain script, its own
+// <script> block. Docs: docs/items.md "Icon style" and "Slots and the gear panel".
 //   data-r="1..4" on a slot = Uncommon, Rare, Epic, Legendary (set by Inventory's paintSlot and by the HUD2.setBar wrapper)
 (function (root) {
   'use strict';
   const GP = root.GearPanel = { ready: false };
   const RC = ['#e4dccc', '#8fdc6a', '#6ab4ff', '#c690ff', '#ffc850']; // Items.RARITY colours (read live when available)
-  const W = { well: '#2c1a12', shadow: '#130a07', shadow2: '#1e120c', lip: '#7a5032', wood: '#5c3a24', grain: '#51321e', seam: '#2c180e', seamHi: '#76492c', knot: '#47291a' };
 
   function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-  function hex(c) { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
-  function mix(a, b, t) { const A = hex(a), B = hex(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
-  function ring(g, s, i, top, left, bottom, right) { g.fillStyle = top; g.fillRect(i, i, s - 2 * i, 1); g.fillStyle = bottom; g.fillRect(i, s - 1 - i, s - 2 * i, 1); g.fillStyle = left; g.fillRect(i, i + 1, 1, s - 2 * i - 2); g.fillStyle = right; g.fillRect(s - 1 - i, i + 1, 1, s - 2 * i - 2); }
-  function cut(g, s) { for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1); }
-
-  // ------------------------------------------------------------------ frames
-  // recessed well: dark lip in shadow at the top-left, the lit lip at the bottom-right; a rarity well swaps ring 1 for
-  // the rarity colour (lighter at the top-left) and keeps the inner shadow
-  function well(rc) {
-    const s = 12, c = cv(s, s), g = c.getContext('2d'), P = (root.HUD2 && HUD2.palette) || {};
-    g.fillStyle = rc ? mix(W.well, rc, .1) : W.well; g.fillRect(2, 2, 8, 8);
-    ring(g, s, 0, P.out || '#1e1418', P.out || '#1e1418', P.out || '#1e1418', P.out || '#1e1418');
-    if (rc) ring(g, s, 1, mix(rc, '#ffffff', .3), mix(rc, '#ffffff', .3), mix(rc, '#000000', .18), mix(rc, '#000000', .18));
-    else ring(g, s, 1, W.shadow, W.shadow, W.lip, W.lip);
-    ring(g, s, 2, W.shadow2, W.shadow2, rc ? mix(W.well, rc, .1) : W.well, rc ? mix(W.well, rc, .1) : W.well);
-    cut(g, s); return c.toDataURL();
-  }
-  // panel frame without a fill (the wood shows through): outline, 2 px wood bevel, dark inner line, brass studs
-  function panel() {
-    const s = 16, c = cv(s, s), g = c.getContext('2d'), P = (root.HUD2 && HUD2.palette) || {};
-    const out = P.out || '#1e1418', hi = P.woodHi || '#d3995e', lo = P.woodLo || '#6a4129', wd = P.wood || '#9a643b', dk = P.woodDk || '#4a2c1e';
-    ring(g, s, 0, out, out, out, out); ring(g, s, 1, hi, hi, lo, lo); ring(g, s, 2, wd, wd, dk, wd); ring(g, s, 3, W.seam, W.seam, W.seamHi, W.seamHi);
-    cut(g, s); g.fillStyle = out; for (const [x, y] of [[1, 1], [s - 2, 1], [1, s - 2], [s - 2, s - 2]]) g.fillRect(x, y, 1, 1);
-    g.fillStyle = P.brass || '#e8b250'; for (const [x, y] of [[2, 2], [s - 3, 2], [2, s - 3], [s - 3, s - 3]]) g.fillRect(x, y, 1, 1);
-    g.fillStyle = P.brassHi || '#fff0b4'; g.fillRect(2, 2, 1, 1);
-    return c.toDataURL();
-  }
-  // warm plank tile, 48 x 12 art px: two 6 px boards with long staggered seams and a little grain
-  function planks() {
-    const w = 48, h = 12, c = cv(w, h), g = c.getContext('2d');
-    g.fillStyle = W.wood; g.fillRect(0, 0, w, h);
-    const hs = (x, y) => { let n = (x * 374761393 + y * 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-    for (let y = 0; y < h; y++) { const yb = y % 6; if (yb === 0 || yb === 5) continue; let run = 0;
-      for (let x = 0; x < w; x++) { const r = hs(x >> 2, y); if (r < .16) { g.fillStyle = W.grain; g.fillRect(x, y, 1, 1); } else if (hs(x, y) > .992) { g.fillStyle = W.knot; g.fillRect(x, y, 1, 1); } } }
-    for (const y of [0, 6]) { g.fillStyle = W.seam; g.fillRect(0, y + 5, w, 1); g.fillStyle = W.seamHi; g.fillRect(0, y, w, 1); }
-    g.fillStyle = W.seam; g.fillRect(31, 0, 1, 5); g.fillRect(13, 6, 1, 5);
-    return c.toDataURL();
-  }
   // engraved ghost silhouettes for empty gear slots (16x16): dark fill, a lit edge below/right of it
   const GHOST = {
     head: ['', '', '', '', '.....######.....', '...##########...', '..############..', '..############..', '.##############.', '.##############.', '################', '################', '', '', '', ''],
@@ -45604,61 +45624,22 @@ window.CREATURE_ART = Object.assign(window.CREATURE_ART || {}, {});
   function ghost(rows) {
     const c = cv(16, 16), g = c.getContext('2d'), on = (x, y) => y >= 0 && y < 16 && x >= 0 && rows[y] && rows[y][x] === '#';
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      if (on(x, y)) { g.fillStyle = '#140a06'; g.fillRect(x, y, 1, 1); }
-      else if (on(x - 1, y) || on(x, y - 1)) { g.fillStyle = '#7a5234'; g.fillRect(x, y, 1, 1); }
+      if (on(x, y)) { g.fillStyle = '#1a0f16'; g.fillRect(x, y, 1, 1); }
+      else if (on(x - 1, y) || on(x, y - 1)) { g.fillStyle = '#8a5f62'; g.fillRect(x, y, 1, 1); }
     }
     return c.toDataURL();
   }
-  // a tiny clover for the charm group label (7x7)
-  function clover() {
-    const rows = ['.gg.gg.', 'gGgggGg', 'ggg.ggg', '...d...', 'ggg.ggg', 'gGgggGg', '.gg.gg.'], c = cv(7, 7), g = c.getContext('2d');
-    const pal = { g: '#5fb84a', G: '#a8ec84', d: '#2e6a2a' };
-    rows.forEach((r, y) => { for (let x = 0; x < 7; x++) if (pal[r[x]]) { g.fillStyle = pal[r[x]]; g.fillRect(x, y, 1, 1); } }); return c.toDataURL();
-  }
-
   // ------------------------------------------------------------------ CSS
   function css() {
     if (document.getElementById('gearpanel-style')) return;
-    const H = root.HUD2, P = (H && H.palette) || {}, out = P.out || '#1e1418';
     const I = root.Items, rcol = k => (I && I.RARITY && I.RARITY[k] && I.RARITY[k].col) || RC[k];
-    const R = [1, 2, 3, 4].map(k => `.gdinv .s[data-r="${k}"],.h2 .hs[data-r="${k}"]{--rcol:${rcol(k)}}
-.gdinv .s[data-r="${k}"]{border-image-source:url(${well(rcol(k))})}`).join('\n');
-    const pf = `border-style:solid;border-width:calc(var(--u)*5);border-image:url(${panel()}) 5 / calc(var(--u)*5) stretch;background:url(${planks()}) 0 0 / calc(var(--u)*48) calc(var(--u)*12) repeat,${W.wood};background-clip:padding-box;image-rendering:pixelated`;
     const st = document.createElement('style'); st.id = 'gearpanel-style';
     st.textContent = `
-/* ---- warm wood panels (UISkin frame, plank fill) ---- */
-.gdinv .pnl,.gdcraft .pnl{${pf}}
-.gdinv .sep span{background:${W.wood}}
-.gdinv .sep{background:linear-gradient(to right,${W.seam},${W.seamHi} 50%,${W.seam})}
-/* ---- recessed wells ---- */
-.gdinv .s,.gdinv .s.hot,.gdcraft .row,.gdcraft .det,.gdcraft .q{border-image-source:url(${well('')})}
-${R}
-.gdinv .s[data-r],.gdinv .s.tl[data-r],.gdinv .s.tl:not([data-r]){background:none}
+${[1, 2, 3, 4].map(k => `.gdinv .s[data-r="${k}"],.h2 .hs[data-r="${k}"]{--rcol:${rcol(k)}}`).join('\n')}
 /* ---- numbers: their own bottom-right corner, outlined + drop shadow; the XP line sits on the well's bottom edge ---- */
 .gdinv .s .n,.gdinv .s .lv,.gdinv .held .n{right:calc(var(--u)*-1);bottom:calc(var(--u)*1);z-index:2;
   text-shadow:0 var(--u) 0 #1e1418,var(--u) 0 0 #1e1418,calc(var(--u)*-1) 0 0 #1e1418,0 calc(var(--u)*-1) 0 #1e1418,var(--u) var(--u) 0 #1e1418,calc(var(--u)*-1) var(--u) 0 #1e1418,var(--u) calc(var(--u)*-1) 0 #1e1418,calc(var(--u)*-1) calc(var(--u)*-1) 0 #1e1418,0 calc(var(--u)*2) 0 rgba(10,6,10,.6)}
 .gdinv .s .xb{left:0;right:0;bottom:0;height:var(--u);background:rgba(8,4,8,.85);z-index:1}
-/* ---- HUD hotbar: warm wells, rarity ring + bar ---- */
-.h2 .hs{background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 70%),${W.well};
-  box-shadow:0 0 0 var(--u) ${out},inset var(--u) var(--u) 0 ${W.shadow},inset calc(var(--u)*-1) calc(var(--u)*-1) 0 ${W.lip}}
-.h2 .hs:hover{background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 70%),#3e2618}
-.h2 .hs[data-r]:not(.on){box-shadow:0 0 0 var(--u) ${out},inset 0 0 0 var(--u) var(--rcol),inset calc(var(--u)*2) calc(var(--u)*2) 0 calc(var(--u)*-1) ${W.shadow}}
-.h2 .hs.on{background:radial-gradient(circle at 50% 55%,var(--rc,transparent) 0,transparent 75%),#6a4426}
-.h2 .hs .xp{left:calc(var(--u)*2);right:calc(var(--u)*2);bottom:var(--u);height:var(--u)}
-.h2 .hs .n,.h2 .hs .lv{right:calc(var(--u)*-1);bottom:calc(var(--u)*2);z-index:2;filter:drop-shadow(0 var(--u) 0 rgba(10,6,10,.6))}
-/* ---- gear panel: body slots | the character | back + charms ---- */
-.gdinv .gp .gdoll{align-items:center;gap:calc(var(--u)*3)}
-.gdinv .gp .gcol{gap:calc(var(--u)*2)}
-.gdinv .gp .s::after{opacity:.6}
-.gdinv .gp .gpv{border-image-source:url(${well('')});width:calc(var(--u)*60);height:calc(var(--u)*74);align-self:center;
-  background:radial-gradient(ellipse 60% 46% at 50% 58%,rgba(255,196,120,.16),transparent 72%),linear-gradient(#20130d,#2c1a12 70%,#3a2418 70%,#2c1a12)}
-.gdinv .gp .gpv canvas{margin-bottom:calc(var(--u)*2)}
-.gdinv .gp .gch{position:relative;display:flex;flex-direction:column;gap:calc(var(--u)*2);padding:calc(var(--u)*5) calc(var(--u)*2) calc(var(--u)*2);
-  border-style:solid;border-width:var(--u);border-color:${P.brass || '#e8b250'} ${P.brassLo || '#9c6428'} ${P.brassLo || '#9c6428'} ${P.brass || '#e8b250'};
-  background:rgba(30,18,12,.45);box-shadow:0 0 0 var(--u) ${out}}
-.gdinv .gp .gch::before{content:'';position:absolute;left:50%;top:calc(var(--u)*-1);width:calc(var(--u)*7);height:calc(var(--u)*7);margin-left:calc(var(--u)*-3.5);
-  background:url(${clover()}) center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(0 var(--u) 0 ${out})}
-.gdinv .gp .gft{margin-top:calc(var(--u)*3)}
 /* ---- a chest is open: gear stays, docked left of the chest, without its footer ---- */
 html .gdinv .wrap:has(.cp:not([hidden])) .gp{display:block;order:-1}
 html .gdinv .wrap:has(.cp:not([hidden])) .gp .gft{display:none}
@@ -45688,12 +45669,6 @@ html .gdinv .wrap:has(.cp:not([hidden])) .gp .gft{display:none}
   function layout() {
     const gp = document.querySelector('.gdinv .gp'); if (!gp) return false;
     const cols = gp.querySelectorAll('.gdoll > .gcol'); if (cols.length < 2) return false;
-    const B = cols[1];
-    if (!B.querySelector('.gch')) {
-      const ch = document.createElement('div'); ch.className = 'gch';
-      for (const k of [4, 5]) { const s = gp.querySelector(`.s[data-inv="gear"][data-i="${k}"]`); if (s) ch.appendChild(s); }
-      B.appendChild(ch);
-    }
     for (let k = 0; k < 6; k++) { const s = gp.querySelector(`.s[data-inv="gear"][data-i="${k}"]`); if (s) s.style.setProperty('--gph', `url(${GHOSTURL[KIND[k]]})`); }
     // our rules must follow UISkin's and Gear's style blocks
     const st = document.getElementById('gearpanel-style'); if (st && st !== document.head.lastElementChild) document.head.appendChild(st);
@@ -45710,7 +45685,7 @@ html .gdinv .wrap:has(.cp:not([hidden])) .gp .gft{display:none}
       if (cssDone && barDone && lay) { clearInterval(t); GP.ready = true; }
     }, 400);
   }
-  GP.layout = layout; GP.well = well; GP.ghost = ghost;
+  GP.layout = layout; GP.ghost = ghost;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window);
 /* @@GEARPANEL end */
@@ -45827,178 +45802,68 @@ html .gdinv .wrap:has(.cp:not([hidden])) .gp .gft{display:none}
 </script>
 <script>
 /* @@UIDESIGN begin */
-// UIDesign: one visual system for every panel (inventory, chest, gear, crafting, trade, pause/settings) and the HUD
-// chips. Frames are a thin brass trim on dark wood with corner rivets; panel bodies are a calm surface; slots sit in
-// recessed trays so icons pop; titles are slim tabs riding on the top frame; one button style everywhere.
-// Plain script, its own <script> block (after GearPanel). Pure CSS built once from generated pixel images.
-//   UIDesign.set('a'|'b'|'c')   direction (default 'a', see docs/ui.md "Design")      UIDesign.theme
+// UIDesign: the look of the item panels (inventory, chest, gear, crafting, trade) and the HUD chips, built from the design
+// system's palette and pictures (tools/uisys.js, docs/ui.md "M. Design system"). No pictures of its own.
+// Plain script, its own <script> block (after GearPanel). Pure CSS built once.
 // Text colour roles: --t-title (titles), --t-label (section labels), --t-text (body + numbers), --t-dim (hints).
 (function (root) {
   'use strict';
-  const UD = root.UIDesign = { theme: null };
-  const THEMES = {
-    // A: walnut + leather. Dark warm walnut body with a faint grain, slot trays in dark pebbled leather.
-    a: { name: 'Walnut', out: '#1a1012', wood: '#3a2418', woodLo: '#26160f', trim: ['#7a4a1c', '#c98e36', '#ffe7a0'],
-      body: ['#3b271b', '#36231a', '#412b1e'], tray: ['#1f1512', '#251a15', '#19100d'], trayLip: '#4e3424', trayShadow: '#0f0907',
-      well: '#140d0b', wellLip: '#3e2a1e', wellShadow: '#0a0605', hot: ['#2a1a10', '#30200f', '#24160c'], hotTrim: '#c98e36',
-      title: '#ffd47e', label: '#d8b878', text: '#f6ecd8', dim: '#9a8470', onBody: '#d8b878' },
-    // B: parchment. Light paper body, dark wooden trays; text on the body turns dark ink.
-    b: { name: 'Parchment', out: '#1e1418', wood: '#5a3a22', woodLo: '#3e2616', trim: ['#7a4a1c', '#c98e36', '#ffe7a0'],
-      body: ['#cdb48a', '#c4a97c', '#d6bf98'], tray: ['#4a3020', '#52361f', '#422a1a'], trayLip: '#8a6a44', trayShadow: '#2a1a10',
-      well: '#2a1a12', wellLip: '#6e4a30', wellShadow: '#160c08', hot: ['#5a3620', '#623c22', '#4e2e1a'], hotTrim: '#c98e36',
-      title: '#ffd47e', label: '#5a3a22', text: '#f6ecd8', dim: '#7a5a3a', onBody: '#4a2e1a' },
-    // C: midnight lacquer. Deep blue lacquer body, gold trim, navy trays.
-    c: { name: 'Lacquer', out: '#0c0e16', wood: '#1a2030', woodLo: '#10141f', trim: ['#8a5a18', '#e0aa48', '#fff0b4'],
-      body: ['#1c2230', '#1a1f2c', '#202738'], tray: ['#121722', '#151b28', '#0f131c'], trayLip: '#2e3a52', trayShadow: '#07090e',
-      well: '#0b0f17', wellLip: '#2a3448', wellShadow: '#05070b', hot: ['#1e2232', '#232840', '#1a1e2c'], hotTrim: '#e0aa48',
-      title: '#ffd47e', label: '#c8b48a', text: '#eef0f8', dim: '#8a90a8', onBody: '#c8b48a' },
-  };
+  const UD = root.UIDesign = {};
   const RAR = ['#e4dccc', '#8fdc6a', '#6ab4ff', '#c690ff', '#ffc850'];
+  UD.well = col => root.UISys.slot(col);   // @@A11Y: colourblind rarity rings (tools/a11y.js)
 
-  // ------------------------------------------------------------------ pixel images
-  function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-  const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
-  const mix = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
-  const hs = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + (s | 0) * 1442695041) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-  function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
-  function ring(g, s, i, top, left, bottom, right) { R(g, i, i, s - 2 * i, 1, top); R(g, i, s - 1 - i, s - 2 * i, 1, bottom); R(g, i, i + 1, 1, s - 2 * i - 2, left); R(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, right); }
-  function cut(g, s) { for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1); }
-  const url = c => c.toDataURL();
-  // panel frame (slice 6): outline, dark wood, brass trim lit top-left, dark wood, inner shadow; rivets in the corners
-  function frame(T, fill) {
-    const s = 18, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim;
-    if (fill) R(g, 5, 5, s - 10, s - 10, fill);
-    ring(g, s, 0, T.out, T.out, T.out, T.out); ring(g, s, 1, T.wood, T.wood, T.woodLo, T.woodLo);
-    ring(g, s, 2, th, th, tl, tl); ring(g, s, 3, T.wood, T.wood, T.woodLo, T.wood); ring(g, s, 4, T.out, T.out, mix(T.out, T.body[0], .5), mix(T.out, T.body[0], .5));
-    if (fill) ring(g, s, 5, mix(fill, '#000000', .35), mix(fill, '#000000', .35), fill, fill);
-    cut(g, s); R(g, 1, 1, 1, 1, T.out); R(g, s - 2, 1, 1, 1, T.out); R(g, 1, s - 2, 1, 1, T.out); R(g, s - 2, s - 2, 1, 1, T.out);
-    for (const [x, y] of [[1, 1], [s - 4, 1], [1, s - 4], [s - 4, s - 4]]) { // 3x3 rivet: brass diamond on an outline
-      R(g, x, y, 3, 3, T.out); R(g, x + 1, y, 1, 3, tm); R(g, x, y + 1, 3, 1, tm); R(g, x + 1, y + 1, 1, 1, th); R(g, x + 2, y + 1, 1, 1, tl); R(g, x + 1, y + 2, 1, 1, tl);
-    }
-    return url(c);
-  }
-  function bodyTile(T, k) {
-    const w = 32, h = 32, c = cv(w, h), g = c.getContext('2d'); R(g, 0, 0, w, h, T.body[0]);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const r = k === 'b' ? hs(x, y, 7) : hs(x >> 3, y, 3) * .7 + hs(x, y, 5) * .3;
-      if (r < .14) R(g, x, y, 1, 1, T.body[1]); else if (r > .9) R(g, x, y, 1, 1, T.body[2]);
-    }
-    return url(c);
-  }
-  function trayTile(T) { const c = cv(8, 8), g = c.getContext('2d'); R(g, 0, 0, 8, 8, T.tray[0]); for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const r = hs(x, y, 11); if (r < .18) R(g, x, y, 1, 1, T.tray[2]); else if (r > .86) R(g, x, y, 1, 1, T.tray[1]); } return url(c); }
-  // recessed slot well (slice 3); rc = rarity colour for the ring
-  function well(T, rc, fillc) {
-    const s = 12, c = cv(s, s), g = c.getContext('2d'), f = fillc || (rc ? mix(T.well, rc, .1) : T.well);
-    R(g, 2, 2, 8, 8, f); ring(g, s, 0, T.out, T.out, T.out, T.out);
-    if (rc) ring(g, s, 1, mix(rc, '#ffffff', .3), mix(rc, '#ffffff', .3), mix(rc, '#000000', .2), mix(rc, '#000000', .2));
-    else ring(g, s, 1, T.wellShadow, T.wellShadow, T.wellLip, T.wellLip);
-    ring(g, s, 2, mix(T.wellShadow, f, .5), mix(T.wellShadow, f, .5), f, f); cut(g, s); return url(c);
-  }
-  // buttons (slice 3): wood face, brass trim; primary = brass face
-  function button(T, primary, state) {
-    const s = 10, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim;
-    const face = primary ? (state === 'hover' ? '#f4c460' : tm) : (state === 'hover' ? mix(T.wood, '#ffffff', .12) : mix(T.wood, '#8a5a30', .45));
-    const lo = primary ? tl : T.woodLo;
-    R(g, 2, 2, 6, 6, face); ring(g, s, 0, T.out, T.out, T.out, T.out);
-    if (state === 'down') { ring(g, s, 1, lo, lo, face, face); R(g, 2, 2, 6, 1, mix(face, '#000000', .25)); }
-    else { ring(g, s, 1, primary ? th : (state === 'hover' ? th : mix(tm, T.wood, .35)), primary ? th : (state === 'hover' ? th : mix(tm, T.wood, .35)), lo, lo); R(g, 2, 7, 6, 1, mix(face, '#000000', .2)); }
-    cut(g, s); return url(c);
-  }
-  // title tab (slice 3): dark chip with a brass hairline on top
-  function tab(T) { const s = 10, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim; R(g, 2, 2, 6, 6, T.woodLo); ring(g, s, 0, T.out, T.out, T.out, T.out); ring(g, s, 1, th, tm, tl, tl); cut(g, s); return url(c); }
-  function thin(T) { const s = 10, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim; R(g, 2, 2, 6, 6, mix(T.woodLo, '#000000', .25)); ring(g, s, 0, T.out, T.out, T.out, T.out); ring(g, s, 1, mix(tm, T.woodLo, .3), mix(tm, T.woodLo, .3), mix(tl, T.woodLo, .4), mix(tl, T.woodLo, .4)); cut(g, s); return url(c); }
-
-  // ------------------------------------------------------------------ CSS
-  function css(k) {
-    const T = THEMES[k], H = root.HUD2, P = (H && H.palette) || {};
-    const I = root.Items, rc = n => (I && I.RARITY && I.RARITY[n] && I.RARITY[n].col) || RAR[n];
-    const sh = `0 var(--u) 0 ${T.out},var(--u) 0 0 ${T.out},calc(var(--u)*-1) 0 0 ${T.out},0 calc(var(--u)*-1) 0 ${T.out}`;
-    const F = (img, sl, bw) => `border-style:solid;border-width:calc(var(--u)*${bw});border-image:url(${img}) ${sl} / calc(var(--u)*${bw}) stretch;image-rendering:pixelated`;
-    const Ff = (img, sl, bw) => `border-style:solid;border-width:calc(var(--u)*${bw});border-image:url(${img}) ${sl} fill / calc(var(--u)*${bw}) stretch;image-rendering:pixelated`;
-    const frm = frame(T), frmSolid = frame(T, T.body[0]), body = `url(${bodyTile(T, k)}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${T.body[0]}`;
-    const tray = `url(${trayTile(T)}) 0 0 / calc(var(--u)*8) calc(var(--u)*8) repeat,${T.tray[0]}`;
-    const trayBox = `0 0 0 var(--u) ${T.out},inset var(--u) var(--u) 0 ${T.trayShadow},inset calc(var(--u)*-1) calc(var(--u)*-1) 0 ${T.trayLip}`;
-    const W = well(T), WT = well(T, '', '#3a1414'), BTN = button(T, 0), BTNh = button(T, 0, 'hover'), BTNd = button(T, 0, 'down'), PRI = button(T, 1), PRIh = button(T, 1, 'hover'), PRId = button(T, 1, 'down');
-    const S = `html.uid-${k}`;
-    const rar = [1, 2, 3, 4].map(n => `${S} .gdinv .s[data-r="${n}"]{border-image-source:url(${well(T, rc(n))})}`).join('\n');
-    const pnls = `${S} .gdinv .pnl,${S} .gdcraft .pnl,${S} .vltr .pnl`;
-    const secBtn = `${S} .gdinv .btn,${S} .gdcraft .tab,${S} .gdcraft .qty button,${S} .vltr .x,${S} .h2 .fr-btn`;
-    const priBtn = `${S} .gdcraft .go,${S} .vltr .go,${S} .h2 .fr-btnOn,${S} .gdcraft .tab.on,${S} .gdcraft .qty button.on`;
+  function css() {
+    const C = root.UISys.C, I = root.Items, rc = n => (I && I.RARITY && I.RARITY[n] && I.RARITY[n].col) || RAR[n], S = 'html.uid-a';
+    const u = n => `calc(var(--u)*${n})`, list = (a, x) => a.map(q => q.split(',').map(k => `${S} ${k}${x || ''}`).join(',')).join(',');
+    const fr = (img, sl, fill) => `border-style:solid;border-width:${u(sl)};border-image:var(--ui-img-${img}) ${sl}${fill ? ' fill' : ''} / ${u(sl)} stretch;image-rendering:pixelated`;
+    const body = `var(--ui-img-grain) 0 0 / ${u(32)} ${u(32)} repeat,${C.body}`;
+    const sh = `0 var(--u) 0 ${C.ink},var(--u) 0 0 ${C.ink},calc(var(--u)*-1) 0 0 ${C.ink},0 calc(var(--u)*-1) 0 ${C.ink}`;
+    const BTN = ['.gdinv .btn,.gdcraft .tab,.gdcraft .qty button,.vltr .x,.h2 .fr-btn'], PRI = ['.gdcraft .go,.vltr .go,.h2 .fr-btnOn,.gdcraft .tab.on,.gdcraft .qty button.on'];
     return `
-${S}{--t-title:${T.title};--t-label:${T.label};--t-text:${T.text};--t-dim:${T.dim}}
-/* ---- panels: frame + calm body ---- */
-${pnls}{${F(frm, 5, 5)};background:${body};background-clip:padding-box;padding:calc(var(--u)*4) calc(var(--u)*4) calc(var(--u)*4);
-  box-shadow:0 calc(var(--u)*3) 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*10) rgba(8,4,6,.28)}
-${S} .gdinv .wrap{gap:calc(var(--u)*5)}
-/* titles: a slim tab riding on the top frame */
-${S} .gdinv .hd,${S} .gdcraft .hd{margin:calc(var(--u)*-10) 0 calc(var(--u)*4);align-items:center}
-${S} .gdinv .hd>span,${S} .gdcraft .hd>span{${F(tab(T), 3, 3)};height:calc(var(--u)*14);box-sizing:border-box;padding:0 calc(var(--u)*3) 0 calc(var(--u)*1);gap:calc(var(--u)*2);color:var(--t-title);font-size:var(--fl);line-height:var(--fl);text-shadow:${sh}}
-${S} .gdinv .hd>span::before,${S} .gdcraft .hd>span::before{width:calc(var(--u)*8)!important;height:calc(var(--u)*8)!important}
-${S} .gdinv .hd small,${S} .gdcraft .hd small{color:var(--t-dim);font-size:var(--fs)}
-/* ---- trays: slots sit in a recessed leather/wood tray ---- */
-${S} .gdinv .grid,${S} .gdinv .gp .gdoll,${S} .gdcraft .list,${S} .vltr .ofs{background:${tray};box-shadow:${trayBox};padding:calc(var(--u)*2);gap:calc(var(--u)*1)}
-${S} .gdinv .grid{width:fit-content}
-${S} .gdinv .hrow{gap:calc(var(--u)*4);align-items:center}
-${S} .gdinv .hrow .grid{background:url(${trayTile({ tray: T.hot })}) 0 0 / calc(var(--u)*8) calc(var(--u)*8) repeat,${T.hot[0]};box-shadow:${trayBox},0 calc(var(--u)*-2) 0 ${T.out},0 calc(var(--u)*-1) 0 0 ${T.hotTrim}}
-${S} .gdinv .sep{height:0;margin:calc(var(--u)*6) 0 calc(var(--u)*5);background:none}
-${S} .gdinv .sep span{top:calc(var(--u)*-3);left:0;padding:0;background:none;color:var(--t-label);font-size:var(--fs);line-height:var(--fs);text-shadow:${k === 'b' ? 'none' : sh}}
-${S} .gdinv .foot{margin-top:calc(var(--u)*3);color:var(--t-dim)}
-/* ---- wells ---- */
-${S} .gdinv .s,${S} .gdinv .s.hot,${S} .gdcraft .row,${S} .gdcraft .det,${S} .gdcraft .q,${S} .vltr .of,${S} .vltr .pt,${S} .gdinv .gp .gpv{border-image-source:url(${W})}
-${rar}
+/* ---- panels: the shared frame on a calm plum body ---- */
+${list(['.gdinv .pnl,.gdcraft .pnl,.vltr .pnl'])}{${fr('frame', 6)};background:${body};background-clip:padding-box;padding:${u(4)};box-shadow:var(--ui-shadow)}
+${S} .gdinv .wrap{gap:${u(5)}}
+/* titles: an icon and a gold name, no plate */
+${list(['.gdinv .hd,.gdcraft .hd'])}{margin:0 0 ${u(4)};align-items:center}
+${list(['.gdinv .hd>span,.gdcraft .hd>span'])}{border:0;background:none;height:${u(14)};padding:0;gap:${u(3)};color:var(--t-title);font-size:var(--fl);line-height:var(--fl);text-shadow:${sh}}
+${list(['.gdinv .hd>span::before,.gdcraft .hd>span::before'])}{width:${u(12)}!important;height:${u(12)}!important}
+${list(['.gdinv .hd small,.gdcraft .hd small'])}{color:var(--t-dim);font-size:var(--fs)}
+${S} .gdinv .grid{gap:var(--u);padding:0;width:fit-content}
+${list(['.gdcraft .list,.vltr .ofs'])}{background:${C.tray};box-shadow:inset 0 0 0 var(--u) ${C.ink};padding:${u(2)};gap:var(--u)}
+${S} .gdinv .foot{margin-top:${u(3)};color:var(--t-dim)}
+/* ---- slots: a thin rim each; dim while empty, copper with an item in it, the rarity's colour when it has one ---- */
+${list(['.gdinv .s,.gdinv .s.hot,.gdinv .s.tl,.gdinv .cdock .cd-sq'])}{border-image:var(--ui-img-slot) 4 fill / ${u(4)} stretch;background:none;box-shadow:none}
+${list(['.gdinv .s.has,.gdinv .cdock .cd-t.ok .cd-sq'])}{border-image-source:var(--ui-img-slotHas)}
+${[1, 2, 3, 4].map(n => `${S} .gdinv .s[data-r="${n}"]{border-image-source:url(${root.UISys.slot(rc(n))})}`).join('\n')}
+${S} .gdinv .s.hot.sel{border-image-source:var(--ui-img-slotOn);box-shadow:none}
 ${S} .gdinv .s.hot::before{color:var(--t-dim)}
 ${S} .gdinv .s.sel::before{color:var(--t-title)}
-/* trash: its own red-black well, set apart from the hotbar */
-${S} .gdinv .s.trash{border-image-source:url(${WT})}
+${S} .gdinv .s.trash{border-image-source:var(--ui-img-slotBin)}
 ${S} .gdinv.holding .s.trash:hover{filter:brightness(1.4) saturate(1.3)}
-/* ---- gear ---- */
-${S} .gdinv .gp .gdoll{padding:calc(var(--u)*3)}
-${S} .gdinv .gp .gch{border-color:${T.trim[1]} ${T.trim[0]} ${T.trim[0]} ${T.trim[1]};background:${T.tray[2]}}
-${S} .gdinv .gp .gft{color:var(--t-text);${k === 'b' ? 'color:#3a2414;text-shadow:none' : ''}}
-${S} .gdinv .gp .gft b{color:${k === 'b' ? '#6a3a10' : 'var(--t-title)'}}
-${S} .gdinv .gp .gft i{color:${k === 'b' ? '#2e5a1e' : '#bdf28a'}}
+${list(['.gdcraft .row,.gdcraft .det,.gdcraft .q,.vltr .of,.vltr .pt'])}{border-image-source:var(--ui-img-well)}
 /* ---- one button style ---- */
-${secBtn}{${Ff(BTN, 3, 3)};color:var(--t-text);text-shadow:${sh};background:none}
-${secBtn.split(',').map(x => x + ':hover').join(',')}{border-image-source:url(${BTNh});color:var(--t-title);text-shadow:${sh};transform:translateY(calc(var(--u)*-1))}
-${secBtn.split(',').map(x => x + ':active').join(',')}{border-image-source:url(${BTNd});transform:translateY(var(--u))}
-${priBtn}{${Ff(PRI, 3, 3)};color:#2e1a10;text-shadow:0 var(--u) 0 rgba(255,240,190,.45);background:none}
-${priBtn.split(',').map(x => x + ':hover').join(',')}{border-image-source:url(${PRIh});transform:translateY(calc(var(--u)*-1))}
-${priBtn.split(',').map(x => x + ':active').join(',')}{border-image-source:url(${PRId});transform:translateY(var(--u))}
-${S} .gdcraft .go[disabled],${S} .vltr .go[disabled]{border-image-source:url(${BTN});color:var(--t-dim);text-shadow:${sh};transform:none}
-/* ---- text roles on the panel body ---- */
+${list(BTN)}{${fr('btn', 3, 1)};color:var(--t-text);text-shadow:${sh};background:none}
+${list(BTN, ':hover')}{border-image-source:var(--ui-img-btnH);color:var(--t-title);text-shadow:${sh};transform:translateY(calc(var(--u)*-1))}
+${list(BTN, ':active')}{border-image-source:var(--ui-img-btnD);transform:translateY(var(--u))}
+${list(PRI)}{${fr('pri', 3, 1)};color:#2e1a10;text-shadow:none;background:none}
+${list(PRI, ':hover')}{border-image-source:var(--ui-img-priH);transform:translateY(calc(var(--u)*-1))}
+${list(PRI, ':active')}{border-image-source:var(--ui-img-priD);transform:translateY(var(--u))}
+${list(['.gdcraft .go,.vltr .go'], '[disabled]')}{border-image-source:var(--ui-img-btn);color:var(--t-dim);text-shadow:${sh};transform:none}
 ${S} .gdcraft .lbl{color:var(--t-label)}
-${S} .gdcraft .dd,${S} .gdcraft .hint,${S} .gdcraft .empty,${S} .gdcraft .msg,${S} .gdcraft .foot,${S} .vltr .say,${S} .vltr .ft{${k === 'b' ? 'color:#3a2414;text-shadow:none' : ''}}
-${S} .vltr .nm b{${F(tab(T), 3, 3)}}
+${S} .vltr .nm b{${fr('tab', 3, 1)}}
 /* ---- HUD + pause/settings: the same frame and chips ---- */
-${S} .h2 .fr-panel,${S} .h2 .pz .box.fr-panel{border-image-source:url(${frmSolid});border-image-slice:6 fill;border-width:calc(var(--u)*6)}
-${S} .h2 .fr-thin{border-image-source:url(${thin(T)})}
+${list(['.h2 .fr-panel,.h2 .pz .box.fr-panel'])}{border-image-source:var(--ui-img-frame);border-image-slice:6 fill;border-width:${u(6)}}
+${S} .h2 .fr-thin{border-image-source:var(--ui-img-chipImg)}
 `;
   }
 
-  // ------------------------------------------------------------------ apply
-  let done = false;
-  function build() {
-    if (done) return true;
-    if (!document.getElementById('uiskin-style') || !root.HUD2 || !HUD2.palette) return false;
-    const st = document.createElement('style'); st.id = 'uidesign-style';
-    st.textContent = Object.keys(THEMES).map(css).join('\n');
-    document.head.appendChild(st); done = true;
-    if (!UD.theme) UD.set('a');
-    return true;
-  }
-  UD.set = function (k) {
-    if (!THEMES[k]) return; const h = document.documentElement;
-    for (const t in THEMES) h.classList.toggle('uid-' + t, t === k); UD.theme = k;
-    const st = document.getElementById('uidesign-style'); if (st && st !== document.head.lastElementChild) document.head.appendChild(st);
-  };
-  UD.THEMES = THEMES;
-  UD.well = well;   // @@A11Y: colourblind rarity rings (tools/a11y.js)
   // keep our block last: other modules append their style blocks when their panels are first built
   function keepLast() { const st = document.getElementById('uidesign-style'); if (st && st !== document.head.lastElementChild) document.head.appendChild(st); }
   function boot() {
-    if (!build()) { setTimeout(boot, 300); return; }
+    if (!document.getElementById('uiskin-style') || !root.UISys || !UISys.imgs.slot) { setTimeout(boot, 300); return; }
+    const st = document.createElement('style'); st.id = 'uidesign-style'; st.textContent = css(); document.head.appendChild(st);
+    document.documentElement.classList.add('uid-a');
     new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.tagName === 'STYLE' && n.id !== 'uidesign-style') { keepLast(); return; } }).observe(document.head, { childList: true });
-    keepLast();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })(window);
@@ -46102,9 +45967,8 @@ html.um .gdinv.open .s[data-r="4"] .ic::before{content:'';position:absolute;left
 /* HUD: the selection ring slides between hotbar slots */
 .h2 .hb{position:relative}
 html:not(.um) .um-sel{display:none}   /* reduced motion: the slot draws its own ring */
-html.um .h2 .hs.on{box-shadow:0 0 0 var(--u) ${OUT}}
 .um-sel{position:absolute;left:0;top:0;pointer-events:none;z-index:3;transition:transform .09s steps(3);
-  box-shadow:0 0 0 var(--u) ${OUT},0 0 0 calc(var(--u)*2) ${brass},0 0 0 calc(var(--u)*3) ${OUT},inset 0 var(--u) 0 ${hi}}
+  border-style:solid;border-width:0;border-image:var(--ui-img-slotOn) 4 / calc(var(--u)*4) stretch;image-rendering:pixelated;box-shadow:0 0 calc(var(--u)*4) rgba(255,200,110,.45)}
 html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
 /* map: the parchment unrolls from the top with a rod */
 #wmap.um-unroll{animation:umUnroll .15s steps(3,jump-start) both}
@@ -46139,7 +46003,7 @@ html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
 
   // ------------------------------------------------------------------ items: snapshot -> diff -> FLIP flights, sparkles, land
   let snap = null, dragMoved = false, heldAtDown = false;
-  const slots = () => [...document.querySelectorAll('.gdinv .s')].filter(s => s.offsetParent && s.dataset.inv !== 'trash');
+  const slots = () => [...document.querySelectorAll('.gdinv .s')].filter(s => s.offsetParent && s.dataset.inv !== 'trash' && !s.classList.contains('hand'));
   function takeSnap() { snap = slots().map(s => ({ s, url: s._url || '', n: (s.lastChild && s.lastChild.textContent) || '', r: s.getBoundingClientRect() })); }
   function centre(r) { return [r.left + r.width / 2, r.top + r.height / 2]; }
   function flight(ic, dx, dy) {
@@ -48037,11 +47901,10 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   // ------------------------------------------------------------------ 2. colourblind palette
   let wellCSS = '';
   function cbWells() {   // the slot rings UIDesign / GearPanel baked into CSS with the standard colours
-    const UD = root.UIDesign, GP = root.GearPanel, out = [];
+    const UD = root.UIDesign, out = [];
     for (let n = 1; n <= 4; n++) {
       out.push(`html.a11y-cb .gdinv .s[data-r="${n}"],html.a11y-cb .h2 .hs[data-r="${n}"]{--rcol:${CB[n]}}`);
-      try { if (GP && GP.well) out.push(`html.a11y-cb .gdinv .s[data-r="${n}"]{border-image-source:url(${GP.well(CB[n])})}`); } catch (_) {}
-      try { if (UD && UD.well && UD.THEMES) for (const k in UD.THEMES) out.push(`html.a11y-cb.uid-${k} .gdinv .s[data-r="${n}"]{border-image-source:url(${UD.well(UD.THEMES[k], CB[n])})}`); } catch (_) {}
+      try { if (UD && UD.well) out.push(`html.a11y-cb.uid-a .gdinv .s[data-r="${n}"]{border-image-source:url(${UD.well(CB[n])})}`); } catch (_) {}
     }
     return out.join('\n');
   }
@@ -48146,8 +48009,7 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
 // tokens (CSS custom properties on :root), pixel-art 9-slice images exposed as variables, a small set of `.ui-*`
 // classes for new UI, and adoption rules that bring the existing surfaces (pause, settings, saves, controls, Journal,
 // feedback, trade, toasts, goal pill, hints, prompts, loading view, chapter card, debug header) onto the same look.
-// The inventory, gear and crafting panels are left alone (another agent is redesigning them); they can adopt the
-// tokens and classes as they are.
+// The inventory, gear, crafting and chest panels (tools/invpoe.js) and the hotbar (tools/hud2.js) use the same images.
 //   UISys.tokens            {name: value} of every token          UISys.img(name) -> data URL of a 9-slice image
 //   UISys.refresh()         re-reads HUD2's pixel (--u) onto :root (called on resize)
 //   UISys.off()/on()        drop / restore the system (html.uis), for before/after comparisons
@@ -48156,12 +48018,13 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   'use strict';
   const D = document, R = D.documentElement;
   const U = root.UISys = { tokens: {}, imgs: {} };
-  // ---- palette (direction A "walnut + brass" of UIDesign, the one live) ----
-  const C = {
-    ink: '#1a1012', wood: '#3a2418', woodLo: '#26160f', woodHi: '#5a3a24', face: '#5e3c24', faceHi: '#704a2c',
-    brassLo: '#7a4a1c', brass: '#c98e36', brassHi: '#ffe7a0', gold: '#e8b250', goldFace: '#d9a040', goldFaceHi: '#f0c060',
-    body: '#3b271b', body2: '#36231a', body3: '#412b1e', tray: '#1f1512', tray2: '#251a15', tray3: '#19100d', trayLip: '#4e3424',
-    title: '#ffd47e', label: '#d8b878', text: '#f6ecd8', dim: '#9a8470', good: '#bdf28a', bad: '#ff7a62', key: '#f3e6c8',
+  // ---- palette: dark plum panels, thin copper-gold lines, cream for what is active (docs/ui.md "M. Design system") ----
+  const C = U.C = {
+    ink: '#150c13', wood: '#5b3033', woodLo: '#2c1922', woodHi: '#7d4838', face: '#51323f', faceHi: '#66414d',
+    brassLo: '#7c4230', brass: '#bd763e', brassHi: '#ffd892', gold: '#eaa84e', goldFace: '#f2dcae', goldFaceHi: '#fff2d2',
+    body: '#3d2632', body2: '#38222e', body3: '#432b38', tray: '#21151c', tray2: '#271a22', tray3: '#1c1118', trayLip: '#553646', rim: '#6d4347',
+    title: '#ffd892', label: '#dcb48e', text: '#fbeeda', dim: '#ab8f90', good: '#bdf28a', bad: '#ff7a62', key: '#f2dcae',
+    leaf: ['#33452a', '#546930', '#7f9440', '#a9b95a'], stone: ['#33232f', '#4b3644', '#67505c', '#88707a'],
   };
   // ---- pixel images ----
   const cv = (w, h) => { const c = D.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -48171,16 +48034,36 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   const Rr = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
   const ring = (g, s, i, t, l, b, r) => { Rr(g, i, i, s - 2 * i, 1, t); Rr(g, i, s - 1 - i, s - 2 * i, 1, b); Rr(g, i, i + 1, 1, s - 2 * i - 2, l); Rr(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, r); };
   const cut = (g, s) => { for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1); };
-  // panel frame, slice 6: ink, wood bevel, brass trim lit top-left, wood, ink, body edge; brass rivets in the corners
+  const four = (s, f) => { for (const [x, y, dx, dy] of [[0, 0, 1, 1], [s - 1, 0, -1, 1], [0, s - 1, 1, -1], [s - 1, s - 1, -1, -1]]) f((i, j) => [x + i * dx, y + j * dy]); };   // the same corner, four times
+  // panel frame, slice 6: ink, a copper rail with a gold top light, ink, the body's dark edge; cut corners with a gold stud
   function frame() {
-    const s = 18, c = cv(s, s), g = c.getContext('2d');
-    Rr(g, 5, 5, 8, 8, C.body);
-    ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, C.wood, C.wood, C.woodLo, C.woodLo);
-    ring(g, s, 2, C.brassHi, C.brassHi, C.brassLo, C.brassLo); ring(g, s, 3, C.wood, C.wood, C.woodLo, C.wood);
-    ring(g, s, 4, C.ink, C.ink, mix(C.ink, C.body, .5), mix(C.ink, C.body, .5)); ring(g, s, 5, mix(C.body, '#000000', .35), mix(C.body, '#000000', .35), C.body, C.body);
-    cut(g, s); for (const [x, y] of [[1, 1], [s - 2, 1], [1, s - 2], [s - 2, s - 2]]) Rr(g, x, y, 1, 1, C.ink);
-    for (const [x, y] of [[1, 1], [s - 4, 1], [1, s - 4], [s - 4, s - 4]]) { Rr(g, x, y, 3, 3, C.ink); Rr(g, x + 1, y, 1, 3, C.brass); Rr(g, x, y + 1, 3, 1, C.brass); Rr(g, x + 1, y + 1, 1, 1, C.brassHi); }
+    const s = 18, c = cv(s, s), g = c.getContext('2d'); Rr(g, 3, 3, 12, 12, C.body);
+    ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, C.gold, C.brass, C.brass, C.brass); ring(g, s, 2, C.brassLo, C.wood, C.brassLo, C.wood);
+    ring(g, s, 3, C.ink, C.ink, C.ink, C.ink); ring(g, s, 4, C.tray3, C.tray, C.body2, C.tray);
+    four(s, at => {
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) g.clearRect(...at(i, j), 1, 1);
+      for (const [i, j] of [[1, 1], [2, 0], [0, 2]]) Rr(g, ...at(i, j), 1, 1, C.ink);
+      for (const [i, j] of [[2, 1], [1, 2], [3, 1], [1, 3], [3, 3], [4, 2], [2, 4]]) Rr(g, ...at(i, j), 1, 1, C.brass);
+      for (const [i, j] of [[2, 2], [3, 2], [2, 3]]) Rr(g, ...at(i, j), 1, 1, C.brassHi);
+      Rr(g, ...at(4, 4), 1, 1, C.ink);
+    });
     return c;
+  }
+  // an item slot, slice 4: a thin rim with cut corners that catch the light, over a dark floor
+  function slot(rim, hi, fill) {
+    const s = 12, c = cv(s, s), g = c.getContext('2d'), f = fill || C.tray;
+    Rr(g, 1, 1, 10, 10, f); Rr(g, 1, 1, 10, 1, C.tray3); Rr(g, 1, 10, 10, 1, mix(f, rim, .25)); ring(g, s, 0, rim, rim, mix(rim, C.ink, .25), rim);
+    four(s, at => {
+      for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) g.clearRect(...at(i, j), 1, 1);
+      for (const [i, j] of [[1, 1], [2, 0], [0, 2], [3, 0], [0, 3]]) Rr(g, ...at(i, j), 1, 1, hi);
+    });
+    return c;
+  }
+  U.slot = (col, fill) => slot(col, mix(col, '#ffffff', .35), mix(fill || C.tray, col, .13)).toDataURL();   // a slot in any colour (rarity)
+  // the hotbar's tray, slice 4
+  function tray() {
+    const s = 12, c = cv(s, s), g = c.getContext('2d'); Rr(g, 1, 1, 10, 10, C.body); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, C.gold, C.brass, C.brassLo, C.brass); ring(g, s, 2, C.ink, C.ink, C.ink, C.ink);
+    four(s, at => { g.clearRect(...at(0, 0), 1, 1); Rr(g, ...at(1, 1), 1, 1, C.ink); Rr(g, ...at(2, 2), 1, 1, C.brassHi); }); return c;
   }
   // body grain tile (32x32)
   function grain() { const c = cv(32, 32), g = c.getContext('2d'); Rr(g, 0, 0, 32, 32, C.body); for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const r = hs(x >> 3, y, 3) * .7 + hs(x, y, 5) * .3; if (r < .14) Rr(g, x, y, 1, 1, C.body2); else if (r > .9) Rr(g, x, y, 1, 1, C.body3); } return c; }
@@ -48196,7 +48079,7 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   }
   // tab (inactive): dark chip with a dim brass top edge; field / tray well: recessed; chip: HUD chip
   function chip(fill, top, side, bot) { const s = 10, c = cv(s, s), g = c.getContext('2d'); Rr(g, 2, 2, 6, 6, fill); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, top, side, bot, side); cut(g, s); return c; }
-  function well() { const s = 10, c = cv(s, s), g = c.getContext('2d'); Rr(g, 2, 2, 6, 6, C.tray); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, '#0f0907', '#0f0907', C.trayLip, C.trayLip); cut(g, s); return c; }
+  function well() { const s = 10, c = cv(s, s), g = c.getContext('2d'); Rr(g, 2, 2, 6, 6, C.tray); ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, C.ink, C.ink, C.trayLip, C.trayLip); cut(g, s); return c; }
   // keycap, slice 3 3 4 3: parchment face, darker base (depth)
   function keycap() { const w = 8, h = 9, c = cv(w, h), g = c.getContext('2d'); Rr(g, 1, 1, 6, 5, C.key); Rr(g, 1, 1, 6, 1, '#fff8e6'); Rr(g, 1, 6, 6, 2, '#b4946a'); Rr(g, 1, 6, 6, 1, '#cdb08a'); Rr(g, 1, 0, 6, 1, C.ink); Rr(g, 1, h - 1, 6, 1, C.ink); Rr(g, 0, 1, 1, h - 2, C.ink); Rr(g, w - 1, 1, 1, h - 2, C.ink); return c; }
   // title ornament: a brass rule with a diamond in the middle (61x5)
@@ -48215,7 +48098,8 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
     const V = U.cvs = {
       frame: frame(), grain: grain(), btn: button('sec', ''), btnH: button('sec', 'h'), btnD: button('sec', 'd'), pri: button('pri', ''), priH: button('pri', 'h'), priD: button('pri', 'd'),
       tab: chip(mix(C.woodLo, '#000000', .2), mix(C.brass, C.woodLo, .35), mix(C.brassLo, C.woodLo, .4), mix(C.brassLo, C.woodLo, .5)),
-      chipImg: chip('rgba(22,14,16,.88)', C.woodHi, C.wood, C.woodLo), well: well(), key: keycap(), orn: orn(), togOff: toggle(false), togOn: toggle(true),
+      slot: slot(C.rim, C.woodHi), slotHas: slot(C.brass, C.gold), slotOn: slot(C.gold, C.brassHi, '#5a3836'), slotBin: slot('#7c3038', '#a8464a', '#2e1219'), tray: tray(),
+      chipImg: chip('rgba(26,16,23,.9)', C.woodHi, C.wood, C.woodLo), well: well(), key: keycap(), orn: orn(), togOff: toggle(false), togOn: toggle(true),
     };
     const I = U.imgs = {}; for (const k in V) I[k] = V[k].toDataURL();
     const u = n => `calc(var(--u,2px)*${n})`;
@@ -49318,9 +49202,9 @@ body{font-size:var(--fs,16px)}
 body *:not(:where(${DEV})),body *:not(:where(${DEV}))::before,body *:not(:where(${DEV}))::after{font-size:inherit!important}
 ${ZOOMED.join(',')}{font-size:var(--fsz,16px)!important}
 ${TITLES.join(',')}{font-size:var(--ft,32px)!important;line-height:1.15!important}
-/* hotbar slot numbers are HUD2's 3x5 pixel digits (counts are bigger: HUD2.num, patch_counts.py): one digit pixel = one body-text pixel (hd), so their
+/* tool levels on the hotbar are HUD2's 3x5 pixel digits (counts are bigger: HUD2.num, patch_counts.py): one digit pixel = one body-text pixel (hd), so their
    height is Silkscreen's cap height at the body size */
-.h2 .hs img.k,.h2 .hs img.lv,.h2 .hs img.n:not(.px){zoom:var(--z,1)}
+.h2 .hs img.lv,.h2 .hs img.n:not(.px){zoom:var(--z,1)}
 html.gslot:not(.t2on) body .h2 .hs img.n.px{width:calc(var(--gi)/16*var(--nw))!important;height:calc(var(--gi)/16*var(--nh))!important}
 /* fit: one-line headers that the bigger body size would wrap */
 .gdcraft .hd>span,.gdcraft .hd .stn span{white-space:nowrap}
@@ -49742,7 +49626,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
       furnace: spr(['oooooooo', 'o444444o', 'o4oooo4o', 'o4oZFo4o', 'o3oFfo3o', 'o3oooo3o', 'o333333o', 'oooooooo'], { o, 3: '#615a6e', 4: '#9a95b0', Z: '#ffb640', F: '#ec6a22', f: '#a8321c' }),
       campfire: spr(['...ZZ...', '..ZFZ...', '..ZFfZ..', '.ZFffZ..', 'o.ZFfZ.o', 'ooWWWWoo', 'oWWooWWo', 'oooooooo'], { o, W: '#7a5030', Z: '#ffb640', F: '#ec6a22', f: '#fff0a0' }),
       check: spr(['.......o', '......oy', 'o....oyo', 'yo..oyo.', 'oyooyo..', '.oyyo...', '..oo....', '........'], { o, y: '#9be27a' }),
-      star: spr(['...oo...', '...yy...', 'ooyyyyoo', '.oyyyyo.', '..yyyy..', '.oyooyo.', '.yo..oy.', '........'], { o, y: '#ffd47e' }),
+      star: spr(['...oo...', '...yy...', 'ooyyyyoo', '.oyyyyo.', '..yyyy..', '.oyooyo.', '.yo..oy.', '........'], { o, y: '#b8642e' }),
       hammer: spr(['.oooooo.', 'oHHHHHHo', 'oHHHHHHo', '.oooWoo.', '....oWo.', '....oWo.', '....oWo.', '.....oo.'], { o, H: '#a9b2c0', W: '#a87442' }),
     };
     return ICON;
@@ -49751,7 +49635,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   // ---------------------------------------------------------------- style
   function style() {
     if (document.getElementById('cdock-style')) return; const H = window.HUD2, F = k => (H && H.frameCSS ? H.frameCSS(k) : ''), P = (H && H.palette) || {};
-    const out = P.out || '#1e1418', gold = P.gold || '#ffd47e', brass = P.brass || '#e8b250';
+    const out = P.out || '#1e1418';
     const s = document.createElement('style'); s.id = 'cdock-style'; s.textContent = `
 html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .wrap:has(.cp:not([hidden])) .cdock{display:none}
 .gdinv .cdock{align-self:center;order:-2;display:flex;flex-direction:column;max-height:calc(100vh - var(--u)*24)}
@@ -49783,7 +49667,6 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
 .gdinv .cdock .cd-ch s{display:inline-flex;align-items:center;gap:var(--u);text-decoration:none;color:#e9dcc2;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out}}
 .gdinv .cdock .cd-ch s i{flex:none;width:var(--gci,calc(var(--u)*8));height:var(--gci,calc(var(--u)*8));background:center/100% 100% no-repeat;image-rendering:pixelated}
 .gdinv .cdock .cd-ch s.no{color:#ff8a6e}
-.gdinv .cdock .cd-t.ok .cd-sq{box-shadow:0 0 0 var(--u) ${out},0 0 0 calc(var(--u)*2) ${brass}}
 .gdinv .cdock .cd-t:hover .cd-sq{filter:brightness(1.25)}
 .gdinv .cdock .cd-t:hover .cd-ch{filter:brightness(1.2)}
 .gdinv .cdock .cd-t.miss i.ic{opacity:.42}
@@ -50437,13 +50320,10 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
 </script>
 <script>
 /* @@INVPOE begin */
-// InvPoe: the inventory as one tall panel docked to the RIGHT of the screen (Path of Exile 2 style; docs/ui.md "L. PoE
-// inventory"). Top: the equipment paper doll (the character in the middle, Head above, Feet below, Body + Back on the
-// left, the two Charms on the right). Bottom: the pack, the hotbar row and the trash. A chest or a trader opens on the
-// column's left side (chestdock: docked to the inventory, one group on the right); the craft dock docks there too.
-// Plain script, its own <script> block. It moves no DOM: CSS places the existing panels (.cp, pack, .gp, .cdock) and a
-// small layout pass measures the column width, the pack height and the doll size. Nothing runs while the inventory is
-// closed (observers + resize only).
+// InvPoe: the inventory as one tall panel on the right of the screen (docs/ui.md "L. Inventory panel"). Top: the hero on his
+// pedestal with his gear around him. Under him the pack, the hotbar row and the crafting. A chest or a trader opens in the
+// middle of the screen. Plain script, its own <script> block: CSS places the existing panels (.gp, pack, .cdock, .cp) and a
+// small layout pass picks the square size that fits. Nothing runs while the inventory is closed (observers + resize only).
 //   InvPoe.off = true + InvPoe.apply()  back to the old centred row       InvPoe.on()  InvPoe.colW()  InvPoe.lay()
 (function (root) {
   'use strict';
@@ -50453,227 +50333,145 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
   const touch = () => !!(root.Touch && Touch.on) || H.classList.contains('touch') || /[?&]touch=1/.test(location.search);
   IP.on = () => !IP.off && H.classList.contains('ipoe');
 
-  // ------------------------------------------------------------------ pixel art (walnut + brass, a darker ornate frame)
+  // ------------------------------------------------------------------ pixel art (colours from tools/uisys.js)
   function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-  const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
-  const mix = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
-  const hs = (x, y, s) => { let n = (x * 374761393 + y * 668265263 + (s | 0) * 1442695041) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-  function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
-  function ring(g, s, i, top, left, bottom, right) { R(g, i, i, s - 2 * i, 1, top); R(g, i, s - 1 - i, s - 2 * i, 1, bottom); R(g, i, i + 1, 1, s - 2 * i - 2, left); R(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, right); }
-  function theme() {
-    const T = root.UIDesign && UIDesign.THEMES && UIDesign.THEMES[UIDesign.theme || 'a'];
-    return T || { out: '#1a1012', wood: '#3a2418', woodLo: '#26160f', trim: ['#7a4a1c', '#c98e36', '#ffe7a0'], body: ['#3b271b', '#36231a', '#412b1e'], tray: ['#1f1512', '#251a15', '#19100d'], trayLip: '#4e3424', trayShadow: '#0f0907' };
+  function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
+  // a climbing vine: pts = the stem's points, with a leaf every `step` px, left and right in turn
+  const LEAF = ['..LL.', '.LLll', 'dLlld', '.ddd.'];
+  function vine(g, pts, pal, step) {
+    const at = []; let k = 0;
+    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1;
+      for (let j = 0; j < n; j++) { const x = Math.round(x0 + (x1 - x0) * j / n), y = Math.round(y0 + (y1 - y0) * j / n); R(g, x, y, 1, 1, pal.d); if (k++ % step === 2) at.push([x, y]); } }
+    at.forEach(([x, y], i) => LEAF.forEach((r, v) => { for (let u = 0; u < 5; u++) { const ch = r[i & 1 ? u : 4 - u]; if (pal[ch]) R(g, x + (i & 1 ? 1 : -5) + u, y - 2 + v, 1, 1, pal[ch]); } }));
   }
-  // the frame (16 px, slice 6; look pass, feedback 20261202-172550): one chunky rim instead of the old double trim and
-  // filigree: outline, a 2 px wood rim lit on top, one brass line, a dark inner edge; small brass studs in the corners
-  function frame(T) {
-    const s = 16, c = cv(s, s), g = c.getContext('2d'), [tl, tm, th] = T.trim, lit = mix(T.wood, '#ffffff', .1);
-    ring(g, s, 0, T.out, T.out, T.out, T.out);
-    ring(g, s, 1, lit, lit, T.woodLo, T.woodLo);
-    ring(g, s, 2, T.wood, T.wood, T.woodLo, T.woodLo);
-    ring(g, s, 3, th, tm, tl, tl);
-    ring(g, s, 4, T.woodLo, T.woodLo, T.wood, T.wood);
-    ring(g, s, 5, T.out, T.out, mix(T.out, T.body[0], .5), mix(T.out, T.body[0], .5));
-    for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1);
-    for (const [x, y] of [[1, 1], [s - 3, 1], [1, s - 3], [s - 3, s - 3]]) { R(g, x, y, 2, 2, tm); R(g, x, y, 1, 1, th); R(g, x + 1, y + 1, 1, 1, tl); }
+  // the hero's place: a stone arch, a round pedestal in front of it, ivy up both sides. SW x SH px; he stands PED px above its bottom.
+  // Two sizes: for the hero at 3x, and at 2x where the slots beside him are small
+  const SW = 170, PED = 10;
+  function stage(C, SH, aw, spring) {
+    const c = cv(SW, SH), g = c.getContext('2d'), m = SW / 2, [s0, s1, s2, s3] = C.stone, top = 5, d = aw - 36, pal = { L: C.leaf[2], l: C.leaf[1], d: C.leaf[0] };
+    for (const s of [-1, 1]) { const x = v => m + s * v; vine(g, [[x(43 + d), SH - 8], [x(40 + d), SH - 26], [x(44 + d), SH - 44], [x(41 + d), SH * .3], [x(45 + d), 12]].map(q => q.map(Math.round)), pal, 6); vine(g, [[x(45 + d), SH - 36], [x(52 + d), SH - 42], [x(58 + d), SH - 44], [x(64 + d), SH - 52]], pal, 5); }
+    const half = (y, o) => { const r = aw + o, t = top - o; return y < t || y > SH - 4 ? 0 : y < spring ? Math.round(r * Math.sqrt(1 - ((spring - y) / (spring - t + 1)) ** 2)) : r; };
+    for (const [o, col] of [[3, C.ink], [2, '#8d5a48'], [1, C.wood], [0, '#291a24']]) for (let y = 0; y < SH - 4; y++) { const w = half(y, o); if (w) R(g, m - w, y, 2 * w, 1, o || y < 34 ? col : y < 62 ? '#2e1d28' : '#34212d'); }
+    for (let y = 0; y < 7; y++) { const w = 3 - Math.abs(y - 3); R(g, m - w - 1, y, 2 * w + 2, 1, C.ink); if (w) R(g, m - w, y, 2 * w, 1, y < 3 ? C.gold : C.brass); } R(g, m - 1, 2, 1, 2, C.brassHi);
+    const py = SH - PED;   // the pedestal: a flat lit top, a course of blocks, a dark foot
+    for (let i = -4; i <= 8; i++) { const w = d + (i < 0 ? [22, 29, 33, 35][i + 4] : i < 6 ? 36 : 32); R(g, m - w - 1, py + i, 2 * w + 2, 1, C.ink); R(g, m - w, py + i, 2 * w, 1, i < -2 ? s3 : i < 1 ? s2 : i < 2 ? s3 : i < 5 ? s1 : s0); }
+    for (let x = -24; x <= 24; x += 12) R(g, m + x, py + 2, 1, 4, s0);
     return c.toDataURL();
   }
-  // a bevelled slot (12 px, slice 3 + fill): no outline (the tray's 1 px grid lines sit between slots), a dark upper-left
-  // inner edge and a lit lower-right lip so it reads sunk in, and a floor: the lower third of the well is darker.
-  // rc = a rarity colour for the lip.
-  function slotImg(T, rc, base) {
-    const s = 12, c = cv(s, s), g = c.getContext('2d'), f = base || (rc ? mix(T.well || '#140d0b', rc, .1) : mix(T.well || '#140d0b', T.tray[0], .6));
-    const sh = T.wellShadow || '#0a0605', lip = rc ? mix(rc, '#000000', .1) : mix(T.wellLip || '#3e2a1e', T.trim[0], .35), top = rc ? mix(rc, '#ffffff', .25) : sh;
-    R(g, 0, 0, s, s, f); R(g, 0, 8, s, 4, mix(f, '#000000', .3));
-    ring(g, s, 0, top, top, lip, lip);
-    ring(g, s, 1, mix(sh, f, .35), mix(sh, f, .35), mix(lip, f, .55), mix(lip, f, .55));
-    return c.toDataURL();
-  }
-  // the column body: dark walnut with a faint vertical grain
-  function body(T) {
-    const w = 32, h = 32, c = cv(w, h), g = c.getContext('2d'), b0 = mix(T.body[0], '#000000', .28), b1 = mix(T.body[1], '#000000', .36), b2 = mix(T.body[2], '#000000', .2);
-    R(g, 0, 0, w, h, b0);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const r = hs(x, y >> 3, 3) * .7 + hs(x, y, 5) * .3; if (r < .14) R(g, x, y, 1, 1, b1); else if (r > .91) R(g, x, y, 1, 1, b2); }
-    return c.toDataURL();
-  }
-  // the divider between gear and pack (64 x 7): brass rule with a centre diamond (slice 31 left/right keeps the middle)
-  function divider(T) {   // the centre ornament of the gear | pack divider: a 13x7 brass diamond with an amber stud
-    const w = 13, h = 7, c = cv(w, h), g = c.getContext('2d'), [tl, tm, th] = T.trim;
-    const rows = ['....###....', '..##hmm##..', '##hmmammmt##', '..##mtt##..', '....###....'];
-    rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const ch = r[x]; const col = ch === '#' ? T.out : ch === 'h' ? th : ch === 'm' ? tm : ch === 't' ? tl : ch === 'a' ? '#ff9a3a' : null; if (col) R(g, x + Math.round((w - r.length) / 2), y + 1, 1, 1, col); } });
-    return c.toDataURL();
-  }
+  // ivy over the panel's top left corner, hanging out over the world
+  function ivy(C) { const c = cv(50, 60), g = c.getContext('2d'), p = { L: C.leaf[3], l: C.leaf[2], d: C.leaf[0] }; vine(g, [[10, 5], [22, 4], [34, 6], [46, 4]], p, 5); vine(g, [[11, 5], [8, 20], [12, 34], [8, 54]], p, 5); vine(g, [[10, 8], [17, 14], [22, 22]], p, 5); return c.toDataURL(); }
+  // the rule between sections: copper line, a gold diamond in the middle
+  function diamond(C) { const c = cv(17, 7), g = c.getContext('2d'); for (let y = 0; y < 7; y++) { const w = 3 - Math.abs(y - 3); R(g, 8 - w - 1, y, 2 * w + 3, 1, C.ink); R(g, 8 - w, y, 2 * w + 1, 1, y < 3 ? C.gold : C.brass); } R(g, 7, 2, 2, 2, C.brassHi); for (const x of [1, 14]) R(g, x, 2, 2, 3, C.gold); return c.toDataURL(); }
+  const CROSS = ['XX....XX', 'XXX..XXX', '.XXXXXX.', '..XXXX..', '..XXXX..', '.XXXXXX.', 'XXX..XXX', 'XX....XX'];
+  function cross(C) { const c = cv(8, 8), g = c.getContext('2d'); CROSS.forEach((r, y) => { for (let x = 0; x < 8; x++) if (r[x] === 'X') R(g, x, y, 1, 1, C.goldFace); }); return c.toDataURL(); }
+  const SWORD = ['', '.............##.', '............###.', '...........###..', '..........###...', '.........###....', '........###.....', '..##...###......', '...##.###.......', '....####........', '.....##.........', '....#.##........', '...##..##.......', '..##............', '..#.............', ''];
 
   // ------------------------------------------------------------------ CSS
+  // gear slots by place: 0 head, 1 body, 2 feet, 3 back, 4 5 charms, 6 shield; .hand = what he holds (the selected hotbar slot)
+  const AREA = { 0: 'hd', 1: 'bo', 2: 'ft', 3: 'ba', 4: 'c1', 5: 'c2', 6: 'sh' };
   function css() {
     if (document.getElementById('invpoe-style')) return;
-    const T = theme(), F = frame(T), B = body(T), D = divider(T), out = T.out, [tl, tm, th] = T.trim, SL = slotImg(T), ST = slotImg(T, '', '#2e1210');
-    const RC = n => (root.Items && Items.RARITY && Items.RARITY[n] && Items.RARITY[n].col) || ['#e4dccc', '#8fdc6a', '#6ab4ff', '#c690ff', '#ffc850'][n];
-    const S = 'html.ipoe body';
-    const frameCSS = `border-style:solid;border-width:calc(var(--u)*6);border-image:url(${F}) 6 / calc(var(--u)*6) stretch;image-rendering:pixelated;background:url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${mix(T.body[0], '#000000', .28)};background-clip:padding-box;box-sizing:border-box`;
-    const bare = 'border:0!important;border-image:none!important;background:none!important;box-shadow:none!important;backdrop-filter:none!important';
+    const C = root.UISys.C, u = n => `calc(var(--u)*${n})`, S = 'html.ipoe body .gdinv', W = S + ' .wrap';
+    const bare = 'border:0;background:none;box-shadow:none';
+    const panel = `border-style:solid;border-width:${u(6)};border-image:var(--ui-img-frame) 6 / ${u(6)} stretch;image-rendering:pixelated;background:var(--ui-img-grain) 0 0 / ${u(32)} ${u(32)} repeat,${C.body};background-clip:padding-box;box-sizing:border-box`;
+    const rule = `content:'';display:block;position:absolute;left:${u(6)};right:${u(6)};top:${u(-1)};height:${u(7)};border:0;pointer-events:none;image-rendering:pixelated;
+  background:url(${diamond(C)}) center / ${u(17)} ${u(7)} no-repeat,linear-gradient(${C.brass},${C.brass}) 0 ${u(3)} / 100% var(--u) no-repeat,linear-gradient(${C.ink},${C.ink}) 0 ${u(4)} / 100% var(--u) no-repeat`;
     const st = document.createElement('style'); st.id = 'invpoe-style';
     st.textContent = `
-/* ---- the stage: panels are placed by hand, the world stays visible on the left ---- */
-${S} .gdinv .wrap{display:block!important;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ipz:2}
-${S} .gdinv .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
-/* the right-hand column: one ornate frame behind the gear and the pack */
-${S} .gdinv .wrap::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${frameCSS};
-  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);pointer-events:auto}
-${S} .gdinv .wrap > .pnl.gp,${S} .gdinv .wrap > .pnl.ipk{position:absolute!important;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
-/* top: the paper doll, as tall as it needs (the slots hug the character) */
-${S} .gdinv .wrap > .pnl.gp{display:flex!important;flex-direction:column;align-items:center;top:0;bottom:auto;order:0;
-  padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*3)!important;align-self:auto}
-${S} .gdinv .gp .hd{align-self:stretch;flex:none;margin-bottom:calc(var(--u)*3)}
-${S} .gdinv .gp .gdoll{display:grid!important;flex:none;margin:auto 0;grid-template-columns:auto auto auto;grid-template-rows:auto auto auto auto;
-  grid-template-areas:". hd ." "bo pv ch" "ba pv ch" ". ft .";column-gap:calc(var(--u)*3);row-gap:calc(var(--u)*2);align-items:center;justify-items:center;
-  padding:calc(var(--u)*3) calc(var(--u)*4)!important;
-  background:radial-gradient(ellipse 34% 40% at 50% 50%,rgba(255,196,120,.13),transparent 75%),url(${B}) 0 0 / calc(var(--u)*32) calc(var(--u)*32) repeat,${T.tray[0]}!important}
-${S} .gdinv .gp .gcol{display:contents}
-${S} .gdinv .gp .s[data-inv="gear"][data-i="0"]{grid-area:hd}
-${S} .gdinv .gp .s[data-inv="gear"][data-i="1"]{grid-area:bo;align-self:end}
-${S} .gdinv .gp .s[data-inv="gear"][data-i="3"]{grid-area:ba;align-self:start}
-${S} .gdinv .gp .s[data-inv="gear"][data-i="2"]{grid-area:ft}
-${S} .gdinv .gp .gch{grid-area:ch;align-self:center}
-${S} .gdinv .wrap.ipoe-flat .gp .gdoll{grid-template-columns:auto auto auto auto;grid-template-rows:auto auto;grid-template-areas:"hd bo pv ch" "ft ba pv ch";margin:auto 0}
-${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="0"]{align-self:end}
-${S} .gdinv .wrap.ipoe-flat .gp .s[data-inv="gear"][data-i="2"]{align-self:start}
-${S} .gdinv .gp .gpv{grid-area:pv;width:calc(var(--u)*(26 * var(--ipz) + 6))!important;height:calc(var(--u)*(32 * var(--ipz) + 6))!important;align-self:center}
-${S} .gdinv .gp .gpv canvas{width:calc(var(--u)*26 * var(--ipz))!important;height:calc(var(--u)*32 * var(--ipz))!important}
-${S} .gdinv .gp .gft{display:none!important}   /* the worn-gear lines: the slot tooltips say the same */
-/* bottom: the pack, the hotbar and the trash; a brass divider carries its title tab */
-${S} .gdinv .wrap > .pnl.ipk{display:flex;flex-direction:column;align-items:center;top:var(--ipgh,auto);bottom:auto;padding:calc(var(--u)*9) calc(var(--u)*10) calc(var(--u)*10)!important}
-/* bigger item squares (the size comes from lay(): --slot / --isz on .gdinv); the pack and hotbar reflow into --ipc columns */
-${S} .gdinv .ipk > .grid{grid-template-columns:repeat(var(--ipc,9),var(--slot))}
-${S} .gdinv .wrap.ipoe-g .ipk .hrow{display:grid;grid-template-columns:repeat(var(--ipc,9),var(--slot));gap:var(--u)}
-${S} .gdinv .wrap.ipoe-g .ipk .hrow > .grid{display:contents}
-${S} .gdinv .wrap.ipoe-g .ipk .hrow > .trash{grid-column:-2/-1}
-${S} .gdinv .ipk .sep{margin:calc(var(--u)*7) 0 calc(var(--u)*5)}
-${S} .gdinv .ipk .foot{margin-top:calc(var(--u)*3)}
-${S} .gdinv .ipk .hd,${S} .gdinv .cp .hd{margin-bottom:calc(var(--u)*3)}
-/* the HUD hotbar and the trader's offers use the same bigger icons (--gi / --ghs on <html>, desktop) */
+/* ---- the column: one frame on the right edge behind gear, pack and crafting; the world stays visible on the left ---- */
+${W}{display:block;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ipz:2}
+${S} .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
+${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.45);pointer-events:auto}
+html.ipoe:not(.t2port) body .gdinv .wrap::after{content:'';position:absolute;right:calc(var(--ipw) - ${u(38)});top:${u(-2)};width:${u(50)};height:${u(60)};background:url(${ivy(C)}) 0 0/100% 100%;image-rendering:pixelated;pointer-events:none;z-index:1}
+${W} > .pnl.gp,${W} > .pnl.ipk{position:absolute;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
+
+/* ---- gear: the hero on his pedestal, body slots on his left, back and charms on his right, hand and shield at his feet ---- */
+${W} > .pnl.gp{display:flex;flex-direction:column;align-items:center;top:0;bottom:auto;padding:${u(12)} ${u(10)} ${u(5)}}
+${S} .gp .hd{position:absolute;right:${u(9)};top:${u(9)};margin:0;display:flex;flex-direction:row-reverse;gap:${u(3)};z-index:3}
+${S} .gp .hd > span{display:none}
+${S} .gp .hd > .foot{margin:0;width:auto;min-width:0;line-height:1}
+${S} .ipx{appearance:none;margin:0;padding:0;width:${u(16)};height:${u(16)};cursor:pointer;border-style:solid;border-width:0;border-image:var(--ui-img-slotBin) 4 fill / ${u(4)} stretch;background:none;image-rendering:pixelated;display:grid;place-items:center}
+${S} .ipx::before{content:'';width:${u(8)};height:${u(8)};background:url(${cross(C)}) 0 0/100% 100%;image-rendering:pixelated}
+${S} .ipx:hover{filter:brightness(1.35)}
+${S} .gp .gdoll{display:grid;flex:none;align-self:center;margin:0;padding:0;gap:${u(2)};align-items:end;justify-items:center;
+  grid-template-columns:auto auto var(--pvw) auto auto;grid-template-rows:auto auto auto;--pvw:${u(76)};grid-template-areas:"hd . pv . ba" "bo . pv . c1" "ft ha pv sh c2";
+  background:url(${stage(C, 92, 36, 38)}) center bottom / ${u(SW)} ${u(92)} no-repeat;image-rendering:pixelated}
+${W}.ipoe-sm .gp .gdoll{--pvw:${u(56)};background-image:url(${stage(C, 68, 26, 28)});background-size:${u(SW)} ${u(68)}}
+${W}.ipoe-flat .gp .gdoll{grid-template-columns:auto auto var(--pvw) auto auto;grid-template-rows:auto auto;grid-template-areas:"hd bo pv ba sh" "ft ha pv c1 c2"}
+${S} .gp .gcol{display:contents}
+${Object.keys(AREA).map(k => `${S} .gp .s[data-inv="gear"][data-i="${k}"]{grid-area:${AREA[k]}}`).join('\n')}
+${S} .gp .s{z-index:1}
+${S} .gp .s.hand{grid-area:ha}
+${S} .gp .s.hand.has:not([data-r])::after{display:none}
+${S} .gp .gpv{grid-area:pv;position:relative;align-self:stretch;width:100%;height:auto;border:0;background:none;overflow:visible;pointer-events:none}
+${S} .gp .gpv canvas{position:absolute;left:50%;bottom:${u(PED - 2)};margin:0 0 0 calc(var(--u)*-13*var(--ipz));width:calc(var(--u)*26*var(--ipz));height:calc(var(--u)*32*var(--ipz))}
+${S} .gp .gft{display:none}   /* the worn-gear lines: the slot tooltips say the same */
+${S} .gp .gsum{margin-top:${u(4)}}
+
+/* ---- pack: nine wide, the hotbar's nine under it in the same columns; sort and the bin sit in the header ---- */
+${W} > .pnl.ipk{display:flex;flex-direction:column;align-items:center;top:var(--ipgh,auto);bottom:auto;padding:${u(9)} ${u(10)} ${u(8)}}
+${W} > .pnl.ipk::before,${W}.ipoe-cdb > .pnl.cdock::before{${rule}}
+${S} .ipk > .hd{align-self:stretch;margin:0 0 ${u(3)};min-height:${u(16)}}
+${S} .ipk > .hd > .ipk-act{display:flex;align-items:center;gap:${u(3)};margin-left:auto}
+${S} .ipk .hd .s.trash{width:${u(16)};height:${u(16)};flex:none;margin:0}
+${S} .ipk .hd .s.trash .ic{width:${u(12)};height:${u(12)};left:${u(2)};top:${u(2)};margin:0}
+${S} .ipk .hd .s.trash .n{font-size:var(--fs,10px)}
+${S} .ipk .sep,${S} .ipk > .foot{display:none}
+${S} .ipk > .grid,${S} .ipk .hrow{display:grid;grid-template-columns:repeat(9,var(--slot));gap:var(--u)}
+${S} .ipk .hrow{margin-top:${u(4)};padding:${u(3)};border-style:solid;border-width:0;border-image:var(--ui-img-tray) 4 fill / ${u(4)} stretch}
+${S} .ipk .hrow > .grid{display:contents}
+
+/* ---- crafting: under the pack when a row of recipes fits there (lay() sets .ipoe-cdb), else beside the column ---- */
+${W} > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${panel};padding:${u(6)} ${u(5)} ${u(5)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.4)}
+${S} .cdock .cd-g{max-height:none;flex:1 1 auto;align-content:start}
+${W}.ipoe-cdb > .pnl.cdock{right:0;left:auto;width:var(--ipw);top:var(--ipgp);bottom:0;height:auto;${bare};
+  display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:${u(4)};padding:${u(9)} ${u(10)} ${u(9)}}
+${W}.ipoe-cdb > .pnl.cdock > .hd{grid-column:1;grid-row:1;margin:0;min-height:${u(14)};justify-content:flex-start}
+${W}.ipoe-cdb > .pnl.cdock > .cd-tabs{grid-column:2;grid-row:1;display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;align-self:center}
+${W}.ipoe-cdb > .pnl.cdock > .cd-g{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(auto-fill,minmax(calc(var(--slot) + ${u(61)}),1fr));gap:${u(2)} ${u(4)};padding:0}
+${W}.ipoe-cdb .cdock .cd-x{display:none}
+${W}.ipoe-cdb .cdock.col .cd-can,${W}.ipoe-cdb .cdock.col .cd-ch,${W}.ipoe-cdb .cdock.col .cd-st{display:flex}
+${W}.ipoe-cdb .cdock.col .hd>span{display:inline-flex}
+
+/* ---- a chest / a trader's offers: the middle of the screen (place() sets --cux) ---- */
+${W} > .pnl.cp{position:absolute;max-height:100%;${panel};padding:${u(6)} ${u(8)} ${u(7)};display:flex;flex-direction:column;align-items:center}
+${W} > .pnl.cp[hidden]{display:none}
+${S} .cp .hd{align-self:stretch;gap:${u(6)};margin-bottom:${u(4)}}
+${S} .cp .ipnote{margin-top:${u(5)};color:var(--t-dim);text-align:center;max-width:calc(var(--slot)*4 + ${u(8)})}
+html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none}
+html.ipoe body .vltr > .pnl{pointer-events:auto;max-height:100%;${panel};padding:${u(8)} ${u(8)} ${u(7)}!important;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;justify-content:flex-start}
+html.ipoe body .vltr > .pnl .ofs{flex:none}
+html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr > .pnl{position:absolute;left:var(--cux,0px);right:auto;top:0;bottom:0;height:fit-content;margin:auto 0;box-shadow:0 ${u(3)} 0 rgba(10,6,8,.45)}
+
+/* ---- the HUD hotbar and the trader's offers use the same bigger icons (--gi / --ghs on <html>, desktop) ---- */
 html.gslot:not(.t2on) body .h2 .hs{width:var(--ghs);height:var(--ghs)}
 html.gslot:not(.t2on) body .h2 .hs img.i{width:var(--gi)!important;height:var(--gi)!important}   /* hud2 sets 16 HUD px inline */
 html.gslot body .vltr .of .it{width:var(--gi)!important;height:var(--gi)!important}
 html.gslot body .vltr .pnl{width:min(calc(var(--u,2px)*176 + var(--gi)*2 - var(--u,2px)*32),calc(100vw - 16px))!important}
 /* with a side panel open the HUD's bottom bar centres on the world left in view (as the camera does) */
 html.ipoe-pan body .h2 .bot{left:var(--ipL,0px);right:var(--ipR,0px)}
-${S} .gdinv .wrap > .pnl.ipk::before{content:'';display:block!important;position:absolute;left:calc(var(--u)*8);right:calc(var(--u)*8);top:calc(var(--u)*-1);height:calc(var(--u)*7);border:0;pointer-events:none;image-rendering:pixelated;
-  background:url(${D}) center / calc(var(--u)*13) calc(var(--u)*7) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*2) / 100% var(--u) no-repeat,linear-gradient(${th},${th}) 0 calc(var(--u)*3) / 100% var(--u) no-repeat,linear-gradient(${tl},${tl}) 0 calc(var(--u)*4) / 100% var(--u) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*5) / 100% var(--u) no-repeat}
-${S} .gdinv .ipk .hd{align-self:stretch}
-${S} .gdinv .ipk .foot{align-self:stretch}
-/* the craft dock docks against the column's left side, full height */
-${S} .gdinv .wrap > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*5) calc(var(--u)*5);
-  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.4)}
-${S} .gdinv .wrap > .pnl.cdock.col{padding-left:calc(var(--u)*4);padding-right:calc(var(--u)*4)}
-${S} .gdinv .cdock .cd-g{max-height:none!important;flex:1 1 auto;align-content:start}
 html.ipoe.ipoe-t2 body .t2t{left:var(--ipt2x)!important;right:auto!important;transform:none!important;margin-left:0!important}
-html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cp,html.ipoe.ipoe-t2low body .gdinv .wrap > .pnl.cdock{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
-html.ipoe.ipoe-t2low body .vltr > .pnl{padding-top:calc(var(--ipt2b) + var(--u)*6)!important}
+html.ipoe.ipoe-t2low body .gdinv .wrap:not(.ipoe-cdb) > .pnl.cdock,html.ipoe.ipoe-t2low body .vltr > .pnl{padding-top:calc(var(--ipt2b) + ${u(6)})!important}
 /* tooltips at the right edge: the rarity line wraps under the name instead of running past the box */
 html.ipoe body .tpx .hb{flex-wrap:wrap}
-/* a chest: a compact stash docked against the column's left side, sharing its top edge (feedback 20261202-133239,
-   "chestdock"); as tall and wide as its grid; the dock stays hidden as before */
-${S} .gdinv .wrap > .pnl.cp{position:absolute;left:auto;right:var(--ipw);top:0;bottom:auto;height:auto;max-height:100%;max-width:calc(100% - var(--ipw));margin:0;${frameCSS};padding:calc(var(--u)*11) calc(var(--u)*10) calc(var(--u)*8);
-  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45);display:flex;flex-direction:column;align-items:center}
-${S} .gdinv .wrap > .pnl.cp[hidden]{display:none}
-${S} .gdinv .cp .hd{align-self:stretch;gap:calc(var(--u)*6)}
-${S} .gdinv .cp .ipnote{margin-top:calc(var(--u)*5);color:var(--t-dim,#9a8470);text-align:center;max-width:calc(var(--slot)*4 + var(--u)*8)}
-/* a trader: the offers docked against the column's left side (top edge shared, as tall as the offers), the inventory
-   on the right; without the inventory (InvPoe.noTradeInv) the offers sit on the left edge */
-html.t2port.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
-html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none;justify-content:flex-start;align-items:flex-start}
-html.ipoe body .vltr{justify-content:flex-start;align-items:flex-start}
-html.ipoe.ipoe-trade body .vltr > .pnl{position:absolute;right:var(--ipcw,0px);top:0;max-height:100%;max-width:calc(100vw - var(--ipcw,0px));box-sizing:border-box;
-  box-shadow:calc(var(--u)*-3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important}
-html.ipoe body .vltr > .pnl{pointer-events:auto;max-height:100%;box-sizing:border-box;${frameCSS};padding:calc(var(--u)*14) calc(var(--u)*10) calc(var(--u)*8)!important;overflow-y:auto;scrollbar-width:thin;
-  box-shadow:calc(var(--u)*3) 0 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important;display:flex;flex-direction:column;justify-content:flex-start}
-html.ipoe body .vltr > .pnl .ofs{flex:none}
-/* motion: the column slides in from the right, the stash/trader from the left, in whole steps (uimotion's um-open) */
-@keyframes ipoeR{0%{transform:translateX(100%)}25%{transform:translateX(56%)}50%{transform:translateX(24%)}75%{transform:translateX(6%)}100%{transform:none}}
-@keyframes ipoeL{0%{transform:translateX(-100%)}25%{transform:translateX(-56%)}50%{transform:translateX(-24%)}75%{transform:translateX(-6%)}100%{transform:none}}
-@keyframes ipoeRo{0%{transform:none}50%{transform:translateX(40%)}100%{transform:translateX(100%)}}
-/* @@PORTRAIT a phone held upright: the column is a full-width sheet under the touch top bar; a chest / the trader's
-   offers / the craft dock go below it, not beside it. The world under the sheet stays playable (panY). */
+
+/* ---- @@PORTRAIT a phone held upright: the column is a full-width sheet under the touch top bar; a chest / the trader's
+   offers / the craft dock go below it, not beside it. The world under the sheet stays playable (panY) ---- */
 html.t2port body .gdinv{top:calc(var(--sat,0px) + var(--tu2,1px)*40)}
-html.t2port.ipoe body .gdinv .wrap > .pnl.cp{right:auto;left:50%;transform:translateX(-50%);top:var(--ipgp);max-width:100%;max-height:calc(100% - var(--ipgp));animation:none!important}
-html.t2port.ipoe body .gdinv .wrap.ipoe-noc > .pnl.cdock{display:none!important}
-html.t2port.ipoe.ipoe-trade body .vltr > .pnl{left:0;right:0;width:100vw!important;max-width:100vw;top:calc(var(--sat,0px) + var(--tu2,1px)*40 + var(--ipgpx,0px));max-height:calc(100% - var(--sat,0px) - var(--tu2,1px)*40 - var(--ipgpx,0px));animation:none!important}
-${S} .gdinv.um-open .wrap::before,${S} .gdinv.um-open .wrap > .pnl.gp,${S} .gdinv.um-open .wrap > .pnl.ipk{animation:ipoeR .16s steps(1,end) both}
-${S} .gdinv.um-open .wrap > .pnl.cdock{animation:ipoeR .2s steps(1,end) both}
-${S} .gdinv.um-open .wrap > .pnl.cp{animation:ipoeR .16s steps(1,end) both}
-${S} .gdinv:not(.open).um-close .wrap::before,${S} .gdinv:not(.open).um-close .wrap > .pnl.gp,${S} .gdinv:not(.open).um-close .wrap > .pnl.ipk,${S} .gdinv:not(.open).um-close .wrap > .pnl.cdock{animation:ipoeRo .1s steps(1,end) both}
-${S} .gdinv.um-open .wrap > .pnl.gp::after,${S} .gdinv.um-open .wrap > .pnl.ipk::after{display:none}
-html.ipoe body .vltr.open > .pnl{animation:ipoeL .16s steps(1,end) both}
-html.ipoe.ipoe-trade body .vltr.open > .pnl{animation:ipoeR .16s steps(1,end) both}
-/* compact pass (feedback 20261202-172550 "ui feels broken, the trash slot takes a whole line"): the trash is a small
-   bin in the Pack header beside Sort, the "?" sits in the title bar, one centred title plate on the top edge, the doll
-   tray spans the column, the pack header sits under the divider (it collided with it), a thin rule instead of the
-   "Hotbar" label line. compact() moves the two elements; IP.off puts them back. */
-${S} .gdinv .gp .hd{justify-content:center;position:relative;align-self:stretch}
-${S} .gdinv .gp .hd > .foot{position:absolute;right:calc(var(--u)*1);top:calc(var(--u)*9);margin:0!important;width:auto;min-width:0;line-height:1}
-${S} .gdinv .wrap.ipoe-m .gp .gdoll{align-self:center!important}
-${S} .gdinv .gp .gdoll{align-self:stretch;justify-content:center;margin:0!important;border-radius:0;
-  box-shadow:inset 0 var(--u) 0 ${T.trayShadow || '#0f0907'},inset 0 calc(var(--u)*-1) 0 ${T.trayLip || '#4e3424'},inset 0 0 calc(var(--u)*14) rgba(0,0,0,.35)!important}
-${S} .gdinv .gp .gsum{margin-top:calc(var(--u)*2)}
-${S} .gdinv .wrap > .pnl.gp{padding-bottom:calc(var(--u)*1)!important}
-${S} .gdinv .wrap > .pnl.ipk{padding-top:calc(var(--u)*10)!important;padding-bottom:calc(var(--u)*8)!important}
-${S} .gdinv .ipk > .hd{margin:0 0 calc(var(--u)*3)!important;min-height:calc(var(--u)*16)}
-${S} .gdinv .ipk > .hd > .ipk-act{display:flex;align-items:center;gap:calc(var(--u)*3);margin-left:auto}
-${S} .gdinv .ipk .hd .s.trash{width:calc(var(--u)*16)!important;height:calc(var(--u)*16)!important;flex:none;margin:0}
-${S} .gdinv .ipk .hd .s.trash .ic{width:calc(var(--u)*12)!important;height:calc(var(--u)*12)!important;left:calc(var(--u)*2)!important;top:calc(var(--u)*2)!important;margin:0!important}
-${S} .gdinv .ipk .hd .s.trash .n{font-size:var(--fs,10px)}
-${S} .gdinv .ipk .sep{display:none}
-${S} .gdinv .wrap.ipoe-g .ipk .hrow{margin-top:calc(var(--u)*4);padding-top:calc(var(--u)*4);border-top:var(--u) solid ${mix(tl, T.woodLo, .3)};box-shadow:inset 0 var(--u) 0 ${T.out}}
-${S} .gdinv .ipk > .foot{display:none}
-/* look pass (same feedback, "like the examples"): bevelled slots in one sunken tray with thin grid lines, a tight doll */
-${S} .gdinv .s,${S} .gdinv .s.hot{border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important;background:none!important}
-${[1, 2, 3, 4].map(n => S + ' .gdinv .wrap .s[data-r="' + n + '"]{border-image-source:url(' + slotImg(T, RC(n)) + ')!important}').join(' ')}
-${S} .gdinv .s.trash{border-image-source:url(${ST})!important}
-${S} .gdinv .ipk > .grid,${S} .gdinv .wrap.ipoe-g .ipk .hrow{gap:var(--u)!important;padding:var(--u)!important;background:${out}!important;
-  box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out},inset 0 var(--u) 0 #000!important}
-${S} .gdinv .wrap.ipoe-g .ipk .hrow{border-top:0;margin-top:calc(var(--u)*6);padding-top:var(--u)!important}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .gdoll{grid-template-columns:auto auto auto;grid-template-rows:auto auto auto;grid-template-areas:"hd pv ba" "bo pv c1" "ft pv c2";
-  gap:var(--u)!important;padding:var(--u)!important;background:${out}!important;align-self:center!important;
-  box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out}!important}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="0"]{grid-area:hd}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="1"]{grid-area:bo;align-self:center}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="2"]{grid-area:ft}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="3"]{grid-area:ba;align-self:center}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .gch{display:contents}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .gch::before{display:none}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="4"]{grid-area:c1}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .s[data-inv="gear"][data-i="5"]{grid-area:c2}
-${S} .gdinv .wrap:not(.ipoe-flat) .gp .gpv{align-self:stretch;height:auto!important;display:flex;align-items:center;justify-content:center;
-  border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important;background:radial-gradient(ellipse 50% 45% at 50% 55%,rgba(255,196,120,.14),transparent 75%)!important}
-/* craft under the pack (feedback 2026-12-02 "full screen height so the crafting can be on bottom ... make sure it fills
-   it"): when the screen has room for at least one row of recipes under gear + pack (lay() sets .ipoe-cdb), the column
-   is full height and the craft dock is its bottom section: a brass divider, one header row (stations, the tabs, "can
-   craft"), then the recipes as a grid of tiles that fills the rest and scrolls. No collapse button there. */
-${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock{right:0;left:auto;width:var(--ipw);top:var(--ipgp);bottom:0;height:auto;max-height:none;${bare};
-  display:grid!important;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);column-gap:calc(var(--u)*4);row-gap:calc(var(--u)*4);
-  padding:calc(var(--u)*9) calc(var(--u)*10) calc(var(--u)*9)!important}
-${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock::before{content:'';display:block!important;position:absolute;left:calc(var(--u)*8);right:calc(var(--u)*8);top:calc(var(--u)*-1);height:calc(var(--u)*7);border:0;pointer-events:none;image-rendering:pixelated;
-  background:url(${D}) center / calc(var(--u)*13) calc(var(--u)*7) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*2) / 100% var(--u) no-repeat,linear-gradient(${th},${th}) 0 calc(var(--u)*3) / 100% var(--u) no-repeat,linear-gradient(${tl},${tl}) 0 calc(var(--u)*4) / 100% var(--u) no-repeat,linear-gradient(${out},${out}) 0 calc(var(--u)*5) / 100% var(--u) no-repeat}
-${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .hd{grid-column:1;grid-row:1;margin:0!important;min-height:calc(var(--u)*14)}
-${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .cd-tabs{grid-column:2;grid-row:1;display:grid!important;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0!important;align-self:center}
-${S} .gdinv .wrap.ipoe-cdb > .pnl.cdock > .cd-g{grid-column:1/-1;grid-row:2;max-height:none!important;height:auto;align-content:start;
-  grid-template-columns:repeat(auto-fill,minmax(calc(var(--slot) + var(--u)*61),1fr));gap:calc(var(--u)*2) calc(var(--u)*4);
-  background:${out};box-shadow:0 0 0 var(--u) ${T.woodLo},0 0 0 calc(var(--u)*2) ${out},inset 0 0 calc(var(--u)*10) rgba(0,0,0,.4);padding:calc(var(--u)*3)!important}
-${S} .gdinv .wrap.ipoe-cdb .cdock .cd-x{display:none!important}
-${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-can,${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-ch{display:flex!important}
-${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-st{display:flex!important}
-${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd>span{display:inline-flex!important}
-${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd{justify-content:flex-start}
-${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important}
-/* @@CENTERUI a chest / a trader's offers open in the middle of the screen (place() sets --cux); an upright phone keeps its sheet */
-html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr > .pnl{position:absolute;left:var(--cux,0px);right:auto;top:0;bottom:0;height:fit-content;margin:auto 0;
-  box-shadow:0 calc(var(--u)*3) 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important}
-html.ipoe.ipoe-t2low:not(.t2port) body .gdinv .wrap > .pnl.cp{padding-top:calc(var(--u)*11)!important}
-@keyframes cuIn{0%{opacity:0;transform:translateY(calc(var(--u)*6))}50%{opacity:.7;transform:translateY(calc(var(--u)*2))}100%{opacity:1;transform:none}}
+html.t2port.ipoe body .gdinv .wrap > .pnl.cp{right:auto;left:50%;transform:translateX(-50%);top:var(--ipgp);bottom:auto;height:auto;margin:0;max-width:100%;max-height:calc(100% - var(--ipgp));animation:none!important}
+html.t2port.ipoe body .gdinv .wrap.ipoe-noc > .pnl.cdock,html.t2port.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
+html.t2port.ipoe.ipoe-trade body .vltr > .pnl{position:absolute;left:0;right:0;width:100vw!important;max-width:100vw;top:calc(var(--sat,0px) + var(--tu2,1px)*40 + var(--ipgpx,0px));max-height:calc(100% - var(--sat,0px) - var(--tu2,1px)*40 - var(--ipgpx,0px));animation:none!important}
+
+/* ---- motion: the column slides in from the right, a centred panel rises, in whole steps (uimotion's um-open) ---- */
+@keyframes ipoeR{0%{transform:translateX(100%)}25%{transform:translateX(56%)}50%{transform:translateX(24%)}75%{transform:translateX(6%)}100%{transform:none}}
+@keyframes ipoeRo{0%{transform:none}50%{transform:translateX(40%)}100%{transform:translateX(100%)}}
+@keyframes cuIn{0%{opacity:0;transform:translateY(${u(6)})}50%{opacity:.7;transform:translateY(${u(2)})}100%{opacity:1;transform:none}}
+${S}.um-open .wrap::before,${S}.um-open .wrap::after,${S}.um-open .wrap > .pnl.gp,${S}.um-open .wrap > .pnl.ipk{animation:ipoeR .16s steps(1,end) both}
+${S}.um-open .wrap > .pnl.cdock{animation:ipoeR .2s steps(1,end) both}
+${S}:not(.open).um-close .wrap::before,${S}:not(.open).um-close .wrap::after,${S}:not(.open).um-close .wrap > .pnl.gp,${S}:not(.open).um-close .wrap > .pnl.ipk,${S}:not(.open).um-close .wrap > .pnl.cdock{animation:ipoeRo .1s steps(1,end) both}
+${S}.um-open .wrap > .pnl.gp::after,${S}.um-open .wrap > .pnl.ipk::after{display:none}
 html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr.open > .pnl{animation:cuIn .16s steps(1,end) both}
-@media (prefers-reduced-motion: reduce){html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr.open > .pnl{animation:none!important}}
-@media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
+@media (prefers-reduced-motion: reduce){${W}::before,${W}::after,${W} > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
   }
@@ -50702,7 +50500,14 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       if (!act) { act = document.createElement('div'); act.className = 'ipk-act'; const btn = hd.querySelector(':scope > button'); if (btn) act.appendChild(btn); hd.appendChild(act); }
       home.push([tr, tr.parentNode, tr.nextSibling]); act.appendChild(tr);
     }
-    if (ft && ghd) { home.push([ft, ft.parentNode, ft.nextSibling]); ghd.appendChild(ft); }
+    if (ft && ghd && ft.parentNode !== ghd) { home.push([ft, ft.parentNode, ft.nextSibling]); ghd.appendChild(ft); }
+    if (ghd && !ghd.querySelector('.ipx')) { const x = document.createElement('button'); x.type = 'button'; x.className = 'ipx'; x.setAttribute('aria-label', 'Close'); x.onclick = () => Inventory.close(); ghd.insertBefore(x, ghd.firstChild); }
+    const doll = w.querySelector('.gp .gdoll');
+    if (doll && !Inventory.handEl) {   // what he holds: the selected hotbar slot, shown at his feet (inventory.js paints it)
+      const h = pk.querySelector('.s[data-inv="player"]').cloneNode(true); h.className = 's hand'; h.removeAttribute('style'); h.removeAttribute('data-r'); h.querySelector('.ic').removeAttribute('style'); h.lastChild.removeAttribute('style'); h.lastChild.textContent = '';
+      if (root.GearPanel) h.style.setProperty('--gph', `url(${GearPanel.ghost(SWORD)})`);
+      doll.appendChild(h); Inventory.handEl = h; Inventory.refresh();
+    }
   }
   function uncompact() {
     while (home.length) { const [e, p, nx] = home.pop(); try { p.insertBefore(e, nx && nx.parentNode === p ? nx : null); } catch (_) {} }
@@ -50746,14 +50551,13 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       // The pack and the hotbar share one 9-column grid; the trash sits under hotbar slot 9.
       // Each one is measured for real (the column's natural height must fit the screen, its width a share of it).
       const C = [];
-      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const c of [9]) for (const flat of [false, true]) for (const z of (T ? [2, 1] : [3, 2])) C.push({ ik, c, flat, z });
-      const share = c => (T || W < 1000) ? .46 : c === 6 ? .29 : c === 7 ? .38 : .44;
+      for (let ik = hi; ik >= Math.max(1, K - (T ? 1 : 0)); ik--) for (const flat of [false, true]) { const h = (flat ? 2 : 3) * (16 * ik / d + 6 * u) / u; C.push({ ik, flat, z: h > 76 ? 3 : h > 46 ? 2 : 1 }); }   // the hero is as big as the slots beside him are tall
+      const share = T || W < 1000 ? .46 : .44;
       let pick = null, m = null;
       const apply = q => {
         const isz = 16 * q.ik / d, slot = isz + 6 * u;
         inv.style.setProperty('--isz', isz + 'px'); inv.style.setProperty('--slot', slot + 'px');
-        wrapEl.style.setProperty('--ipc', q.c); wrapEl.classList.toggle('ipoe-g', q.c <= 9);
-        wrapEl.classList.toggle('ipoe-flat', q.flat); wrapEl.style.setProperty('--ipz', q.z);
+        wrapEl.classList.toggle('ipoe-flat', q.flat); wrapEl.classList.toggle('ipoe-sm', q.z < 3); wrapEl.style.setProperty('--ipz', q.z);
         let w = 0;
         if (pg) w = Math.max(w, pg.offsetWidth);
         if (hr) w = Math.max(w, hr.offsetWidth);
@@ -50761,12 +50565,10 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
         const ipw = Math.ceil(w + 20 * u + 2), h = (gp ? gp.offsetHeight : 0) + pk.offsetHeight;
         return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
       };
-      wrapEl.classList.add('ipoe-m');   // measure the doll at its natural width (the tray stretches to the column)
       const room = q => 1.2 * (16 * q.ik / d + 6 * u) + 42 * u;   // @@CENTERUI one row of recipes + the header
-      for (const tall of T ? [0] : [1, 0]) if (!pick) for (const q of C) { if (tall && q.flat || q.z === 3 && 3 * (16 * q.ik / d + 6 * u) < 96 * u) continue;   // 3x only when three slots stand as tall as the character
-        m = apply(q); if (m.h + (tall ? room(q) : 0) <= Hm && m.ipw <= (P ? W : share(q.c) * W)) { pick = q; break; } }
+      for (const tall of T ? [0] : [1, 0]) if (!pick) for (const q of C) { if (tall && q.flat) continue;
+        m = apply(q); if (m.h + (tall ? room(q) : 0) <= Hm && m.ipw <= (P ? W : share * W)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
-      wrapEl.classList.remove('ipoe-m');
       const ipw = P ? W : Math.round(Math.min(W - 8, m.ipw));
       // the craft dock under the pack when one row of recipes fits below gear + pack (else it stays left of the column)
       const dk = wrapEl.querySelector('.cdock'), gpH = m.gh + m.ph;
@@ -50777,7 +50579,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       H.classList.toggle('ipoe-pcraft', P && cdb && open());
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (cdb ? Hh : gpH) + 'px');
-      IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.cols = pick.c; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
+      IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
       t2(ipw);
       repan();
     } finally { laying = false; }
@@ -50876,7 +50678,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   };
   function boot(n) {
     const r = document.querySelector('.gdinv');
-    if (!r || !(root.HUD2 && HUD2.palette) || !document.getElementById('uidesign-style')) { if (n < 120) setTimeout(() => boot(n + 1), 300); return; }
+    if (!r || !(root.HUD2 && HUD2.palette) || !document.getElementById('uidesign-style') || !root.UISys) { if (n < 120) setTimeout(() => boot(n + 1), 300); return; }
     css(); IP.apply();
     new MutationObserver(onInvClass).observe(r, { attributes: true, attributeFilter: ['class'] });
     const cp = r.querySelector('.cp'); if (cp) new MutationObserver(() => { if (open()) refit(); }).observe(cp, { attributes: true, attributeFilter: ['hidden'] });
@@ -51627,10 +51429,6 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
   function recipes() { const C = root.Crafting; if (C && C.RECIPES) for (const id in DEFS) if (!C.RECIPES.some(r => r.id === id)) { const D = DEFS[id]; C.RECIPES.push({ id, name: D.name, needs: Object.assign({}, D.needs), gives: { item: id, count: 1 }, station: D.station, cat: 'tool' }); } }
   recipes(); addEventListener('load', recipes);
 
-  // the slot sits in the corner of the character's picture, so the gear panel keeps its size
-  const css = document.createElement('style');
-  css.textContent = `body .gdinv .gp .s[data-inv="gear"][data-i="${S.slot}"]{grid-area:pv!important;align-self:end!important;justify-self:end!important;z-index:2;margin:0 calc(var(--u)*-1) calc(var(--u)*-1) 0!important}`;
-  document.head.appendChild(css);
   const GH = ['', '', '..############..', '..############..', '..############..', '..############..', '..############..', '..############..', '...##########...', '...##########...', '....########....', '.....######.....', '......####......', '.......##.......', '', ''];
   const t = setInterval(() => { const e = document.querySelector(`.gdinv .gp .s[data-inv="gear"][data-i="${S.slot}"]`); if (!e || !root.GearPanel || !GearPanel.ready) return; clearInterval(t); e.style.setProperty('--gph', `url(${GearPanel.ghost(GH)})`); }, 600);
 })(window);
