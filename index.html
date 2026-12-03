@@ -60641,7 +60641,7 @@ function tipGlue(){ if(typeof Tip==='undefined'||tipGlue.done) return; tipGlue.d
     if(typeof Inventory!=='undefined'&&Inventory.isOpen&&Inventory.isOpen()) return null;
     const x=mx, y=my; if(!(x>=0&&y>=0&&x<W&&y<H)) return null;
     // ground piles
-    if(typeof pickups!=='undefined') for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-x)<7&&Math.abs(p.y-2-y)<7){ const st=p.st;
+    if(typeof pickups!=='undefined') for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-x)<8&&Math.abs(p.y-7-y)<9){ const st=p.st;
       return {key:'pile:'+st.id+':'+st.n, inst:st, html:()=>Tip.item(st,{n:st.n,foot:['Walk over it to pick it up']})}; } }
     // villagers
     if(typeof VL!=='undefined'&&VL.list) for(const v of VL.list){ if(x>=v.x-2&&x<=v.x+8&&y>=v.y-2&&y<=v.y+22){ const P=typeof Villagers!=='undefined'&&Villagers.PROFS&&Villagers.PROFS[v.rec.prof];
@@ -62947,23 +62947,23 @@ function ifxPileFrame(){
   let hit=null;
   const FX=typeof ItemFX!=='undefined'?ItemFX:null;
   if(FX&&FX.overWorld&&!paused&&!lmb&&!(typeof mapOpen!=='undefined'&&mapOpen)&&!(typeof Inventory!=='undefined'&&Inventory.isOpen&&Inventory.isOpen())&&mx>=0&&my>=0&&mx<W&&my<H)
-    for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-mx)<7&&Math.abs(p.y-2-my)<7){ hit=p; break; } }
+    for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-mx)<8&&Math.abs(p.y-7-my)<9){ hit=p; break; } }
   if(hit!==ifxPile.p){ ifxPile.p=hit; if(hit&&FX) FX.tick(); }
 }
 function ifxPileHv(p){ return p===ifxPile.p&&!(p.pop>0)?1:0; }
 function ifxPileOutline(id,thin){ const key=thin?id+'|':id;   // thin: the crisp 1-pixel edge only
   if(ifxPile.oc[key]) return ifxPile.oc[key];
-  const src=itMiniIcon(id), c=document.createElement('canvas'); c.width=c.height=13; const g=c.getContext('2d');
-  const a=src.getContext('2d').getImageData(0,0,9,9).data, on=(x,y)=>x>=0&&y>=0&&x<9&&y<9&&a[(y*9+x)*4+3]>0;
+  const src=itMiniIcon(id), w=src.width, h=src.height, c=document.createElement('canvas'); c.width=w+4; c.height=h+4; const g=c.getContext('2d');
+  const a=src.getContext('2d').getImageData(0,0,w,h).data, on=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&a[(y*w+x)*4+3]>0;
   const col=(thin&&typeof lootCol==='function'&&lootCol(id))||(typeof ItemFX!=='undefined'&&ItemFX.rarityCol(id))||'#ffd47e';
-  for(let y=-2;y<11;y++) for(let x=-2;x<11;x++){ if(on(x,y)) continue;
+  for(let y=-2;y<h+2;y++) for(let x=-2;x<w+2;x++){ if(on(x,y)) continue;
     let d1=false,d2=false; for(let oy=-2;oy<=2;oy++) for(let ox=-2;ox<=2;ox++){ if(!on(x+ox,y+oy)) continue; const m=Math.abs(ox)+Math.abs(oy); if(m===1) d1=true; else if(m<=2) d2=true; }
     if(d1){ g.globalAlpha=.85; g.fillStyle=col; g.fillRect(x+2,y+2,1,1); } else if(d2&&!thin){ g.globalAlpha=.22; g.fillStyle=col; g.fillRect(x+2,y+2,1,1); } }
   return (ifxPile.oc[key]=c);
 }
-function ifxPileGlow(p,X,Y,Sd,a){ ctx.globalAlpha=a||1; ctx.drawImage(ifxPileOutline(p.st.id,!!a),(X-2)*Sd,(Y-2)*Sd,13*Sd,13*Sd); ctx.globalAlpha=1; }
+function ifxPileGlow(p,X,Y,Sd,a){ if(a&&!(p._jr>0)) return; /* common: the dark outline is enough */ ctx.globalAlpha=a||1; const o=ifxPileOutline(p.st.id,!!a); ctx.drawImage(o,(X-2)*Sd,(Y-2)*Sd,o.width*Sd,o.height*Sd); ctx.globalAlpha=1; }
 // probe: the piles' screen points and the hovered one (tests)
-window.__ifxPiles=()=>({hover:ifxPile.p?ifxPile.p.st.id:null, piles:pickups.filter(p=>!p.dead&&!p.free).map(p=>({id:p.st.id,sx:(p.x-camX)*S,sy:(p.y-2-camY)*S}))});
+window.__ifxPiles=()=>({hover:ifxPile.p?ifxPile.p.st.id:null, piles:pickups.filter(p=>!p.dead&&!p.free).map(p=>({id:p.st.id,sx:(p.x-camX)*S,sy:(p.y-7-camY)*S}))});
 // @@ITEMFX-GLUE end
 // @@LANDFORMS begin
 // ---------- landforms (tools/landforms_game.js): rare, data-driven surface features ----------
@@ -72943,7 +72943,7 @@ function render(){
   if(wand>0) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
   for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
   bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width-CSM.sx,cv.height-CSM.sy); if(BD2.on){ VT(); csUn(ctx); bd2Fg(ctx,Sd); } if(typeof dsStorm==='function') dsStorm(ctx,Sd); if(typeof jgOverlay==='function') jgOverlay(ctx,Sd);
-  hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); drawVignette(); campVig(Sd); csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
+  hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); drawVignette(); campVig(Sd); csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } if(ITM){ VT(); itemsDraw(); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
   if(typeof HUD2==='undefined') drawPrompt(Sd);
   // reticle
   const t=target(), wc=WANDS[wand].color, rr=wand===2?UB_R:wand===1?2:wand===3?(GOD.mode==='stamp'?3:GOD.mat===0?Math.round(GOD.size*2.2+4):GOD.size):Math.round(5*VH/270);
@@ -73108,7 +73108,7 @@ window.__hl=()=>({on:hlOn(),pond:CMP.L&&CMP.L.pond||null,deco:HLG?HLG.D.length:0
 // ---------- HUD ----------
 const $=id=>document.getElementById(id);
 function buildBar(){ if(ITM){ itemsBar(); return; } if(typeof HUD2!=='undefined'){ HUD2.setTools(WANDS,wand); return; } $('bar').innerHTML=WANDS.map((w,i)=>`<div class="slot${i===wand?' on':''}" style="--wc:${w.color}"><span>${i+1} ${w.name}</span><i>${w.hint}</i></div>`).join(''); }
-function hud(){ mfFrame(); campHud(); if(ITM) itemsDraw(); if(typeof HUD2!=='undefined'){ HUD2.setStats({hp:player.hp,hpMax:player.hpMax,glimmer,torches:torchCount,tod}); HUD2.prompt(openChestId||CAMP.sit?null:(evPrompt()||campPrompt()||(nearChest()?null:cbBedPrompt(true))||vlPrompt()||(nearChest()?Keys.label('interact')+' '+(typeof chPromptText==='function'?chPromptText():'Open chest'):cbBedPrompt()))); return; } const hr=(tod*24)%24, hh=Math.floor(hr), mm=Math.floor((hr-hh)*6)*10; $('clock').textContent=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`; $('glim').textContent=glimmer; $('tor').textContent=torchCount; }
+function hud(){ mfFrame(); campHud(); if(typeof HUD2!=='undefined'){ HUD2.setStats({hp:player.hp,hpMax:player.hpMax,glimmer,torches:torchCount,tod}); HUD2.prompt(openChestId||CAMP.sit?null:(evPrompt()||campPrompt()||(nearChest()?null:cbBedPrompt(true))||vlPrompt()||(nearChest()?Keys.label('interact')+' '+(typeof chPromptText==='function'?chPromptText():'Open chest'):cbBedPrompt()))); return; } const hr=(tod*24)%24, hh=Math.floor(hr), mm=Math.floor((hr-hh)*6)*10; $('clock').textContent=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`; $('glim').textContent=glimmer; $('tor').textContent=torchCount; }
 function setWand(i){ if(i===wand) return; wand=i; buildBar(); syncGod(); if(typeof Audio2!=='undefined') Audio2.play('ui_click'); else sfx(660+i*110,.05,'sine',.03); }
 
 // ---------- WORLD: a scrolling world many screens wide; every per-frame cost scales with the view ----------
@@ -75680,7 +75680,7 @@ function itOnPlat(p,ny){ const x=p.x|0, r0=(p.y+.5)|0, r1=(ny+.5)|0; if(x<0||x>=
 function itPickups(dt){
   const px=player.x+player.w/2, py=player.y+player.h*.55;
   for(const p of pickups){ p.t+=dt; const dx=px-p.x, dy=py-p.y, d=Math.hypot(dx,dy)||1;
-    const mg=stgMag(p.mag); if(p.t>p.delay&&d<mg&&Inventory.fits(p.st)){ p.free=true; const k=.35+(1-d/mg);
+    const mg=stgMag(p.mag); if(p.t>p.delay&&d<(p.free?mg*1.6:mg)&&Inventory.fits(p.st)){ p.free=true; const k=.35+Math.max(0,1-d/mg);
       p.vx+=dx/d*1100*k*dt; p.vy+=dy/d*1100*k*dt; const dr=Math.pow(.015,dt); p.vx*=dr; p.vy*=dr; p.x+=p.vx*dt; p.y+=p.vy*dt;
       if(d<5&&itCollect(p)) p.dead=true; continue; }
     p.free=false; p.vy=Math.min(p.vy+420*dt,260);
@@ -75697,9 +75697,30 @@ function itPickups(dt){
 }
 let itMergeT=0;
 const itMini={};
+// the ground sprite: the 16x16 icon recut to 11 px (full blocks 10). Rows and columns that repeat their neighbour are left out, so every
+// pixel keeps its real colour and the dark outline stays (smooth scaling made mush)
 function itMiniIcon(id){ if(itMini[id]) return itMini[id];
-  const c=document.createElement('canvas'); c.width=c.height=9; const x=c.getContext('2d'); x.imageSmoothingEnabled=true; x.imageSmoothingQuality='high'; x.drawImage(Items.iconCanvas(id),0,0,9,9);
-  const im=x.getImageData(0,0,9,9), d=im.data; for(let i=3;i<d.length;i+=4) d[i]=d[i]>110?255:0; x.putImageData(im,0,0); return (itMini[id]=c); }
+  const s=Items.iconCanvas(id), w=s.width, h=s.height, d=s.getContext('2d').getImageData(0,0,w,h).data, X=[], Y=[]; let n=0; for(let i=3;i<d.length;i+=4) if(d[i]>100) n++; const M=n>w*h*.85?10:11;
+  const on=(x,y)=>d[(y*w+x)*4+3]>100, df=(i,j)=>{ i*=4; j*=4; const a=d[i+3]>100; return a!==d[j+3]>100?700:a?Math.abs(d[i]-d[j])+Math.abs(d[i+1]-d[j+1])+Math.abs(d[i+2]-d[j+2]):0; };
+  for(let x=0;x<w;x++) for(let y=0;y<h;y++) if(on(x,y)){ X.push(x); break; }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(on(x,y)){ Y.push(y); break; }
+  const drop=(A,B,sa,sb)=>{ let best=A.length>>1, bc=1e9; for(let i=2;i<A.length-2;i++){ let c=(A[i]-A[i-1]>1?2500:0)+(A[i+1]-A[i]>1?2500:0);
+      for(const b of B){ const k=A[i]*sa+b*sb; c+=Math.min(df(k,A[i-1]*sa+b*sb),df(k,A[i+1]*sa+b*sb)); } if(c<bc){ bc=c; best=i; } } A.splice(best,1); };
+  while(X.length>M||Y.length>M){ if(X.length>=Y.length) drop(X,Y,1,w); else drop(Y,X,w,1); }
+  const c=document.createElement('canvas'); c.width=X.length||1; c.height=Y.length||1; const g=c.getContext('2d',{willReadFrequently:true});
+  Y.forEach((y,j)=>X.forEach((x,i)=>{ const k=(y*w+x)*4; if(on(x,y)){ g.fillStyle='rgb('+d[k]+','+d[k+1]+','+d[k+2]+')'; g.fillRect(i,j,1,1); } }));
+  return (itMini[id]=c); }
+// the same sprite with a glint passing over it: itPile(id).sh[0..5]
+const itPiles={};
+function itPile(id){ if(itPiles[id]) return itPiles[id];
+  const c=itMiniIcon(id), W2=c.width, H2=c.height, a=c.getContext('2d').getImageData(0,0,W2,H2).data, step=(W2+H2)/6; c.sh=[];
+  for(let f=0;f<6;f++){ const e=document.createElement('canvas'); e.width=W2; e.height=H2; const q=e.getContext('2d'), o=q.createImageData(W2,H2), b=o.data; b.set(a);
+    for(let y=0;y<H2;y++) for(let x=0;x<W2;x++){ const i=(y*W2+x)*4, u=x+y-f*step; if(u<0||u>=2.5||a[i]+a[i+1]+a[i+2]<170) continue; for(let n=0;n<3;n++) b[i+n]+=(255-b[i+n])*.5; }
+    q.putImageData(o,0,0); c.sh.push(e); }
+  return (itPiles[id]=c); }
+// the shadow under a resting item, cut off where the ground ends (looked up again when the item moves, or twice a second)
+function itShade(p,r){ const x=p.x|0, y=(p.y|0)+1, k=y*W+x; if(p._sk===k&&time<p._st) return; p._sk=k; p._st=time+.5+(p.b||0)*.02; const f=q=>solid(q,y)||platTop(q,y);
+  let a=0, b=0; while(a<r&&f(x-a-1)) a++; while(b<r&&f(x+b+1)) b++; p._s0=a; p._s1=b; }
 // mined pixels become item pickups at the dig spot (replaces the direct Inventory.add)
 const itGain={t:0,n:{},tick:0}, itMotes=[];
 // mined material goes straight into the pack (same pixels-per-item ratio as before); overflow drops as a real pickup
@@ -75748,14 +75769,20 @@ function itemsUse(dt){
   Items.use(G,st,{held:lmb||!!keys.Mouse0,pressed:lmbPressed,dt});
   return true;
 }
-// drawn on the screen canvas right after the world (from hud()): pickups, placement preview
+// drawn in render(), over the world (interpolated camera, so nothing here slides against it): pickups, placement preview
 function itemsDraw(){
-  const Sd=S*dpr, [CX,CY]=itCam(); ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false; ctx.globalCompositeOperation='source-over'; ifxPileFrame();
-  for(const p of pickups){ if(p.x<CX-12||p.x>CX+VW+12||p.y<CY-12||p.y>CY+VH+14) continue; const bob=p.free?0:Math.round(Math.sin(time*3+p.b)*1.3)-3, X=Math.round(p.x-4.5), Y=Math.round(p.y-8+bob);
-    ctx.globalAlpha=.35; ctx.fillStyle='#fff4d0'; if(!p.free&&((time*2+p.b)%3)<.15) ctx.fillRect((X+4)*Sd,(Y-1)*Sd,Sd,Sd);
-    const sc=p.pop>0?1+p.pop*.8:1, w9=Math.round(9*sc); ctx.globalAlpha=1; const hv=ifxPileHv(p); if(hv) ifxPileGlow(p,X,Y-1,Sd); else if(!p.free&&!(p.pop>0)) ifxPileGlow(p,X,Y,Sd,p._jr>0?.6+.1*p._jr:.45); ctx.drawImage(itMiniIcon(p.st.id),(X-((w9-9)>>1))*Sd,(Y-hv-((w9-9)>>1))*Sd,w9*Sd,w9*Sd);
-    if(p.st.n>1){ const t=p.st.n>999?'999+':String(p.st.n); ctx.font=(window.Typo?Typo.px(ctx.canvas):Math.max(6,Math.round(4*Sd)))+'px Silkscreen, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
-      ctx.fillStyle='#1a1008'; ctx.fillText(t,(X+7)*Sd+1,(Y+5)*Sd+1); ctx.fillStyle='#fff4d0'; ctx.fillText(t,(X+7)*Sd,(Y+5)*Sd); } }
+  const Sd=S*dpr, [CX,CY]=itCam(), dt=lastDt||0; ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false; ctx.globalCompositeOperation='source-over'; ifxPileFrame();
+  for(const p of pickups){ if(p.x<CX-12||p.x>CX+VW+12||p.y<CY-12||p.y>CY+VH+14) continue; const bob=p.free?0:p.vy===0?2+Math.sin(time*2.4+p.b):0;
+    p._lf=(p._lf||0)+(bob-(p._lf||0))*Math.min(1,dt*9);   // rises off the ground after landing, then floats: whole screen pixels, not art pixels
+    const c=itPile(p.st.id), w=c.width, h=c.height, rest=!p.free&&p.vy===0, hv=ifxPileHv(p), hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0;
+    const X=Math.round((p.x+.5-w/2)*Sd)/Sd, Y=Math.round(((rest?p.y|0:p.y)+1-h-p._lf-hop-hv)*Sd)/Sd;
+    if(rest){ const r=Math.max(2,(w>>1)-2); itShade(p,r); ctx.globalAlpha=.3; ctx.fillStyle='#140c1c'; ctx.fillRect(((p.x|0)-p._s0)*Sd,((p.y|0)+1)*Sd,(p._s0+p._s1+1)*Sd,Sd); }
+    const sh=rest?((time+p.b*1.7)%4.2)*14|0:9;
+    if(hv) ifxPileGlow(p,X,Y,Sd); else if(!p.free&&!(p.pop>0)) ifxPileGlow(p,X,Y,Sd,p._jr>0?.6+.1*p._jr:.45);
+    ctx.globalAlpha=1; ctx.drawImage(sh<6?c.sh[sh]:c,X*Sd,Y*Sd,w*Sd,h*Sd);
+    // the number only where it helps: on the item under the cursor and on piles next to the player
+    if(p.st.n>1&&(hv||Math.abs(p.x-player.x-player.w/2)<30&&Math.abs(p.y-player.y-player.h)<30)){ const t=p.st.n>999?'999+':String(p.st.n); ctx.font=(window.Typo?Typo.px(ctx.canvas):Math.max(6,Math.round(4*Sd)))+'px Silkscreen, monospace'; ctx.textAlign='left'; ctx.textBaseline='top';
+      const tx=Math.round((X+w-2)*Sd), ty=Math.round((Y+h-4)*Sd); ctx.fillStyle='#1a1008'; ctx.fillText(t,tx+2,ty+2); ctx.fillStyle='#fff4d0'; ctx.fillText(t,tx,ty); } }
   const st=itSel(), d=itDef(st);
   if(d&&!itBusy()&&!paused){ const pulse=.5+.5*Math.sin(time*6);
     if(d.type==='block'){ const q=itBlockAt(st); if(q){ const set=new Set(q.all), M=MAT[q.m];
@@ -75765,7 +75792,7 @@ function itemsDraw(){
     else if(d.trvGhost){ d.trvGhost(ctx,Sd); }
     else if(d.type==='placeable'&&d.kind==='prop'){ const q=itPropAt(st); if(q) Crafting.previewGhost(ctx,Sd,q.x,q.y,st.id,q.ok,q.ok?'':q.why); } }
   itMotesDraw(Sd); if(typeof crGhost==='function') crGhost(); if(typeof tlHud==='function') tlHud(Sd);
-  ctx.restore(); if(window.GL2D&&GL2D.flush) GL2D.flush();   // drawn after endFrame()
+  ctx.restore();
 }
 // a small version of the held item in the front hand (wand 4)
 function itemsHeld(put,fhx,fhy,tdx,tdy){ if(typeof cbHeld==='function'&&cbHeld(put,fhx,fhy,tdx,tdy)) return;
