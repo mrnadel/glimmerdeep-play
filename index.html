@@ -76494,10 +76494,10 @@ window.__ugStamp=(id,x,y,seed)=>{ const rec=UG_DATA.rooms.find(e=>e.id===id); if
 //   c: packed r | g<<8 | b<<16      gx,gy: the raster column / row of the blueprint's origin (ground line, left room wall)
 var CYB=(()=>{
   const C=s=>parseInt(s.slice(1,3),16)|parseInt(s.slice(3,5),16)<<8|parseInt(s.slice(5,7),16)<<16;
-  const INK=C('#12131f'), FR=['#50546c','#787c96','#9a9eb8','#b9bdd6','#d4d8ec','#f0f3ff'].map(C), DK=['#23263a','#33374e','#454a63','#5a607a','#747b96','#9299b4'].map(C),
-    GL=['#0e86bc','#14a8dc','#22c6f2','#4adcfa','#a4f4ff','#e2fdff'].map(C), CY=['#12b4d0','#34e4f4','#a6fbff'].map(C), VI=['#8420c8','#b848f4','#eaa0ff'].map(C), WA=['#d8963c','#f4c468','#ffe6a0'].map(C),
+  const INK=C('#16172b'), FR=['#3c3e62','#62668e','#9197ba','#bcc2da','#dfe3ec','#fffaf0'].map(C), DK=['#181a2e','#282b45','#3b3f5d','#535978','#747c9b','#a0a9c4'].map(C),
+    WLS=[['#1b1f36','#272d4a','#343c5e','#424c72','#58658e','#7c8bb0'],['#14262f','#1c3641','#264853','#325c67','#477a84','#6ea2a8'],['#271b34','#382848','#4a375c','#5d4771','#7a6190','#a189b4'],['#272425','#383434','#4a4644','#5f5a55','#7d766d','#a69d90']].map(a=>a.map(C)), GL=['#0d4470','#14699c','#1f93c4','#48bee0','#96e6f4','#ecfdff'].map(C), CY=['#12b4d0','#34e4f4','#a6fbff'].map(C), VI=['#8420c8','#b848f4','#eaa0ff'].map(C), WA=['#d8963c','#f4c468','#ffe6a0'].map(C),
     LF=['#1d4630','#317440','#4f9a4a','#84c25c','#c4e88a'].map(C), BL=['#9c3f6e','#d9709e','#f4a6c6','#ffe0ee'].map(C), NAVY=C('#262b42'),
-    MB=['#6a6478','#948c98','#b9b0b2','#d8cfc6','#eee6d8','#fffaf0'].map(C), GD=['#5a3a12','#8e6420','#c08a2c','#e2b044','#f6d676','#fff4c0'].map(C), WD=['#2c1c1c','#46302a','#644636','#845e44','#a67c58','#c8a078'].map(C),
+    MB=['#54465e','#836f80','#b09c98','#d6c4ae','#f0e2c8','#fffaec'].map(C), GD=['#5a3a12','#8e6420','#c08a2c','#e2b044','#f6d676','#fff4c0'].map(C), WD=['#2c1c1c','#46302a','#644636','#845e44','#a67c58','#c8a078'].map(C),
     CR=['#4a2c9a','#6a48c8','#8a70e8','#a89cfa','#c8ccff','#f0f4ff'].map(C), CB=['#1c5cb0','#2c8cd8','#48b8f0','#7cdcfc','#b4f2ff','#f0ffff'].map(C),
     PAL=k=>k===true||k==='d'?DK:k==='m'?MB:k==='g'?GD:k==='w'?WD:FR, TY=k=>k==='m'?10:k==='g'?11:k==='w'?12:1;
   const hash=(a,b)=>{ let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263))|0; h=Math.imul(h^(h>>>13),1274126177); return ((h^(h>>>16))>>>0)/4294967296; };
@@ -76512,24 +76512,28 @@ var CYB=(()=>{
       for(let i=0,j=n-1;i<n;j=i++){ const A=P[j], B=P[i], dx=B[0]-A[0], dy=B[1]-A[1], l2=dx*dx+dy*dy||1; for(let y=Math.max(0,Math.floor(Math.min(A[1],B[1])-5));y<=Math.min(h-1,Math.max(A[1],B[1])+5);y++) for(let x=Math.max(0,Math.floor(Math.min(A[0],B[0])-5));x<=Math.min(w-1,Math.max(A[0],B[0])+5);x++){ const q=y*w+x; if(DB[q]>50) continue;
           const s=Math.max(0,Math.min(1,((x+.5-A[0])*dx+(y+.5-A[1])*dy)/l2)), ex=x+.5-A[0]-s*dx, ey=y+.5-A[1]-s*dy, d=Math.sqrt(ex*ex+ey*ey); if(d<DB[q]){ DB[q]=d; DX[q]=-ex/(d||1); DY[q]=-ey/(d||1); } } }
       for(const i of px){ const x=i%w, d=DB[i]; DB[i]=99; f(x,(i-x)/w,d,DX[i],DY[i]); } }
-    const face=(R,d,nx,ny,x,y)=>{ const l=-(nx*.45+ny*.9); let m=3; if(d<2.6) m=l>.25?5:l<-.25?1:3; else if(d<4) m=l>.3?4:l<-.3?2:3; if(m===3&&hash(x,y*3+seed)>.985) m=2; return R[m]; };
+    const face=(R,d,nx,ny,x,y,v)=>{ const l=-(nx*.45+ny*.9); let m=3; if(d<2.2) m=l>.25?5:l<-.25?1:3; else if(d<4) m=l>.3?4:l<-.3?2:3;
+      if(d>=4){ const a=x+part*7, b=y+part*5, r=(b/13)|0, q=a+(r&1?11:0); if(b%13===0||q%22===0) m=2; else if(b%13===1||q%22===1) m=4; else { const h2=hash((q/22)|0,r+part); if(h2>.72) m=2; else if(h2<.16) m=4; } }
+      return R[m]; };
     // a solid-looking block: lit top-left bevel, shaded bottom-right
-    S.block=(pts,dark,ty)=>{ part++; const R=PAL(dark); scan(pts,(x,y,d,nx,ny)=>set(x,y,ty||TY(dark),face(R,d,nx,ny,x,y),part)); return S; };
+    S.block=(pts,dark,ty)=>{ part++; const R=PAL(dark), ys=pts.map(q=>Y(q[1])), ya=Math.min(...ys), yh=Math.max(...ys)-ya||1; scan(pts,(x,y,d,nx,ny)=>set(x,y,ty||TY(dark),face(R,d,nx,ny,x,y,(y-ya)/yh),part)); return S; };
     S.rect=(x0,y0,x1,y1,dark,ty)=>S.block([[x0,y0],[x1,y0],[x1,y1],[x0,y1]],dark,ty);
     // a beam along a polyline: rounded light across its width, plate seams along its length
     S.beam=(pts,th,o)=>{ o=o||{}; part++; const mk=o.mat||(o.dark?'d':'f'), R=PAL(mk), P=pts.map(q=>[X(q[0]),Y(q[1])]), hw0=Math.max(1,th*k/2), hw1=o.to!=null?Math.max(.7,o.to*k/2):hw0, hw=Math.max(hw0,hw1), L=[0];
       P.forEach((q,i)=>{ if(i) L.push(L[i-1]+Math.hypot(q[0]-P[i-1][0],q[1]-P[i-1][1])); }); const px=[], tot=L[L.length-1]||1;
       for(let i=1;i<P.length;i++){ const A=P[i-1],B=P[i],dx=B[0]-A[0],dy=B[1]-A[1],l2=dx*dx+dy*dy||1, ln=Math.sqrt(l2); for(let y=Math.max(0,Math.floor(Math.min(A[1],B[1])-hw));y<=Math.min(h-1,Math.max(A[1],B[1])+hw);y++) for(let x=Math.max(0,Math.floor(Math.min(A[0],B[0])-hw));x<=Math.min(w-1,Math.max(A[0],B[0])+hw);x++){
           let s=((x+.5-A[0])*dx+(y+.5-A[1])*dy)/l2; if((i===1&&s<0)||(i===P.length-1&&s>1)) continue; s=s<0?0:s>1?1:s; const ex=x+.5-A[0]-s*dx,ey=y+.5-A[1]-s*dy,d=Math.sqrt(ex*ex+ey*ey), al=L[i-1]+s*ln; if(d>hw0+(hw1-hw0)*al/tot) continue; const q=y*w+x; if(d<DB[q]){ if(DB[q]>50) px.push(q); DB[q]=d; DX[q]=ex; DY[q]=ey; DA[q]=al; } } }
-      for(const i of px){ const x=i%w, y=(i-x)/w, nx=DX[i], ny=DY[i], al=DA[i], hq=hw0+(hw1-hw0)*al/tot; DB[i]=99; const l=-(nx*.45+ny*.9)/hq; if(mk==='w'&&hash((al/9)|0,Math.round((nx*.9-ny*.4)/2.4)+seed)>.8){ set(x,y,o.ty||12,R[l>.1?2:1],part); continue; } let m=l>.62?5:l>.15?4:l>-.35?3:l>-.7?2:1; const sm=o.seam===0?9:al%(o.seam||26); if(sm<1&&al>3) m=1; else if(sm<2&&m<5) m++; set(x,y,o.ty||TY(mk),R[m],part); }
+      for(const i of px){ const x=i%w, y=(i-x)/w, nx=DX[i], ny=DY[i], al=DA[i], hq=hw0+(hw1-hw0)*al/tot; DB[i]=99; const l=-(nx*.45+ny*.9)/hq; if(mk==='w'&&hash((al/9)|0,Math.round((nx*.9-ny*.4)/2.4)+seed)>.8){ set(x,y,o.ty||12,R[l>.1?2:1],part); continue; } let m=l>.74?5:l>.36?4:l>-.14?3:l>-.52?2:l>-.82?1:0; const sg=o.seam||26, sm=o.seam===0?9:al%sg; if(hq>2.5&&m>1&&m<5&&hash((al/sg)|0,part)>.74) m--; if(sm<1&&al>3) m=Math.max(0,m-2); else if(sm<2&&m<5) m++; else if(hq>4&&o.seam!==0&&sm>=3&&sm<4.3&&((l>.26&&l<.5)||(l<-.34&&l>-.58))) m=1; set(x,y,o.ty||TY(mk),R[m],part); }
       return S; };
     S.curve=pts=>{ const o=[], g=i=>pts[Math.max(0,Math.min(pts.length-1,i))]; for(let i=0;i<pts.length-1;i++) for(let j=0;j<6;j++){ const t=j/6, A=g(i-1),B=g(i),C2=g(i+1),D2=g(i+2); o.push([0,1].map(c2=>.5*(2*B[c2]+(C2[c2]-A[c2])*t+(2*A[c2]-5*B[c2]+4*C2[c2]-D2[c2])*t*t+(3*B[c2]-A[c2]-3*C2[c2]+D2[c2])*t*t*t))); } o.push(pts[pts.length-1]); return o; };
     S.arc=(cx,cy,rx,ry,a0,a1,n)=>{ const o=[]; n=n||28; for(let i=0;i<=n;i++){ const a=(a0+(a1-a0)*i/n)*Math.PI/180; o.push([cx+Math.cos(a)*rx,cy+Math.sin(a)*ry]); } return o; };
     // glass: cyan body, broad diagonal reflections, thin dark mullions every mx units (or hex leading)
-    S.glass=(pts,o)=>{ o=o||{}; part++; const mx=(o.mx||0)*k, my=(o.my||0)*k, x0=X(Math.min(...pts.map(q=>q[0])));
-      scan(pts,(x,y,d)=>{ const s=((x+y)%34+34)%34; let co=GL[s<5?4:s<7?3:s>15&&s<18?3:2]; if(d<1.4) co=GL[0]; else if(y%41===7) co=GL[1];
-        if(o.hex){ const hx=12*k/.48, q=((x/hx)|0), yy=y+(q&1?hx*.5:0), a=((x%hx)+hx)%hx, b=((yy%hx)+hx)%hx; if((a<1&&b>hx*.25)||(b<1&&a>2)) co=GL[4]; }
-        if(mx&&((x-x0)%mx)<1&&x-x0>2) co=INK; if(my&&((gy-y)%my)<1) co=INK; set(x,y,6,co,part); }); return S; };
+    S.glass=(pts,o)=>{ o=o||{}; part++; const mx=(o.mx||0)*k, my=(o.my||0)*k, x0=X(Math.min(...pts.map(q=>q[0]))), ya=Y(Math.max(...pts.map(q=>q[1]))), yh=Math.max(6,Math.min(64,Y(Math.min(...pts.map(q=>q[1])))-ya));
+      scan(pts,(x,y,d,nx,ny)=>{ const v=((y-ya)%yh)/yh, dt=((x+y)&1)*.05; let m=v+dt<.28?3:v+dt<.66?2:1; if(v>.52+.26*hash((x-x0)>>3,seed+3)) m=Math.max(0,m-1);
+        const q=((x+y)%41+41)%41; if(q<6) m=Math.min(5,m+2); else if(q===8||q===9||(q>21&&q<24)) m=Math.min(4,m+1);
+        if(d<3&&(ny<-.6||nx<-.6)) m=d<1.6?0:Math.min(m,1); else if(d<1.4) m=Math.min(4,m+1); let co=GL[m];
+        if(o.hex){ const hx=12*k/.48, qq=((x/hx)|0), yy=y+(qq&1?hx*.5:0), a=((x%hx)+hx)%hx, b=((yy%hx)+hx)%hx; if((a<1&&b>hx*.25)||(b<1&&a>2)) co=GL[4]; }
+        if(mx&&((x-x0)%mx)<1&&x-x0>2) co=DK[1]; else if(mx&&((x-x0)%mx)<2&&x-x0>3) co=GL[Math.min(5,m+1)]; if(my&&((gy-y)%my)<1) co=DK[1]; set(x,y,6,co,part); }); return S; };
     // a lit inlay in a dark bezel; kind c cyan, v violet, w warm; sk slants it
     S.light=(x0,y0,w2,h2,kind,sk)=>{ const R=kind==='v'?VI:kind==='w'?WA:CY, ax=Math.round(X(x0)), ay=Math.round(Y(y0+h2)), W2=Math.max(2,Math.round(w2*k)), H2=Math.max(2,Math.round(h2*k)); part++;
       for(let j=-1;j<=H2;j++) for(let i=-1;i<=W2;i++){ const x=ax+i+Math.round((sk||0)*(H2-j)), y=ay+j, e=j<0||i<0||j===H2||i===W2; if(e&&(j<0||j===H2)&&(i<0||i===W2)) continue; set(x,y,e?1:5,e?DK[0]:R[(H2>3&&W2>3&&j>0&&i>0&&j<H2-1&&i<W2-1)?2:1],part); } return S; };
@@ -76539,27 +76543,26 @@ var CYB=(()=>{
       ring(r*.62,(x,y,d,nx,ny)=>set(x,y,5,d>.72&&(Math.abs(nx)<.12||Math.abs(ny)<.12)?DK[0]:d>.62&&d<.74?DK[0]:nx+ny<-.5&&d<.6?CY[2]:CY[1],part)); lights.push([cx,cy,r*2.6]); return S; };
     S.ant=(x,y,h2)=>{ S.rect(x-9,y,x+9,y+7); S.beam([[x,y+6],[x,y+h2*.55]],9,{seam:0}); S.beam([[x,y+h2*.5],[x,y+h2]],5,{seam:0}); S.light(x-3,y+h2,6,12); return S; };
     // a room: navy back wall, corner braces, a hanging lamp, windows (x cross panes, b a long bar, f full glass wall, 0 none)
-    S.room=(x0,y0,x1,y1,win,ladder)=>{ part++; const ax=Math.round(X(x0)), bx=Math.round(X(x1)), ay=Math.round(Y(y1)), by=Math.round(Y(y0)); for(let y=ay;y<by;y++) for(let x=ax;x<bx;x++) set(x,y,3,(y===ay||((y-ay)%22===21)||((x-ax)%30===29))?C('#1f2338'):NAVY,part); S.bk=1;
+    S.room=(x0,y0,x1,y1,win,ladder)=>{ part++; const ax=Math.round(X(x0)), bx=Math.round(X(x1)), ay=Math.round(Y(y1)), by=Math.round(Y(y0)), Hr=by-ay, lx0=(ax+bx)/2, rid=hash(ax+seed*3,by), WL=WLS[seed&3];
+      for(let y=ay;y<by;y++) for(let x=ax;x<bx;x++){ const u=x-ax, v=y-ay, e=by-y, pn=(u/19)|0, g=u%19; let m=2+(hash(pn+ax,by)>.62?1:0)-(hash(pn*5+ax,by+3)>.78?1:0); if(g===0) m=0; else if(g===1) m++; else if(g===18) m=Math.max(0,m-1);
+        if(e<10){ m=Math.max(0,m-1); if(e===9) m=4; else if(e===8) m=0; else if(e===1) m=0; } else if(rid<.55&&v>=7&&v<=9){ m=v===7?4:v===8?3:0; if(u%23<2) m=v===7?5:1; } else if((x*7+y*3)%53===0) m=Math.max(0,m-1);
+        const dx=(x-lx0)/((bx-ax)*.4), dy=(v-Hr*.22)/(Hr*.95), q=dx*dx+dy*dy+(((x&1)*2+(y&1))*.07); set(x,y,dy>0&&q<1?14:3,WL[m],part); }
+      if(win&&ladder!=null&&rid>.3) furn.push([x0+(x1-x0)*(rid>.65?.5:.16),y0,hash(by,ax)]); S.bk=1;
       const q=Math.min(26,(y1-y0)*.3); S.beam([[x0,y1-q],[x0+q,y1]],7,{seam:0}); S.beam([[x1,y1-q],[x1-q,y1]],7,{seam:0});
       const cx=(x0+x1)/2, cy=y0+(y1-y0)*.5, wd=x1-x0, Wn=(wx,wy,w2,h2,nx,ny)=>{ S.rect(wx-w2/2-4,wy-h2/2-4,wx+w2/2+4,wy+h2/2+4,true); S.glass([[wx-w2/2,wy-h2/2],[wx+w2/2,wy-h2/2],[wx+w2/2,wy+h2/2],[wx-w2/2,wy+h2/2]],{mx:w2/nx,my:0}); if(ny) S.rect(wx-w2/2,wy-1.5,wx+w2/2,wy+1.5,true); };
       if(win==='x') for(const f of [.25,.75]) Wn(x0+wd*f,cy,26,26,2,1); else if(win==='b') Wn(cx,cy,wd*.55,16,4,0); else if(win==='f') S.glass([[x0+8,y0+22],[x1-8,y0+22],[x1-8,y1-8],[x0+8,y1-8]],{mx:wd/4.2,my:0});
+      if(win==='x'&&hash(ax,by+9)>.6){ const z=(x1-x0)*.09; S.rect(cx-z-4,cy-11,cx+z+4,cy+11,true); S.light(cx-z,cy-7,z*2,14); }
       if(ladder!=null) ladders.push([ladder,y0,y1]);
       S.beam([[cx,y1],[cx,y1-12]],4,{seam:0}); S.block([[cx-13,y1-20],[cx+13,y1-20],[cx+6,y1-11],[cx-6,y1-11]]); S.light(cx-8,y1-25,16,4,'w'); S.bk=0; lights.push([cx,y1-26,(y1-y0)*1.1,1]); return S; };
     const ladders=[];
     S.slab=(x0,x1,y,th)=>S.beam([[x0,y-th/2],[x1,y-th/2]],th,{ty:2,seam:34});
     S.rail=(x0,x1,y)=>{ S.glass([[x0,y],[x1,y],[x1,y+25],[x0,y+25]],{mx:(x1-x0)/4}); S.beam([[x0-2,y+27],[x1+2,y+27]],6,{seam:0}); S.beam([[x0,y],[x0,y+27]],4,{seam:0}); S.beam([[x1,y],[x1,y+27]],4,{seam:0}); return S; };
     S.balcony=(x,y,len,dir)=>{ const e=x+len*dir, a=Math.min(x,e), b=Math.max(x,e); S.beam(S.arc(x+dir*len*.62,y-64,len*.55,54,dir>0?180:0,90,12),10); S.rail(a,b,y); S.slab(a-4,b+6,y,14); S.light(x+dir*len*.4-8,y-22,18,5); drops.push([e-dir*6,y-14],[e-dir*20,y-14]); bush.push([e-dir*12,y]); return S; };
-    const drops=[], bush=[]; S.drops=drops; S.bush=bush;
+    const drops=[], bush=[], furn=[], plants=[]; S.drops=drops; S.bush=bush;
     S.door=(cx,w2,h2)=>{ const r=w2/2; S.beam([[cx-r-5,0],[cx-r-5,h2-r]].concat(S.arc(cx,h2-r,r+5,r+5,180,0,14),[[cx+r+5,0]]),14); part++; const ax=X(cx-r), bx=X(cx+r); for(let y=Math.round(Y(h2));y<Math.round(Y(0));y++) for(let x=Math.round(ax);x<bx;x++){ const dy=(Y(h2-r)-y)/(r*k), dx=(x+.5-X(cx))/(r*k); if(dy>0&&dx*dx+dy*dy>1) continue; set(x,y,3,NAVY,part); } S.light(cx-12,h2+8,24,5); return S; };
     S.plinth=(x0,x1)=>{ S.rect(x0,-20,x1,0,false,8); for(let x=x0+26;x<x1-30;x+=58) S.light(x,-13,(hash(x,seed)*18|0)+14,6); for(let x=x0+12;x<x1;x+=58){ part++; const px=Math.round(X(x)); for(let y=Math.round(Y(0))+1;y<Y(-20);y++) set(px,y,8,FR[0],part); } return S; };
-    // foliage: overlapping round lobes lit from the upper left, soft leaf clusters, dark under-edges
-    S.clump=(cx,cy,rx,ry,pink,sd)=>{ part++; sd=(sd||0)+Math.round(cx)+seed; const L=[], r0=Math.max(6,Math.min(ry*.52,30)), n=Math.max(6,Math.round(rx*ry/(r0*r0)*1.9)); for(let i=0;i<n;i++){ const a=i*2.39996, q=Math.sqrt((i+.5)/n); L.push([cx+Math.cos(a)*q*(rx-r0*.8),cy+Math.sin(a)*q*(ry-r0*.6),r0*(.82+.4*hash(i,sd)),hash(i,sd+3)]); }
-      const R=pink?['#6a2850','#a8487c','#dc7cac','#f8acca','#ffd6e6','#fff2f8'].map(C):['#143226','#23543a','#3c8044','#62ac4e','#98d464','#d2f296'].map(C), ZB=new Map();
-      L.sort((a,b)=>b[1]-a[1]);   // lower tufts in front
-      for(const q of L){ const qx=X(q[0]), qy=Y(q[1]), r=q[2]*k; for(let y=Math.floor(qy-r);y<=qy+r;y++) for(let x=Math.floor(qx-r);x<=qx+r;x++){ const dx=(x+.5-qx)/r, dy=(y+.5-qy)/r, d=dx*dx+dy*dy, j=hash(x>>1,(y>>1)+sd); if(d>1-(j>.6?.16:0)) continue;
-          const rim=(Y(cy)-y)/(ry*k); let l=-(dx*.45+dy*.85)*.75+rim*.38, m=l>.62?4:l>.2?3:l>-.28?2:1; if(d>.8&&dy>-.1) m=Math.max(0,m-1); if(((x+(y>>1)*3)%7)<2&&j>.5) m=Math.min(5,m+1); else if(j<.12) m=Math.max(0,m-1); ZB.set(y*w+x,m); } }
-      for(const [i,m] of ZB){ const x=i%w; if(x<0||i<0) continue; set(x,(i-x)/w,pink?13:9,R[m],part); } return S; };
-    S.tree=(x,y,h2,pink)=>{ S.beam([[x,y],[x+h2*.05,y+h2*.3],[x-h2*.02,y+h2*.62]],h2*.13,{mat:'w',to:h2*.06,seam:0}); S.beam([[x+h2*.03,y+h2*.32],[x+h2*.2,y+h2*.6]],h2*.06,{mat:'w',seam:0}); S.clump(x,y+h2*.74,h2*.46,h2*.25,pink); return S; };
+    // trees: marks only, the game's tree system grows them there
+    S.tree=(x,y,h2,pink)=>{ plants.push([x,y,h2,pink?1:0]); return S; };
     // a crystal petal: gold rim, a vein, two facets a side, all clean flat tones
     S.petal=(bx,by,ang,len,wid,blue)=>{ const a=ang*Math.PI/180, ux=Math.cos(a), uy=Math.sin(a), R=blue?CB:CR, out=q=>{ const r=[], l=[]; for(let i=0;i<=16;i++){ const t=i/16, w2=wid*.5*Math.pow(Math.sin(Math.PI*Math.pow(t,.72)),.8)*q, s=len*(t*(1-(1-q)*.16)+(1-q)*.06); r.push([bx+ux*s+uy*w2,by+uy*s-ux*w2]); l.push([bx+ux*s-uy*w2,by+uy*s+ux*w2]); } return r.concat(l.reverse()); };
       S.block(out(1),'g'); part++; scan(out(1-9/wid),(x,y,d)=>{ const px=(x+.5-X(bx))/k, py=(Y(by)-y-.5)/k, s=(px*ux+py*uy)/len, v=(px*uy-py*ux)/(wid*.5), q=Math.abs(v); let m=v<0?3:2; if(q>.34+s*.25) m--; if(s>.62&&q<.3) m++; if(s<.3) m=Math.max(m,4-(s*9|0)); if(q<.025) m=5; const st=((x+y)%58+58)%58; if(st<3&&m<5) m++; set(x,y,6,R[Math.max(0,Math.min(5,m))],part); }); return S; };
@@ -76577,60 +76580,71 @@ var CYB=(()=>{
     S.gate=(cx,y,w2,h2,mat,kind)=>{ const r=w2/2, R=kind==='w'?GD:CB; for(let q=0;q<2;q++) S.beam([[cx-r-7-q*12,y],[cx-r-7-q*12,y+h2-r]].concat(S.arc(cx,y+h2-r,r+7+q*12,r+7+q*12,180,0,20),[[cx+r+7+q*12,y]]),q?10:14,{mat:q?mat||'m':'g',seam:q?24:0}); part++; for(let yy=Math.round(Y(y+h2));yy<Y(y);yy++) for(let x=Math.round(X(cx-r));x<X(cx+r);x++){ const dy=(Y(y+h2-r)-yy)/(r*k), dx=(x+.5-X(cx))/(r*k), d=dy>0?Math.hypot(dx,dy):Math.abs(dx); if(d>1) continue; set(x,yy,6,R[d>.82?2:d>.56?3:d>.28?4:5],part); } lights.push([cx,y+h2*.5,h2*1.6,kind==='w'?1:0]); return S; };
     S.galaxy=(cx,cy,r)=>{ part++; const q=r*k, R=['#1c1450','#2c2080','#4636b4','#6a5ae0','#58b4f4','#a4f0ff','#f4ffff'].map(C); for(let y=Math.floor(Y(cy)-q);y<=Y(cy)+q;y++) for(let x=Math.floor(X(cx)-q);x<=X(cx)+q;x++){ const dx=(x+.5-X(cx))/q, dy=(y+.5-Y(cy))/q, d=Math.hypot(dx,dy); if(d>1) continue; const a=Math.atan2(dy,dx), v=Math.cos(2*a-d*9.5)*.5+.5; let m=d<.1?6:d<.18?5:v>.86?5-(d>.6?1:0):v>.68?4-(d>.75?1:0):v>.42?2:d>.8?0:1; if(m<2&&hash(x*7,y*3)>.985) m=6; set(x,y,6,R[m],part); } lights.push([cx,cy,r*2.2]); return S; };
     S.finish=()=>{ // outlines: a part's edge against what lies behind it, and against the open
-      const o=new Uint8Array(N); for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){ const i=y*w+x; if(!t[i]||t[i]===3||t[i]===4||t[i]===5||t[i]===9||t[i]===13) continue; for(const j of [i-1,i+1,i-w,i+w]) if(!t[j]||t[j]===3||t[j]===4||(p[j]<p[i]&&t[j]!==5)){ o[i]=1; break; } }
-      for(let i=0;i<N;i++) if(o[i]) c[i]=INK;
+      const rm=v=>v===3||v===4||v===14, tone=(i,f)=>{ const v=c[i]; c[i]=Math.min(255,(v&255)*f)|0|(Math.min(255,(v>>8&255)*f)|0)<<8|Math.min(255,((v>>16&255)*f+(1-f)*15)|0)<<16; };
+      const sh=new Float32Array(N); for(let i=w*2;i<N-w;i++){ const ti=t[i]; if(!ti||ti===5||ti===7) continue; const R0=rm(ti), P0=p[i]; let q=0; const n1=R0?10:5, a1=R0?.5:.44;
+        for(let d=1;d<=n1;d++){ const j=i-d*w-(d>>1); if(j<0) break; if(p[j]>P0&&t[j]&&t[j]!==5){ if(rm(t[j])&&d>3) break; q=a1*(1-d/(n1+1.5)); break; } }
+        for(let d=1;d<=(R0?7:3);d++){ const j=i-d; if(p[j]>P0&&t[j]&&t[j]!==5){ if(rm(t[j])&&d>2) break; q=Math.max(q,(R0?.46:.34)*(1-d/(R0?8.5:4))); break; } }
+        if(R0) for(let d=1;d<=4;d++){ const j=i+d; if(p[j]>P0&&t[j]&&!rm(t[j])){ q=Math.max(q,.26*(1-d/5)); break; } } sh[i]=q; }
+      for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=y*w+x, ti=t[i]; if(!ti||ti===5||ti===7) continue; const low=Math.max(0,1-(gy-y)/46)*(ti===8?0:.1); tone(i,(1-sh[i])*(1.05-.17*x/w-low)); }
+      const o=new Uint8Array(N); for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){ const i=y*w+x, ti=t[i]; if(!ti||rm(ti)||ti===5) continue; for(const j of [i-1,i+1,i-w,i+w]) if(!t[j]||rm(t[j])){ o[i]=2; break; } else if(p[j]<p[i]&&t[j]!==5) o[i]=1; }
+      for(let i=0;i<N;i++) if(o[i]===2) c[i]=INK; else if(o[i]) tone(i,.36);
       for(const [lx,a,b] of ladders){ const x=Math.round(X(lx)); for(let y=Math.floor(Y(b))-Math.ceil(14*k);y<Y(a);y++) for(let q=0;q<7;q++) if(y>=0){ const r=((gy-y)%4+4)%4; if(q===0||q===6||r===0||1) set(x+q,y,7,q===0||q===6?FR[4]:r===0?FR[3]:r===1?DK[0]:NAVY,0); } }
       const R9=co=>BL.includes(co);
       // overgrowth: vines under ledges, bushes on their ends
       const leaf=(x,y,co)=>{ if(x<1||y<1||x>=w-1||y>=h-1) return; const i=y*w+x; if(t[i]===5||t[i]===7||t[i]===8) return; t[i]=R9(co)?13:9; c[i]=co; };
       drops.forEach(([dx,dy],n)=>{ const x=Math.round(X(dx)), y=Math.round(Y(dy)), L=10+(hash(n,seed)*26|0); for(let j=0;j<L;j++){ const s=Math.round(Math.sin(j*.35+n)*1.2); leaf(x+s,y+j,LF[1+(j%3)]); if(j%4===1){ leaf(x+s+1,y+j,LF[3]); leaf(x+s-1,y+j+1,LF[2]); } } });
       bush.forEach(([dx,dy],n)=>{ const cx=Math.round(X(dx)), cy=Math.round(Y(dy)), pk=hash(n+9,seed)>.6, R=pk?BL:LF, r=5+(hash(n,seed+3)*4|0); for(let y=-r;y<=0;y++) for(let x=-r-2;x<=r+2;x++){ const d=(x*x)/((r+2)*(r+2))+(y*y)/(r*r)+hash(x+cx,y)*.25; if(d<1) leaf(cx+x,cy+y-1,d>.82?LF[0]:R[Math.min(R.length-1,(y<-r*.5&&x<2?2:1)+(hash(x*3,y*5+cx)>.6?1:0))]); } });
-      return {w,h,gx,gy,t,c,lights:lights.map(q=>({x:Math.round(X(q[0]))-gx,y:Math.round(Y(q[1]))-gy,r:Math.round(q[2]*k),warm:q[3]?1:0}))}; };
+      // the game drops structure pieces that touch nothing: flood from the base; a loose piece becomes painted back wall
+      const sn=new Uint8Array(N), hold=v=>v&&v!==3&&v!==4&&v!==14, loose=[]; const fl=q=>{ let n=0; while(q.length){ const i=q.pop(), x=i%w; n++; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const xx=x+dx, j=i+dy*w+dx; if(xx<0||xx>=w||j<0||j>=N||sn[j]||!hold(t[j])) continue; sn[j]=1; q.push(j); } } return n; };
+      { const q=[]; for(let i=0;i<N;i++) if(t[i]===8){ sn[i]=1; q.push(i); } if(q.length){ fl(q); for(let i=0;i<N;i++) if(!sn[i]&&hold(t[i])){ sn[i]=1; const q2=[i], all=[i]; let x0=w,x1=0,y0=h,y1=0; while(q2.length){ const k2=q2.pop(), x=k2%w, y=(k2-x)/w; x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y); for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const xx=x+dx, j=k2+dy*w+dx; if(xx<0||xx>=w||j<0||j>=N||sn[j]||!hold(t[j])) continue; sn[j]=1; q2.push(j); all.push(j); } } loose.push([all.length,x0,y0,x1,y1]); for(const j of all) t[j]=t[j]===5||t[j]===6?4:3; } } }
+      const at=q=>[Math.round(X(q[0]))-gx,Math.round(Y(q[1]))-gy]; return {w,h,gx,gy,t,c,loose,furn:furn.map(q=>at(q).concat(q[2])),plants:plants.map(q=>at(q).concat(Math.round(q[2]*k),q[3])),lights:lights.map(q=>({x:Math.round(X(q[0]))-gx,y:Math.round(Y(q[1]))-gy,r:Math.round(q[2]*k),warm:q[3]?1:0}))}; };
     return S; }
 
   // ---------------------------------------------------------------- towers (sheet 2). Floor pitch 96 units, rooms x 0..175
-  const TW={k:.48,fp:96}, FL=(S,n,x0,x1,win,lad)=>{ S.rect(x0-40,0,x1+26,n*96+4,true); for(let i=0;i<n;i++) S.room(x0,i*96,x1,i*96+86,win,lad); for(let i=1;i<=n;i++) S.slab(x0-12,x1+14,i*96,12); };
+  const TW={k:.46,fp:74}, FL=(S,n,x0,x1,win,lad)=>{ S.rect(x0-40,0,x1+26,n*74+4,true); for(let i=0;i<n;i++) S.room(x0,i*74,x1,i*74+64,win,lad); for(let i=1;i<=n;i++) S.slab(x0-12,x1+14,i*74,12); };
   const B={};
-  const pillar=(S,x,y0,y1,th)=>{ S.beam([[x,y0],[x,y1]],th,{seam:46}); for(let y=y0+20;y<y1-50;y+=96) S.light(x-3,y,6,44); };
+  const pillar=(S,x,y0,y1,th)=>{ S.beam([[x,y0],[x,y1]],th,{seam:46}); for(let y=y0+20;y<y1-50;y+=74) S.light(x-3,y,6,36); };
   const crownArch=(S,cx,H,rx,ry)=>{ S.beam(S.arc(cx,H-18,rx,ry,0,180,40),28,{seam:40}); S.trio(cx-rx*.62-14,H+ry*.56,'v'); S.trio(cx+rx*.62-16,H+ry*.56,'v'); };
-  B.dome_tower={tower:1,box:n=>[-115,300,-24,n*96+255],draw(S,n){ const H=n*96, cx=88;
-    S.glass(S.arc(cx,H+14,158,124,0,180,36),{hex:1}); for(const a of [24,48,132,156]){ const q=a*Math.PI/180; S.beam([[cx+Math.cos(q)*100,H+10+Math.sin(q)*80],[cx+Math.cos(q)*160,H+14+Math.sin(q)*126]],9,{seam:0}); } S.beam(S.arc(cx,H+14,158,124,0,180,36),9);
+  B.dome_tower={tower:1,box:n=>[-115,300,-24,n*74+255],draw(S,n){ const H=n*74, cx=88;
+    S.glass(S.arc(cx,H+14,158,124,0,180,36),{hex:1}); for(const a of [24,48,132,156]){ const q=a*Math.PI/180; S.beam([[cx+Math.cos(q)*100,H+10+Math.sin(q)*74],[cx+Math.cos(q)*160,H+14+Math.sin(q)*126]],9,{seam:0}); } S.beam(S.arc(cx,H+14,158,124,0,180,36),9);
     S.room(0,H,175,H+62,0); FL(S,n,0,175,'x',148); for(const sd of [-1,1]) S.rect(cx+sd*156-22,H+2,cx+sd*156+22,H+18);
-    for(let i=1;i<n;i++){ S.glass([[-82,i*96+4],[-34,i*96+14],[-34,i*96+98],[-82,i*96+88]]); S.block([[-90,i*96-8],[-32,i*96+4],[-32,i*96+18],[-90,i*96+6]]); } S.block([[-90,H-12],[-32,H+4],[-32,H+16],[-60,H+16],[-90,H+2]]); S.beam([[-86,86],[-86,H-6]],7);
+    for(let i=1;i<n;i++){ S.glass([[-82,i*74+4],[-34,i*74+14],[-34,i*74+76],[-82,i*74+66]]); S.block([[-90,i*74-8],[-32,i*74+4],[-32,i*74+18],[-90,i*74+6]]); } S.block([[-90,H-12],[-32,H+4],[-32,H+16],[-60,H+16],[-90,H+2]]); S.beam([[-86,86],[-86,H-6]],7);
     S.rect(-90,0,-58,90,true); for(let j=0;j<3;j++) S.light(-80,22+j*20,9,9); pillar(S,-21,84,H,25); pillar(S,188,0,H+10,20);
-    for(let i=1;i<n;i++) S.balcony(196,i*96,84,1); S.block([[178,0],[262,0],[252,14],[226,28],[208,30],[178,16]]); S.trio(198,8,'v'); S.door(-21,38,70);
+    for(let i=1;i<n;i++) S.balcony(196,i*74,84,1); S.block([[178,0],[262,0],[252,14],[226,28],[208,30],[178,16]]); S.trio(198,8,'v'); S.door(-21,38,53);
     S.lens(cx,H+86,0.1); crownArch(S,cx,H,112,100); for(const sd of [-1,1]) S.beam([[cx+sd*30,H+96],[cx+sd*48,H+126],[cx+sd*24,H+146]],26,{seam:0}); S.block([[cx-40,H+128],[cx+40,H+128],[cx+24,H+150],[cx-24,H+150]]); for(let j=0;j<2;j++) S.light(cx-8,H+116+j*10,16,4); S.lens(cx,H+84,34);
     S.ant(cx,H+148,50); S.ant(cx-82,H+118,34); S.ant(cx+82,H+118,34); S.plinth(-110,278); }};
-  B.fin_tower={tower:1,box:n=>[-130,325,-24,n*96+235],draw(S,n){ const H=n*96;
-    for(let i=0;i<n;i++){ const s=q=>190+(1-q/H)*88; S.glass([[s(i*96)-30,i*96],[s(i*96)+24,i*96],[s((i+1)*96)+24,(i+1)*96],[s((i+1)*96)-30,(i+1)*96]]); } S.glass([[170,H-10],[262,H-10],[286,H+58],[170,H+58]].map(q=>[q[0],q[1]-48]));
+  B.fin_tower={tower:1,box:n=>[-130,325,-24,n*74+235],draw(S,n){ const H=n*74;
+    for(let i=0;i<n;i++){ const s=q=>190+(1-q/H)*88; S.glass([[s(i*74)-30,i*74],[s(i*74)+24,i*74],[s((i+1)*74)+24,(i+1)*74],[s((i+1)*74)-30,(i+1)*74]]); } S.glass([[170,H-10],[262,H-10],[286,H+58],[170,H+58]].map(q=>[q[0],q[1]-48]));
     S.glass([[24,H+20],[112,H+88],[112,H+152],[24,H+86]]); S.glass([[88,H+14],[160,H+50],[160,H+108],[88,H+60]]); S.beam([[10,H+78],[118,H+158]],14); S.beam([[40,H+30],[168,H+112]],14); S.beam([[112,H+20],[112,H+146]],8,{seam:0});
     S.block([[0,H],[190,H],[150,H+26],[24,H+30]],true); S.trio(76,H+9,'v'); FL(S,n,0,175,'b',150); S.beam([[172,H+4],[288,H+4]],14);
-    for(let i=1;i<n;i++) S.beam([[178,(i+1)*96-6],[204,(i-0)*96-6]],18,{seam:0}); S.beam([[182,H],[268,0]],20);
+    for(let i=1;i<n;i++) S.beam([[178,(i+1)*74-6],[204,(i-0)*74-6]],18,{seam:0}); S.beam([[182,H],[268,0]],20);
     S.rect(-96,0,-30,H+20,true); S.glass([[-96,100],[-62,118],[-62,H-60],[-96,H-76]],{my:30}); S.beam([[-98,20],[-98,H-64]],10); S.beam([[-100,H-74],[-56,H-44],[-56,H+40],[-12,H+66]],20); S.rect(-84,0,-50,100,true); S.light(-70,20,6,60); S.rect(-62,H-40,-20,H+42,true); for(let j=0;j<2;j++) S.light(-52,H+8+j*14,22,4,'c',0); pillar(S,-50,86,H-36,16); pillar(S,-16,90,H+146,24); S.beam([[-104,66],[-30,128]],18); S.beam([[-100,H*.5],[-20,H*.5+56]],16); S.trio(-60,78,'v');
     S.block([[-44,H-36],[-30,H-52],[6,H-40],[18,H-18],[18,H+4],[4,H+18],[-32,H+6],[-44,H-12]]); S.glass([[-32,H-32],[-24,H-38],[2,H-30],[8,H-16],[8,H-2],[0,H+4],[-26,H-4],[-32,H-14]]);
-    for(let i=1;i<n;i++) S.balcony(192,i*96,104,1); S.block([[190,0],[302,0],[292,16],[250,16],[232,30],[206,30]]); S.trio(220,8,'v'); S.door(-32,38,62); S.ant(-16,H+146,60); S.ant(-60,H+42,30); S.plinth(-124,312); }};
-  B.saucer_tower={tower:1,box:n=>[-195,262,-24,n*96+215],draw(S,n){ const H=n*96;
+    for(let i=1;i<n;i++) S.balcony(192,i*74,104,1); S.block([[190,0],[302,0],[292,16],[250,16],[232,30],[206,30]]); S.trio(220,8,'v'); S.door(-32,38,53); S.ant(-16,H+146,60); S.ant(-60,H+42,30); S.plinth(-124,312); }};
+  B.saucer_tower={tower:1,box:n=>[-195,262,-24,n*74+215],draw(S,n){ const H=n*74;
     S.block([[-126,0],[-20,0],[-20,H],[-60,H-10],[-110,H-70],[-126,H*.5]],true); S.glass([[-108,60],[-60,60],[-60,H-30],[-108,H-70]],{my:40}); const arcs=Math.max(2,n>>1); S.beam([[-122,H-72],[-60,H-30]],18); for(let a=0;a<arcs;a++){ const y=(H-40)*a/arcs; S.beam(S.arc(-52,y+18,84,(H-60)/arcs,180,96,14),20); S.trio(-88,y+(H-60)/arcs*.86,'v'); } S.beam([[-134,0],[-134,34]],22);
-    FL(S,n,0,150,'x',124); S.beam(S.arc(0,H-10,70,92,180,90,16),24); pillar(S,-28,86,H+14,26); for(let i=1;i<=n;i++) S.rect(-58,i*96-9,4,i*96+3);
+    FL(S,n,0,150,'x',124); S.beam(S.arc(0,H-10,70,92,180,90,16),24); pillar(S,-28,86,H+14,26); for(let i=1;i<=n;i++) S.rect(-58,i*74-9,4,i*74+3);
     pillar(S,166,0,H+6,22); S.block([[0,H],[176,H],[214,H-8],[190,H+22],[96,H+24],[60,H+52],[20,H+52]]); S.light(112,H+9,46,5);
-    for(let i=1;i<n;i++){ const y=i*96+62; S.beam(S.arc(176,y-42,24,36,0,90,8),12,{seam:0}); S.saucer(198,y,52,22); drops(S,236,y-18); }
+    for(let i=1;i<n;i++){ const y=i*74+46; S.beam(S.arc(176,y-36,24,30,0,90,8),12,{seam:0}); S.saucer(198,y,52,18); drops(S,236,y-18); }
     S.beam(S.arc(164,0,66,82,0,80,12),18); S.block([[150,0],[234,0],[224,14],[150,18]]); S.rect(-10,H+48,46,H+72); for(let j=0;j<2;j++) S.light(4+j*20,H+50,5,18); S.saucer(20,H+108,112,36); S.block([[-22,H+142],[62,H+142],[44,H+162],[-4,H+162]]); S.rect(6,H+44,34,H+84); S.rect(-2,H+160,42,H+186); S.light(13,H+164,14,18);
-    S.ant(20,H+184,40-12); S.ant(-34,H+140,30); S.ant(74,H+140,30); S.ant(-96,H-52,36); S.block([[-186,0],[-110,0],[-112,22],[-124,46],[-154,46],[-164,22]]); for(let j=0;j<3;j++) S.light(-154,10+j*9,32,4,'v'); S.door(-28,38,62); S.plinth(-190,246); }};
+    S.ant(20,H+184,40-12); S.ant(-34,H+140,30); S.ant(74,H+140,30); S.ant(-96,H-52,36); S.block([[-186,0],[-110,0],[-112,22],[-124,46],[-154,46],[-164,22]]); for(let j=0;j<3;j++) S.light(-154,10+j*9,32,4,'v'); S.door(-28,38,53); S.plinth(-190,246); }};
   const drops=(S,x,y)=>{ S.drops.push([x,y],[x-14,y-2]); };
-  B.ring_tower={tower:1,box:n=>[-195,310,-19,n*96+260],draw(S,n){ const H=n*96, cx=66, ry=(H+150)/2, cy=ry-20;
+  B.ring_tower={tower:1,box:n=>[-195,310,-19,n*74+260],draw(S,n){ const H=n*74, cx=66, ry=(H+150)/2, cy=ry-20;
     S.beam(S.arc(cx,cy,218,ry+4,-76,256,90),26,{seam:60}); for(const a of [-28,-6,16,38,142,164,186,208]){ const q=a*Math.PI/180; S.beam([[cx+Math.cos(q)*160,cy+Math.sin(q)*(ry-44)],[cx+Math.cos(q)*210,cy+Math.sin(q)*(ry-4)]],14,{dark:1,seam:0}); S.light(cx+Math.cos(q)*186-10,cy+Math.sin(q)*(ry-24)-3,20,6); } S.beam(S.arc(cx,cy,156,ry-26,-66,246,80),22,{seam:52});
-    S.glass([[-14,H+8],[146,H+8]].concat(S.arc(cx,H+26,86,60,0,180,20)),{mx:34,my:40}); FL(S,n,0,135,'x',108); S.glass([[-66,70],[-34,70],[-34,H],[-66,H]],{my:64}); S.beam([[-68,60],[-68,H]],8); for(let i=1;i<=n;i++) S.rect(-72,i*96-9,4,i*96+2); pillar(S,-17,86,H+12,28); pillar(S,150,0,H+6,22);
-    for(let i=1;i<n;i++) S.balcony(158,i*96,90,1); for(const sd of [-1,1]){ const x=cx+sd*98; S.block([[x-38,H+4],[x+38,H+4],[x+42,H+16],[x+26,H+28],[x-26,H+28],[x-42,H+16]]); S.light(x-12,H+11,24,7,'v'); }
+    S.glass([[-14,H+8],[146,H+8]].concat(S.arc(cx,H+26,86,60,0,180,20)),{mx:34,my:40}); FL(S,n,0,135,'x',108); S.glass([[-66,70],[-34,70],[-34,H],[-66,H]],{my:64}); S.beam([[-68,60],[-68,H]],8); for(let i=1;i<=n;i++) S.rect(-72,i*74-9,4,i*74+2); pillar(S,-17,86,H+12,28); pillar(S,150,0,H+6,22);
+    for(let i=1;i<n;i++) S.balcony(158,i*74,90,1); for(const sd of [-1,1]){ const x=cx+sd*98; S.block([[x-38,H+4],[x+38,H+4],[x+42,H+16],[x+26,H+28],[x-26,H+28],[x-42,H+16]]); S.light(x-12,H+11,24,7,'v'); }
     S.beam(S.arc(cx,H+22,104,92,0,180,36),26,{seam:40}); S.trio(cx-78,H+88,'v'); S.trio(cx+54,H+88,'v'); S.lens(cx,H+112,38); S.block([[cx-16,H+146],[cx+16,H+146],[cx+10,H+184],[cx-10,H+184]]); S.ant(cx,H+182,44); for(const sd of [-1,1]){ S.rect(cx+sd*112-9,H+90,cx+sd*112+9,H+150); S.ant(cx+sd*112,H+150,30); }
-    for(const sd of [-1,1]){ const x=cx+sd*146; S.block([[x-60,0],[x+60,0],[x+50,16],[x+24,42],[x-24,42],[x-50,16]]); S.light(x-20,14,40,9,'v'); } S.door(-17,40,66); S.plinth(-190,300); }};
+    for(const sd of [-1,1]){ const x=cx+sd*146; S.block([[x-60,0],[x+60,0],[x+50,16],[x+24,42],[x-24,42],[x-50,16]]); S.light(x-20,14,40,9,'v'); } S.door(-17,40,53); S.plinth(-190,300); }};
   // two slim towers that fill the street between the big ones
-  B.needle_tower={tower:1,box:n=>[-62,152,-24,n*96+330],draw(S,n){ const H=n*96, cx=45; S.glass([[-4,H+8],[94,H+8],[60,H+190],[30,H+190]],{my:34}); S.beam([[-8,H+4],[26,H+196]],11); S.beam([[98,H+4],[64,H+196]],11); S.light(cx-3,H+20,6,150);
-    FL(S,n,0,90,'b',66); pillar(S,-22,0,H+14,24); pillar(S,112,0,H+14,24); for(let i=2;i<n;i+=3){ S.block([[-48,i*96-10],[138,i*96-10],[128,i*96+14],[-38,i*96+14]]); for(let j=0;j<4;j++) S.light(-18+j*34,i*96-2,20,6); S.drops.push([-40,i*96-12],[130,i*96-12]); S.bush.push([-34,i*96+14]); }
-    S.rect(-38,H,128,H+18); S.lens(cx,H+34,30); S.rect(cx-20,H+186,cx+20,H+204); S.ant(cx,H+202,86); S.door(cx-24,40,64); for(const x of [-46,136]) S.block([[x-12,0],[x+12,0],[x+6,40],[x-6,40]]); S.plinth(-58,148); }};
-  B.terrace_tower={tower:1,box:n=>[-112,212,-24,n*96+170],draw(S,n){ const H=n*96, cx=50; FL(S,n,0,100,'f',72); pillar(S,-20,0,H,22); pillar(S,120,0,H,22);
-    for(let i=1;i<n;i++){ if(i&1) S.balcony(128,i*96,72,1); else S.balcony(-28,i*96,72,-1); } S.glass(S.arc(cx,H+6,86,74,0,180,30),{mx:30}); S.tree(cx,H+6,66,n&1); for(const u of [.34,.7]) S.beam(S.arc(cx,H+6,86*u,74,0,180,24),4,{seam:0}); S.beam(S.arc(cx,H+6,86,74,0,180,36),13); S.slab(-44,144,H+8,16); S.ant(cx,H+80,60); S.door(cx-28,40,66); S.plinth(-60,160); }};
+  B.needle_tower={tower:1,box:n=>[-62,152,-24,n*74+330],draw(S,n){ const H=n*74, cx=45; S.glass([[-4,H+8],[94,H+8],[60,H+190],[30,H+190]],{my:34}); S.beam([[-8,H+4],[26,H+196]],11); S.beam([[98,H+4],[64,H+196]],11); S.light(cx-3,H+20,6,150);
+    FL(S,n,0,90,'b',66); pillar(S,-22,0,H+14,24); pillar(S,112,0,H+14,24); for(let i=2;i<n;i+=3){ S.block([[-48,i*74-10],[138,i*74-10],[128,i*74+14],[-38,i*74+14]]); for(let j=0;j<4;j++) S.light(-18+j*34,i*74-2,20,6); S.drops.push([-40,i*74-12],[130,i*74-12]); S.bush.push([-34,i*74+14]); }
+    S.rect(-38,H,128,H+18); S.lens(cx,H+34,30); S.rect(cx-20,H+186,cx+20,H+204); S.ant(cx,H+202,86); S.door(cx-24,40,53); for(const x of [-46,136]) S.block([[x-12,0],[x+12,0],[x+6,40],[x-6,40]]); S.plinth(-58,148); }};
+  B.terrace_tower={tower:1,box:n=>[-112,212,-24,n*74+170],draw(S,n){ const H=n*74, cx=50; FL(S,n,0,100,'f',72); pillar(S,-20,0,H,22); pillar(S,120,0,H,22);
+    for(let i=1;i<n;i++){ if(i&1) S.balcony(128,i*74,72,1); else S.balcony(-28,i*74,72,-1); } S.glass(S.arc(cx,H+6,86,74,0,180,30),{mx:30}); S.bush.push([cx-40,H+6],[cx,H+6],[cx+42,H+6]); for(const u of [.34,.7]) S.beam(S.arc(cx,H+6,86*u,74,0,180,24),4,{seam:0}); S.beam(S.arc(cx,H+6,86,74,0,180,36),13); S.slab(-44,144,H+8,16); S.ant(cx,H+80,60); S.door(cx-28,40,53); S.plinth(-60,160); }};
   // ---------------------------------------------------------------- houses (sheet 1). Floor pitch 142 units
-  const HF=(S,n,x0,x1,win,lad)=>{ S.rect(x0-52,0,x1+30,n*142+4,true); for(let i=0;i<n;i++) S.room(x0,i*142,x1,i*142+130,Array.isArray(win)?win[Math.min(i,win.length-1)]:win,lad); for(let i=1;i<=n;i++) S.slab(x0-30,x1+20,i*142,16); };
+  const HF=(S,n,x0,x1,win,lad)=>{ S.rect(x0-52,0,x1+30,n*142+4,true); for(let i=0;i<n;i++){ const wn=Array.isArray(win)?win[Math.min(i,win.length-1)]:win, y=i*142;
+      if(wn==='f'){ S.room(x0,y,x1,y+130,'f',lad); S.slab(x0,x0+(x1-x0)*.34,y+71,11); S.balus(x0+4,x0+(x1-x0)*.33,y+71,'f'); }   // a tall hall with a gallery
+      else { S.room(x0,y,x1,y+60,wn,lad); S.room(x0,y+71,x1,y+131,wn,lad); S.slab(x0-12,x1+12,y+71,11); } S.slab(x0-30,x1+20,y+142,14); } };
   B.dome_house={box:n=>[-140,445,-30,n*142+255],draw(S,n){ const H=n*142, cx=132, D=H-20;
     S.glass(S.arc(cx,D+6,212,158,0,180,40),{hex:1}); for(const a of [26,52,128,154]){ const q=a*Math.PI/180; S.beam([[cx+Math.cos(q)*168,D+Math.sin(q)*118],[cx+Math.cos(q)*214,D+6+Math.sin(q)*160]],11,{seam:0}); } S.beam(S.arc(cx,D+6,212,158,0,180,44),10);
     S.room(-30,H,294,H+60,0); HF(S,n,0,268,'x',232); for(const sd of [-1,1]){ const x=cx+sd*206; S.block([[x-46,D-42],[x+46,D-42],[x+46,D-12],[x+34,D+4],[x-34,D+4],[x-46,D-12]]); S.light(x-20,D-30,30,12); S.block([[x-30*sd-20,D-96],[x+14,D-96],[x+30,D-44],[x-34,D-44]],true); S.light(x-5,D-84,9,32); }
@@ -76641,7 +76655,7 @@ var CYB=(()=>{
     S.glass([[18,H+66],[112,H+66],[112,H+156],[62,H+156],[18,H+112]],{mx:76}); S.beam([[112,H+60],[112,H+160]],9,{seam:0}); S.block([[0,H+22],[176,H+22],[150,H+54],[0,H+60]],true); S.trio(36,H+34,'v');
     HF(S,n,0,236,'x',200); S.block([[-6,H+4],[236,H+4],[236,H+18],[-6,H+18]],true); S.light(106,H+6,44,8); S.beam([[0,H+24],[170,H+24],[276,H-18]],22); S.light(200,H+18,24,6,'c',-1); S.light(232,H+4,24,6,'c',-1); S.beam([[250,H-20],[250,130]],18); S.light(262,H-60,9,36);
     S.beam([[-90,20],[-90,H-60],[-10,H+74],[-10,H+96],[52,H+180],[138,H+180]],30,{seam:54}); S.light(62,H+168,42,8); S.light(-44,H+18,24,10,'c',.8); pillar(S,-22,130,H-4,18); for(let y=150;y<H-90;y+=120) for(let j=0;j<3;j++) S.light(-78,y+j*26,10,20); S.beam([[-96,72],[-72,118],[-6,118]],24); S.light(-56,110,40,7);
-    S.room(276,0,432,124,0); S.glass([[292,34],[416,34],[422,46],[422,112],[286,112],[286,46]],{mx:46}); S.rail(284,424,4); S.block([[258,146],[454,146],[404,196],[258,196]],true); S.trio(330,160,'c'); S.beam([[262,136],[442,136],[454,118]],28); S.beam([[444,0],[444,112]],18); S.light(438,50,9,50); S.rect(338,194,362,208); S.rect(306,206,394,214); S.light(312,200,76,4); S.beam([[262,0],[262,130]],22); S.ant(-8,H+146,0.1); S.ant(-18,H+150,90); S.light(158,H+48,10,34); for(const x of [-104,-8]) S.light(x,14,9,40); S.door(-52,56,92); S.plinth(-120,468); drops(S,440,120); drops(S,300,120); S.bush.push([380,196],[290,196]); }};
+    S.room(276,0,432,124,0); S.glass([[292,34],[416,34],[422,46],[422,126],[286,126],[286,46]],{mx:46}); S.rail(284,424,0); S.block([[258,146],[454,146],[404,196],[258,196]],true); S.trio(330,160,'c'); S.beam([[262,136],[442,136],[454,118]],28); S.beam([[444,0],[444,112]],18); S.light(438,50,9,50); S.rect(338,194,362,208); S.rect(306,206,394,214); S.light(312,200,76,4); S.beam([[262,0],[262,130]],22); S.ant(-8,H+146,0.1); S.ant(-18,H+150,90); S.light(158,H+48,10,34); for(const x of [-104,-8]) S.light(x,14,9,40); S.door(-52,56,92); S.plinth(-120,468); drops(S,440,120); drops(S,300,120); S.bush.push([380,196],[290,196]); }};
   B.slant_house={box:n=>[-160,425,-30,n*142+230],draw(S,n){ const H=n*142, yb=160, yt=H+118, xa=-152, xb=16, sl=y=>xa+(y-yb)*(xb-xa+60)/(yt-yb), rows=n+1;
     S.block([[-146,0],[60,0],[60,H+60],[20,H+80],[-146,178]],true); S.rect(-52,0,296,H+4,true);
     for(let i=0;i<rows;i++){ const y0=yb+(yt-yb)*i/rows, y1=yb+(yt-yb)*(i+1)/rows-10; S.glass([[sl(y0),y0],[sl(y0)+86,y0],[sl(y1)+86,y1],[sl(y1),y1]]); S.beam([[sl(y1)-4,y1+6],[sl(y1)+110,y1+6]],11,{seam:0}); } S.beam([[xa-4,yb-6],[xa-4,yb+24],[xb+54,yt+8],[xb+170,yt+8]],12);
@@ -76663,7 +76677,7 @@ var CYB=(()=>{
     M2(d=>{ S.beam(S.curve([[d*112,0],[d*92,66],[d*52,124],[d*42,160],[d*64,200],[d*72,236],[d*62,276],[d*32,330],[d*20,430]]),44,{to:8,seam:42}); for(let i=0;i<4;i++) S.light(d*(104-i*5)-3,16+i*15,6,10); });
     S.beam(S.arc(0,236,52,52,0,360,50),9,{mat:'g',seam:0}); S.lens(0,236,42); S.light(-3,128,6,62);
     M2(d=>{ S.deck(Math.min(d*70,d*172),Math.max(d*70,d*172),96,14,'f'); S.balus(Math.min(d*92,d*170),Math.max(d*92,d*170),96,'f'); S.tree(d*136,96,84,d>0); });
-    S.arcade(-176,-92,0,66,2,'f'); S.arcade(92,176,0,66,2,'f'); M2(d=>S.deck(Math.min(d*86,d*184),Math.max(d*86,d*184),74,10,'f'));
+    M2(d=>S.lad(d*134-3,0,96)); S.arcade(-176,-92,0,66,2,'f'); S.arcade(92,176,0,66,2,'f'); M2(d=>S.deck(Math.min(d*86,d*184),Math.max(d*86,d*184),74,10,'f'));
     S.block([[-62,0],[62,0],[50,96],[24,136],[-24,136],[-50,96]]); S.gate(0,26,44,82,'f','c'); S.stairs(0,108,58,26,'f'); S.beam(S.arc(0,372,150,30,180,360,40),13,{seam:34}); for(const a of [205,235,270,305,335]){ const q=a*Math.PI/180; S.light(Math.cos(q)*150-5,372+Math.sin(q)*30-2,10,4); } S.plinth(-186,186); });
   B.lotus_sanctuary=mon(262,372,S=>{ // a crystal lotus opening over two marble terraces, water running off their edges
     S.beam(S.arc(0,232,128,122,14,166,50),6,{mat:'g',seam:0}); for(const a of [30,60,90,120,150]){ const q=a*Math.PI/180; S.beam([[Math.cos(q)*128,232+Math.sin(q)*122],[Math.cos(q)*128,232+Math.sin(q)*122+ (a===90?14:8)]],5,{mat:'g',seam:0}); S.light(Math.cos(q)*128-4,228+Math.sin(q)*122,8,8,'w'); }
@@ -76672,21 +76686,8 @@ var CYB=(()=>{
     M2(d=>{ S.fall(d>0?128:-150,d>0?150:-128,76,136); S.fall(d>0?214:-240,d>0?240:-214,0,70); });
     S.arcade(-124,124,76,128,6,'m'); S.deck(-152,152,142,16,'m'); M2(d=>S.balus(Math.min(d*66,d*148),Math.max(d*66,d*148),142));
     M2(d=>{ S.tree(d*186,78,92,true); S.bush.push([d*100,142],[d*140,78],[d*222,78]); });
-    S.arcade(-212,-64,0,64,4,'m'); S.arcade(64,212,0,64,4,'m'); S.rect(-66,0,66,78,'m'); S.deck(-242,242,78,16,'m'); M2(d=>{ S.balus(Math.min(d*74,d*168),Math.max(d*74,d*168),78); S.drops.push([d*80,62],[d*120,62],[d*196,62],[d*60,126],[d*110,126]); });
+    S.arcade(-212,-64,0,64,4,'m'); S.arcade(64,212,0,64,4,'m'); S.rect(-66,0,66,78,'m'); S.deck(-242,242,78,16,'m'); M2(d=>{ S.lad(d*204-3,0,78); S.lad(d*112-3,78,142); }); M2(d=>{ S.balus(Math.min(d*74,d*168),Math.max(d*74,d*168),78); S.drops.push([d*80,62],[d*120,62],[d*196,62],[d*60,126],[d*110,126]); });
     S.block([[-60,20],[60,20],[60,96],[0,126],[-60,96]],'m'); S.gate(0,24,46,74,'m','w'); S.stairs(0,128,74,24,'m'); S.plinth(-254,254); });
-  B.worldroot=mon(285,470,S=>{ // a living tower: a giant trunk, its crown, white ramps winding up to three decks
-    S.clump(-150,318,118,56); S.clump(158,330,120,58); S.clump(0,400,168,62); S.clump(-92,372,110,50); S.clump(104,380,108,48);
-    S.beam([[-6,220],[-70,268],[-168,300]],38,{mat:'w',to:10,seam:0}); S.beam([[8,230],[78,284],[178,312]],36,{mat:'w',to:9,seam:0}); S.beam([[0,236],[-34,310],[-76,364]],30,{mat:'w',to:9,seam:0}); S.beam([[4,240],[34,316],[70,372]],30,{mat:'w',to:9,seam:0});
-    M2(d=>{ S.beam([[d*16,84],[d*52,40],[d*124,12],[d*176,-4]],46,{mat:'w',to:8,seam:0}); S.beam([[d*10,70],[d*34,26],[d*76,-4]],40,{mat:'w',to:14,seam:0}); });
-    S.beam([[0,-8],[-5,60],[7,140],[-3,210],[0,300],[2,360]],118,{mat:'w',to:24,seam:0});
-    // decks and ramps (walkable): a ladder to the first deck, then ramps wrap the trunk
-    const ramp=(x0,y0,x1,y1)=>{ S.beam([[x0,y0],[x1,y1]],12,{ty:2,mat:'f',seam:30}); for(let i=0;i<=8;i++){ const t=i/8; S.beam([[x0+(x1-x0)*t,y0+(y1-y0)*t+6],[x0+(x1-x0)*t,y0+(y1-y0)*t+19]],4,{seam:0}); } S.beam([[x0,y0+21],[x1,y1+21]],5,{seam:0}); };
-    for(const [a,b,y] of [[-158,-44,84],[46,166,158],[-158,-34,232]]){ const d=a<0?-1:1, o=d<0?a:b; S.beam(S.curve([[o-d*26,y-12],[o-d*62,y-26],[d*34,y-62]]),11,{seam:0}); S.deck(a,b,y,13,'f'); S.balus(a+2,b-2,y,'f'); for(let x=a+14;x<b-10;x+=30) S.light(x,y-9,12,4); }
-    ramp(-52,79,60,152); ramp(54,153,-48,226); S.lad(-118,0,84); S.arch(2,176,15,28); S.arch(4,252,13,24);
-    S.clump(-206,294,64,34); S.clump(212,304,66,36); S.clump(-28,352,86,36); S.clump(64,344,64,30);
-    for(const [x,y,l] of [[-196,268,52],[-120,290,40],[134,300,56],[206,276,40],[86,318,34]]){ S.beam([[x,y],[x,y-l]],2,{mat:'w',seam:0}); S.rect(x-5,y-l-1,x+5,y-l+4,'g'); S.lens(x,y-l-12,12); }
-    S.bush.push([-138,84],[148,158],[-138,232]); S.drops.push([-60,71],[-110,71],[70,145],[130,145],[-100,219],[-170,274],[170,284]);
-    M2(d=>{ S.bush.push([d*112,0],[d*170,0],[d*205,0]); }); S.gate(0,14,42,78,'g','w'); S.stairs(0,96,62,14,'m'); S.plinth(-225,225); });
   B.star_gate=mon(262,352,S=>{ // a standing stone ring around a turning galaxy
     S.beam(S.arc(0,196,206,32,0,180,40),8,{seam:0}); for(let a=45;a<360;a+=90){ const q=a*Math.PI/180; S.beam([[Math.cos(q)*84,196+Math.sin(q)*84],[Math.cos(q)*112,196+Math.sin(q)*112]],8,{mat:'g',seam:0}); } S.galaxy(0,196,80); S.beam(S.arc(0,196,88,88,0,360,60),9,{mat:'g',seam:0});
     S.beam(S.arc(0,196,124,124,0,360,90),42,{mat:'m',seam:44}); S.beam(S.arc(0,196,124,124,0,360,90),9,{dark:1,seam:0}); for(let a=0;a<360;a+=15){ const q=a*Math.PI/180; S.light(Math.cos(q)*124-4,196+Math.sin(q)*124-4,8,8); }
@@ -76694,31 +76695,30 @@ var CYB=(()=>{
     S.beam(S.arc(0,196,206,32,180,360,40),10,{seam:36});
     S.fall(-26,26,40,92); M2(d=>{ S.block([[d*26,36],[d*112,36],[d*104,104],[d*84,128],[d*52,104],[d*30,92]],'m'); S.trio(d*70-16,60,'c'); S.beam([[d*150,36],[d*132,120]],22,{mat:'m',to:14}); });
     M2(d=>{ S.arcade(Math.min(d*140,d*238),Math.max(d*140,d*238),40,100,3,'m'); S.deck(Math.min(d*132,d*248),Math.max(d*132,d*248),112,13,'m'); S.tree(d*206,112,88,d<0); S.balus(Math.min(d*140,d*184),Math.max(d*140,d*184),112); S.bush.push([d*236,112],[d*120,40]); S.drops.push([d*150,98],[d*200,98],[d*244,98],[d*96,262],[d*112,236],[d*60,300]); });
-    S.clump(-92,296,40,18); S.clump(104,282,34,16); S.rect(-250,0,-64,40,'m'); S.rect(64,0,250,40,'m'); S.deck(-252,252,42,12,'m'); for(const x of [-200,-140,132,192]) S.light(x,16,18,7); S.stairs(0,168,108,40,'m'); S.plinth(-256,256); });
+    S.rect(-250,0,-64,40,'m'); S.rect(64,0,250,40,'m'); S.deck(-252,252,42,12,'m'); M2(d=>S.lad(d*188-3,42,112)); for(const x of [-200,-140,132,192]) S.light(x,16,18,7); S.stairs(0,168,108,40,'m'); S.plinth(-256,256); });
   B.sun_garden=mon(268,360,S=>{ // glasshouses under a white sail and a golden sun
-    S.beam(S.arc(98,272,62,62,0,360,44),5,{mat:'g',seam:0}); S.beam(S.arc(98,272,48,48,0,360,40),3,{mat:'g',seam:0}); for(let a=0;a<360;a+=45){ const q=a*Math.PI/180; S.beam([[98+Math.cos(q)*62,272+Math.sin(q)*62],[98+Math.cos(q)*74,272+Math.sin(q)*74]],4,{mat:'g',seam:0}); } S.beam(S.curve([[34,78],[44,160],[98,206]]),12,{to:7}); part0(S,98,272,36);
+    S.beam(S.arc(98,272,62,62,0,360,44),5,{mat:'g',seam:0}); S.beam(S.arc(98,272,48,48,0,360,40),3,{mat:'g',seam:0}); for(let a=0;a<360;a+=45){ const q=a*Math.PI/180; S.beam([[98+Math.cos(q)*62,272+Math.sin(q)*62],[98+Math.cos(q)*74,272+Math.sin(q)*74]],4,{mat:'g',seam:0}); } S.beam(S.curve([[34,78],[44,160],[98,206]]),12,{to:7}); for(let a=0;a<360;a+=45){ const q=a*Math.PI/180; S.beam([[98+Math.cos(q)*30,272+Math.sin(q)*30],[98+Math.cos(q)*64,272+Math.sin(q)*64]],4,{mat:'g',seam:0}); } part0(S,98,272,36);
     const sail=S.arc(-190,64,196,272,0,74,26); S.glass([[-30,84]].concat(sail.map(p=>[p[0]+16,p[1]+10]),[[-104,322],[-52,200]]),{mx:26,my:24}); S.beam(sail.map(p=>[p[0]+18,p[1]+10]),16,{to:6,seam:36}); S.beam([[-34,78],[-60,200],[-118,326]],12,{to:5});
     S.rect(-76,78,18,168); for(let i=0;i<3;i++) S.glass([[-66+i*28,90],[-46+i*28,90],[-46+i*28,158],[-66+i*28,158]]); S.deck(-88,30,178,12,'f'); S.balus(-86,28,178,'f'); S.bush.push([-70,178],[10,178]);
-    const dome=(cx,r,t2)=>{ S.glass(S.arc(cx,78,r,r*.86,0,180,36)); S.tree(cx,78,t2,cx<0); for(const u of [.36,.7]) S.beam(S.arc(cx,78,r*u,r*.86,0,180,30),3,{seam:0}); for(const v of [.3,.58]) S.beam([[cx-r*Math.sqrt(1-v*v*1.3),78+r*v],[cx+r*Math.sqrt(1-v*v*1.3),78+r*v]],3,{seam:0}); S.beam(S.arc(cx,78,r,r*.86,0,180,44),9); S.lens(cx,78+r*.86,9); };
-    dome(140,92,76); dome(-166,62,50); S.arcade(-236,-58,0,64,5,'m'); S.arcade(58,236,0,64,5,'m'); S.rect(-60,0,60,78,'m'); S.deck(-250,250,78,16,'m'); M2(d=>{ S.drops.push([d*84,62],[d*130,62],[d*180,62],[d*232,62]); S.bush.push([d*64,78],[d*240,78],[d*224,0]); });
+    const dome=(cx,r,t2)=>{ S.glass(S.arc(cx,78,r,r*.86,0,180,36)); S.bush.push([cx-r*.5,78],[cx,78],[cx+r*.5,78]); for(const u of [.36,.7]) S.beam(S.arc(cx,78,r*u,r*.86,0,180,30),3,{seam:0}); for(const v of [.3,.58]) S.beam([[cx-r*Math.sqrt(1-v*v*1.3),78+r*v],[cx+r*Math.sqrt(1-v*v*1.3),78+r*v]],3,{seam:0}); S.beam(S.arc(cx,78,r,r*.86,0,180,44),9); S.lens(cx,78+r*.86,9); };
+    dome(140,92,76); dome(-166,62,50); S.arcade(-236,-58,0,64,5,'m'); S.arcade(58,236,0,64,5,'m'); S.rect(-60,0,60,78,'m'); S.deck(-250,250,78,16,'m'); M2(d=>S.lad(d*206-3,0,78)); S.lad(0,78,178); M2(d=>{ S.drops.push([d*84,62],[d*130,62],[d*180,62],[d*232,62]); S.bush.push([d*64,78],[d*240,78],[d*224,0]); });
     S.block([[-56,20],[56,20],[56,92],[0,122],[-56,92]],'m'); S.gate(0,24,46,72,'m','w'); S.stairs(0,124,72,24,'m'); S.plinth(-258,258); });
   const part0=(S,x,y,r)=>{ S.block(S.arc(x,y,r,r,0,360,40),'g'); for(let i=0;i<3;i++) S.beam(S.arc(x,y,r*(.3+i*.24),r*(.3+i*.24),0,360,30),2,{mat:'g',seam:0}); S.light(x-5,y-5,10,10,'w'); S.lights.push([x,y,90,1]); };
   // park pieces
-  B.oak=mon(66,150,S=>S.tree(0,-3,146,false)); B.sakura=mon(58,132,S=>S.tree(0,-3,128,true)); B.cypress=mon(26,168,S=>{ S.beam([[0,-3],[0,40]],8,{mat:'w',seam:0}); for(let i=0;i<10;i++) S.clump(0,32+i*12.5,Math.min(13+i*2.5,19-i*1.5),17); });
-  B.crystal_fountain=mon(112,178,S=>{ S.beam([[-78,0],[-78,66]].concat(S.arc(0,66,78,84,180,0,40),[[78,0]]),24,{seam:34}); for(const a of [50,90,130]){ const q=a*Math.PI/180; S.light(Math.cos(q)*78-7,66+Math.sin(q)*84-3,14,6); } S.petal(0,58,90,74,36); S.petal(0,98,-90,62,36,1); S.fall(-16,16,6,40); S.rect(-52,0,52,14,'m'); S.rect(-20,14,20,44,'m'); S.fall(-13,13,14,44); M2(d=>{ S.rect(d*78-18,0,d*78+18,20,'m'); S.bush.push([d*52,14],[d*98,0]); S.drops.push([d*66,120],[d*40,138]); }); S.clump(-40,146,30,14); S.clump(56,132,24,12,true); S.plinth(-106,106); });
+  B.crystal_fountain=mon(112,178,S=>{ S.beam([[-78,0],[-78,66]].concat(S.arc(0,66,78,84,180,0,40),[[78,0]]),24,{seam:34}); for(const a of [50,90,130]){ const q=a*Math.PI/180; S.light(Math.cos(q)*78-7,66+Math.sin(q)*84-3,14,6); } S.petal(0,58,90,74,36); S.petal(0,98,-90,62,36,1); S.fall(-16,16,6,40); S.rect(-52,0,52,14,'m'); S.rect(-20,14,20,44,'m'); S.fall(-13,13,14,44); M2(d=>{ S.rect(d*78-18,0,d*78+18,20,'m'); S.bush.push([d*52,14],[d*98,0]); S.drops.push([d*66,120],[d*40,138]); }); S.plinth(-106,106); });
   B.twin_beacon=mon(84,240,S=>{ S.glass([[-8,30],[8,30],[5,226],[-5,226]]); S.light(-2,40,4,180); M2(d=>{ S.block([[d*12,18],[d*44,18],[d*44,96],[d*30,118],[d*30,150],[d*40,166],[d*34,222],[d*20,206],[d*14,160],[d*14,118],[d*12,90]]); for(let i=0;i<3;i++) S.light(d*28-3,36+i*22,6,14); S.tree(d*62,0,64,d>0); }); S.beam(S.arc(0,134,25,25,0,360,30),6,{mat:'g',seam:0}); S.lens(0,134,20); S.stairs(0,74,44,18,'m'); S.plinth(-78,78); });
   B.ring_garden=mon(128,190,S=>{ S.beam(S.arc(0,74,110,26,0,180,30),11); S.tree(0,0,176,true); S.beam(S.arc(0,74,110,26,180,360,30),13,{seam:30}); for(const a of [200,235,270,305,340]){ const q=a*Math.PI/180; S.light(Math.cos(q)*110-6,73+Math.sin(q)*26,12,4); } M2(d=>{ S.beam([[d*106,74],[d*92,0]],11); S.drops.push([d*80,50],[d*40,40]); S.bush.push([d*44,0],[d*70,0]); }); S.rect(-60,0,60,9,'m'); S.plinth(-120,120); });
   B.whale_pavilion=mon(130,180,S=>{ // a hologram whale swimming under a white wave
     const w=[[-64,74],[-52,92],[-24,106],[14,108],[48,96],[72,78],[92,84],[106,98],[104,78],[112,66],[92,68],[70,66],[40,60],[0,56],[-40,60]]; S.glass([[-70,20],[104,20],[104,132],[-70,132]].map(p=>[p[0],20]).slice(0,2).concat([[104,23],[-70,23]]));
     S.block(w,'d'); S.glass(w.map(p=>[p[0]*.97+.8,p[1]*.97+2.4])); S.glass([[-8,58],[14,60],[-2,38],[-18,34]]); S.light(-50,80,4,4,'w'); S.beam([[-60,68],[-30,66],[4,70]],2,{seam:0});
-    S.beam([[-100,0],[-100,70],[-76,118],[-20,148],[50,152],[112,132]],28,{to:14,seam:36}); for(let i=0;i<4;i++) S.light(-60+i*38,134+(i?8:-4)-(i===3?2:0),16,5); S.rect(-116,0,-84,18,'m'); S.rect(-70,0,110,14,'m'); for(let x=-58;x<100;x+=26) S.light(x,5,14,5); S.clump(-58,146,34,14); S.drops.push([-20,134],[30,138],[86,130]); S.bush.push([-122,0],[-76,14],[104,14]); S.plinth(-124,124); });
+    S.beam([[-100,0],[-100,70],[-76,118],[-20,148],[50,152],[112,132]],28,{to:14,seam:36}); for(let i=0;i<4;i++) S.light(-60+i*38,134+(i?8:-4)-(i===3?2:0),16,5); S.rect(-116,0,-84,18,'m'); S.rect(-70,0,110,14,'m'); for(let x=-58;x<100;x+=26) S.light(x,5,14,5); S.drops.push([-20,134],[30,138],[86,130]); S.bush.push([-122,0],[-76,14],[104,14]); S.plinth(-124,124); });
 
-  const HK=.46, KOF=D=>D.k||(D.tower?TW.k:HK);
+  const HK=.48, KOF=D=>D.k||(D.tower?TW.k:HK);
   function build(kind,o){ const D=B[kind], n=o.n||1, k=o.k||KOF(D), bx=D.box(n), S=Sheet(k,bx[0],bx[1],bx[2],bx[3],(o.seed|0)&4095);
     S.saucer=(cx,cy,rx,ry)=>{ S.block(S.arc(cx,cy,rx*.72,ry,0,360,28)); S.block([[cx-rx,cy+ry*.22],[cx+rx,cy+ry*.22]].concat(S.arc(cx,cy+ry*.22,rx,ry*.5,0,180,16))); S.glass([[cx-rx*.92,cy+ry*.2],[cx+rx*.92,cy+ry*.2],[cx+rx*.78,cy-ry*.34],[cx-rx*.78,cy-ry*.34]],{mx:rx*.24}); S.block([[cx-rx*.8,cy-ry*.3],[cx+rx*.8,cy-ry*.3],[cx+rx*.5,cy-ry*.8],[cx-rx*.5,cy-ry*.8]]); S.light(cx-rx*.2,cy-ry*.72,rx*.4,Math.max(4,ry*.16)); return S; };
     D.draw(S,n); const r=S.finish(); r.k=k; r.n=n; return r; }
   const size=(kind,n,k)=>{ const D=B[kind], b=D.box(n); k=k||KOF(D); return {l:Math.ceil(-b[0]*k)+3,r:Math.ceil(b[1]*k)+4,h:Math.ceil(b[3]*k)+3}; };
-  return {build,size,kinds:Object.keys(B).filter(k=>!B[k].mon),monuments:Object.keys(B).filter(k=>B[k].mon),tower:k=>!!B[k].tower,pitch:k=>B[k].tower?96*TW.k:142*HK}; })();
+  return {build,size,kinds:Object.keys(B).filter(k=>!B[k].mon),monuments:Object.keys(B).filter(k=>B[k].mon),tower:k=>!!B[k].tower,pitch:k=>B[k].tower?74*TW.k:71*HK}; })();
 if(typeof module!=='undefined') module.exports=CYB;
 // ---- Ancestor City (futuristic biome, island 5; docs/city.md) ----
 // Biome index CTI (Biomes.IDS 'futuristic'). The whole city is generated only on purpose: island 5 (story) or the
@@ -76834,13 +76834,13 @@ function ctRegisterMats(){
     r('ct_gold_trim','Gold trim',ib?{iron_bar:1,glimmer:1}:{stone:2,glimmer:1},'gold_trim',4,'workbench');
     r('ct_crystal_glass','Crystal glass',{sand:2,glimmer:2},'crystal_glass',4,'furnace'); }
   if(typeof Inventory!=='undefined'&&Items.installInto) Items.installInto(Inventory);
-  CY_BG0=BKIT_BG+BKIT.byKey.tech_dark.k; CY_BGD=CY_BG0; CY_BG1=BKIT_BG+BKIT.byKey.crystal_glass.k; CY_BGG=BKIT_BG+BKIT.byKey.tech_glass.k; CY_BGL=BKIT_BG+BKIT.byKey.glow_strip.k; CY_BGC=CY_BG1; CY_BG1=141;
+  CY_BG0=BKIT_BG+BKIT.byKey.tech_dark.k; CY_BGD=CY_BG0; CY_BG1=BKIT_BG+BKIT.byKey.crystal_glass.k; CY_BGG=BKIT_BG+BKIT.byKey.tech_glass.k; CY_BGL=BKIT_BG+BKIT.byKey.glow_strip.k; CY_BGC=CY_BG1; CY_BG1=142;
 }
 ctRegisterMats();
 // back walls: city glass stays bright (the kit darkens back walls to .56) and glows once awake; light-strip back walls glow
 // painted back walls of the built structures (bg 140 room art, 141 its windows and lamps): colours are in bgCol
-function cyBgEmis(x,y,v){ if(v===140||v===141){ const c=bgCol[y*W+x]>>>0, r=c&255, g=(c>>8)&255, b=(c>>16)&255; if(ctAwake(x)) return packc([r,g,b],v===141?(r>200&&g>200?.06:.42):r+g+b>330?.08:.45);
-    if(v===141) T32[(y%RCH)*RCW+(x%RCW)]=packc([r*.14+34,g*.14+42,b*.14+56]); return packc([r,g,b],.22); }
+function cyBgEmis(x,y,v){ if(v>=140){ if(v!==141) return 0;   // walls are lit by the game's house lighting (ROOMBG), never glow over what stands in front; windows glow a little
+    const c=bgCol[y*W+x]>>>0, r=c&255, g=(c>>8)&255, b=(c>>16)&255; if(ctAwake(x)) return packc([r,g,b],r>200?.1:.2); T32[(y%RCH)*RCW+(x%RCW)]=packc([r*.14+34,g*.14+42,b*.14+56]); return 0; }
   if(!ctAwake(x)) return v===CY_BGD?packc(CYR.dark[3],.14):v===CY_BGG?packc(CYR.glassD[4],.16):0; if(v===CY_BGD) return packc([52,92,128],.34);   // lit rooms: the navy walls never go black
   if(v===CY_BGL) return packc(CYR.glowC[3],.8); if(v===CY_BGC) return packc(CYR.crystal[3],.32); if(v!==CY_BGG) return 0; const d=((x+y)%14+14)%14; return packc(CYR.glassA[d<2?4:3],d<2?.5:.28); }
 function cyBgFix(x0,y0,x1,y1){ x0=Math.max(1,x0); y0=Math.max(1,y0); x1=Math.min(W-2,x1); y1=Math.min(H-2,y1); bkitBgRecolor(x0,y0,x1,y1);
@@ -76876,9 +76876,17 @@ const CY_SPR={
   city_bin:cySpr(7,11,(P,L)=>{ L(0,0,6,1,'N'); L(0,2,6,9,'d'); L(0,2,0,9,'c'); L(6,2,6,9,'c'); L(2,4,4,4,'Z'); L(1,10,5,10,'m'); }),
   city_shelter:cySpr(32,26,(P,L)=>{ for(let x=0;x<32;x++){ const y=Math.round(2-Math.sin(x/31*Math.PI)*2); P(x,y,'e'); P(x,y+1,'Q'); P(x,y+2,(x%6)?'Q':'e'); } L(0,6,31,6,'Z');
     L(2,4,3,25,'n'); L(28,4,29,25,'n'); L(4,7,27,7,'N'); L(6,17,25,18,'Y'); L(6,16,25,16,'y'); L(7,19,8,23,'m'); L(23,19,24,23,'m'); L(4,24,27,25,'d'); }),
+  city_console:cySpr(18,15,(P,L)=>{ L(0,8,17,9,'e'); L(0,10,17,10,'c'); L(1,11,3,14,'n'); L(14,11,16,14,'n'); L(4,11,13,13,'m'); L(5,12,7,12,'N'); L(3,0,14,6,'m'); L(4,1,13,5,'q'); L(5,2,12,2,'Z'); L(5,4,9,4,'Q'); P(12,4,'U'); L(8,7,9,7,'n'); P(2,7,'r'); P(15,7,'U'); }),
+  city_sofa:cySpr(24,12,(P,L)=>{ L(2,0,21,5,'s'); L(2,0,21,0,'S'); L(11,1,12,5,'r'); L(2,6,21,8,'S'); L(2,8,21,8,'s'); L(0,3,2,9,'d'); L(21,3,23,9,'c'); L(0,3,2,3,'e'); L(21,3,23,3,'e'); L(1,9,22,9,'m'); L(2,10,3,11,'n'); L(20,10,21,11,'n'); }),
+  city_bedpod:cySpr(30,15,(P,L)=>{ L(0,12,29,13,'d'); L(0,14,29,14,'m'); L(1,12,28,12,'Z'); L(3,8,28,11,'h'); L(9,8,28,11,'N'); L(9,8,28,8,'d'); L(9,10,28,10,'n'); L(4,6,8,8,'e'); L(0,1,2,13,'d'); L(0,1,0,13,'e'); L(1,0,20,1,'d'); L(3,0,20,0,'e'); L(3,2,18,2,'Q'); L(19,1,20,2,'c'); }),
+  city_holotable:cySpr(20,16,(P,L)=>{ L(0,9,19,10,'d'); L(0,9,19,9,'e'); L(2,11,17,11,'m'); L(8,12,11,14,'n'); L(5,15,14,15,'m'); L(6,8,13,8,'Z'); for(const [x,h] of [[6,3],[8,6],[10,4],[12,7]]) L(x,8-h,x+1,7,'Q'); P(8,1,'U'); P(12,0,'U'); }),
+  city_locker:cySpr(13,21,(P,L)=>{ L(0,0,12,20,'d'); L(0,0,12,0,'e'); L(0,0,0,20,'e'); L(12,1,12,20,'c'); L(6,1,6,19,'c'); L(0,20,12,20,'m'); L(2,3,4,3,'n'); L(8,3,10,3,'n'); L(2,5,4,5,'n'); L(8,5,10,5,'n'); P(5,11,'Z'); P(7,11,'Z'); L(2,14,4,17,'N'); }),
+  city_fern:cySpr(11,17,(P,L)=>{ L(2,11,8,16,'d'); L(2,11,8,11,'e'); L(8,12,8,16,'c'); L(3,14,7,14,'Z'); for(const [x,y,h] of [[5,0,11],[3,3,8],[7,2,9],[1,6,4],[9,5,5]]) for(let j=0;j<h;j++) P(x+(j>h-3?(x<5?1:x>5?-1:0):0),y+j,j%3?'V':'v'); P(0,7,'V'); P(10,6,'V'); P(2,4,'V'); P(8,3,'v'); }),
   city_banner:cySpr(9,16,(P,L)=>{ L(0,0,8,0,'z'); L(1,1,7,12,'R'); L(1,1,1,12,'r'); for(let i=0;i<3;i++){ P(1+i,13+i,'R'); P(7-i,13+i,'R'); } P(4,13,'R');
     L(4,4,4,10,'z'); P(3,5,'z'); P(5,5,'z'); P(2,7,'z'); P(6,7,'z'); P(3,8,'z'); P(5,8,'z'); }),
 };
+for(const k of ['city_console','city_sofa','city_bedpod','city_holotable','city_locker','city_fern']){ const R=CY_SPR[k], w=R[0].length, at=(x,y)=>y>=0&&y<R.length&&x>=0&&x<w?R[y][x]:'.', o=[];
+  for(let y=-1;y<R.length;y++){ let r=''; for(let x=-1;x<=w;x++){ const c=at(x,y); r+=c!=='.'?c:at(x-1,y)!=='.'||at(x+1,y)!=='.'||at(x,y-1)!=='.'||at(x,y+1)!=='.'?'o':'.'; } o.push(r); } CY_SPR[k]=o; }
 const CY_PROPROW={ // name, place, mat, hits, plat, light [r,g,b,radius] (null: none), recipe, description
   city_lamp:['Tech street lamp','floor','metal',4,false,[.6,1.4,1.8,52],{iron_bar:2,glimmer:1},'An ancestor street lamp with a cyan head.'],
   city_lamp_vine:['Vine lamp','floor','metal',4,false,[1.7,1.2,.6,46],{iron_bar:2,torch:1,leaf:1},'An old lamp post wrapped in vines. Warm light.'],
@@ -76890,6 +76898,12 @@ const CY_PROPROW={ // name, place, mat, hits, plat, light [r,g,b,radius] (null: 
   city_planter_crystal:['Crystal planter','floor','stone',3,false,[.7,1.1,2,40],{stone:3,glimmer:3},'A planter of glowing crystals.'],
   city_bin:['Street bin','floor','metal',2,false,null,{iron_bar:1,stone:1},'A tidy ancestor bin.'],
   city_shelter:['Bus shelter','floor','metal',6,false,[.5,1.2,1.5,44],{iron_bar:4,glimmer:1,plank:2},'A glass-roofed shelter with a bench.'],
+  city_console:['Console','floor','metal',4,false,[.5,1.1,1.4,30],{iron_bar:2,glimmer:1},'A desk with a glowing screen.'],
+  city_sofa:['Pod sofa','floor','cloth',3,false,null,{cloth:4,iron_bar:1},'A soft two-seater.'],
+  city_bedpod:['Bed pod','floor','metal',4,false,[.4,.9,1.2,24],{cloth:3,iron_bar:2},'A quiet bed under a light canopy.'],
+  city_holotable:['Holo table','floor','metal',4,false,[.5,1.2,1.6,34],{iron_bar:2,glimmer:2},'A table showing a little city of light.'],
+  city_locker:['Locker','floor','metal',4,false,null,{iron_bar:3},'Two tall white doors.'],
+  city_fern:['Tall fern','floor','clay',2,false,null,{dirt:2,leaf:3},'A fern in a white pot.'],
   city_banner:['Leaf banner','wall','cloth',2,false,null,{cloth:2,glimmer:1},'The ancestors\' leaf emblem on red cloth. Needs a back wall.'],
 };
 function cyRegisterProps(){
@@ -76924,12 +76938,13 @@ function cyPropsGen(){ if(typeof stampProp!=='function'||typeof PROPS==='undefin
     if(L.t==='bld'){ put(lampK(L.a+3),L.a+3,surf[L.a+3]); put(hash2(L.a,14)<.6?'city_planter_sakura':'city_planter',L.b-9,surf[L.b-9]); if(hash2(L.a,13)<.4) put('city_bin',L.b-3,surf[L.b-3]); if(hash2(L.a,15)<.5) put('city_bollard',L.a+9,surf[L.a+9]); }
     if(L.t==='park'&&!L.piece&&L.b-L.a>=60) put('city_shelter',(L.a+L.b)>>1,surf[(L.a+L.b)>>1]);
     if(L.t==='park'){ put('city_lamp_vine',L.a+4,surf[L.a+4]); put(hash2(L.b,3)<.5?'city_planter_crystal':'city_planter',L.b-10,surf[L.b-10]); } }
-  for(const d of CITY.dist){ const y=surf[clamp(d.lx,0,W-1)];
+  for(const d of CITY.dist){ if(!d.lm) continue; const y=surf[clamp(d.lx,0,W-1)];
     const hw=d.lm?((d.lm.x1-d.lm.x0)>>1)+4:18, sy=x=>d.lm?surf[clamp(x,0,W-1)]:y;
     put('city_kiosk',d.lx-hw-10,sy(d.lx-hw-10)); put('city_planter_crystal',d.lx+hw+10,sy(d.lx+hw+10)); put(lampK(d.lx-hw-2),d.lx-hw-2,sy(d.lx-hw-2)); put(lampK(d.lx+hw+2),d.lx+hw+2,sy(d.lx+hw+2));
   }
   return n; }
 
+ROOMBG[140]=ROOMBG[141]=ROOMBG[142]=1;   // rooms of the built structures are house rooms for the lighting
 // ---------------------------------------------------------------- built structures (tools/city_blueprints.js, CYB)
 // Every building and monument is drawn as geometry (no pictures) and stamped here. Frames, marble, gold and wood are
 // walk-through materials of their own (exact colours; they drop the real material), floors and decks are one-way platforms,
@@ -76943,11 +76958,17 @@ const CY_GLOWOUT=[0,0];
 function cyGlowPx(x,i){ const v=treeCol[i]>>>0, r=v&255, g=(v>>8)&255, b=(v>>16)&255, pane=mask[i]===CY_PANE; CY_GLOWOUT[1]=0;
   if(ctAwake(x)){ CY_GLOWOUT[0]=v; CY_GLOWOUT[1]=packc([r,g,b],pane?.22:.5); return CY_GLOWOUT; }
   const l=r*.3+g*.59+b*.11; CY_GLOWOUT[0]=pane?packc([l*.42+r*.1,l*.46+g*.1,l*.54+b*.1]):packc([l*.34,l*.37,l*.42]); return CY_GLOWOUT; }
+// trees in the city are the game's own (tree system: choppable, seeded, swaying); a blueprint only marks where one stands
+function cyTree(x,y,h,pink,giant){ x=Math.round(x); let st=null; for(let k=0;k<40;k++){ const sd=(hash2(x,k+y)*1e9)|0, r=Biomes.tree(x,sd,!!giant), q=r&&r.style; if(!q) continue; if(BIO.on&&Biomes.idx(clamp(x,0,W-1))===CTI&&!giant&&pink!=null&&(q.kind==='pine'||(q.leafPalette&&parseInt(q.leafPalette[2].slice(1,3),16)>150)!==!!pink)) continue; st=q; break; }
+  const t={x,y,seed:(hash2(x*3,y)*1e9)|0,h:Math.round(h),alive:true,cp:1}; if(st) t.style=Object.assign({},st); if(giant){ t.giant=true; t.style=Object.assign({kind:'oak',density:1,clumpSize:2.4},t.style,{giant:1}); t.gl=1; } trees.push(t); return t; }
+let cyFurn=[]; function cyFurnish(){ let n=0; for(const [k,x,y] of cyFurn){ const d=CITY.dist.find(q=>x>=q.x0&&x<=q.x1), on=!d||d.power; if(stampProp(CY_PROPROW[k][5]&&!on?k+'_off':k,x,y)) n++; } cyFurn=[]; return n; }
 const CY_CACHE=new Map();
 function cyStamp(kind,o,x0,g){ const key=kind+'|'+(o.n||1)+'|'+(o.k||0)+'|'+(o.seed&3); let S=CY_CACHE.get(key); if(!S){ S=CYB.build(kind,{n:o.n,k:o.k,seed:o.seed&3}); if(CY_CACHE.size>24) CY_CACHE.clear(); CY_CACHE.set(key,S); }
   const ax=x0-S.gx, ay=g-S.gy;
   for(let y=0;y<S.h;y++){ const wy=ay+y; if(wy<1||wy>=H-3) continue; for(let x=0;x<S.w;x++){ const j=y*S.w+x, t=S.t[j]; if(!t) continue; const wx=ax+x; if(wx<1||wx>=W-1) continue; const i=wy*W+wx;
-      if(t===3||t===4){ mask[i]=0; treeCol[i]=0; bg[i]=137+t; bgCol[i]=(S.c[j]|0xff000000)>>>0; continue; } mask[i]=CY_TMAT[t]; treeCol[i]=(S.c[j]|0xff000000)>>>0; } }
+      if(t===3||t===4||t===14){ mask[i]=0; treeCol[i]=0; bg[i]=t===14?142:137+t; bgCol[i]=(S.c[j]|0xff000000)>>>0; continue; } mask[i]=CY_TMAT[t]; treeCol[i]=(S.c[j]|0xff000000)>>>0; } }
+  for(const [px,py,ph,pink] of S.plants) if(ph>=24&&py>-3&&cyGround(mask[(g+14)*W+x0+px])) cyTree(x0+px,g+py,ph,pink);   // trees need ground: none on stone terraces
+  for(const [px,py,q] of S.furn){ const F=['city_console','city_sofa','city_bedpod','city_holotable','city_locker','city_fern'], k=F[(q*F.length)|0], P=PROPS[k], fx=x0+px-(P.w>>2), fy=g+py; let ok=fy>P.h+2; for(let c=0;c<P.w&&ok;c++) if(!mask[fy*W+fx+c]||mask[(fy-2)*W+fx+c]) ok=false; if(ok) cyFurn.push([k,fx,fy]); }
   return {x0:ax,x1:ax+S.w-1,top:ay,g,lights:S.lights.map(p=>({x:x0+p.x,y:g+p.y,r:p.r,warm:p.warm}))}; }
 function cyClear(x0,x1,y0,g){ for(let y=Math.max(1,y0);y<g;y++) for(let x=Math.max(1,x0);x<=Math.min(W-2,x1);x++){ const i=y*W+x; mask[i]=0; treeCol[i]=0; bg[i]=0; } }
 // the biggest size that fits under the sky at ground line g
@@ -76959,7 +76980,7 @@ function cyMonument(id,cx,g,settle,k1){ const k=Math.min(k1||9,cyMonK(id,g)||9)%
 function cyBuild(o){ const z=CYB.size(o.kind,o.n); if(o.settle){ settleGround(o.x0-z.l,z.l+z.r,o.g); cyClear(o.x0-z.l,o.x0+z.r,o.g-z.h,o.g); }
   const b=cyStamp(o.kind,{n:o.n,seed:o.seed},o.x0,o.g); b.kind=o.kind; b.n=o.n; b.box=[b.x0,b.x1,b.top-2,o.g+12];
   trees.push({x:o.x0,y:o.g,h:o.g-b.top,alive:true,bb:[b.x0,b.x1,b.top-2,o.g+3],ruin:true,hfType:'city',city:2}); return b; }
-const CY_LMOF={Downtown:'heart_spire',Garden:'lotus_sanctuary',Canopy:'worldroot',Portal:'star_gate',Dome:'sun_garden'};
+const CY_LMOF={Downtown:'heart_spire',Garden:'lotus_sanctuary',Portal:'star_gate',Dome:'sun_garden'};
 const CY_PARKS=['crystal_fountain','twin_beacon','ring_garden','whale_pavilion'];
 // city lights: those of awake structures around the view (bounded: 22 per frame)
 if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); if(!CITY.on) return; const x0=camX-50, x1=camX+VW+50, y0=camY-50, y1=camY+VH+50; let n=0;
@@ -77020,7 +77041,7 @@ function ctCover(){ if(CTI<0||!BIO.on) return; const q0=performance.now(); CITY.
   for(let x=0;x<W;x++) if(x<SA||x>SB) used[x]=6;
   // ---- 1. lots: each district's landmark span, then buildings, parks and streets between them
   const lots=[];
-  for(const d of CITY.dist){ const id=CY_LMOF[d.name], zz=CYB.size(id,1,cyMonK(id,Math.min(surf[d.lx],H))||undefined), lw=zz.l+zz.r+20;
+  for(const d of CITY.dist){ const id=CY_LMOF[d.name], zz=id?CYB.size(id,1,cyMonK(id,Math.min(surf[d.lx],H))||undefined):{l:230,r:230}, lw=zz.l+zz.r+20;
     if(lw){ let best=-1, bd=1e9; for(let s0=d.x0+4;s0+lw<d.x1-4;s0+=2){ let ok=true; for(let k=s0;k<s0+lw;k++) if(used[k]){ ok=false; break; } if(!ok) continue; const dd=Math.abs(s0+(lw>>1)-d.lx); if(dd<bd){ bd=dd; best=s0; } }
       if(best>=0){ d.lx=best+(lw>>1); lots.push({t:'lm',a:best,b:best+lw-1,d}); for(let k=best;k<best+lw;k++) used[k]=3; } else d.noLm=1; } else d.noLm=1;
     const mix=CY_MIX[d.name]||CY_MIX.Downtown; let mi=(R()*mix.length)|0; const recent=[], cnt={};
@@ -77028,7 +77049,7 @@ function ctCover(){ if(CTI<0||!BIO.on) return; const q0=performance.now(); CITY.
       let p=x; while(p<e-16){ const roll=R();
         if(roll<.07&&e-p>=80){ const L=Math.min(e-p,70+((R()*190)|0)); lots.push({t:'park',a:p,b:p+L-1,d}); p+=L; continue; }
         if(roll<.11&&e-p>=44){ const L=Math.min(e-p,44+((R()*30)|0)); lots.push({t:'street',a:p,b:p+L-1,d}); p+=L; continue; }
-        let placed=false; for(let at=0;at<mix.length&&!placed;at++){ const kind=mix[(mi+at)%mix.length]; if((recent.includes(kind)||(cnt[kind]|0)>=(d.name==='Downtown'?4:2))&&at<mix.length-1) continue; const n=cyFloors(kind,surf[clamp(p+90,0,W-1)],CYB.tower(kind)?(d.name==='Downtown'?8:6)+((R()*3)|0):2+((R()*2)|0)), F=CYB.size(kind,n), fw=F.l+F.r+10;
+        let placed=false; for(let at=0;at<mix.length&&!placed;at++){ const kind=mix[(mi+at)%mix.length]; if((recent.includes(kind)||(cnt[kind]|0)>=(d.name==='Downtown'?4:2))&&at<mix.length-1) continue; const n=cyFloors(kind,surf[clamp(p+90,0,W-1)],CYB.tower(kind)?(d.name==='Downtown'?10:7)+((R()*4)|0):2+((R()*2)|0)), F=CYB.size(kind,n), fw=F.l+F.r+10;
           if(p+fw>e) continue; lots.push({t:'bld',a:p,b:p+fw-1,d,kind,n,F}); p+=fw; mi+=at+1; recent.push(kind); if(recent.length>2) recent.shift(); cnt[kind]=(cnt[kind]|0)+1; placed=true; }
         if(!placed){ const L=e-p; if(L>=16) lots.push({t:L>=40?'park':'street',a:p,b:e-1,d}); p=e; } }
       x=e+1; } }
@@ -77049,14 +77070,16 @@ function ctCover(){ if(CTI<0||!BIO.on) return; const q0=performance.now(); CITY.
     for(let y=surf[x];y<Math.min(H-3,surf[nx]+2);y++){ cyPut(x,y,'marble'); cyPut(x-dx,y,'marble'); } for(let q=0;q<3;q++) cyPut(x-dx*q,surf[x],'tech_panel'); }
   // ---- 3. surfaces: pavers on lots, a road on streets, parks keep their grass
   const grates=()=>{ for(const m of CITY.mouths){ for(let x=m[0];x<=m[1];x++){ if(x<SA||x>SB) continue; const y=surf[x]; for(let q=0;q<3;q++){ const i=(y+q)*W+x; mask[i]=76; treeCol[i]=packc(q===0?CYR.panel[5]:q===2?CYR.glowC[(x>>2)%3?0:3]:((x-m[0])%5===0?CYR.panel[1]:CYR.panel[3])); } if(x>m[0]+5&&x<m[1]-5) for(let yy=y+3;yy<y+27;yy++){ const i=yy*W+x; mask[i]=0; treeCol[i]=0; } }
+      for(let x=Math.max(SA,m[0]);x<=Math.min(SB,m[1]);x++){ let k=0; for(let yy=surf[x]+3;yy<surf[x]+90;yy++) if(bg[yy*W+x]&&bg[yy*W+x]<=3){ k=bg[yy*W+x]; break; } for(let yy=surf[x]+3;yy<surf[x]+70;yy++){ const i=yy*W+x; if(!bg[i]) bg[i]=k||1; } }
       const lx=((m[0]+m[1])>>1)+4; if(lx>SA&&lx<SB){ let yy=surf[lx]+3, n=0; for(;yy<H-6&&n<220;yy++,n++) if(solid(lx,yy)&&solid(lx+3,yy)) break; if(n<220) for(let q=surf[lx];q<yy;q++) for(let c=0;c<6;c++){ const i=q*W+lx+c; if(mask[i]&&!PASS[mask[i]]) continue; mask[i]=61; treeCol[i]=packc(c===0||c===5?CYR.panel[4]:(q&3)===0?CYR.panel[3]:CYR.dark[1]); } }  } };
-  for(const L of lots){ if(L.t==='park') continue; for(let x=L.a;x<=L.b;x++){ if(cyInMouth(x)) continue; const y=surf[x]; const road=L.t==='street'&&x-L.a>=5&&L.b-x>=5; for(let yy=y;yy<y+4;yy++) cyPut(x,yy,road?'road':'pavers'); } if(L.t==='street') CITY.streets.push({x0:L.a,x1:L.b,y:L.y}); }
+  for(const L of lots){ if(L.t==='park'||(L.t==='lm'&&!CY_LMOF[L.d.name])) continue; for(let x=L.a;x<=L.b;x++){ if(cyInMouth(x)) continue; const y=surf[x]; const road=L.t==='street'&&x-L.a>=5&&L.b-x>=5; for(let yy=y;yy<y+4;yy++) cyPut(x,yy,road?'road':'pavers'); } if(L.t==='street') CITY.streets.push({x0:L.a,x1:L.b,y:L.y}); }
   // ---- 4. landmarks, buildings, park pieces
   for(const L of lots){ const d=L.d;
+    if(L.t==='lm'&&!CY_LMOF[d.name]){ if(!trees.some(t=>t.giant&&!t.bb)) cyTree((L.a+L.b)>>1,L.y,Math.min(VH*2.1,L.y-40,460),null,1); L.grove=1; continue; }
     if(L.t==='lm'){ const m=cyMonument(CY_LMOF[d.name],(L.a+L.b)>>1,L.y); if(m){ m.dist=d.i; d.lm=m; d.core=m.core; CITY.lms.push(m); } continue; }
     if(L.t==='bld'){ const b=cyBuild({kind:L.kind,n:L.n,x0:L.a+5+L.F.l,g:L.y,seed:(R()*1e9)|0}); d.blds.push(b); CITY.blds.push(b); continue; }
     if(L.t==='park'){ const fit=CY_PARKS.filter(id=>{ const z=CYB.size(id,1); return L.b-L.a+1>=z.l+z.r+6; }); if(fit.length){ fit.sort((a,b)=>CITY.lms.filter(m=>m.id===a).length-CITY.lms.filter(m=>m.id===b).length||(hash2(L.a,a.length)<.5?-1:1)); const m=cyMonument(fit[0],(L.a+L.b)>>1,L.y); m.park=1; m.dist=d.i; CITY.lms.push(m); L.piece=1; }
-      else { let x=L.a+18; while(x<L.b-18){ const h=hash2(x,L.y), room=L.b-x, id=h<.4&&room>58?'sakura':h<.75&&room>66?'oak':'cypress'; const z=CYB.size(id,1), px=Math.min(L.b-12,x+(z.l>>1)); cyStamp(id,{seed:(h*40)|0},px,L.y); x=px+Math.round(z.r*.9)+8; } L.grove=1; } } }
+      else { L.grove=1; let x=L.a+20; while(x<L.b-18){ const q=hash2(x,L.y), room=Math.min(x-L.a,L.b-x)+10, h=Math.min(64+q*80,room*2.4); if(h>=40) cyTree(x,L.y,h,q<.45?1:0); x+=Math.round(Math.max(26,h*.62)); } } } }
   grates();
   // island 5: a sealed shaft under the portal ring (the way down to the sleeping light: a later chapter step)
   if(typeof CMP!=='undefined'&&CMP.on&&CMP.ch===5){ const d=CITY.dist.find(q=>q.name==='Portal'&&q.lm)||CITY.dist.find(q=>q.lm); if(d){ const m=d.lm, cx=(m.x0+m.x1)>>1, g=m.g, deep=Math.min(H-40,g+240);
@@ -77066,10 +77089,10 @@ function ctCover(){ if(CTI<0||!BIO.on) return; const q0=performance.now(); CITY.
     CITY.shaft={x:cx,y0:g+8,y1:deep}; } }
   // trees: only park lots keep theirs (planted on the graded ground); nothing else grows on the city floor
   const parkAt=x=>lots.find(L=>L.t==='park'&&!L.piece&&!L.grove&&x>=L.a+4&&x<=L.b-4);
-  for(let i=trees.length-1;i>=0;i--){ const t=trees[i]; if(t.bb||t.giant||t.box) continue; const x=t.x|0; if(x<SA||x>SB) continue; const L=parkAt(x); if(!L){ trees.splice(i,1); continue; } t.y=surf[clamp(x,0,W-1)]; }
+  for(let i=trees.length-1;i>=0;i--){ const t=trees[i]; if(t.bb||t.giant||t.box||t.cp) continue; const x=t.x|0; if(x<SA||x>SB) continue; const L=parkAt(x); if(!L){ trees.splice(i,1); continue; } t.y=surf[clamp(x,0,W-1)]; }
   let bx0=W,by0=H,bx1=0,by1=0; for(const m of CITY.lms){ bx0=Math.min(bx0,m.x0); by0=Math.min(by0,m.top); bx1=Math.max(bx1,m.x1); by1=Math.max(by1,m.g); } for(const b of CITY.blds){ bx0=Math.min(bx0,b.box[0]); by0=Math.min(by0,b.box[2]); bx1=Math.max(bx1,b.box[1]); by1=Math.max(by1,b.box[3]); }
   if(CITY.blds.length||CITY.lms.length){ cyBgFix(bx0-2,by0-2,bx1+2,by1+2); CITY.box=[bx0,by0,bx1,by1]; }
-  CITY.stats.props=cyPropsGen();
+  CITY.stats.furn=cyFurnish(); CITY.stats.props=cyPropsGen();
   ctPowReset(); CITY.stats.gms=+(performance.now()-q0).toFixed(2); CITY.stats.streets=CITY.streets.length; CITY.stats.blds=CITY.blds.length; CITY.stats.lots=lots.length;
 }
 // ---------------------------------------------------------------- power: wake / sleep a district (re-shades its band once)
@@ -77091,8 +77114,8 @@ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('city',{orde
 // ---------------------------------------------------------------- Debug > Features: Ancestor City group (docs/dbgfeatures.md)
 // One row per building archetype, landmark and park piece: Here builds it near the camera (any world, any biome; outside
 // the city's districts it is always awake), Go finds the nearest generated one. New world: use Biomes > Whole world: Futuristic.
-function cyHereFix(x0,y0,x1,y1){ cyBgFix(x0-2,y0-2,x1+2,y1+2); markDirty(x0-6,y0-6,x1+6,y1+6); if(typeof fuEnsure==='function') fuEnsure(); }
-function cyBuildHere(kind,x){ const n=cyFloors(kind,surf[clamp(x|0,0,W-1)],CYB.tower(kind)?8:2), z=CYB.size(kind,n); const x0=dfSpan(x,z.l+z.r+8,false); if(x0<0) return 'no free ground near here';
+function cyHereFix(x0,y0,x1,y1){ cyFurnish(); cyBgFix(x0-2,y0-2,x1+2,y1+2); markDirty(x0-6,y0-6,x1+6,y1+6); if(typeof fuEnsure==='function') fuEnsure(); }
+function cyBuildHere(kind,x){ const n=cyFloors(kind,surf[clamp(x|0,0,W-1)],CYB.tower(kind)?9:2), z=CYB.size(kind,n); const x0=dfSpan(x,z.l+z.r+8,false); if(x0<0) return 'no free ground near here';
   const g=Math.round(groundAt(x0+6,z.l+z.r-8)), b=cyBuild({kind,n,x0:x0+4+z.l,g,seed:(Math.random()*1e9)|0,settle:1}); (CITY.blds||(CITY.blds=[])).push(b); CITY.on=true; cyHereFix(b.x0,b.top,b.x1,g+14); return {x:b.x0-8,y:g}; }
 function cyLandmarkHere(id,x){ const k0=cyMonK(id,surf[clamp(x|0,0,W-1)])||1; let x0=-1, k=k0, z=null; for(const f of [1,.8,.62,.48]){ k=k0*f; z=CYB.size(id,1,k); x0=dfSpan(x,z.l+z.r+8,false); if(x0>=0) break; } if(x0<0) return 'no free ground near here';   // a crowded world gets a smaller one
   const g=Math.round(groundAt(x0+8,z.l+z.r-10)), m=cyMonument(id,x0+4+z.l,g,1,k); m.park=CY_PARKS.includes(id)?1:0; (CITY.lms||(CITY.lms=[])).push(m); CITY.on=true; cyHereFix(m.x0,m.top,m.x1,g+14); return {x:m.x0-10,y:g}; }
