@@ -4996,6 +4996,7 @@ const cfg={
   skyReach:44,     // how far daylight carries into caves along open air
   skyCore:6,       // nearly-full sky light just inside an opening
   soak:5,         // how deep open-sky light soaks into the ground
+  bodyK:.6,       // cragscenes: sky light kept by the rock of a cliff or mountain above the ground around it (0 = off)
   rockK:.66,       // per-cell decay of light bleeding into rock (cave light, torches, shafts)
   edgeK:.94,       // the first rock layer (the lit surface itself)
   ambient:[0,0,0], // deep interior floor: cool near-black
@@ -5379,11 +5380,13 @@ function buildSkyX(){ if(SKDEF) skyDefer(true); COLSIG=colSig(); // perfarch4: a
     if(mv&&mv[1]&&!defer) seed(0,mv[2],bw-1,mv[3]); } // perfarch: exposed rows of a vertical move
   SKTP.set(TP); SKFL.set(FL); SKP=[]; SKHOLE=false;
   const RS=cfg.skyReach, SO=cfg.soak;
+  const BODY=w.body&&w.body.length===WW?w.body:null; /* cragscenes */
   const skv=(X0,Y0,X1,Y1)=>{ // SKV for window cells X0..X1 x Y0..Y1
     sdRows(Y0,Y1);
     for(let cy=Y0;cy<=Y1;cy++){ const dr=(cy+P)*bw+P, gr=cy*LW; for(let cx=X0;cx<=X1;cx++){ const j=dr+cx, i=gr+cx; let v=0;
       if(!SBK[j]){ const d=SKX[j]; if(d<RS){ const t=Math.max(0,d-CORE)/(RS-CORE); v=(1-t)*(1-t)*(1-.4*t); } }
-      else { const d=SOX[j]; if(d<SO){ const t=d/SO; v=(1-t)*(1-t)*.9; } }
+      else { const d=SOX[j]; if(d<SO){ const t=d/SO; v=(1-t)*(1-t)*.9; }
+        if(BODY){ const b=BODY[XA[cx+P]]-(WOY+cy*2); if(b>0){ const q=b>34?cfg.bodyK:cfg.bodyK*b/34; if(v<q) v=q; } } } /* cragscenes: lit cliff bodies */
       SKV[i]=v; } } };
   let boxes=null;
   if(!full&&nt){ // changed tiles -> boxes (merged while their reach overlaps); give up when they cover most of the grid
@@ -52141,7 +52144,7 @@ function ovCol(x,g){ let t=g+8;
 function ovDirty(a,b){ if(!OVG) return; for(let x=Math.max(0,a-1);x<=Math.min(W-1,b+1);x++) OVG[x]=-32768; }
 function ovBandRow(){ const ll=typeof LF!=='undefined'?LF.list:null;
   if(!OVB||OVB.length!==W||OVM!==mask||OVLL!==ll){ OVB=new Int16Array(W); OVG=new Int16Array(W).fill(-32768); OVL=new Uint8Array(W); OVM=mask; OVLL=ll;
-    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires)) for(let x=Math.max(0,r.x0-6);x<=Math.min(W-1,r.x1+6);x++) OVL[x]=1; }
+    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires||r.scene)) for(let x=Math.max(0,r.x0-6);x<=Math.min(W-1,r.x1+6);x++) OVL[x]=1; }
   if(!OVS||OVS.length<VW+1) OVS=new Int16Array(VW+1);
   for(let k=0;k<8;k++){ OVR=OVR>=VW?0:OVR+1; OVG[clamp(OVR+camX,0,W-1)]=-32768; }   // rolling re-check
   for(let x=0;x<=VW;x++){ const wx=clamp(x+camX,0,W-1), g=surf[wx]; OVS[x]=OVG[wx]===g?OVB[wx]:ovCol(wx,g); } }
@@ -62245,12 +62248,14 @@ const LF_KINDS={
   mountain:{label:'Mountain'}, lake:{label:'Lake',w:[56,150]}, cliff:{label:'Cliff',w:[150,220]}, waterfall:{label:'Waterfall',w:[170,240]},
   plateau:{label:'Plateau',w:[140,230]}, terraces:{label:'Terraces',w:[130,210]}, mesa:{label:'Mesa',w:[140,240]}, hoodoos:{label:'Hoodoos',w:[90,130]},
   arch:{label:'Arch',w:[170,220]}, canyon:{label:'Canyon',w:[84,150]}, sinkhole:{label:'Sinkhole',w:[48,64]}, pedestal:{label:'Pedestal rock',w:[54,70]}, overhang:{label:'Overhang',w:[120,170]}, mudflat:{label:'Mud flat',w:[160,260],soft:1},
+  // @@SCENES snow crag scenes (snow_cliffs_001.png)
+  cragbridge:{label:'Arch bridge',w:[204,204]}, gatecrag:{label:'Gate crag',w:[160,160]}, runecrag:{label:'Rune crag',w:[104,104]}, grotto:{label:'Lantern cave',w:[142,142]}, snowramp:{label:'Snow ramp',w:[136,136]},
   bluffs:{label:'Bluffs',w:[170,280]}, hills:{label:'Hills',w:[150,300],soft:1}, valley:{label:'Valley',w:[230,360],soft:1}};
 // weights per biome (relative; the previous kind is down-weighted so neighbours differ)
 const LF_BIOME={
   forest:{overhang:.6,pedestal:.3,hills:2,cliff:2,waterfall:1.1,plateau:1.1,terraces:1,lake:2,sinkhole:.8,canyon:.7,arch:.3,valley:1},
   swamp:{overhang:.7,pedestal:.6,arch:.45,canyon:.4,waterfall:.5,mudflat:3,lake:2.2,sinkhole:.5,hills:.8,valley:.7},
-  snow:{overhang:.7,pedestal:1,arch:.9,cliff:2.2,waterfall:1,plateau:1.2,lake:1.2,hills:1,sinkhole:.4,canyon:.6,terraces:.6},
+  snow:{cragbridge:2,gatecrag:2,runecrag:1.8,grotto:1.8,snowramp:1.6,cliff:1.4,waterfall:1.2,plateau:.6,lake:.8,hills:.5,canyon:.4},
   autumn:{overhang:.8,pedestal:.5,bluffs:3,terraces:1.5,hills:1.3,cliff:1,waterfall:.8,lake:1.4,canyon:.8,valley:1,arch:.3},
   desert:{overhang:.9,pedestal:1,mesa:2.6,hoodoos:2,arch:1.4,canyon:1.5,sinkhole:.25}};
 // landmarks (placed first, a few per world): biome preference
@@ -62269,6 +62274,13 @@ const lfDesertCol=x=>BIO.on&&typeof SANDST!=='undefined'&&lfBw(x,4)>=.5;
 let LF_ZB=-1;   // @@GENV-002 the biome of the landform being built: one strata palette for the whole rock mass
 function lfZone(x,y0,y1){ if(!LFZ0||x<0||x>=W) return; if(y0<LFZ0[x]) LFZ0[x]=y0; if(y1>LFZ1[x]) LFZ1[x]=y1; if(!LFZK[x]) LFZK[x]=(LF_ZB>=0?LF_ZB:lfBio(x))+1; }
 // a landform that overlaps [a,b] (houses, ruins, camps, pools keep off; soft ones only when `soft` is passed)
+// lit cliff bodies: per column the y down to which the rock of a raised landform stands above the ground around it
+// (Lighting2 keeps a share of the sky light in solid cells above it; caves and dug tunnels stay dark). Built once per world.
+let LF_BODY=null, LF_BODYK=null;
+function lfBody(){ if(LF_BODYK===LF.list&&LF_BODY&&LF_BODY.length===W) return LF_BODY; LF_BODYK=LF.list; LF_BODY=new Int16Array(W).fill(-1);
+  for(const r of LF.list){ if(r.x1==null||LF_KINDS[r.kind]&&LF_KINDS[r.kind].soft||/lake|sinkhole|canyon|valley/.test(r.kind)) continue;
+    const gl=lfAvg(r.x0-8,r.x0-1), gr=lfAvg(r.x1+1,r.x1+8); for(let x=Math.max(0,r.x0);x<=Math.min(W-1,r.x1);x++){ const g=gl+(gr-gl)*(x-r.x0)/Math.max(1,r.x1-r.x0); const e=lfSS(Math.min(1,Math.min(x-r.x0,r.x1-x)/26)); LF_BODY[x]=Math.round(g)+4+Math.round(26*e); } }
+  return LF_BODY; }
 function lfOver(a,b,soft){ for(const r of LF.list){ if(LF_KINDS[r.kind]&&LF_KINDS[r.kind].soft&&!soft) continue; if(b>=r.x0&&a<=r.x1) return r; } return null; }
 // props (cacti, drifts) keep off ground that is not a simple walkable surface
 function lfNoProps(a,b){ for(const r of LF.list){ if(b<r.x0||a>r.x1) continue; if(/hoodoos|arch|canyon|sinkhole|waterfall/.test(r.kind)) return true; } return false; }
@@ -62299,7 +62311,31 @@ function lfBasin(xa,xb,lvl,depth,rng,k,o){ o=o||{}; const n=xb-xa; if(n<6) retur
   return {x0:xa,x1:xb,lvl,k:k===2?2:k===1?1:0,lf:1,shore:o.shore}; }
 
 // ---- builders: (a, b, biome index, rng, base, landmark) -> record or null; they write surf[a..b] ----
+// @@SCENES blocks [width, height over the ground] from left to right (mirrored half the time); steps between neighbours
+// stay under one jump (28 px), only the lantern cave's roof is higher (its tunnel is the way through). 'main' = the top block.
+const LF_SCENE={
+  cragbridge:{b:[[26,18],[44,44],[10,20],[44,0],[10,20],[44,44],[26,18]],main:1},
+  gatecrag:{b:[[28,18],[84,42],[22,26],[26,12]],main:1},
+  runecrag:{b:[[24,16],[56,40],[24,18]],main:1},
+  grotto:{b:[[24,18],[94,60],[24,18]],main:1},
+  snowramp:{b:[[58,-1],[54,42],[24,18]],main:1}};
+function lfScene(kind,a,b,k,rng){ const S=LF_SCENE[kind], flip=rng()<.5, B=flip?S.b.slice().reverse():S.b, tot=B.reduce((s,q)=>s+q[0],0); if(b-a+1<tot) return null;
+  const x0=a+((b-a+1-tot)>>1), g=Math.round(lfAvg(a,b)); const dl=lfS(a-19)-g, dr=lfS(b+19)-g; if(lfHi(a,b)-lfLo(a,b)>44||Math.abs(dl)>22||Math.abs(dr)>22) return null;
+  for(let d=1;d<19;d++){ const u=lfSS(d/19); surf[a-d]=Math.round(g+dl*u); surf[b+d]=Math.round(g+dr*u); }   // the ground runs up to the crag without a step
+  for(let x=a;x<=b;x++) surf[x]=g; const bl=[]; let x=x0;
+  for(const [w,h] of B){ bl.push({x0:x,x1:x+w-1,h}); x+=w; }
+  for(let i=0;i<bl.length;i++){ const q=bl[i]; if(q.h<0){ const n=bl[i+1]&&bl[i+1].h>0?bl[i+1]:bl[i-1], up=n.x0>q.x0; for(let c=q.x0;c<=q.x1;c++){ const u=(up?c-q.x0+1:q.x1-c+1)/(q.x1-q.x0+1); surf[c]=g-Math.round(n.h*u); } continue; }
+    for(let c=q.x0;c<=q.x1;c++) surf[c]=g-q.h;
+    if(q.x1-q.x0>30&&q.h>0) for(let c=q.x0+6;c<=q.x1-6;){ const w=8+((rng()*9)|0), o=((rng()*4)|0)-2; for(let j=0;j<w&&c<=q.x1-6;j++,c++) surf[c]=g-q.h+o; } }   // the top is uneven slabs, a step of 1-2 px
+  const faces=[]; const face=(hi,lo,sd)=>{ const h=(hi.h)-(lo?lo.h:0); if(h<6) return; const fx=sd>0?hi.x1:hi.x0; faces.push({x:fx,xo:fx+sd,y:g-hi.h,h,sd,tap:Math.min(8,3+Math.round(h*.13+rng()*2)),door:kind==='grotto'&&hi.h>=56}); };
+  for(let i=0;i<=bl.length;i++){ const L=bl[i-1], R=bl[i]; if((L&&L.h<0)||(R&&R.h<0)) continue; const hl=L?L.h:0, hr=R?R.h:0; if(hl>hr) face(L,R,1); else if(hr>hl) face(R,L,-1); }
+  const mains=bl.filter(q=>q.h===Math.max(...bl.map(p=>p.h))), M=mains[0];
+  for(let c=a;c<=b;c++) lfZone(c,lfS(c)+2,g+8);
+  const nt=kind==='cragbridge'?[[mains[0].x1-10,mains[1].x0+10]]:kind==='snowramp'?[[M.x0+4,M.x1-4]]:[[M.x0,M.x1]];
+  return {kind,scene:kind,g,top:g-M.h,Hc:M.h,bl,mains,faces,topA:M.x0,topB:M.x1,lip:3,vx:a-8,noTree:nt,icicles:true,named:false,rope:false}; }
 const LF_BUILD={
+  cragbridge(a,b,k,rng){ return lfScene('cragbridge',a,b,k,rng); }, gatecrag(a,b,k,rng){ return lfScene('gatecrag',a,b,k,rng); }, runecrag(a,b,k,rng){ return lfScene('runecrag',a,b,k,rng); },
+  grotto(a,b,k,rng){ return lfScene('grotto',a,b,k,rng); }, snowramp(a,b,k,rng){ return lfScene('snowramp',a,b,k,rng); },
   cliff(a,b,k,rng,base,big,wf){ const dir=rng()<.5?1:-1, len=b-a+1, col=u=>dir>0?a+u:b-u;
     let Hc=Math.round((wf?52:k===2?44:36)+rng()*(wf?34:k===2?44:40)); const nT=Math.ceil(Hc/LF_FACE), faceW=nT*15+(wf?40:8), backW=Math.round(len*.28), topW=len-backW-faceW;
     if(topW<44) return null; const xFoot=col(len-1), gFoot=Math.round(lfAvg(Math.min(xFoot,xFoot-dir*5),Math.max(xFoot,xFoot-dir*5)));
@@ -62461,6 +62497,9 @@ function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.
   if(nS>=4) land('mountain',nL(nS/10),mw);
   if(nS>=2.5) land('lake',nL(nS/10),[200,300]);
   if(nS>=10) land('canyon',nL(nS/16),[130,170]);
+  // @@SCENES snow: most of the crag scenes get their ground before the villages do
+  for(const sg of BIO.on&&BIO.segs&&BIO.segs.length?BIO.segs:[]){ if(sg.id!=='snow'||f<=0) continue; const ks=['cragbridge','gatecrag','grotto','runecrag','snowramp'], n=Math.max(1,Math.round((sg.x1-sg.x0)/Math.max(420,VW*1.25)*Math.min(1.4,f))), o=(rng()*5)|0, sl=(sg.x1-sg.x0)/n;
+    for(let i=0;i<n;i++) for(let t=0;t<24;t++){ const kind=ks[(o+i+(t>>3))%5], w=LF_KINDS[kind].w[0], a=Math.round(sg.x0+sl*i+rng()*Math.max(1,sl-w)); if(place(kind,a,w,false,true)) break; } }
   if(typeof hvReserve==='function') hvReserve(occ);   // villages (tools/villages_game.js): house sites before the walk and formations
   // the rest: walk across the world; the gap shrinks with the frequency slider
   let x=ed+Math.round(rng()*VW*.2), prev='', jump=false;
@@ -62476,12 +62515,12 @@ function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.
   // formations budget (separate from the landmarks): every biome stretch gets at least 2 sculpted formations of its own
   // set, and one per ~1.75 screens of it; they may sit closer to other landforms (24 px) and only need the biome to
   // dominate at their centre. Small kinds first so they fit between the big ones on small screens.
-  const FSET={desert:['pedestal','overhang','hoodoos','pedestal','mesa'],swamp:['pedestal','overhang','pedestal'],snow:['overhang','pedestal','overhang'],forest:['overhang','pedestal','overhang'],autumn:['overhang','pedestal','overhang']};
-  const isForm=r=>/pedestal|overhang|arch|hoodoos|mesa/.test(r.kind);
+  const FSET={desert:['pedestal','overhang','hoodoos','pedestal','mesa'],swamp:['pedestal','overhang','pedestal'],snow:['cragbridge','gatecrag','runecrag','grotto','snowramp'],forest:['overhang','pedestal','overhang'],autumn:['overhang','pedestal','overhang']};
+  const isForm=r=>r.scene||/pedestal|overhang|arch|hoodoos|mesa/.test(r.kind);
   const segs=BIO.on&&BIO.segs&&BIO.segs.length?BIO.segs:[{id:'forest',x0:0,x1:W-1}];
-  for(const sg of segs){ const k=LF_IDS.indexOf(sg.id); if(k<0||!lfSc(k)||!FSET[sg.id]) continue; const want=Math.max(2,Math.round((sg.x1-sg.x0)/(VW*1.75)*Math.min(1.5,f)));
+  for(const sg of segs){ const k=LF_IDS.indexOf(sg.id); if(k<0||!lfSc(k)||!FSET[sg.id]) continue; const snw=sg.id==='snow', want=Math.max(2,Math.round((sg.x1-sg.x0)/(snw?Math.max(300,VW*.8):VW*1.75)*Math.min(1.5,f))); let sq=(rng()*5)|0;
     let have=LF.list.filter(r=>isForm(r)&&r.cx>=sg.x0&&r.cx<=sg.x1).length;
-    for(let t=0;t<80&&have<want;t++){ const set=FSET[sg.id], kind=set[(rng()*set.length)|0], kr=LF_KINDS[kind], w=Math.round(kr.w[0]+rng()*(kr.w[1]-kr.w[0])*.4);
+    for(let t=0;t<(snw?160:80)&&have<want;t++){ const set=FSET[sg.id], kind=snw?set[(sq+(t>>3)+have)%set.length]:set[(rng()*set.length)|0], kr=LF_KINDS[kind], w=Math.round(kr.w[0]+rng()*(kr.w[1]-kr.w[0])*.4);
       const a=Math.round(sg.x0+rng()*Math.max(1,sg.x1-sg.x0-w)); if(place(kind,a,w,false,true)) have++; }
     LF.stats['form_'+sg.id]=have; }
   LF.ms=+(performance.now()-t0).toFixed(1); }
@@ -62504,14 +62543,14 @@ function lfShoreMat(p,k){ const m=k===1?MUD:(k===0||k===3)&&typeof SAND!=='undef
 // slabs 5-10 px tall that stand out 1 px or sit back 1-2 px (a jagged, undercut edge), scree at the foot
 function lfCrag(r,R){ LF_ZB=r.bio; const mouths=typeof CAV!=='undefined'&&CAV.entr?CAV.entr:[], ohF=r.oh&&r.oh.done?(r.oh.face||r.faces[r.faces.length-1]):null;
   const put=(x,y,m)=>{ if(x<1||x>=W-1||y<1||y>=H-5) return false; const i=y*W+x; if(mask[i]) return false; mask[i]=m||STONE; bg[i]=0; treeCol[i]=0; return true; };
-  for(const f of r.faces){ if(f.h<8) continue; const sd=f.sd, foot=f.y+f.h, isOh=f===ohF, mo=mouths.some(e=>Math.abs(e.x-f.x)<28&&e.y>f.y-4&&e.y<foot+30); f.mouth=mo;
-    const lr=isOh?Math.max(2,(r.oh.rows||3)-1):2+((R()*2)|0), ext=isOh?r.oh.ext:f.h>=16?1+((R()*2)|0):1; f.lip=ext;
-    const L=f.h>=24?((r.rope&&f===r.faces[r.faces.length-1])||f.h>=44?(R()<.55?1:-1):-1)*(2+R()*Math.min(5,f.h/10)):0;   // the face leans out under its lip, or slopes back
+  for(const f of r.faces){ if(f.h<8) continue; const sd=f.sd, foot=f.y+f.h, isOh=f===ohF, mo=!!f.door||mouths.some(e=>Math.abs(e.x-f.x)<28&&e.y>f.y-4&&e.y<foot+30); f.mouth=mo;
+    const lr=isOh?Math.max(2,(r.oh.rows||3)-1):2+((R()*2)|0), ext=f.tap?f.tap+1:isOh?r.oh.ext:f.h>=16?1+((R()*2)|0):1; f.lip=ext;
+    const L=f.tap?f.tap:f.h>=24?((r.rope&&f===r.faces[r.faces.length-1])||f.h>=44?(R()<.55?1:-1):-1)*(2+R()*Math.min(5,f.h/10)):0;   // the face leans out under its lip, or slopes back
     if(!isOh) for(let e=1;e<=ext;e++){ const xx=f.x+sd*e, rows=lr-(e===ext&&e>1?1:0); for(let y=f.y;y<f.y+rows;y++) put(xx,y,y===f.y&&r.bio!==2?DIRT:STONE); if(surf[xx]>f.y) surf[xx]=f.y; lfZone(xx,f.y+1,f.y+rows+1); }
     if(r.bio===2) for(let yy=f.y;yy<f.y+8;yy++) for(let k=-4;k<10;k++){ const i=yy*W+f.x-sd*k; if(mask[i]===DIRT) mask[i]=STONE; }   // no soil band on a tundra lip
     let y=f.y+lr+(f.h>=14?1:0);
-    const amp=f.h>=44?2.6:f.h>=26?1.8:1;
-    const yEnd=mo?Math.min(foot-2,f.y+Math.floor(f.h*.45)):foot-2;   // a cave mouth at the foot stays open
+    const amp=f.tap?1.1:f.h>=44?2.6:f.h>=26?1.8:1;
+    const yEnd=f.door?f.y+Math.min(f.h-28,13):mo?Math.min(foot-2,f.y+Math.floor(f.h*.45)):foot-2;   // a cave mouth at the foot stays open
     while(y<yEnd){ const y2=Math.min(yEnd,y+Math.round((5+R()*6)*(amp>1?1.3:1))), q=R(), o0=Math.round((q<.28?-1:q<.5?0:q<.78?1:-2)*amp*(.6+R()*.6));
       for(let yy=y;yy<y2;yy++){ const o=o0+Math.round(L*(1-(yy-f.y)/f.h)*(L>0?1:.8));
         if(o>0){ for(let e=1;e<=o;e++) if(put(f.x+sd*e,yy)) lfZone(f.x+sd*e,yy,yy+1); if(yy===y2-1&&y2<foot-3) (f.drips||(f.drips=[])).push([f.x+sd*o,y2]); }
@@ -62534,6 +62573,11 @@ function lfCarve(){ const t0=performance.now();
     // a solid skin under the new surface (caves cut under canyon floors and treads would leave props and plants hanging)
     if(!r.sink&&!LF_KINDS[r.kind].soft) for(let x=Math.max(1,r.x0);x<=Math.min(W-2,r.x1);x++) for(let y=surf[x];y<surf[x]+6&&y<H-5;y++){ const i=y*W+x; if(!mask[i]){ mask[i]=lfDesertCol(x)?SANDST:STONE; treeCol[i]=0; } }
     const R=lfRng(WSEED^(r.x0*7919)^0x51ed27);
+    if(r.scene){ // @@SCENES the rock is whole (caves cut through it only at a real entrance), the lantern cave has a tunnel at shelf height
+      const en=typeof CAV!=='undefined'&&CAV.entr?CAV.entr:[];
+      for(let x=r.x0;x<=r.x1;x++){ const yb=en.some(e=>Math.abs(e.x-x)<16)?r.g-2:r.g+6; for(let y=surf[x];y<yb&&y<H-5;y++){ const i=y*W+x; if(!mask[i]||mask[i]===DIRT){ mask[i]=STONE; treeCol[i]=0; } } }
+      if(r.scene==='grotto'){ const M=r.mains[0], fl=r.g-18, c=(M.x0+M.x1)/2, hw=(M.x1-M.x0)/2; r.tun={x0:M.x0-9,x1:M.x1+9,y:fl};
+        for(let x=M.x0-9;x<=M.x1+9;x++){ const u=Math.abs(x-c)/hw, hh=Math.round(26+5*Math.max(0,1-u*u*1.6)+(noise(x*.14,91)-.5)*4); for(let y=fl-hh;y<fl;y++){ const i=y*W+x; mask[i]=0; treeCol[i]=0; bg[i]=x>=M.x0+2&&x<=M.x1-2?3:0; } } } }
     // overhang on the main lip
     const oh=r.oh, tf=oh&&(oh.face||r.faces[r.faces.length-1]);
     if(oh&&tf&&tf.h>=14){ const rows=Math.min(oh.rows,tf.h-12); oh.done=[];
@@ -62550,7 +62594,7 @@ function lfCarve(){ const t0=performance.now();
       const rf=Math.min(3,Math.floor(f.h/4)), fy=f.y+f.h-1; for(let k=0;k<rf;k++) for(let j=0;j<rf-k;j++){ const x=f.xo+f.sd*k, y=fy-j, i=y*W+x; if(!mask[i]&&mask[i+W]){ mask[i]=mask[i+W]===SAND?SAND:(lfDesertCol(x)?SANDST:STONE); treeCol[i]=0; } } }
     // overhang: the slab thins toward its tip; under it a concave alcove eats into the leg (the leg stays thick at its base)
     if(r.ov){ const O=r.ov, col=u=>O.side>0?O.a+u:O.b-u, span=O.tipU-O.legU;
-      for(let u=O.legU-10;u<=O.tipU;u++){ const x=col(u), g=O.orig[u]; if(g==null) continue; const t=clamp((u-O.legU)/span,0,1), th=Math.round(O.th0+(O.th1-O.th0)*t+(noise(x*.15,53)-.5)*3);
+      for(let u=O.legU-10;u<=O.tipU;u++){ const x=col(u), g=O.orig[u]; if(g==null) continue; const t=clamp((u-O.legU)/span,0,1), th0=O.th1+(O.th0+7-O.th1)*Math.pow(1-t,1.7)+(noise(x*.13,53)-.5)*6+Math.max(0,3-Math.abs((((x+hash2(x>>4,59)*5)|0)%11)-5))*(1-t*.5)*1.4, th=Math.round(Math.min(th0,Math.max(O.th0,g-r.top-25)));
         let y0=r.top+th; if(u<O.legU){ const d=(O.legU-u)/10; y0=Math.max(y0,r.top+th+Math.round(d*d*14)); }   // the alcove: deep at mid height, closing toward the leg
         const foot=u<O.legU+3?g-2-Math.round((O.legU+3-u)*.8):g;
         for(let y=y0;y<foot;y++) if(u>=O.legU||y<g-3) lfSetAir(x,y); }
@@ -62840,12 +62884,14 @@ function lfCampFix(){ if(typeof CAMP==='undefined'||!CAMP.spots||!CAMP.spots.len
 // ---- reeds on lake shores (Foliage hook) and no flowers on the snowy peaks ----
 function lfFoliageHook(){ if(typeof Foliage==='undefined'||(Foliage.biomePlants&&Foliage.biomePlants.__lf)) return; const prev=Foliage.biomePlants;
   const f=function(x,y,out,a,cave){ if(prev) prev.call(this,x,y,out,a,cave); if(cave||!LF.list.length) return;
+    if(LF.calm) for(const q of LF.calm) if(x>=q[0]&&x<=q[1]&&Math.abs(y-q[2])<12){ out.length=a; return; }   // @@SCENES no shrubs in front of a gate or monument
     if(mask[y*W+x]===SNOW&&lfBw(x,2)<.5){ for(const r of LF.list) if(r.snowY!=null&&x>=r.x0&&x<=r.x1){ out.length=a; return; } }
     if(BIO.pools) for(const p of BIO.pools){ if(p.lf&&x>=p.x0-1&&x<=p.x1+1&&y>=p.lvl){ out.length=a; return; } }
     for(const s of LF.shores){ if(x<s.a||x>s.b||y>s.lvl+1||y<s.lvl-8) continue; if(lfBw(x,2)>=.5||lfBw(x,4)>=.5) return;
       for(let i=a;i<out.length;i++){ const c=out[i]; if(hash2(x,y+i*7)<.7){ c.kind='reed'; c.g='reed'; c.a=hash2(x,y+3)<.6?'cattail':'none'; } }
       if(out.length===a&&!(x%3)&&hash2(x,y+919)<.55) out.push({key:(y*W+x)*4+2,kind:'reed',x,y,v:Math.floor(hash2(x,y+5)*14),g:'reed',a:hash2(x,y+6)<.5?'cattail':'none'}); return; } };
-  f.__lf=true; Foliage.biomePlants=f; }
+  f.__lf=true; Foliage.biomePlants=f;
+  const ex=Foliage.extraPlants; if(ex) Foliage.extraPlants=function(x,y,out,sk){ if(LF.calm) for(const q of LF.calm) if(x>=q[0]&&x<=q[1]&&Math.abs(y-q[2])<12) return; return ex.call(this,x,y,out,sk); }; }
 
 // ---- waterfalls (decorative falling water drawn on the world layer; the plunge pool is real water) ----
 const LF_WC=['#5d9fd6','#7ab8e8','#9fd0f4','#c8e8ff','#eef8ff'].map(h=>{ const c=hex(h); return `rgb(${c[0]},${c[1]},${c[2]})`; });
@@ -62871,6 +62917,15 @@ const LF_WARM=[null,hex('#6e5a4c'),hex('#4f5a3c'),hex('#6a6f86'),hex('#9a4a2a'),
 function lfCol(x,y,da,t,b,tx){ const k=LFZK[x]||1, P=LF_PAL[k]||LF_PAL[1]; if(LF.dark&&LF.dark.has(y*W+x)) return P[(x+y)&1?0:1];
   if(da<=1) return P[0];
   if(k!==3&&y<LFZ0[x]+3+((hash2(x,17)*6)|0)&&hash2(x,19)<.32&&da<=3) return LF_ROOT[(y+x)&1];         // exposed roots under the lip (not in the snow)
+  if(k===3){ // @@SCENES columnar cliff rock: tall uneven columns, a dark crack and a lit edge each, broken across here and there
+    const xw=x+(noise(x*.05,y*.055)-.5)*16+(noise(x*.3,y*.22)-.5)*3, c0=Math.floor(xw/13), e0=c0*13+hash2(c0,931)*9, c=xw<e0?c0-1:c0, lf=c*13+hash2(c,931)*9, rt=(c+1)*13+hash2(c+1,931)*9, lx=xw-lf, wd=rt-lf;
+    const sl=17+((hash2(c,933)*19)|0), sy=y+((hash2(c,935)*40)|0), ro=Math.floor(sy/sl), ly=sy-ro*sl, q=hash2(c*7+3,ro), brk=hash2(c,ro+937)<.6;
+    let v=q<.2?3:4; const by=ly+Math.round((noise(x*.2,c*3.7)-.5)*9);   // a lit facet on the left of each slab, a shaded one on its right, the edge between them wanders
+    if(lx/wd>.42+(noise(y*.09,c*5.3)-.5)*.7) v--; if(lx>wd*.8) v--; if(lx<1&&hash2(c,(y/9)|0)>.15) v=1; else if(lx<2) v++; if(brk&&by===0) v=1; else if(brk&&by===1) v++;
+    if(hash2(x>>1,y>>1)>.975) v--;
+    if(t<=1) v=6; else if(t===2) v=Math.max(v,5); if(b<=2) v=Math.min(v,1); else if(b<=4) v=Math.min(v,2);
+    if(da===2){ if(x>0&&!mask[y*W+x-1]) v++; if(x<W-1&&!mask[y*W+x+1]) v-=2; }
+    return P[v<0?0:v>6?6:v]; }
   // @@CRAGS fractured blocks (snow_cliffs_001): tall courses split by mostly vertical joints into slabs; each slab has
   // its own tone, a lit top-left bevel and a dark joint on its right and bottom (columnar cliff rock, not wavy stripes)
   if(!LF_CB){ LF_CB=new Int16Array(H+40); LF_CS=new Int16Array(H+40); LF_CH=new Int8Array(H+40); let y0=0, c0=0; while(y0<H+40){ const h=7+((hash2(c0,887)*8)|0); for(let j=0;j<h&&y0+j<H+40;j++){ LF_CB[y0+j]=c0; LF_CS[y0+j]=y0; LF_CH[y0+j]=h; } y0+=h; c0++; } }
@@ -62907,8 +62962,8 @@ function lfDbg(){ if(typeof Debug==='undefined'||!Debug.add) return; LF.dbg=true
 // ---- save: records + strata zone; a save without this part keeps its terrain and gets no landform extras ----
 function lfOldSave(){ LF.fog=null; LF.list=[]; LF.falls=[]; LF.shores=[]; LF.pools=[]; LFZ0=LFZ1=LFZK=null; LF.old=true; if(BIO&&BIO.pools) BIO.pools=BIO.pools.filter(p=>!p.lf); lfIcons(); }
 try{ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('landforms',{order:47,
-  save:()=>({v:1,fog:LF.fog||null,list:LF.list.map(r=>{ const o={}; for(const k in r) if(k!=='ropes'&&k!=='pools') o[k]=r[k]; o.pools=(r.pools||[]).map(p=>({x0:p.x0,x1:p.x1,lvl:p.lvl,k:p.k,shore:p.shore})); return o; }),z0:LFZ0,z1:LFZ1,zk:LFZK,disc:LF.disc,shores:LF.shores}),
-  load:d=>{ if(!d||!d.list){ lfOldSave(); return; } LF.old=false; LF.fog=d.fog&&d.fog.length===W?Int16Array.from(d.fog):null; LF.list=d.list; LF.disc=d.disc||{}; LF.shores=d.shores||[]; LF.dark=new Set(); for(const r of LF.list) if(r.dark) for(const j of r.dark) LF.dark.add(j);
+  save:()=>({v:1,fog:LF.fog||null,list:LF.list.map(r=>{ const o={}; for(const k in r) if(k!=='ropes'&&k!=='pools') o[k]=r[k]; o.pools=(r.pools||[]).map(p=>({x0:p.x0,x1:p.x1,lvl:p.lvl,k:p.k,shore:p.shore})); return o; }),z0:LFZ0,z1:LFZ1,zk:LFZK,disc:LF.disc,shores:LF.shores,calm:LF.calm||[]}),
+  load:d=>{ if(!d||!d.list){ lfOldSave(); return; } LF.old=false; LF.fog=d.fog&&d.fog.length===W?Int16Array.from(d.fog):null; LF.list=d.list; LF.disc=d.disc||{}; LF.shores=d.shores||[]; LF.calm=d.calm||[]; LF.dark=new Set(); for(const r of LF.list) if(r.dark) for(const j of r.dark) LF.dark.add(j);
     LFZ0=d.z0&&d.z0.length===W?Int16Array.from(d.z0):null; LFZ1=d.z1&&d.z1.length===W?Int16Array.from(d.z1):null; LFZK=d.zk&&d.zk.length===W?Uint8Array.from(d.zk):null; if(!LFZ0||!LFZ1||!LFZK) LFZ0=LFZ1=LFZK=null;
     if(BIO&&BIO.pools){ BIO.pools=BIO.pools.filter(p=>!p.lf); for(const r of LF.list) for(const p of r.pools||[]) BIO.pools.push(Object.assign({lf:1},p)); }
     try{ lfFalls(); }catch(e){} lfIcons(); lfFoliageHook(); try{ markDirty(Math.max(0,camX-64),Math.max(0,camY-64),Math.min(W-1,camX+VW+64),Math.min(H-1,camY+VH+64)); }catch(e){} },
@@ -64186,7 +64241,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
       CAV.entr.push({x,y:s,k:'sinkhole',node:a.id,w:Math.round(w)}); entr.push(x); }
     // cave mouths at the foot of landform cliffs (mesas, plateaus, bluffs...): a level adit into the rock, then down
     if(typeof LF!=='undefined'&&LF&&LF.list){ let made=0; const maxM=Math.max(1,Math.round(SX*.3*D));
-      for(const r of LF.list){ if(made>=maxM) break; if(!r.faces||!r.faces.length||r.sink||/waterfall|canyon|lake|arch|hoodoo/.test(r.kind)) continue; if(cvR()>.7) continue;
+      for(const r of LF.list){ if(made>=maxM) break; if(!r.faces||!r.faces.length||r.sink||r.scene||/waterfall|canyon|lake|arch|hoodoo/.test(r.kind)) continue; if(cvR()>.7) continue;
         const f=r.faces.filter(f=>f.h>=26).sort((p,q)=>q.h-p.h)[0]; if(!f||nearSpawn(f.x,VW*.5)) continue;
         const xl=clamp(f.x-6,2,W-3), xr=clamp(f.x+6,2,W-3), sd=surf[xl]<surf[xr]?-1:1, base=Math.max(surf[xl],surf[xr]), r0=12*TW, cy=base-r0*.62;
         if(Math.abs(surf[xl]-surf[xr])<18) continue;
@@ -74231,7 +74286,7 @@ function l6Take(){ const r=L6GF?null:L6G; L6G=[]; L6GF=false; return r; }
 // so a torch fades in continuously as the window approaches it instead of popping
 // gpulight: Lighting2 reads the world around its window, so lights within its pads keep their true position; only lights
 // beyond them are pulled onto the pad edge (far off screen)
-let L2WO=null; function L2WORLD(){ if(!L2WO) L2WO={mask,bg,W,H,colTop:colTopW,roomBg:ROOMBG,ver:0}; L2WO.hole=HOLEWIN; L2WO.mask=mask; L2WO.bg=bg; L2WO.W=W; L2WO.H=H; L2WO.colTop=colTopW; L2WO.ver=terrainVer; return L2WO; }
+let L2WO=null; function L2WORLD(){ if(!L2WO) L2WO={mask,bg,W,H,colTop:colTopW,roomBg:ROOMBG,ver:0}; L2WO.hole=HOLEWIN; L2WO.body=typeof lfBody==='function'?lfBody():null; /* cragscenes */ L2WO.mask=mask; L2WO.bg=bg; L2WO.W=W; L2WO.H=H; L2WO.colTop=colTopW; L2WO.ver=terrainVer; return L2WO; }
 function lightsToWindow(L){ const out=[]; const PD=window.Lighting2&&Lighting2.pads?Lighting2.pads:[0,0,0], PT=PD[0]*2, PS=PD[1]*2, PB=PD[2]*2;
   for(let k=0;k<L.length;k++){ const l=L[k]; const R=l.radius||12; let x=l.x-LX0, y=l.y-LY0; const cx=x<-PS?-PS:x>LWW-1+PS?LWW-1+PS:x, cy=y<-PT?-PT:y>LWH-1+PB?LWH-1+PB:y, e=x===cx&&y===cy?0:Math.hypot(x-cx,y-cy); /*perfrender*/
   if(e>=R-2) continue; if(e>0){ const k=(1-e/R)*(1-e/R); l.radius=R-e; l.r*=k; l.g*=k; l.b*=k; x=cx; y=cy; } l.x=x|0; l.y=y|0; out.push(l); } return out; }
@@ -77059,6 +77114,10 @@ window.__cityShot=(x0,y0,w,h,sc)=>{ sc=sc||2; const c=document.createElement('ca
     d[o]=col[0]; d[o+1]=col[1]; d[o+2]=col[2]; d[o+3]=255; }
   const t=document.createElement('canvas'); t.width=w; t.height=h; t.getContext('2d').putImageData(im,0,0); g.imageSmoothingEnabled=false; g.drawImage(t,0,0,w*sc,h*sc); return c.toDataURL('image/png'); };
 // @@CITY-GLUE-END@@
+// @@SNOWCRAG-ART begin
+// generated by tools/trace_snowprops.py - do not edit by hand
+var SCR_ART={"snow_gate":{"rows":["...............AAAAC.....................................",".............AAAAACQzz....AAAAA..........................","............AAAABHSRVz.ACBAABBBAAE.......................","..........AAAAAAESOOVVEACHBEHHEECFHCC....................","..........AAAAACQOOSUQPNNSEIIHIIKQRIEC..AC...............",".........BCDECBHRRUROUURMRGIHEIIJVRIJJIGBCE..............","......ABzQQPPHETSSIIIUUOMOOIFHLIIUJIJJMSGHEEz............",".....AAABBAAABBLMJIIISTNNNOJKLHIMUJJJJMRIMJHEz...........",".....AAAAAAAABEHIJNNMOUNNNSIIHKIMRMJJMRGMMJIHL...........","....CCBCDACBAGSIIIIJMMUPNNSOONNNSPMMMMRGJJJJJKz..........","...zTUDQHEPECPTMIIIJMOUPTTTQQQQTVVTRMOIJJJJMJJz..........","...zUGPOCHJRNPTSMIIJPUQzzzzzLzzQTUVVUVIJJJJJJRUz.........","...zUJSJGKGRPPPMRIINQzz.....E..FFFLQTTUOJJJMRROE.........","...CMGGGEBGMPPJMSNPQz............zzFLLTUSMMROIJMz........","...AAABAACKMPMMMMULLE...............FFLQUUSMMJJJKECD.....","..BBBDDBCMPNNMMMTzFE.................FFLTVRMJJMJNEDFz....",".CDFHQCBEJMRMMMPz....................FFLFTUOJJJONDQLLz...",".DTHOCBCLMMIOPPTz......................FLLQTIRREKKNVVz...","zKIGGGCGMSNMMTQz.......................FDDLTUIMNNPNVVz...",".zGGGGCIOTMMMTz.........................FFFQVIOOPPNSVz...",".zGJGGCJONJJPTz.........................FFFLTOOOPRPSz....",".zJSJGGRSPKMSz...........................FFFQSNOSPPPz....",".zGGGGCMRPSPUz...........................FFDLTHNNPPPz....",".zMJJGERSRPOTz...........................zFFLTNRRSSSVEL..","..zVUUPUUUUVVz............................zFLUNSUUUUTEz..","..zRJOGRPNNSTz............................DFLUIRSSSKz.zz.",".zGRJUEMMQNSUz...........................FDFLSGOPPSH...z.",".zGOGUGOOPPUTz...........................FFFLSGOSSSHzzHz.",".zEGGJEMMKNSTz...........................FFDFRGOPPSSVPHz.","AABHMGEMMQNUTz...........................FDDFRGOPQPPVRPz.","CDEDQOEMMQOSTz...........................FDDFSGPPQPNPPQz.","ELLHQSMSRSSUTz...........................FFFLUOSSSSNTTTz.",".zQTVMGPHLHKQz...........................FDDLPGOOQINVVTz.","..zVVIIOKKIPTz...........................FDFFRGONQOSUzVz.","z.zVVIIPMKNRUz...........................FDDFRGNNNOSz.z..","zzUVRSGRRNPSTz...........................FDFFSIONPRUz....","zUKUJRGSRPPPTz...........................zFFFPIPRRRUz....","zVIUMRGSUTPPTz...........................zDDLUMRRRPTz...C","zUHSJOGSPLSPTz..........................CFDFLUORRKQTz...z",".zKPNOIOKQNNUUz........................BBFDLQSRNHHPUSz..z","zVELBCCAABAAEELzE.....................BBDBDCCCCCBBBCDEzLz","zVSSGCCEHCEDLKLz.z...................DDFFFLGEEHFFECLQQVVz","zUVSOGHSRESLUSPQzz...................DFFFDLNHPSLHMELTTVVz","zUVMJJOOMKNLSSSQFz...................FFFFLLINPOPPSPPSONVz","zSVJJJOMONEQSPNQLF...................DFFFLKKPOOKHSEOVTQQD","zSVJJJOOECEQSPQULLz...............CCBFFDFLKIPPPCAEEIMPQFL","zUSGJMOCABDLQSTULQz.zE..........DDDBDFDFLPPPRSHCDFQTTTHFz","IzzEHEBACDFzFzzzFzzFDBBBBBBBAAABBBBBBDDzHzzzHHCBCBBAABBBB"],"pal":{"A":"#f7f8fb","B":"#e5f3f9","C":"#d9d7e3","D":"#a3dbf0","E":"#a2b7cc","F":"#62c7ef","G":"#a8a1a1","H":"#939cac","I":"#908f97","J":"#908c88","K":"#858f9c","L":"#5b96ce","M":"#848286","N":"#777f8d","O":"#777481","P":"#6b7285","Q":"#4d749e","R":"#685f75","S":"#595d6e","T":"#43597d","U":"#3f446b","V":"#33265a","z":"#232839"}},"rune_monument":{"rows":["............z................","...........Az................","...........Az................","..........AAz................","..........ACSz...............","..........C.zz...............","..........BzTz...............","..........FITz...............","..........zITz...............","..........zITTz..............",".........zIITTz..............",".........zFITTz..............",".........zIITTz..............",".........zIITVz..............",".........zHITTz..............","........ANIITTz...C..........","........AIIHTTz..ABz.........",".......AARIISTz..ACz.........",".......ABRIIVTz..ACEz........",".......zFOIFTVz..CPEz........",".......zHIIFTSz..FOKJz.......",".......zINICTTz.FHOFTz.......",".......zFNICTTz.zHONTz.......",".......zNNIFTUz.zHNITz.......",".......zONIFTUz.zINOTz.......","......AFIHHNUUz.zHONPz.......",".....ABNIIIOUUz.zLOINFDE.....","....ACFOHIIPUSE.zHNHNNEEz....","...AAFIOLLMQzzD.zLPLNOEEE....","...ACILNLQJz..D..zQPPOOCEE...","...BIIIHQJz..DDD..zPPPNHEKz..","...zNLHQJz.CEEEEEE.zKMPPSVz..","..FHNNLUQzDEEDDDE.D.zKPSTVHz.",".BCHHHSUz.EDABDDDED.zKPPSVCz.",".CCFKHKQQEEDDAABDEEEQJKMPFCz.",".zHEJJEJJDDDDBADDDDDJEJQFFOz.",".zHINHKQz.EDDDDDDD..zEKMNPTz.",".zLLHHKQz.D.DDDDD.D.zJKMPPTz.",".zLSLHKQz.D..DDE.CD.zJKMPTUz.","..zVTPKKJz.DDCDCDE..CKKPSVz..","..zONLHFEJz..EBE...CHKKPTz...","..zIOHKFFEJz..D...FKLLKTTz...","..zHNHJJHHUJz.D.CzHLLJKTUz...","..zLNHEJKHUJz.D.DGHKJJITUz...","...zNLEJJHUJz.D.DLLJJLITQz...","..zLOLEJEKUJz.z.EONJJLISQz...","..zLNLJJLFUQz.z..zLJJKLSUTz..","..zPPPJJNPTQz.z..zNKJPNTTTFz.","z.zSSPJKPPTQz.E..zNKKNNTTLGz.","zzSPSLHPNLTUz.z..zNPPNLTOGPPz","zzTSSPLPNPVUz.z..zPPQNNSIPVz.","z.zSTPLPPPVQz...zPPPPNOTSSTz.","..zSTPFPPPUQz..DEPPPLIOTSOVz.","..zSSLFSPPUQz.DDDNPPCFNSNNVz.",".zKSSHCSPPVEEEDEJNFFANOSOSVz.",".zPPFAADSPJEEJEECHFCFOFOOTTz.","zKFCCBCDECCEECDC.AFOIIzSSSTz.","ECCIIAAAAAAAAAABBz.FFF.zOEQz.","CCAIOBICAAAABBBDDGzSz.zPGEJKz","zCCzzCCCAAABBBBBBAAABBBBBBBBB"],"pal":{"A":"#f5f5fa","B":"#dbeef6","C":"#c8cadc","D":"#84d0f4","E":"#7eadde","F":"#9590a1","G":"#7f8bb4","H":"#7e788e","I":"#7e767c","J":"#5d87b9","K":"#637192","L":"#696a8a","M":"#645e8f","N":"#666473","O":"#635b6c","P":"#545b7b","Q":"#3e5788","R":"#55366e","S":"#3f386b","T":"#353161","U":"#27376e","V":"#251e48","z":"#232839"}},"arch_ruin_snow":{"rows":["...................CCCAAACCCCC.....",".................AAAAAABDEECBABD...","...............CAAAAACEIJGDGIDDBDG.","..............CABCABDIORTLHMTGJEGIz",".............DEGHJCEJNQQMQMMQQTEIIz","...........CCFFFFEGMNQMNMNMLNNQIIOz","..........CAAAAAACFNTMMNNMNLNMMIJz.","..........CDDBBDCFMMNNMNzQTNQMMJzz.","..........FIIECBENQMLQQz.zzzOORz.z.",".........FENHFDDJLQNMQz.....zOzz...",".........FLFDHFHNNMQTz.......G.G...",".........zKHFFHLMONQz........E.z...",".........DCBABHNMJOz.........E.....","........CEDCFDJJPRz..........D.....","........HHHFHFKNNz.................","........zHHFHHKQOz.................","........zLLHHQMQRz.................","........zHHGFKMRz..................",".......zHHHGFKPRRz.................",".......zQQQJQQTTTz.................","...CCC..zNQOPQQTz..................","..CAABDESKNJNMQTz..................","..AADBDDDKLJKKQTz..................",".DEDGGEGEIQJJKQOz..................",".IIGJJIJGRQMLKQOz..................",".zTMTQOTOTTJMKQOz..................","..zHzQzzTQLIJKQOz..................","...z.z..zLKIKKQRz..................","...F.z..zKLJKLQRz..................","..zz.z..zKMHKLQRz..................","..FPDGz.zMNJLLQRz..................","..DHHNz.zLMJLLQTz..................","...zFKz.zLMJJMQTz..................","...zFLz.zMMJOMRRz..................","...zKKSzSNMNMMRRz..................","...zKLQTDDCCCCEEIz.................","...zKKTQHHEFFFIIOz.z...............","...zKLRTMMCGGHOMQRzz...............","...zKMRTFCAAEIOOQRRz...............","..DEHHHDABDEEGIOTRTz.z.............",".ABBABBBBBCDBBDEIIIIzz.............","CCDDEDBAABDDBCDDEGGGGIz............","DGJGGEBDDEGDEGGGGGGGGGIz...........","zMNJRHDEGJJEGOOGDEGIIIJJz..........","zLMLNFEJORMGOTRJIGGJOIOOz..........","zzzzzzzzzzzzzzzzzzzzzzzzz.........."],"pal":{"A":"#fcfbfc","B":"#f4f9fa","C":"#f2eaf9","D":"#d5e2f0","E":"#acd1ea","F":"#adb3bf","G":"#87b5e0","H":"#9792a7","I":"#6ba0d5","J":"#5f7fa8","K":"#796a83","L":"#6a697e","M":"#61657f","N":"#545f7c","O":"#3a5c8f","P":"#51497b","Q":"#40476e","R":"#314574","S":"#432b68","T":"#272b5a","z":"#232839"}},"ice_crystals":{"rows":["......................z..........","......................zz.........","......................zz.........",".....................zNHz........",".....................zOLz........","...................AAOONz........","..................BABOOOz........",".................CAAIIOOHz.......","................CBABJHNOKz.......","..............BBAAAELHIOLz.......",".............ACCAAAFONINNz.......","............zBBBBABOPPINNz.......","...........zOFBBBBFOOONNKz.......","...........zNLBEPJFPONKKHz.......","...........zLLBMOJIPPGKKz........","..........FLJIFOOIIOOGHKz......A.","...AE.....FLIEFHJJIONHGGz......Ez","....Ez....BLFFCDFJJLKHDDz.....EHz","....GKz..BIJICGGDIJKGDCD..BC..zHz","....zKz..zIFHCDGGFKDCDGz.BDDBEHHz","....zKGz.zGEGDDDDEHMMMMIECCCBLLLz","BA.BJKKHEGGCDCCADHMMMMMMDGCBIOONz","EAEINEDGBGDCGAADGKLLMMMMDLBFOONNz","zBzzzCBGEGGCDCCDDzzzzzzGzzzzzzzz."],"pal":{"A":"#def6fa","B":"#c0dff9","C":"#9de5f9","D":"#6bd8f9","E":"#85baf6","F":"#7d98f2","G":"#47b4f8","H":"#4088f3","I":"#576fee","J":"#4f57de","K":"#2e6ae9","L":"#3150e2","M":"#423dcc","N":"#2b3ae4","O":"#322ce4","P":"#2f22d6","z":"#232839"}},"lantern_post_snow":{"rows":["..AAB.........","..BBE.........","..zHRz........","..zPz.........","CCEGPzCCCCCBCz","zzPHQzzNMNzMzz","..zMz..zzz.z..","..zHz.Cz...z..","..zKFzFz...z..","..zHGJz....zz.","..zHJz....zFz.","..zKz.....DDD.","..zHD.....DAD.","..zGD.....zDz.","..zGD......z..","..zGF.........","..zKz.........","..zKz.........","..zHz.........","..zKz.........","..zLz.........","..zLz.........","..zPz.........","..CCEz........",".zHLOz........",".zHHOz........",".zEIOz........",".zEEOz........","AABBBEz.......","zzzzzzz......."],"pal":{"A":"#f5e7e1","B":"#cddfec","C":"#cdc6c8","D":"#d7ab82","E":"#9096a9","F":"#a57459","G":"#8e5d4c","H":"#755e5e","I":"#5e607f","J":"#834d4b","K":"#6f4d4e","L":"#604c5b","M":"#614047","N":"#5f2f43","O":"#46435b","P":"#3a314c","Q":"#3f2747","R":"#292446","z":"#232839"}},"banner_pole_snow":{"rows":["......AA......","AAAAAAAAAAAAAz","zzPBPzHHzzGPzz","..zGz.zz..zz..","..zGFzGHzzNz..","...zNNNONOEz..","...BMKKNNNz...","...BLJJJMNz...","...BLJIENMz...","...BLJEBIMz...","...BLCECCMz...","...BIBCBEEz...","...BLFECEMz...","...BLMEBIMz...","...BLLICMNz...","...BLJJINNz...","...BLMJJMNz...","...zLKJIMNz...","...BMKKFMKz...","...zFFKKIFB...","...zFEIMIEz...","....zGFIGz....",".....zECz.....","......zz......","......zz......","......zz......","......zz......","......zz......","......zz......"],"pal":{"A":"#c9d1df","B":"#cd9161","C":"#d1714e","E":"#cd5f49","F":"#c14548","G":"#9a4745","H":"#55405a","I":"#b62546","J":"#b81f47","K":"#b71e48","L":"#ba1a46","M":"#b31c46","N":"#aa1d45","O":"#8b2245","P":"#3b1d45","z":"#232839"}},"rune_pillar":{"rows":[".AAAAAAD.",".AFDKHKz.",".DNJNNPz.","..zPOPz..","..zLDLz..","..zLCHz..","..zGCGz..","..zDCKz..","..zLCFz..","..zDCGB..","..zDCHz..","..zGCGz..","..zDCHz..","..zDCHz..","..zGCHz..","..zGCGz..","..zGCGz..","..zLDLz..","..zMHMz..",".zNMMMIz.","AAAAABACz","zIEDJJFGz","zFIEFIMMz","zzzzzzzzz"],"pal":{"A":"#e7eef9","B":"#a1d1eb","C":"#6ad1f9","D":"#56abdd","E":"#768ba8","F":"#697ba2","G":"#4489c1","H":"#467bb4","I":"#68718f","J":"#656581","K":"#526c93","L":"#396eac","M":"#4d5e89","N":"#4b5273","O":"#424571","P":"#383460","z":"#232839"}},"pillar_ruin_snow":{"rows":["....Az..","..AABBB.","..AAABDz","..zJGDMz","..zHIKz.","..zFHKz.","..zGHJFz","..zFGKLz","..zFHMz.","..zHJHMz",".AECBBJz","CDCBBFKz","zHDDDNNz","zHEEENMz","zECCDKMz","zzzzzzzz"],"pal":{"A":"#dbe2f2","B":"#b0d0eb","C":"#99b0c4","D":"#8197b3","E":"#7787a3","F":"#5984a9","G":"#677094","H":"#636783","I":"#625a76","J":"#4d6194","K":"#465681","L":"#464385","M":"#333b70","N":"#332d66","z":"#232839"}},"snow_boulders":{"rows":["............AAB..................","..........AAAAACD................",".........AAAAABDDD...............","........AABCBACFDFz..............","........BDHJICDOFHz..............","........EGGGEGKONNz..............","........zGGGGGLNONz.....AAB......",".......EBGGGGINNONz....AAAACD....","....AD.BCHGGGJMNOMz...AAAABCDD...","....BCzDFHGHHJLNKEFz.BFECBCDDD...","...zFHFFFFCFIICBJMNLzDKEGGCKHHz..","...CDDFDDHFKJGEILNOPOIIIIIHOKNz..","..ACHDKDDCBELIIJLPOPJIIIIJLNONz..",".AAABBFHBAADHNJKLOOOJJGIJILNNMz..",".ECCDDHEBECKKPOKLPPOLLJJGJLNICDF.",".zGIEJOGIJLNPPPMMEBCHLJGIJLMCCFz.","zIJIIOLJJLOOOOPNEAABDHMJLLMOILMNz","zJLJLPGEJNIIKPzzEECDMHOMJIOLILMMz","zzzzzGABFNzzzz..zIIKLzzzACKzzzzzz",".....BDzzz.......zzzz...CFz......"],"pal":{"A":"#f7f9fc","B":"#e5e5f7","C":"#bad8ed","D":"#88ccef","E":"#92a1bd","F":"#649ed6","G":"#7f808a","H":"#527cb6","I":"#646780","J":"#5a5a72","K":"#40588a","L":"#3e476d","M":"#3b3c6e","N":"#2a3866","O":"#263057","P":"#262553","z":"#232839"}}};
+// @@SNOWCRAG-ART end
 // @@SNOWCRAG begin
 // ---------- snow crags (tools/snowcrag_game.js): the rest of assets/src/gpt/landforms/snow_cliffs_001.png ----------
 // Props (furniture registry): snowy lantern post, lantern stake, rune pillar, banner pole, broken pillar.
@@ -77069,24 +77128,21 @@ window.__cityShot=(x0,y0,w,h,sc)=>{ sc=sc||2; const c=document.createElement('ca
 const SCR_WOOD=['#2a1a10','#4a2e1a','#6b4428','#8a5a36'].map(h=>packc(hex(h)));
 var SCR={mouths:[],scaf:[],gate:[],ledge:[],stats:{}};
 const SCR_PAL={w:'#eef4fd',x:'#c3d3e8',W:'#b0302c',l:'#6e1c1e',L:'#8a2426'};
-function scrRows(){
-  const lp=[]; // lantern post: a timber post, an arm with a hanging lantern, snow on the cap and the arm (9 x 30)
-  lp.push('.ww......','wwwwwwww.','2333333w.','23...N...','23..yzy..','23.yYzYy.','23.mUZFm.','23.mZUFm.','23.mFZfm.','23.yYYyy.');
-  for(let i=0;i<17;i++) lp.push(i%6===3?'32.......':'23.......'); lp.push('o23o.....','oo2oo....','ooooo....');
-  const st=['.www.','.yzy.','yYzYy','mUZFm','mZUFm','mFZfm','yYYyy','..2..','..3..','..2..','..3..','.o2o.','ooooo'];
-  const rp=['.wwwww.','wwwwwww','OeeeeeO','ObbbbbO','.OcbcO.']; for(let i=0;i<15;i++) rp.push(i%5===2?'.ObubO.':i%2?'.OcTcO.':'.ObTbO.'); rp.push('.OcbcO.','OeeeeeO','OcbbbcO','OOOOOOO');
-  const bp=['ww.....wwww','4222222222w','23..lLLLl..','23..WWWWW..','23..WWzWW..','23..WzzzW..','23..zWzWz..','23..WWzWW..','23..WWzWW..','23..WWWWW..','23..lWWWl..','23...lWl...','23....l....'];
-  for(let i=0;i<14;i++) bp.push(i%7===4?'32.........':'23.........'); bp.push('o23o.......','ooooo......');
-  const pr=['..w.ww.','.wwOwww','.ObeeO.','.Oc.cbO','.ObccbO','.OcbbcO','.ObcbcO','.OcbbcO','OeeeeeO','.ObcbcO','.OcbbcO','.ObcbcO','.OcbbcO','OeeeeeO','OcbbbcO','OOOOOOO'];
-  return {lp,st,rp,bp,pr}; }
-function scrRegister(){ if(typeof PROPS==='undefined'||typeof FU_K==='undefined'||typeof bkDef!=='function') return; const R=scrRows();
+// sprites traced from the sheet (tools/trace_snowprops.py); bright ice and lantern colours stay lit in the dark
+function scrSpr(id,extra,glow){ const A=SCR_ART[id], d=bkDef(A.rows,extra,A.pal); d.mat={}; for(const c in A.pal){ const [r,g,b]=hex(A.pal[c]); d.mat[c]=(glow===1&&b>190&&b>r+45&&g>110)||(glow===2&&r>215&&r>b+60)?'lamp':'stone'; } return d; }
+function scrRegister(){ if(typeof PROPS==='undefined'||typeof FU_K==='undefined'||typeof bkDef!=='function'||typeof SCR_ART==='undefined') return;
   const add=(k,spr,row)=>{ if(!PROPS[k]) PROPS[k]=spr; if(!FU_K[k]) FU_K[k]=Object.assign({k,base:k,item:k},row); };
   const lit={r:255,g:176,b:96};
-  add('lantern_post_snow',bkDef(R.lp,{light:Object.assign({x:5,y:6,rad:46},lit)},SCR_PAL),{name:'Snowy lantern post',place:'floor',mat:'wood',hits:3,plat:false,recipe:{plank:2,stick:2,torch:1},desc:'A timber post with a lantern on an arm. Lights the path.'});
-  add('lantern_stake',bkDef(R.st,{light:Object.assign({x:2,y:4,rad:36},lit)},SCR_PAL),{name:'Lantern stake',place:'floor',mat:'wood',hits:2,plat:false,recipe:{stick:2,torch:1},desc:'A lantern on a short stake, for paths and cave mouths.'});
-  add('rune_pillar',bkDef(R.rp,null,SCR_PAL),{name:'Rune pillar',place:'floor',mat:'stone',hits:5,plat:false,recipe:{frost_stone:4,glimmer:2},desc:'An old stone pillar with a glowing rune channel. Gives a cold blue light.',bkLight:[.35,.95,2.2,50]});
-  add('banner_pole_snow',bkDef(R.bp,null,SCR_PAL),{name:'Banner pole',place:'floor',mat:'wood',hits:2,plat:false,recipe:{cloth:3,stick:3},desc:'A red banner with a golden trident on a timber pole.'});
-  add('pillar_ruin_snow',bkDef(R.pr,null,SCR_PAL),{name:'Broken pillar',place:'floor',mat:'stone',hits:4,plat:false,recipe:{frost_stone:3},desc:'The stump of an old column, snow on its broken top.'});
+  add('lantern_post_snow',scrSpr('lantern_post_snow',{light:Object.assign({x:11,y:11,rad:46},lit)},2),{name:'Snowy lantern post',place:'floor',mat:'wood',hits:3,plat:false,recipe:{plank:2,stick:2,torch:1},desc:'A timber post with a lantern on an arm. Lights the path.'});
+  add('lantern_stake',bkDef(['.www.','.yzy.','yYzYy','mUZFm','mZUFm','mFZfm','yYYyy','..2..','..3..','..2..','..3..','.o2o.','ooooo'],{light:Object.assign({x:2,y:4,rad:36},lit)},SCR_PAL),{name:'Lantern stake',place:'floor',mat:'wood',hits:2,plat:false,recipe:{stick:2,torch:1},desc:'A lantern on a short stake, for paths and cave mouths.'});
+  add('rune_pillar',scrSpr('rune_pillar',null,1),{name:'Rune pillar',place:'floor',mat:'stone',hits:5,plat:false,recipe:{frost_stone:4,glimmer:2},desc:'An old stone pillar with a glowing rune channel. Gives a cold blue light.',bkLight:[.35,.95,2.2,50]});
+  add('banner_pole_snow',scrSpr('banner_pole_snow'),{name:'Banner pole',place:'floor',mat:'wood',hits:2,plat:false,recipe:{cloth:3,stick:3},desc:'A red banner with a golden trident on a timber pole.'});
+  add('pillar_ruin_snow',scrSpr('pillar_ruin_snow'),{name:'Broken pillar',place:'floor',mat:'stone',hits:4,plat:false,recipe:{frost_stone:3},desc:'The stump of an old column, snow on its broken top.'});
+  add('snow_gate',scrSpr('snow_gate',null,1),{name:'Frost gate',place:'floor',mat:'stone',hits:9,plat:false,recipe:{frost_stone:14,ice:6,glimmer:2},desc:'An old stone arch with ice light running down its inside. Walk through it.',bkLight:[.3,.8,1.7,46]});
+  add('rune_monument',scrSpr('rune_monument',null,1),{name:'Rune monument',place:'floor',mat:'stone',hits:9,plat:false,recipe:{frost_stone:12,glimmer:6},desc:'Two tall stones around a burning blue rune.',bkLight:[.35,1.05,2.5,70]});
+  add('arch_ruin_snow',scrSpr('arch_ruin_snow'),{name:'Broken arch',place:'floor',mat:'stone',hits:7,plat:false,recipe:{frost_stone:10},desc:'Half an arch, the rest fell long ago.'});
+  add('ice_crystals',scrSpr('ice_crystals',null,1),{name:'Ice crystals',place:'floor',mat:'stone',hits:4,plat:false,recipe:{ice:6,glimmer:2},desc:'A big cluster of blue ice crystals. Glows.',bkLight:[.3,.75,2.2,48]});
+  add('snow_boulders',scrSpr('snow_boulders'),{name:'Snowy boulders',place:'floor',mat:'stone',hits:5,plat:false,recipe:{stone:12},desc:'A pile of boulders under fresh snow.'});
   if(typeof fuRegisterItems==='function') fuRegisterItems(); }
 scrRegister();
 // coloured light: rune stones carved by the landforms (r.rune) glow blue (rune pillars use the decor bkLight hook)
@@ -77129,23 +77185,28 @@ function scrScaffold(r,f,rng){ const sd=f.sd, top=f.y+8, ext=scrFaceExt(f,top,f.
   const lv=[gy].concat(decks); for(let i=0;i+1<lv.length;i++){ const yb=lv[i]-1, yt=lv[i+1]+1, n=yb-yt; for(let k=1;k<n;k++){ const t=k/n, x=Math.round(i%2?xo+(xi-xo)*t:xi+(xo-xi)*t); if(x>a+1&&x<b-1) wd(x,yb-k,(k&1)?2:3); } }   // braces, alternating
   const ty=decks[decks.length-1]; scrDecor('lantern',Math.round((xi+xo)/2+sd*2),ty+1+PROPS.lantern.h);
   SCR.scaf.push({x:Math.round((xi+xo)/2),y:gy,lf:r.id}); r.scaf=1; return true; }
-// a ruined arch gate on a stone plinth with steps both sides (whole, or broken: one pillar stump and half an arch)
-function scrGate(r,rng){ const W2=34, lo=r.topA+4, hi=r.topB-4-W2; if(hi<lo) return false; const camps=typeof CAMP!=='undefined'&&CAMP.spots?CAMP.spots:[];
-  for(let t=0;t<6;t++){ const x0=Math.round(lo+(hi-lo)*rng()), x1=x0+W2-1; if(r.rune&&r.rune.x>=x0-6&&r.rune.x<=x1+6) continue; if(camps.some(s=>Math.abs(s.x-(x0+17))<(s.hw||20)+18)) continue;
-    const g=[]; for(let x=x0;x<=x1;x++) g.push(scrGround(x,r.top-40)); const gm=Math.max(...g); if(gm-Math.min(...g)>2) continue;
-    const pt=gm-6; if(!scrBoxAir(x0,pt-36,x1,gm-2,6)||!scrFuOK(x0-12,x1+12,pt-38,gm)) continue;
-    const prof=x=>{ const u=x-x0; return u<4||u>W2-5?2:u<8||u>W2-9?4:6; };   // 2 px steps up to a 6 px plinth
-    for(let x=x0;x<=x1;x++){ const gx=g[x-x0]; for(let y=gm-prof(x);y<gx;y++){ const i=y*W+x; if(!mask[i]||mask[i]===SNOW){ mask[i]=0; BuildKit.put(x,y,'frost_stone'); } } surf[x]=Math.min(surf[x],gm-prof(x)); }
-    scrPass(Array.from({length:W2},(_,u)=>(gm-prof(x0+u)-1)*W+x0+u),'packed_snow');   // a dusting on the steps (walk-through)
-    const broken=rng()<.45, cx=x0+17, pl=[x0+10,x0+21], ph=26, idx=[];
-    for(let s=0;s<2;s++){ const h=broken&&s===1?7+((rng()*3)|0):ph; for(let dx=0;dx<3;dx++) for(let k=1;k<=h-(dx===1||!broken||s===0?0:(rng()*2)|0);k++) idx.push((pt-k)*W+pl[s]+dx); }
-    const yP=pt-ph, R0=7, R1=3.9; for(let y=yP-9;y<=yP+1;y++) for(let x=pl[0];x<=pl[1]+2;x++){ const d=Math.hypot(x+.5-cx,y+.5-yP); if(d<=R0&&d>=R1&&y<=yP){ if(broken&&x>cx-1+((y*7)&3)) continue; idx.push(y*W+x); } }
-    scrPass(idx,'frost_stone');
-    const snow=[]; for(let x=pl[0]-1;x<=pl[1]+3;x++){ let y=pt-ph-14; while(y<pt-1&&!mask[y*W+x]) y++; if(y<pt-1&&mask[y*W+x]!==SNOW) snow.push((y-1)*W+x); } scrPass(snow,'packed_snow');
-    const sd=rng()<.5?-1:1; scrDecor(broken?'pillar_ruin_snow':'banner_pole_snow',sd<0?x0-7:x1+7,scrGround(sd<0?x0-7:x1+7,gm-20));
-    if(!broken&&rng()<.6) scrDecor('rune_pillar',sd<0?x1+6:x0-6,scrGround(sd<0?x1+6:x0-6,gm-20));
-    SCR.gate.push({x:cx,y:pt,broken,lf:r.id}); r.gate={x:cx,broken}; return true; }
-  return false; }
+// a prop standing on the ground at xc: the ground under it is levelled first (snow packed into dips, humps shaved)
+function scrStand(k,xc,yFrom,tol){ const P=PROPS[k]; if(!P) return null; const w=P.w, x0=Math.round(xc-w/2), g=[]; for(let x=x0;x<x0+w;x++){ let y=Math.max(1,yFrom); while(y<H-4&&!solid(x,y)) y++; g.push(y); }
+  const s=g.slice().sort((p,q)=>p-q), gy=s[w>>1]; if(s[w-1]-s[0]>(tol||7)) return null;
+  for(let x=x0;x<x0+w;x++){ for(let y=gy-P.h;y<gy;y++){ const i=y*W+x, m=mask[i]; if(m===SNOW||m===ICE||m===CRYS||m===TRUNK||m===LEAF||m===BRANCH||m===STONE&&y>=gy-4){ mask[i]=0; treeCol[i]=0; } } for(let y=gy;y<g[x-x0];y++) if(!mask[y*W+x]) mask[y*W+x]=SNOW; surf[x]=gy; }
+  if(!scrBoxAir(x0,gy-P.h,x0+w-1,gy-1,w)||!scrFuOK(x0,x0+w-1,gy-P.h,gy-1)) return null; (LF.calm||(LF.calm=[])).push([x0-1,x0+w,gy]); return scrDecor(k,x0+(w>>1),gy); }
+// the stone arch between the two crags of an arch bridge: walk-through masonry (drop through it into the gully, jump back up)
+const SCR_STONE=['#2b2f42','#4d5266','#676d82','#83899c','#a2a9ba'].map(h=>packc(hex(h))), SCR_ICEC=['#f0f6ff','#cfe0f4','#8fd0f2'].map(h=>packc(hex(h)));
+function scrBridge(r){ const A=r.mains[0], B=r.mains[1], a=A.x1+1, b=B.x0-1, cx=(a+b)/2, hw=(b-a+1)/2, top=r.top, spr=34;
+  const put=(x,y,c)=>{ const i=y*W+x, m=mask[i]; if(m&&m!==SNOW&&m!==ICE&&m!==CRYS) return; mask[i]=SSTONE; treeCol[i]=c; bg[i]=0; };
+  for(let x=a;x<=b;x++){ const u=(x-cx)/hw, rise=Math.sqrt(Math.max(0,1-u*u)), yb=top+7+Math.round((spr-7)*(1-rise)), dk=top+(Math.abs(u)<.5?1:0);
+    for(let y=dk;y<=yb;y++){ const ang=Math.atan2(top+spr-y,x-cx), ring=yb-y<6*Math.max(.8,1/Math.max(.35,rise)), jt=((ang*11)%1+1)%1<.16, cr=((x+((y>>2)&1)*4)%9===0)||(y&3)===0;
+      put(x,y,SCR_STONE[y===yb?0:ring?(jt?1:y===yb-1?2:3+(hash2((ang*11)|0,r.x0)>.6?1:0)):cr?1:2]); }
+    const sn=1+Math.round(noise(x*.2,73)*2); for(let k=1;k<=sn;k++) put(x,dk-k,SCR_ICEC[k===sn?0:1]); put(x,dk,SCR_ICEC[1]);
+    if(hash2(x,617)<.3){ const L=1+((hash2(x,619)*5)|0); for(let k=1;k<=L;k++) put(x,yb+k,SCR_ICEC[k>2?2:1]); } } }
+function scrScene(r,rng){ const M=r.mains[0], c=(M.x0+M.x1)>>1, yT=r.top-26, sd=rng()<.5?-1:1, low=r.bl.filter(q=>q.h>0&&q.h<r.Hc), end=low.length?low[sd<0?0:low.length-1]:null;
+  if(r.scene==='cragbridge'){ scrBridge(r); const N=r.mains[1], g=(M.x1+N.x0)>>1; scrStand('ice_crystals',g,r.g-6); scrStand('lantern_post_snow',sd<0?M.x1-12:N.x0+12,yT); SCR.gate.push({x:g,y:r.top,lf:r.id}); }
+  else if(r.scene==='gatecrag'){ scrStand('snow_gate',c,yT,9); scrStand('banner_pole_snow',sd<0?M.x0+7:M.x1-7,yT); scrStand('rune_pillar',sd<0?M.x1-6:M.x0+6,yT); SCR.gate.push({x:c,y:r.top,lf:r.id}); }
+  else if(r.scene==='runecrag'){ scrStand('rune_monument',c,yT,9); SCR.mon.push({x:c,y:r.top,lf:r.id}); }
+  else if(r.scene==='snowramp'){ scrStand('arch_ruin_snow',c,yT,9); }
+  else if(r.scene==='grotto'){ const fl=r.tun.y; scrStand('ice_crystals',c-sd*14,fl-8,9); scrStand('snow_boulders',c+sd*22,fl-8,9);
+    for(const x of [M.x0+12,M.x1-12]){ let y=fl-6; while(y>fl-40&&!mask[(y-1)*W+x]) y--; scrDecor('lantern',x,y+PROPS.lantern.h); } SCR.mouths.push({x:c,y:fl,n:3}); }
+  if(end&&rng()<.5) scrStand('snow_boulders',(end.x0+end.x1)>>1,r.g-end.h-12); }
 // floating ice ledges in front of a sheer face: 2-3 slabs staggered out from the face, each a jump above the last
 function scrLedges(r,f,rng){ const sd=f.sd, foot=f.y+f.h, ext=scrFaceExt(f,f.y+2,foot-2), out=[]; let y=foot-20-((rng()*4)|0), k=0;
   while(y>f.y+12&&k<3){ const w=8+((rng()*5)|0), off=ext+(k%2?16:7)+((rng()*4)|0), xa=f.x+sd*off, x0=Math.min(xa,xa+sd*(w-1)), x1=Math.max(xa,xa+sd*(w-1));
@@ -77159,20 +77220,21 @@ function scrLedges(r,f,rng){ const sd=f.sd, foot=f.y+f.h, ext=scrFaceExt(f,f.y+2
 // genqa: the floating ledges are meant to float
 function lfFloatOK(x,y){ if(!LF.float) return false; for(const q of LF.float) if(x>=q.x0-2&&x<=q.x1+2&&y>=q.y0-2&&y<=q.y1+2) return true; return false; }
 
-function scrDress(){ if(typeof SCR==='undefined'||!SCR) return; const t0=performance.now(); scrDbg(); SCR.mouths=[]; SCR.scaf=[]; SCR.gate=[]; SCR.ledge=[]; SCR.stats={}; LF.float=[];
+function scrDress(){ if(typeof SCR==='undefined'||!SCR) return; const t0=performance.now(); scrDbg(); SCR.mouths=[]; SCR.scaf=[]; SCR.gate=[]; SCR.ledge=[]; SCR.mon=[]; SCR.stats={}; LF.float=[]; LF.calm=[];
   if(typeof BuildKit==='undefined'||!BuildKit.put||typeof BKIT==='undefined') return; const rng=lfRng(WSEED^0x5c0a6f);
   try{ scrMouths(rng); }catch(e){ console.warn('snowcrag mouths',e); }
   for(const r of LF.list){ if(r.bio!==2||!lfSc(r.bio)) continue;
+    if(r.scene){ try{ scrScene(r,rng); }catch(e){ console.warn('snowcrag scene',r.kind,e); } continue; }
     try{ const tall=r.faces.filter(f=>f.h>=30&&!f.mouth).sort((a,b)=>b.h-a.h);
       if(tall.length){ const f=tall[0]; const u=rng(); if(u<.5) scrLedges(r,f,rng)||scrScaffold(r,f,rng); else scrScaffold(r,f,rng)||scrLedges(r,f,rng); }
-      if(r.topA!=null&&/cliff|plateau|terraces/.test(r.kind)&&r.topB-r.topA>=44&&rng()<.55) scrGate(r,rng); }catch(e){ console.warn('snowcrag',r.kind,e); } }
+      if(r.topA!=null&&/cliff|plateau|terraces/.test(r.kind)&&r.topB-r.topA>=44&&rng()<.7) scrStand(r.topB-r.topA>=76&&rng()<.5?'snow_gate':'arch_ruin_snow',(r.topA+r.topB)>>1,r.top-26,6); }catch(e){ console.warn('snowcrag',r.kind,e); } }
   if(typeof fuSettleGen==='function') try{ fuSettleGen(); }catch(_){}
   SCR.ms=+(performance.now()-t0).toFixed(1); }
 // debug: teleport to the nearest piece of each kind
 function scrTp(list){ if(!list.length){ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('None in this world'); return null; } let b=list[0]; for(const q of list) if(Math.abs(q.x-player.x)<Math.abs(b.x-player.x)) b=q;
   const x=clamp(b.x-24,2,W-8); let y=0; while(y<H-2&&!solid(x+3,y)) y++; if(typeof teleport==='function') teleport(x,y-player.h-1); else { player.x=x; player.y=y-player.h-1; } player.vx=player.vy=0; updateCamera(0,true); return b; }
 function scrDbg(){ if(typeof Debug==='undefined'||!Debug.add||SCR.dbg) return; SCR.dbg=true;
-  Debug.add('World',{id:'scrTp',type:'row',label:'Snow crags: teleport to the nearest',buttons:[['Scaffold','scaf'],['Arch gate','gate'],['Ice ledges','ledge'],['Cave lanterns','mouths']].map(([l,k])=>({label:l,onClick:()=>scrTp(SCR[k])})).concat([{label:'Rune stone',onClick:()=>scrTp(LF.list.filter(r=>r.rune).map(r=>({x:r.rune.x})))}])}); }
+  Debug.add('World',{id:'scrTp',type:'row',label:'Snow crags: teleport to the nearest',buttons:[['Scaffold','scaf'],['Arch gate','gate'],['Rune monument','mon'],['Ice ledges','ledge'],['Cave lanterns','mouths']].map(([l,k])=>({label:l,onClick:()=>scrTp(SCR[k])})).concat([{label:'Rune stone',onClick:()=>scrTp(LF.list.filter(r=>r.rune).map(r=>({x:r.rune.x})))}])}); }
 window.__scr=()=>({mouths:SCR.mouths,scaf:SCR.scaf,gate:SCR.gate,ledge:SCR.ledge,stats:SCR.stats,ms:SCR.ms,float:(LF.float||[]).length});
 window.__scrTp=k=>scrTp(k==='rune'?LF.list.filter(r=>r.rune).map(r=>({x:r.rune.x})):SCR[k]||[]);
 // @@SNOWCRAG end
