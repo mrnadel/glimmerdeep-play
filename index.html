@@ -14645,7 +14645,7 @@ function buildFrame(key, base, o){
 }
 Outfit.frame = function(base, o){
   if (!base) return null;
-  if (o){ const save = cur; cur = Object.assign({}, DEFAULT, o); ver++; const f = buildFrame(frameKey.get(base), base, cur); cur = save; ver++; frameCache.clear(); return f; }
+  if (o){ const save = cur, worn = gearOver; gearOver = null; /* someone else's outfit: not the player's armour */ cur = Object.assign({}, DEFAULT, o); ver++; const f = buildFrame(frameKey.get(base), base, cur); cur = save; gearOver = worn; ver++; frameCache.clear(); return f; }
   const key = frameKey.get(base) || null;
   let f = frameCache.get(base);
   if (!f || f.v !== ver){ f = buildFrame(key, base, effO()); f.v = ver; frameCache.set(base, f); }
@@ -21117,7 +21117,7 @@ window.DESERT_HOUSES = [
 
   // ------------------------------------------------------------------ proportions (art px). Feet on y=0, ~21 px tall.
   const SK = {
-    hipY: 4.65, hipZ: 1.45, thigh: 1.8, shin: 1.8, spine: 3.1, shY: -0.3, shZ: 3.7, upper: 2.0, fore: 1.8, neck: .8,
+    hipY: 4.65, hipZ: 1.45, thigh: 1.8, shin: 1.8, spine: 3.1, shY: -0.3, shZ: 3.7, upper: 1.4, fore: 1.2, neck: .8,
     headR: 5.2, headUp: 6.5, yaw: .9, headTurn: .42,
   };
   // light: towards upper-left and the viewer, in L space (x forward/right, y down, z to viewer)
@@ -21140,9 +21140,12 @@ window.DESERT_HOUSES = [
   const SLOT_CHARS = { skin: 'sSk', hair: 'rrR', cloak: 'qweE', scarf: 'fFG', shirt: 'lLm', trousers: 'pPn', boots: 'vBx', belt: 'bbx' };
   const FIXED = {
     wood: ['#c08048', '#9a6638', '#5e3c20'], cloth: ['#6a5040', '#4a3a30', '#2e2420'], buckle: ['#ffe08a', '#ffe08a', '#c8964a'],
-    gear: ['#d6deea', '#8590a6', '#4a5068'], lamp: ['#fffbe0', '#ffe46a', '#e8a42e'],
+    gear: ['#d6deea', '#8590a6', '#4a5068'], brass: ['#ffe27a', '#f0b23c', '#b87424'], rope: ['#f6e6bc', '#dcc08a', '#a8875a'], lamp: ['#fffbe0', '#ffe46a', '#e8a42e'],
   };
   const HATS = {
+    helm: { hat: ['#f4f8ff', '#b4bfd0', '#78849c', '#4c546a'], hat2: ['#f2705a', '#cc3f42', '#8e2a3c'] },
+    jester: { hat: ['#b98cf0', '#8452c8', '#552e8e'], hat2: ['#ffe27a', '#f0b23c', '#b87424'] },
+    mitre: { hat: ['#fffaf0', '#e8ded4', '#b4a8b4'], hat2: ['#ffe27a', '#f0b23c', '#b87424'] },
     leaf: { hat: ['#d2f48c', '#6cba4c', '#2e7a44'], hat2: ['#9a6638', '#6e4428', '#4e321f'] },
     miner: { hat: ['#fff3a0', '#ffd84a', '#e09a2a', '#9a5a22'], hat2: ['#6e6a7c', '#4a4658', '#2e2a38'] },
     straw: { hat: ['#fff0b0', '#ecca6c', '#b8893a', '#8a5a2a'], hat2: ['#f2826e', '#c2463c', '#8a2e2a'] },
@@ -21170,10 +21173,14 @@ window.DESERT_HOUSES = [
     const hat = parts.hat && parts.hat !== 'none' ? parts.hat : null;
     if (hat === 'wizard') { ramps.hat = ramps.cloak.slice(); ramps.hat2 = HATS.wizard.hat2.map(h => pack(hexRGB(h))); }
     else if (hat && HATS[hat]) { ramps.hat = HATS[hat].hat.map(h => pack(hexRGB(h))); ramps.hat2 = HATS[hat].hat2.map(h => pack(hexRGB(h))); }
+    const letters = c => { const o = {}; for (const k in c) o[k] = Array.isArray(c[k]) ? c[k].map(h => pack(hexRGB(h))) : ramps[c[k]]; return o; };
+    const body = parts.body ? { rows: parts.body.rows, drop: parts.body.drop || 0, R: letters(parts.body.c) } : null, capeC = parts.capeC ? letters(parts.capeC) : null;
+    if (parts.shorts) ramps.shorts = parts.shorts.map(h => pack(hexRGB(h)));
+    if (parts.hatC) { ramps.hat = parts.hatC[0].map(h => pack(hexRGB(h))); ramps.hat2 = parts.hatC[1].slice(0, 3).map(h => pack(hexRGB(h))); } // the item's own colours
     if (parts.boots) { const b = parts.boots; ramps.boots = [b.v, b.B, b.x].map(h => pack(hexRGB(h))); }
     const L = {
       ramps, out: pack(P.o || OUT_DEF), eye: pack(P.o), blush: pack(P.c), shade: pack(P.k),
-      hair: (parts.hair || 'hood') === 'hood' && hat && hat !== 'wizard' ? 'bob' : (parts.hair || 'hood'), hat, /* a hat over the hood shows a bob (as Outfit does) */ neck: parts.neck || 'collar', extra: parts.extra || null,
+      hair: (parts.hair || 'hood') === 'hood' && hat && hat !== 'wizard' ? 'bob' : (parts.hair || 'hood'), hat, /* a hat over the hood shows a bob (as Outfit does) */ neck: parts.neck || 'collar', torch: parts.torch !== false, robe: parts.robe || null, body, capeC, hands: parts.hands ? parts.hands.map(h => pack(hexRGB(h))) : null, split: !!parts.split, plates: !!parts.plates, beard: !!parts.beard, extra: parts.extra || null,
       id: ++lookSeq, sig: JSON.stringify([pal, parts]),
     };
     return L;
@@ -21191,7 +21198,7 @@ window.DESERT_HOUSES = [
     x: 0, y: 0, lean: .04, chest: 0, head: 0, tilt: 0, twist: 0,
     aN: .1, eN: .3, aF: -.05, eF: .35, abN: .28, abF: .22,
     hN: .02, kN: .04, fN: 0, hF: -.04, kF: .04, fF: 0,
-    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0,
+    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, da: 1.12, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
   };
   const KEYS = Object.keys(POSE0);
   function skeleton(p) {
@@ -21209,7 +21216,7 @@ window.DESERT_HOUSES = [
       const z = side === 'N' ? 1 : -1, za = -z; // arms: the tool arm sits on the forward shoulder (as the sheet draws it)
       const sh = add(chest, M3.v(Rsp, 0, SK.shY, za * SK.shZ));
       const Ru = M3.mul(M3.mul(M3.ry((p.twist || 0)), swing(p['a' + side])), M3.rx(-za * p['ab' + side]));
-      const al = p.al || 1, el = add(sh, M3.v(Ru, 0, -SK.upper * al, 0)); // al: cartoon arm stretch (climbing reaches)
+      const a0 = p.al || 1, al = a0 * (1 + .46 * clamp((a0 - 1) / .12, 0, 1)), el = add(sh, M3.v(Ru, 0, -SK.upper * al, 0)); // al: cartoon arm stretch (climbing reaches)
       const Rf = M3.mul(Ru, swing(p['e' + side]));
       const ha = add(el, M3.v(Rf, 0, -SK.fore * al, 0));
       B['sh' + side] = { o: sh, R: Ru }; B['el' + side] = { o: el, R: Rf }; B['ha' + side] = { o: ha, R: Rf };
@@ -21256,31 +21263,89 @@ window.DESERT_HOUSES = [
 
   // ------------------------------------------------------------------ the character's volumes
   const attached = new Map();
+  // climbing, seen from behind: two poses that swap quickly. One hand is up at eye level, the other by the cheek, and the opposite leg
+  // is up. The arm starts at the shoulder, the elbow is a little out, the forearm points up. No hand goes above the eyes (14 px up).
+  const HI = 13, LO = 10.5, GRABS = 1.1;
+  const step = u => .5 + .5 * clamp(Math.sin(u * 2 * PI) * 3, -1, 1); // 0 = low, 1 = high, holds at both ends
+  function gripPose(S, p) {
+    const at = (x, up, d) => [x * CY + d * SY, up, -x * SY + d * CY], ph = p.grip - 1; // screen x, height, depth -> model
+    const along = p.gw < 0, rest = p.gw > 9, gw = rest ? p.gw - 10 : p.gw; for (const sd of ['N', 'F']) { const side = S['sh' + sd].o[0] * CY - S['sh' + sd].o[2] * SY < 0 ? -1 : 1, h = rest ? (side < 0 ? 0 : 1) : step(ph + (side < 0 ? 0 : .5)), up = along ? 12.5 + (h > .5 ? 1 - h : h) * 2 : LO + (HI - LO) * h, f = rest ? (side < 0 ? 1 : 0) : step(ph + (side < 0 ? .5 : 0));
+      S['ha' + sd].o = at(along ? side * 6 + (h - .5) * 2 : side * 5.4, up, -2); S['sh' + sd].o = at(side * 3.2, 8.8, 0); S['el' + sd].o = at(side * 5.2, 9 + h * .6, -.5); // shoulder, elbow a bit out, forearm up
+      S['an' + sd].o = at(along ? side * 2 + (f - .5) * 2.4 : side * Math.min(2, gw), 1.4 + f * (along ? 1 : 3), -1); S['kn' + sd].o = at(side * (2.2 + f * .6), 3 + f * 1.6, .6); }
+  }
+  // the deep crouch-walk (14 px tall): head upright in front, the back slanting down to the hips behind it, knees bent, feet stepping
+  function sneakPose(S, p) {
+    const v = p.sn, put = (k, x, up, d) => { const o = S[k].o, t = [x * CY + d * SY, up, -x * SY + d * CY]; S[k].o = [lerp(o[0], t[0], v), lerp(o[1], t[1], v), lerp(o[2], t[2], v)]; };
+    const foot = u => { if (p.sp <= 0) return null; u -= Math.floor(u); return u < .5 ? [3.5 - 14 * u, 0] : [-3.5 + 14 * (u - .5), 1.8 * Math.sin((u - .5) * 2 * PI)]; }; // 14 px per cycle, no sliding
+    put('pel', -6.4, 4.9, 0); put('chest', -3, 6, 0); put('head', 1.2, 8, 0); { const n = S.head.neck, t = [-1 * CY, 6, 1 * SY]; S.head.neck = [0, 1, 2].map(i => lerp(n[i], t[i], v)); }
+    for (const sd of ['N', 'F']) { const near = sd === 'N' ? 1 : -1, g = foot(p.sp - 1 + (near > 0 ? 0 : .5)) || [near * -1.8, 0], A = near > 0 ? 'F' : 'N'; // the near arm is called F
+      put('hip' + sd, -6.4, 4, near * 1.4); put('kn' + sd, -5 + g[0] * .6, 2.8 + g[1] * .6, near * 1.6); put('an' + sd, -5.6 + g[0] * .9, 1.2 + g[1], near * 1.6);
+      put('sh' + A, -2.2, 5, near * 2.6); put('el' + A, -1.6 - g[0] * .2, 3.8, near * 3); put('ha' + A, -.4 - g[0] * .4, 2.8, near * 3.4); }
+  }
+  // crawling on hands and knees, seen from the side, at most 12 px tall: head up in front, a long flat back, limbs under it. Opposite
+  // hand and knee move together; a limb on the ground slides back as fast as he moves (9 px per cycle).
+  function crawlPose(S, p) {
+    const v = p.cv, at = (x, up, d) => [x * CY + d * SY, up, -x * SY + d * CY], put = (k, x, up, d) => { const o = S[k].o, t = at(x, up, d); S[k].o = [lerp(o[0], t[0], v), lerp(o[1], t[1], v), lerp(o[2], t[2], v)]; };
+    const ph = p.cp - 1, limb = u => { if (p.cp <= 0) return [0, 0]; u -= Math.floor(u); return u < .6 ? [2.7 - 9 * u, 0] : [-2.7 + 5.4 * (u - .6) / .4, 1.4 * Math.sin((u - .6) / .4 * PI)]; };
+    put('pel', -11.5, 4.6, 0); put('chest', -6, 5, 0);
+    { const o = S.head.o.slice(), n = S.head.neck, t = at(-1, 6.2, 0), q = at(-4.5, 5.2, 0); S.head.o = [0, 1, 2].map(i => lerp(o[i], t[i], v)); S.head.neck = [0, 1, 2].map(i => lerp(n[i], q[i], v)); }
+    for (const sd of ['N', 'F']) { const near = sd === 'F' ? 1 : -1, h = limb(ph + (near > 0 ? 0 : .5)), g = limb(ph + (near > 0 ? .5 : 0)), sx = -5.5 + near * -.8;
+      put('sh' + sd, sx, 4.6, near * 2.6); put('el' + sd, sx + h[0] * .5 - .3, 2.8, near * 3.2); put('ha' + sd, sx + .8 + h[0], 1.3 + h[1], near * 3.4);
+      // the legs are named the other way round: N is the near one
+      const L = sd === 'F' ? 'N' : 'F'; put('hip' + L, -11.8, 3.8, near * 1.8); put('kn' + L, -11.4 + g[0] * .7, 1.5 + g[1] * .6, near * 2); put('an' + L, -14.6 + g[0] * .7, .8 + g[1] * .4, near * 2); }
+  }
+  // the pickaxe swing, u = 0..1 over one swing (DIG.secs): heave it up slowly, let it hang above and behind the head, slam it down
+  // fast, hold the impact. a / r = the tool arm's angle and reach, ta = the tool's angle (it trails the hands), the rest = the body.
+  const DIG = { secs: .65, lift: .36, hang: .6, slam: .69, hold: .86 };
+  // the arms only straighten once they are overhead (hidden behind the head), so they never stretch out in front
+  // aim = where the blow lands (0 down, PI/2 ahead, PI up). Steps of 1/60 of a swing and .4 rad, so drawn frames are reused.
+  const DIG_AIM = 1.12, digQ = u => Math.floor((u - Math.floor(u)) * 60 + 1e-6) / 60, aimQ = a => clamp(Math.round((a - DIG_AIM) / .4) * .4 + DIG_AIM, .32, 2.72);
+  function dig(u, aim) { const D = digAt(digQ(u), aimQ(aim == null ? DIG_AIM : aim)), k = clamp((D.a - 2) / 1.1, 0, 1); D.r = lerp(4, 15, k * k * (3 - 2 * k)) + (D.r > 15 ? D.r - 15 : 0); return D; }
+  function digAt(u, aim) {
+    const E = t => t * t * (3 - 2 * t), mix = (A, B, t) => { const o = {}; for (const k in A) o[k] = lerp(A[k], B[k], t); return o; };
+    const up = clamp((aim - 1.3) / 1.2, 0, 1), top = { a: 3.3, r: 15, ta: 4.6, lean: -.3, chest: -.14, head: .16, y: .25, sq: 1.04 }; // up = the blow goes overhead: he stretches instead of bending
+    const hit = { a: aim * .85 + .05, r: 4, ta: aim, lean: lerp(.66, -.1, up), chest: lerp(.2, -.06, up), head: lerp(-.3, .25, up), y: lerp(-1.7, .2, up), sq: lerp(.9, 1.05, up) };
+    const low = { a: hit.a + .15, r: 3.8, ta: aim + .08, lean: lerp(.28, 0, up), chest: lerp(.1, 0, up), head: lerp(-.12, .1, up), y: lerp(-.7, 0, up), sq: 1 };
+    if (u < DIG.lift) { const t = u / DIG.lift, o = mix(low, top, E(t)); o.ta = lerp(low.ta, top.ta, E(Math.pow(t, 1.5))); return o; } // the heavy head lags behind the hands
+    if (u < DIG.hang) { const t = (u - DIG.lift) / (DIG.hang - DIG.lift), o = Object.assign({}, top); o.ta += .22 * Math.sin(t * PI); o.lean -= .07 * t; o.r += .5 * Math.sin(t * 22) * t; return o; } // sags back, arms tremble
+    if (u < DIG.slam) { const t = (u - DIG.hang) / (DIG.slam - DIG.hang), o = mix(top, hit, t * t); o.ta = lerp(top.ta, hit.ta, Math.pow(t, 2.6)); return o; }
+    if (u < DIG.hold) { const t = (u - DIG.slam) / (DIG.hold - DIG.slam), o = Object.assign({}, hit); o.ta += .16 * Math.exp(-t * 6) * Math.cos(t * 18); o.sq = lerp(hit.sq - .02, (hit.sq + 1.04) / 2, E(t)); return o; } // a short judder in the stone
+    return mix(Object.assign({}, hit, { sq: (hit.sq + 1.04) / 2 }), low, E((u - DIG.hold) / (1 - DIG.hold)));
+  }
+  function digGrip(S, p) { // the front hand holds the handle too. Raised: the arm starts in front, the elbow is beside the back of the head, the forearm goes behind it
+    const D = dig(p.dg - 1, p.da), s = S.shN.o, x = s[0] * CY - s[2] * SY + Math.sin(D.a) * D.r + Math.sin(D.ta) * 2.8, up = s[1] - Math.cos(D.a) * D.r - Math.cos(D.ta) * 2.8, k = clamp((up - 10) / 4, 0, 1), d = lerp(4.5, -13, k);
+    S.haF.o = [x * CY + d * SY, up, -x * SY + d * CY]; const q = S.shF.o, h = S.haF.o, m = [(q[0] + h[0]) / 2, (q[1] + h[1]) / 2 - .8, (q[2] + h[2]) / 2];
+    const back = clamp((7 - x) / 8, 0, 1), ex = q[0] * CY - q[2] * SY + lerp(2.5, -2.6, back), ed = lerp(3.5, 4.5, back), t = [ex * CY + ed * SY, q[1] + lerp(.8, 3.4, back), -ex * SY + ed * CY]; // never above the cheek, so the face stays clear
+    S.elF.o = [lerp(m[0], t[0], k), lerp(m[1], t[1], k), lerp(m[2], t[2], k)];
+  }
   function build(b, p, L, opt) {
-    const S = skeleton(p), noNear = opt && opt.noNearArm;
+    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
     const far = 'F', near = 'N';
     // legs
     for (const side of [far, near]) {
       const lp = 'leg' + side, bp = 'boot' + side, hip = S['hip' + side].o, kn = S['kn' + side].o, an = S['an' + side].o;
-      b.cap(hip, kn, 1.55, 1.35, lp); b.cap(kn, an, 1.35, 1.2, lp);
-      const fa = p['f' + side] || 0, Rf = M3.rz(fa);
-      b.ell(add(an, M3.v(Rf, .55, -.45, 0)), Rf, [1.75, 1.1, 1.35], bp, { region: (q) => q.y > .45 ? 'cuff' : null });
+      b.cap(hip, kn, 1.55, 1.35, lp); b.cap(kn, [lerp(kn[0], an[0], .3), lerp(kn[1], an[1], .3), lerp(kn[2], an[2], .3)], 1.35, 1.1, lp);
+      const fa = p['f' + side] || 0;
+      (b.boots || (b.boots = [])).push({ an, f: fa, k: b.list.length - 1, near: side === near });
     }
     // far arm (+ torch)
-    { const ff = opt && opt.geoArm ? v => b.flat(v, v, -4) : v => v; // geoArm (ladder/rope/ledge): both arms over the body, hands up by the head
+    { const ff = !climb && opt && opt.geoArm ? v => b.flat(v, v, -4) : v => v; // geoArm (ladder/rope/ledge): both arms over the body, hands up by the head
       const sh = ff(S.shF.o), el = ff(S.elF.o), ha = ff(S.haF.o);
-      b.cap(sh, el, 1.4, 1.25, 'armF'); b.cap(el, ha, 1.25, 1.1, 'armF', { region: (q, n, e) => e.o.s > .8 ? 'cuffArm' : null }); b.ball(ha, 1.05, 'handF');
-      if (p.torch > 0) { const t = torchPts(ha); b.cap(t[0], t[1], .55, .55, 'torch'); b.ball(t[1], .75, 'torch', { region: () => 'cloth' }); } }
-    // hips, torso (belt band + buckle), cape behind
+      arm(b, sh, el, ha, 'armF', 'handF');
+      if (L.torch) { const t = torchPts(S, p, ha); b.cap(t[0], t[1], .55, .55, 'torch'); b.ball(t[1], .75, 'torch', { region: () => 'cloth' }); } }
+    if (L.plates) b.ball(S.shF.o, 2.0, 'armF', { region: () => 'brass' }); /* shoulder plate */ // hips, torso (belt band + buckle), cape behind
     { const pel = S.pel, ch = S.chest;
-      b.ell(add(pel.o, M3.v(pel.R, 0, .1, 0)), pel.R, [2.3, 1.6, 2.75], 'hips');
-      const tc = add(pel.o, M3.v(ch.R, 0, 1.95, 0));
-      b.ell(tc, ch.R, [3.4, 2.75, 3.9], 'torso', { region: q => {
+      b.ell(add(pel.o, M3.v(pel.R, 0, .1, 0)), pel.R, [lerp(2.3, 2.5, cv), lerp(1.6, 2.4, cv), 2.75], 'hips');
+      const tc = add(pel.o, M3.v(ch.R, 0, lerp(1.95, 4.3, cv), 0));
+      b.ell(tc, ch.R, [lerp(3.4, 2.5, cv), lerp(2.75, 3.6, cv), lerp(3.9, 3, cv)], 'torso', { region: q => {
         if (q.y < -.38 && q.y > -.72) return q.x > .55 && Math.abs(q.z) < .32 ? 'buckle' : 'belt';
-        if (q.y > .62 && q.x > -.2) return 'collarIn';
+        if (q.y > .62 && q.x > -.2) return 'collarIn'; if (L.plates && q.y > -.36) return q.x > .2 && q.z < -.02 && q.z > -.3 ? 'hi' : null; if (L.split && q.z > .05) return 'scarf';
         return null; } });
-      if (L.neck === 'cape') { const cs = b.chainPts && b.chainPts.cape; capeVolumes(b, S, cs); }
+      if (L.neck === 'cape' && !L.capeC) { const cs = b.chainPts && b.chainPts.cape; capeVolumes(b, S, cs); }
     }
+    if (L.robe) { // a long robe: a bell from the hips to just above the boots; its hem follows the feet
+      const a = S.anN.o, f = S.anF.o, m = [(a[0] + f[0]) / 2, (a[1] + f[1]) / 2 + .2, 0], t = S.pel.o, dx = t[0] - m[0], dy = t[1] + 2.2 - m[1];
+      b.ell(m, M3.rz(Math.atan2(-dx, dy)), [Math.max(4.4, Math.abs(a[0] - f[0]) / 2 + 2.4), Math.hypot(dx, dy) * 1.25, 4.9], 'torso', { cut: q => q.y < 0, region: q => L.robe === 'stripe' ? (q.x > .3 && Math.abs(q.z + .1) < .24 ? 'scarf' : null) : q.y > .4 && q.y < .58 || (q.x > .3 && q.y < .4 && q.y > .12 && Math.abs(q.z + .2) < .12) ? 'rope' : null }); }
     // neck piece
     if (L.neck !== 'none') {
       const ch = S.chest, base = add(S.head.neck, M3.v(ch.R, .7, -.05, 0));
@@ -21294,50 +21359,61 @@ window.DESERT_HOUSES = [
     // head + hair + hood / hats
     head(b, S, p, L);
     // near arm (body-baked variant only)
-    if (!noNear) { const f = v => b.flat(v, v, -4.5); nearArm(b, f(S.shN.o), f(S.elN.o), f(S.haN.o)); }
+    if (!noNear) { const f = climb ? v => v : v => b.flat(v, v, -4.5); nearArm(b, f(S.shN.o), f(S.elN.o), f(S.haN.o)); }
     for (const fn of attached.values()) { try { fn(api(b, S), p, L); } catch (e) { } }
     return S;
   }
-  function torchPts(ha) { return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])]; }
+  // the torch: in the free hand, or stuck in his belt behind his back while both hands are busy (climbing, digging, crawling)
+  function torchPts(S, p, ha) {
+    if (p.torch > 0 && !(p.dg > 0)) return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])];
+    const a = S.pel.o, c = S.chest.o, x = v => v[0] * CY - v[2] * SY, d = SY < -.2 ? 5 : -3, lie = p.cv > .5, bx = (x(a) + x(c)) / 2 - (SY < -.2 ? -1 : 2.6), by = (a[1] + c[1]) / 2 + (lie ? 1.5 : 0), at = (X, up) => [X * CY + d * SY, up, -X * SY + d * CY];
+    return [at(bx, by), at(bx - (SY < -.2 ? -2.4 : 2.2), by + (lie ? 3 : 4.6))];
+  }
   // where the cloth chains hang from, and the screen-parallel plane they live in (ref): scarf tail from the back of the
   // collar, hood tip / ponytail from the back-top silhouette of the head
   function chainAnchors(S, L) {
     const ch = S.chest, r = SK.headR * S.head.s, hooded = !L || L.hair === 'hood' || L.hat === 'wizard';
     const hc = add(S.head.o, M3.v(S.head.R, -.7, .35, 0)), sRef = add(ch.o, M3.v(ch.R, 0, .55, 0));
     return { sRef, sa: [sRef[0] - 3.7, sRef[1] - .2, sRef[2]], tRef: hooded ? hc : S.head.o,
-      ta: hooded ? [hc[0] - (r + .5), hc[1] + 3.0, hc[2]] : [S.head.o[0] - r * .95, S.head.o[1] + r * .3, S.head.o[2]],
+      ta: hooded ? [hc[0] - r * 1.0, hc[1] + r * .6, hc[2]] : [S.head.o[0] - r * .95, S.head.o[1] + r * .3, S.head.o[2]],
       ca: add(ch.o, M3.v(ch.R, -1.6, .2, 0)) };
   }
-  function nearArm(b, sh, el, ha) {
-    b.cap(sh, el, 1.3, 1.15, 'armN'); b.cap(el, ha, 1.15, 1.05, 'armN', { region: (q, n, e) => e.o.s > .8 ? 'cuffArm' : null }); b.ball(ha, 1.2, 'handN');
+  function nearArm(b, sh, el, ha) { arm(b, sh, el, ha, 'armN', 'handN'); }
+  // a sturdy arm: the elbow only bends a little, the sleeve keeps its width; the fist is placed as pixels in raster()
+  function arm(b, sh, el, ha, part, hand) {
+    const m = k => lerp(el[k], (sh[k] + ha[k]) / 2, b.elbow ? 0 : .65), e = [m(0), m(1), m(2)];
+    const w = b.bent ? 1.15 : 1.5; /* climbing: thin arms, tiny hands */ b.cap(sh, e, w, w, part); b.cap(e, ha, w, b.bent ? 1 : 1.4, part); b.ball(ha, b.bent ? .7 : 1.0, hand); (b.fists || (b.fists = [])).push({ p: ha, part: hand, k: b.list.length - 1 });
   }
   function capeVolumes(b, S, pts) {
     const ch = S.chest, top = add(ch.o, M3.v(ch.R, -1.6, .2, 0));
-    let prev = top; const P = pts || [[top[0] - 1, top[1] - 3], [top[0] - 2, top[1] - 6], [top[0] - 2.5, top[1] - 9]];
-    for (let i = 0; i < P.length; i++) { const q = b.flat(top, P[i], -.8), d = Math.hypot(q[0] - prev[0], q[1] - prev[1]) || 1, ang = Math.atan2(q[0] - prev[0], -(q[1] - prev[1]));
+    const dz = SY < -.2 ? 5 : -.8; /* from behind the cape is in front of the body */ let prev = b.flat(top, top, dz); const P = pts || [[top[0] - 1, top[1] - 3], [top[0] - 2, top[1] - 6], [top[0] - 2.5, top[1] - 9]];
+    for (let i = 0; i < P.length; i++) { const q = b.flat(top, P[i], dz), d = Math.hypot(q[0] - prev[0], q[1] - prev[1]) || 1, ang = Math.atan2(q[0] - prev[0], -(q[1] - prev[1]));
       const R = M3.rz(ang), mid = [(prev[0] + q[0]) / 2, (prev[1] + q[1]) / 2, (prev[2] + q[2]) / 2];
-      b.ell(mid, R, [.75, d * .62, 2.9 + i * .35], 'cape'); prev = q; }
+      b.ell(mid, R, [.75, d * .62, (b.wide ? 6.0 : 2.9) + i * .35], 'cape'); prev = q; }
   }
   function head(b, S, p, L) {
     const H = S.head, R = H.R, c = H.o, r = SK.headR * H.s;
     const hair = L.hair, hooded = hair === 'hood' || L.hat === 'wizard';
     // the head: hair cap region on top/back, face below the fringe line
     b.ell(c, R, [r, r * .97, r], 'head', { face: true, region: (q) => {
+      if (L.beard && q.y < -.38 && q.x > -.2) return 'hair';
+      if (hair === 'tonsure') return q.y < .7 && (q.x < 0 || q.y > .62 - Math.abs(q.z) * .95 + (Math.sin(q.z * 14) > 0 ? .12 : 0)) ? 'hair' : null;
+      if (hair === 'back') return q.x < -.05 ? 'hair' : null;
       const fr = .08 + .12 * Math.sin(q.z * 8 + 1.2);
       if (q.y > fr || q.x < -.25 + (q.y < -.4 ? -.3 : 0)) return 'hair';
       if (hair !== 'hood' && q.x < .1 && q.y > -.55) return 'hair';
       return null; } });
     if (hooded) {
       const hc = add(c, M3.v(R, -.7, .35, 0));
-      b.ell(hc, R, [r + 1.75, r + .6, r + 1.85], 'hood', { region: (q, n, e, inner) => inner ? 'inner' : q.z < -.25 ? 'far' : null,
-        cut: q => (q.x + Math.max(0, q.z) * .6 > .5 && q.y < .3 && q.y > -.95) || q.y < -.8 });
+      const open = q => q.x < .05 ? 9 : (q.z / .74) ** 2 + ((q.y + .2) / .62) ** 2; /* a rounded face opening (< 1 = open) */ b.ell(hc, R, [r + 1.75, r + .6, r + 1.85], 'hood', { region: (q, n, e, inner) => inner ? 'inner' : open(q) < 1.45 ? 'rim' : q.z < -.45 ? 'far' : null,
+        cut: q => open(q) < 1 || q.y < -.97 });
       const pts = b.chainPts && b.chainPts.tip;
-      if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.tRef, CA.ta); let prev = a0; for (let i = 0; i < pts.length; i++) { const q = b.flat(CA.tRef, pts[i]); b.cap(prev, q, 1.75 - i * .42, 1.75 - (i + 1) * .42, 'hoodtip'); prev = q; } }
-    } else {
+      if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.tRef, CA.ta); let prev = a0; for (let i = 0; i < pts.length; i++) { const q = b.flat(CA.tRef, pts[i]); b.cap(prev, q, 2.7 - i * .7, 2.7 - (i + 1) * .7, 'hoodtip'); prev = q; } }
+    } else if (hair !== 'tonsure' && hair !== 'back') {
       // hair volume: a cap shell + style extras
       const hc = add(c, M3.v(R, -.35, .35, 0));
       b.ell(hc, R, [r + .45, r + .35, r + .45], 'hair', { cut: q => (q.x + Math.max(0, q.z) * .75 > .3 && q.y < .3) || q.y < (hair === 'bob' ? -.5 : -.15) || (q.x > -.1 && q.y < -.15) });
-      if (hair === 'spiky') for (const [ax, ay, az] of [[-.2, 1, 0], [-.7, .75, .3], [.35, .95, -.2], [-.9, .2, 0]]) { const o = add(c, M3.v(R, ax * r, ay * r, az * r)); b.cap(o, add(o, M3.v(R, ax * 2.2 - .6, ay * 2.2, az)), 1.25, .3, 'hair'); }
+      if (hair === 'spiky') for (const [ax, ay, az] of [[-.2, 1, 0], [-.7, .75, .3], [.35, .95, -.2], [-.9, .2, 0]]) { const o = add(c, M3.v(R, ax * r, ay * r, az * r)); b.cap(o, add(add(o, M3.v(R, ax * .5 - .3, ay * .5, az)), [CY * p.hx, p.hy, -SY * p.hx]), 1.9, 1.7, 'hair'); }
       if (hair === 'buns') for (const z of [-1, 1]) b.ball(add(c, M3.v(R, -1.2, 3.3, z * 2.9)), 1.75, 'hair');
       if (hair === 'ponytail') { const pts = b.chainPts && b.chainPts.tip; if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.tRef, CA.ta); let prev = a0; for (let i = 0; i < pts.length; i++) { const q = b.flat(CA.tRef, pts[i]); b.cap(prev, q, 1.35 - i * .25, 1.35 - (i + 1) * .25, 'hair'); prev = q; } } }
     }
@@ -21347,6 +21423,15 @@ window.DESERT_HOUSES = [
     if (hat === 'miner') { const t = add(c, M3.v(R, -.1, r * .38, 0)); b.ell(t, R, [r + .8, r + .3, r + .8], 'hat', { cut: q => q.y < .12 });
       b.ell(add(c, M3.v(R, .4, r * .3 + .2, 0)), R, [r + 1.3, .75, r + 1.1], 'hat', { region: () => 'dark' });
       const lp = add(c, M3.v(R, r + .5, r * .55 + .6, 0)); b.ell(lp, R, [.9, 1.0, 1.1], 'lamp'); b.lamp = lp; }
+    const hp = (x, y, z) => add(c, M3.v(R, x * r, y * r, z * r)), tube = (P, r0, r1, part) => { const n = P.length - 1; for (let i = 0; i < n; i++) b.cap(P[i], P[i + 1], lerp(r0, r1, i / n), lerp(r0, r1, (i + 1) / n), part); };
+    if (hat === 'helm') { // closed helmet: steel all round, flared at the neck, a brass crest band and a plume; the eye slit is placed with the face
+      b.ell(hp(-.02, .04, 0), R, [r * 1.13, r * 1.12, r * 1.13], 'hat', { region: q => Math.abs(q.z + .12) < .1 && q.y > .3 ? 'brass' : null });
+      b.ell(hp(0, -.78, 0), R, [r * 1.1, 1.0, r * 1.1], 'hat', { region: () => 'dark' });
+      tube([hp(.15, 1.12, -.1), hp(-.2, 1.5, .3), hp(-.6, 1.4, .85), hp(-.9, .95, 1.3), hp(-1.05, .35, 1.5)], 1.15, 1.5, 'hat2'); }
+    if (hat === 'jester') { b.ell(hp(-.05, .3, 0), R, [r * 1.12, r * .95, r * 1.14], 'hat', { cut: q => q.y < (q.x < 0 ? -.85 : -.02), region: q => q.z < 0 ? 'hat2' : null });
+      for (const d of [-1, 1]) { const P = [hp(0, .85, -d * .45), hp(0, 1.4, -d * .95), hp(0, 1.25, -d * 1.5), hp(0, .7, -d * 1.75)]; tube(P, 1.9, .8, d > 0 ? 'hat2' : 'hat'); b.ball(P[3], 1.15, d > 0 ? 'hat' : 'hat2'); } }
+    if (hat === 'mitre') for (let i = 0; i <= 10; i++) { // stacked discs = a solid cone that reads from every side; gold band and cross
+      const t = i / 10, w = r * (i < 4 ? 1.08 : 1.08 - (t - .3) * 1.35); b.ell(hp(-.03, .46 + t * 1.45, 0), R, [w, 1.5, w], 'hat', { region: q => i < 2 ? 'hat2' : q.x > .1 && (Math.abs(q.z * w + .3) < .7 || (i === 5 && Math.abs(q.z * w + .3) < 2)) ? 'hat2' : null }); }
     if (hat === 'straw') { const t = add(c, M3.v(R, -.2, r * .7, 0)); b.ell(t, R, [r + 3.2, .7, r + 3.0], 'hat'); b.ell(add(t, M3.v(R, 0, 1.4, 0)), R, [r * .78, 1.8, r * .78], 'hat', { region: q => q.y < -.2 ? 'band' : null }); }
     if (hat === 'wizard') { const pts = b.chainPts && b.chainPts.tip; const base = add(c, M3.v(R, -.6, r + .3, 0)); let prev = base; const P = pts && pts.length ? pts.map(q => b.flat(base, [q[0], q[1] + 3.5])) : [[base[0] - .6, base[1] + 2.5, 0], [base[0] - 1.5, base[1] + 5, 0]];
       for (let i = 0; i < P.length; i++) { const q = P[i]; b.cap(prev, q, 2.6 - i * .8, Math.max(.4, 2.6 - (i + 1) * .8), 'hat'); prev = q; } }
@@ -21355,12 +21440,13 @@ window.DESERT_HOUSES = [
   function api(b, S) { return { S, ell: (c, R, r, part, o) => b.ell(c, R, r, part || 'gear', o), ball: (c, r, part, o) => b.ball(c, r, part || 'gear', o), cap: (a, c, ra, rb, part, o) => b.cap(a, c, ra, rb, part || 'gear', o), M3, add }; }
 
   // ------------------------------------------------------------------ raster: ray per pixel centre, cel shade, outline
-  const RW = 56, RH = 44, OX = 26, OY = 35; // buffer, feet at (OX, OY)
+  const RW = 56, RH = 50, OX = 26, OY = 41; // buffer, feet at (OX, OY)
   const zb = new Float32Array(RW * RH), pid = new Int32Array(RW * RH), col = new Uint32Array(RW * RH), grp = new Int8Array(RW * RH), tone = new Int8Array(RW * RH);
   const qbuf = new Float32Array(RW * RH * 3);
   // perfrender: scratch buffers + one reused hit point object (cut/region are pure functions of q)
   const qd = new Float64Array(RW * RH * 3), inner = new Uint8Array(RW * RH), outB = new Uint32Array(RW * RH), QS = { x: 0, y: 0, z: 0 };
   const noLine = (g1, g2) => g1 === g2 || (g1 === 3 && g2 === 5) || (g1 === 5 && g2 === 3) || (g1 === 6 && g2 === 7) || (g1 === 7 && g2 === 6) || (g1 === 9 && g2 === 5) || (g1 === 5 && g2 === 9);
+  const bootM = new Uint8Array(RW * RH), wearM = new Uint8Array(RW * RH), wearD = new Uint32Array(RW * RH); const BOOT = { flat: ['00.', '11.', '110'], push: ['00.', '111', '.11'], lying: ['110', '110', '1..'], front: ['00.', '11.', '11.'] };
   function raster(b, L, face, opt) {
     zb.fill(-1e9); pid.fill(-1); col.fill(0); grp.fill(-1);
     const list = b.list, Lx = face > 0 ? LIGHT[0] : -LIGHT[0], Ly = LIGHT[1], Lz = LIGHT[2];
@@ -21381,6 +21467,8 @@ window.DESERT_HOUSES = [
         qd[i * 3] = q0; qd[i * 3 + 1] = q1; qd[i * 3 + 2] = q2; // perfrender: the normal is computed in the shade pass, for the visible hit only
       } }
     }
+    // one-pixel spurs on the silhouette (they pop from frame to frame) are dropped
+    for (let y = 1; y < RH - 1; y++) for (let x = 1; x < RW - 1; x++) { const i = y * RW + x; if (pid[i] >= 0 && (pid[i - 1] >= 0) + (pid[i + 1] >= 0) + (pid[i - RW] >= 0) + (pid[i + RW] >= 0) < 2) pid[i] = -1; }
     // shade
     const R = L.ramps;
     for (let i = 0; i < RW * RH; i++) {
@@ -21391,16 +21479,17 @@ window.DESERT_HOUSES = [
         const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl; if (inner[i]) { nx = -nx; ny = -ny; nz = -nz; }
         nx = Math.fround(nx); ny = Math.fround(ny); nz = Math.fround(nz); }
       let lam = nx * Lx + ny * Ly + nz * Lz;
+      if (e.part === 'head') lam += .5; // the face reads bright whichever way he turns
       const q = QS; q.x = qbuf[i * 3]; q.y = qbuf[i * 3 + 1]; q.z = qbuf[i * 3 + 2];
       let slot = P.slot, reg = e.o.region ? e.o.region(q, null, e, inner[i]) : null, ramp;
-      if (reg === 'cloth') slot = 'cloth'; else if (reg === 'hair') slot = 'hair'; else if (reg === 'belt') slot = 'belt'; else if (reg === 'buckle') slot = 'buckle';
+      if (e.part === 'hips' && R.shorts) slot = 'shorts'; if (reg === 'cloth') slot = 'cloth'; else if (reg === 'hair') slot = 'hair'; else if (reg === 'belt') slot = 'belt'; else if (reg === 'buckle') slot = 'buckle'; else if (reg === 'scarf' || reg === 'hat2') slot = reg; else if (reg === 'brass' || reg === 'rope') slot = reg;
       ramp = R[slot] || R.gear;
       let tn = ramp.length >= 4 ? (lam > .8 ? 0 : lam > .22 ? 1 : lam > -.2 ? 2 : 3) : (slot === 'skin' ? (lam > .05 ? 0 : lam > -.45 ? 1 : 2) : slot === 'scarf' ? (lam > .5 ? 0 : lam > -.25 ? 1 : 2) : (lam > .6 ? 0 : lam > -.02 ? 1 : 2));
       if (ramp.length === 3 && lam > .5 && !(slot === 'shirt' || slot === 'hair' || slot === 'scarf' || slot === 'skin' || slot === 'cloak' || slot === 'hat')) tn = 1; // matte parts: no highlight
       if (slot === 'skin' && tn === 0) tn = 0;
       if (reg === 'inner') tn = ramp.length - 1;
       if (reg === 'dark' || reg === 'band') { ramp = reg === 'band' ? (R.hat2 || ramp) : ramp; tn = Math.min(ramp.length - 1, tn + (reg === 'dark' ? 2 : 0)); }
-      if (reg === 'cuff' && tn > 0) tn--;
+      if (reg === 'cuff' && tn > 0) tn--; if (reg === 'rim' && tn > 0) tn--;
       if (reg === 'collarIn' || reg === 'far') tn = Math.min(ramp.length - 1, tn + 1);
       if (reg === 'hi' && tn > 0) tn--;
       if (P.far) tn = Math.min(ramp.length - 1, tn + 1);
@@ -21413,6 +21502,34 @@ window.DESERT_HOUSES = [
       for (let k = 0; k < 4; k++) { const j = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - RW : i + RW; if (pid[j] < 0 || grp[j] !== g) { ok = false; break; } if (col[j] === c0) same++; else { if (cc < 0) cc = col[j]; if (col[j] === cc) cand++; } }
       if (ok && same === 0 && cand >= 4) col[i] = cc;
     }
+    // boots (0 light, 1 mid, 2 dark; the toe points forward, the last row is the sole). Jacket and hands stay in front.
+    bootM.fill(0); if (b.boots) for (const o of b.boots) { const T = BOOT[o.f < -1 ? 'lying' : o.f < -.3 ? 'push' : o.dir > .2 || o.dir < -.2 ? 'flat' : 'front'], rb = R.boots;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const t = T[r][c]; if (t === '.') continue;
+        const x = o.x + OX + (o.dir < -.2 ? 1 - c : c), y = o.y + OY - 2 + r, i = y * RW + x; if (x < 0 || y < 0 || x >= RW || y >= RH) continue;
+        if (pid[i] >= 0 && grp[i] !== 1 && grp[i] !== 4) continue;
+        bootM[i] = 1; pid[i] = o.k; grp[i] = o.near ? 4 : 1; zb[i] = o.z; col[i] = rb[Math.min(2, +t + (o.near ? 0 : 1))]; } }
+    if (b.face && L.hat === 'helm') { const ex = Math.round(b.face.x) + OX, ey = Math.round(b.face.y) + OY, on = (x, y, c) => { const i = y * RW + x; if (pid[i] >= 0 && list[pid[i]].part === 'hat') col[i] = c; };
+      for (let x = ex - 2; x <= ex + 5; x++) { on(x, ey - 1, R.hat[0]); on(x, ey, L.out); on(x, ey + 1, L.out); }
+      if (!b.face.closed) for (const x of b.face.sp === 3 ? [ex, ex + 3] : [ex + 1]) { on(x, ey, R.brass[0]); on(x, ey + 1, R.brass[0]); }
+      for (const x of [ex - 1, ex + 1, ex + 3, ex + 5]) for (const y of [ey + 3, ey + 4]) on(x, y, L.out); }
+    // clothes: a hand-placed pattern of materials (upper case = material, lower case = a seam or fold, '.' = leave). Light is added
+    // here, so it stays on the same side of the world. The near arm stays in front, except at the shoulder.
+    wearM.fill(0); if (b.wear) { const W = b.wear, B = L.body, n = B.rows.length, hips = list.findIndex(e => e.part === 'torso');
+      for (let r = 0; r < n; r++) { const row = B.rows[r], up = n - 1 - r - B.drop, y = W.y - up + OY, x0 = Math.round(W.x + W.k * Math.max(0, up)) - (row.length >> 1) + OX, a = row.search(/[^.]/), z = row.length - 1 - row.split('').reverse().join('').search(/[^.]/);
+        for (let c = a; c <= z; c++) { const ch = row[c], x = x0 + c, i = y * RW + x; if (ch === '.' || x < 0 || y < 0 || x >= RW || y >= RH) continue;
+          const part = pid[i] >= 0 ? list[pid[i]].part : ''; if (grp[i] === 6 && pid[i] >= 0 || grp[i] === 7 && pid[i] >= 0 || grp[i] === 10 && pid[i] >= 0) continue; if ((part === 'armF' || part === 'handF') && y - OY > W.sh + 1) continue;
+          const lit = face > 0 ? c - a : z - c, w = z - a, rp = B.R[ch.toUpperCase()]; if (!rp) continue;
+          const t = (lit <= w * .2 ? 0 : lit >= w * .72 ? 2 : 1) + (ch !== ch.toUpperCase() ? 1 : 0); pid[i] = hips; grp[i] = 3; zb[i] = 2; wearM[i] = 1; wearD[i] = rp[Math.min(rp.length - 1, 2)]; col[i] = rp[Math.min(rp.length - 1, t)]; } } }
+    // cape: one solid shape behind him; the hem swings back with the cloth chain
+    if (b.cape) { const K = b.cape, C = L.capeC, h = -K.y - 1, at = list.findIndex(e => e.part === 'torso'), tip = Math.max(-8, K.tip);
+      for (let r = 0; r <= h; r++) { const t = r / h, y = K.y + r + OY, l = Math.round(K.x - 5 - t * 1.4 + Math.min(0, tip + 3) * t * t), q = Math.round(K.x + 4 + t + Math.min(0, tip + 3) * t * .5);
+        for (let x = l; x <= q; x++) { const i = y * RW + x + OX; if (pid[i] >= 0 && (!K.back || /^(head|hair|hat|hat2|hood|hoodtip|arm|hand)/.test(list[pid[i]].part))) continue; const hem = r === h, d = x - l; pid[i] = at; grp[i] = 0; zb[i] = K.back ? 5 : -6; wearM[i] = 2; bootM[i] = 0; col[i] = hem ? C.Y[1] : C.R[r < 1 ? 0 : (face > 0 ? d < 1 : x > q - 1) ? 0 : (d + (r >> 2)) % 3 === 2 ? 2 : 1]; } } }
+    // fists: a 3x3 block with the light on the world's left (mitten hands read; tapering arms look like noodles)
+    if (b.fists) for (const o of b.fists) { const n = b.bent ? 2 : 3, w = cam(o.p, b.sq), x0 = Math.round(w[0] - n / 2) + OX, y0 = Math.round(w[1] - n / 2) + OY, H = L.hands || R.skin;
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const x = x0 + c, y = y0 + r, i = y * RW + x; if (x < 0 || y < 0 || x >= RW || y >= RH) continue;
+        if (pid[i] >= 0 && pid[i] !== o.k && zb[i] > w[2] + 1.6) continue; const lit = face > 0 ? c : n - 1 - c;
+        pid[i] = o.k; grp[i] = PART[o.part].grp; zb[i] = Math.max(zb[i], o.part === 'handF' ? 7 : w[2] + 1); wearM[i] = 0; bootM[i] = 0; col[i] = H[Math.min(H.length - 1, r === 2 || lit === n - 1 ? 1 : 0)]; }
+    }
     // face decals: eyes, blush (only where the head is the visible surface)
     if (b.face) { // hand-placed 2D face on the projected head: eyes 3 px apart, 2 px tall, blush below and outside
       const F = b.face, isFace = (x, y) => { if (x < 0 || y < 0 || x >= RW || y >= RH) return false; const e = list[pid[y * RW + x]]; return !!e && e.part === 'head'; };
@@ -21421,7 +21538,7 @@ window.DESERT_HOUSES = [
         if (F.closed) { if (isFace(x, ey + 1)) col[(ey + 1) * RW + x] = L.eye; if (isFace(x - 1, ey + 1)) col[(ey + 1) * RW + x - 1] = L.shade; continue; }
         if (isFace(x, ey)) col[ey * RW + x] = L.eye; if (isFace(x, ey + 1)) col[(ey + 1) * RW + x] = L.eye;
       }
-      for (const [x, y] of [[ex - 1, ey + 2], [ex + 4, ey + 2]]) if (isFace(x, y) && isFace(x, y - 1)) col[y * RW + x] = L.blush;
+      if (!L.beard) for (const [x, y] of [[ex - 1, ey + 2], [ex + 4, ey + 2]]) if (isFace(x, y) && isFace(x, y - 1)) col[y * RW + x] = L.blush;
     }
     // outline: silhouette ring + INTERSECTION lines where a nearer group overlaps a farther one
     const out = outB; out.set(col);
@@ -21430,8 +21547,8 @@ window.DESERT_HOUSES = [
       if (pid[i] < 0) { let f = false; if (x > 0 && pid[i - 1] >= 0) f = true; else if (x < RW - 1 && pid[i + 1] >= 0) f = true; else if (y > 0 && pid[i - RW] >= 0) f = true; else if (y < RH - 1 && pid[i + RW] >= 0) f = true; if (f) out[i] = L.out; continue; }
       const g = grp[i], z = zb[i];
       for (let k = 0; k < 4; k++) { const j = k === 0 ? (x > 0 ? i - 1 : -1) : k === 1 ? (x < RW - 1 ? i + 1 : -1) : k === 2 ? (y > 0 ? i - RW : -1) : (y < RH - 1 ? i + RW : -1);
-        if (j < 0 || pid[j] < 0) continue; if (noLine(g, grp[j])) continue;
-        if (zb[j] - z > .85) { out[i] = L.out; break; }
+        if (j < 0 || pid[j] < 0 || (bootM[i] && grp[j] !== 4 && grp[j] !== 2) || (wearM[i] === 1 && grp[j] !== 2) || (wearM[i] === 2 && wearM[j] === 2)) continue; if (noLine(g, grp[j])) continue;
+        if (zb[j] - z > .85) { out[i] = wearM[i] === 1 ? wearD[i] : L.out; break; } // an arm over clothes: a darker shade, not a black cut
       }
     }
     // trim to the used box
@@ -21457,12 +21574,12 @@ window.DESERT_HOUSES = [
   }
 
   // ------------------------------------------------------------------ public render with cache
-  const cache = new Map(); let CACHE_MAX = 900; const stats = { hit: 0, miss: 0, ms: 0 };
+  const cache = new Map(); let CACHE_MAX = 1800; const stats = { hit: 0, miss: 0, ms: 0 };
   function q(v, s) { return Math.round(v / s); }
   function poseKey(p, chains) {
     let k = '';
-    for (const n of KEYS) { const v = p[n] || 0; k += (n === 'x' || n === 'y' || n === 'hb' || n === 'hu' ? q(v, .25) : n === 'hs' ? q(v, .03) : (n === 'x') ? q(v, .25) : n === 'sq' ? q(v, .02) : n === 'blink' || n === 'torch' || n === 'ik' || n === 'eyes' ? (v > .5 ? 1 : 0) : q(v, .06)) + ','; }
-    if (chains) for (const c in chains) { k += c + ':'; for (const pt of chains[c]) k += q(pt[0], .75) + '.' + q(pt[1], .75) + ' '; }
+    for (const n of KEYS) { const v = p[n] || 0; k += (n === 'dg' || n === 'grip' || n === 'cp' || n === 'sp' ? q(v, .004) : n === 'x' || n === 'y' || n === 'hb' || n === 'hu' ? q(v, .25) : n === 'hs' ? q(v, .03) : (n === 'x') ? q(v, .25) : n === 'sq' ? q(v, .02) : n === 'blink' || n === 'torch' || n === 'ik' || n === 'eyes' ? (v > .5 ? 1 : 0) : q(v, .06)) + ','; }
+    if (chains) for (const c in chains) { if (!chains[c]) continue; k += c + ':'; if (chains[c].k) { k += chains[c].k; continue; } for (const pt of chains[c]) k += q(pt[0], .75) + '.' + q(pt[1], .75) + ' '; }
     return k;
   }
   function renderPose(p, L, face, opt) {
@@ -21473,6 +21590,11 @@ window.DESERT_HOUSES = [
     const S = build(b, p, L, opt);
     { const H = S.head, r = SK.headR * H.s, w = cam(add(H.o, M3.v(H.R, r * .84, -r * .14, r * .02)), sq); // centre of the eye pair
       const turn = Math.cos(SK.yaw + (p.yaw || 0) + SK.headTurn); b.face = { x: w[0] - 1.5 * (turn > .0 ? 1 : 0), y: w[1] - .5, sp: turn > -.05 ? 3 : 1, closed: p.blink > .5 }; }
+    { const a = cam(S.pel.o, sq), n = cam(S.head.neck, sq), side = Math.sin(SK.yaw + (p.yaw || 0)), back = side < -.2, up = Math.abs(side) > .2 && a[1] - n[1] > 2 && Math.abs(n[0] - a[0]) < 3.2; // standing, seen from the front or from behind
+      b.wear = L.body && up ? { x: a[0], y: Math.round(a[1]), k: (n[0] - a[0]) / Math.max(1, a[1] - n[1]), sh: Math.round(cam(S.shF.o, sq)[1]) } : null;
+      const C = b.chainPts && b.chainPts.cape; b.cape = L.capeC && up ? { back, x: n[0], y: Math.round(n[1]), tip: C ? Math.min(0, cam(b.flat(S.pel.o, C[C.length - 1], 0), sq)[0] - n[0]) : -3 } : null; }
+    for (const o of b.boots) { const w = cam(o.an, sq); o.x = Math.round(w[0] - 1 + (Math.abs(CY) <= .2 ? Math.sign(w[0]) : 0)); /* from behind: one px apart */ o.y = Math.round(w[1] + .35); o.z = w[2] + (o.near ? 2 : -1); o.dir = CY; }
+    if (Math.sin(SK.yaw + (p.yaw || 0) + SK.headTurn) < -.2) b.face = null; // seen from behind: no face
     const f = raster(b, L, face, opt);
     // anchors in L space (x forward, y down, origin feet centre)
     const A = {}; const pt = v => { const w = cam(v, sq); return [w[0], w[1]]; };
@@ -21480,7 +21602,7 @@ window.DESERT_HOUSES = [
     A.head = pt(add(S.head.o, M3.v(S.head.R, 0, SK.headR + .8, 0))); A.headC = pt(S.head.o); A.neck = pt(S.head.neck);
     A.back = pt(add(S.chest.o, M3.v(S.chest.R, -2.6, -.6, 0))); A.chest = pt(S.chest.o); A.pel = pt(S.pel.o);
     A.feet = [0, 0]; A.footN = pt(S.anN.o); A.footF = pt(S.anF.o); A.lamp = b.lamp ? pt(b.lamp) : null;
-    A.torch = pt(torchPts(S.haF.o)[1]);
+    A.torch = pt(torchPts(S, p, S.haF.o)[1]);
     f.anchors = A; f.S = S; CY = Math.cos(SK.yaw); SY = Math.sin(SK.yaw);
     stats.ms += (typeof performance !== 'undefined' ? performance.now() : 0) - t0; stats.miss++;
     return f;
@@ -21508,7 +21630,7 @@ window.DESERT_HOUSES = [
     const sgn = Math.sin(a) >= 0 ? -1 : 1; // the elbow drops below the line of the arm
     const e2 = [Math.sin(base + sgn * A) * U, -Math.cos(base + sgn * A) * U];
     const el = b.flat(sh, [sh[0] + e2[0], sh[1] + e2[1]]), ha = b.flat(sh, [sh[0] + tx, sh[1] + ty]);
-    nearArm(b, sh, el, ha); b.face = null;
+    nearArm(b, sh, el, ha); if (L.plates) b.ball(sh, 1.9, 'armN', { region: () => 'brass' }); b.face = null;
     f = raster(b, L, face); const w = cam(ha, sq); f.hand = [w[0], w[1]]; f.key = key;
     cache.set(key, f); if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value); stats.miss++;
     return f;
@@ -21537,8 +21659,8 @@ window.DESERT_HOUSES = [
       [.375, { yaw: -.35, y: .9, lean: .3, head: -.18, hN: -.62, kN: .45, fN: -.55, hF: 1.0, kF: 1.25, fF: .2, aN: .7, eN: 1.15, aF: -.85, eF: 1.3, twist: .08 }],
     ] },
     crawl: { loop: true, gait: true, legsOnly: true, keys: [
-      [0, { yaw: -.75, x: -7.6, y: -3.55, lean: 1.57, head: -1.4, hu: -1.2, hs: .8, hN: -1.45, kN: .35, fN: -1.4, hF: -1.35, kF: 1.25, fF: -1.2, aN: 1.55, eN: .15, aF: 1.1, eF: .2, abN: .1, abF: .1, torch: 0 }],
-      [.25, { yaw: -.75, x: -7.6, y: -3.4, lean: 1.55, head: -1.38, hu: -1.2, hs: .8, hN: -1.4, kN: .8, fN: -1.3, hF: -1.4, kF: .8, fF: -1.3, aN: 1.25, eN: .35, aF: 1.35, eF: .15, abN: .1, abF: .1, torch: 0 }],
+      [0, { yaw: -.4, x: -7.6, y: -3.55, lean: 1.57, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .35, fN: -1.4, hF: -1.35, kF: 1.25, fF: -1.2, aN: 1.75, eN: .1, aF: .7, eF: .5, al: 1.5, abN: .1, abF: .1, torch: 0 }],
+      [.25, { yaw: -.4, x: -7.6, y: -3.4, lean: 1.55, head: -1.6, hu: -1.2, hs: .8, hN: -1.4, kN: .8, fN: -1.3, hF: -1.4, kF: .8, fF: -1.3, aN: 1.2, eN: .35, aF: 1.25, eF: .3, al: 1.5, abN: .1, abF: .1, torch: 0 }],
     ] },
     // ladder / rope / ledge hang: seen from behind (facing the wall), hands stretched up beside the hood
     // (climb_2) a real climb, not a step in place: the reaching arm straight up past the hood, the other pulled down bent to
@@ -21582,8 +21704,8 @@ window.DESERT_HOUSES = [
     mantleHang: { pose: { yaw: -.6, y: .9, lean: .05, head: .1, aN: 2.6, eN: .15, aF: 2.6, eF: .15, abN: .6, abF: .6, al: 1.4, hN: .15, kN: .45, fN: -.5, hF: -.1, kF: .3, fF: -.5, sq: 1.04 } },
     mantlePush: { pose: { yaw: -.2, y: -.2, lean: .4, head: -.15, aN: .55, eN: .15, aF: .8, eF: .2, hN: 1.1, kN: 1.5, fN: 0, hF: -.2, kF: .6, fF: -.5, sq: .99 } },
     crouch: { loop: true, dur: 2.2, keys: [
-      [0, { yaw: -.75, x: -7.6, y: -3.55, lean: 1.57, head: -1.4, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, torch: 0 }],
-      [.5, { yaw: -.75, x: -7.6, y: -3.6, lean: 1.58, head: -1.38, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, hb: .1, torch: 0 }],
+      [0, { yaw: -.4, x: -7.6, y: -3.55, lean: 1.57, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, torch: 0 }],
+      [.5, { yaw: -.4, x: -7.6, y: -3.6, lean: 1.58, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, hb: .1, torch: 0 }],
     ] },
     bend: { pose: { yaw: -.25, x: -1.6, y: -1.9, lean: .75, head: -.55, ik: 1, aN: .9, eN: .2, aF: .5, eF: .4 } }, // half-way to the crawl (housefeel's in-between)
     jump: { pose: { y: .55, lean: .12, head: .08, hN: -.12, kN: .3, fN: -.7, hF: -.38, kF: .55, fF: -.8, aN: -.75, eN: .35, aF: -.55, eF: .3, abN: .35, abF: .3, sq: 1.07, yaw: -.15 } },
@@ -21636,32 +21758,32 @@ window.DESERT_HOUSES = [
     for (let i = 0; i < K.length - 1; i++) if (t < K[i + 1][0]) { const u = (t - K[i][0]) / (K[i + 1][0] - K[i][0]), e = EASE[K[i + 1][2]] ? EASE[K[i + 1][2]](u) : u; return mixPose(K[i][1], K[i + 1][1], e); }
     return Object.assign({}, K[K.length - 1][1]);
   }
-  function mixPose(a, b, t) { const o = {}; for (const k of KEYS) o[k] = lerp(a[k], b[k], t); o.blink = t < .5 ? a.blink : b.blink; o.torch = t < .5 ? a.torch : b.torch; o.ik = t < .5 ? a.ik : b.ik; return o; }
+  function mixPose(a, b, t) { const o = {}; for (const k of KEYS) o[k] = lerp(a[k], b[k], t); o.blink = t < .5 ? a.blink : b.blink; o.torch = t < .5 ? a.torch : b.torch; o.ik = t < .5 ? a.ik : b.ik; o.grip = t < .5 ? a.grip : b.grip; o.dg = t < .5 ? a.dg : b.dg; o.da = t < .5 ? a.da : b.da; o.gw = t < .5 ? a.gw : b.gw; o.cp = t < .5 ? a.cp : b.cp; o.sp = t < .5 ? a.sp : b.sp; return o; }
   // (slouch) the continuous posture between standing and the crawl: k 0..1 lowers the pelvis (the legs re-solved so the
   // feet stay where the walk / idle pose put them, strides a little shorter), leans the torso forward, tips the head
   // down a little (the face keeps looking ahead), pulls the hips back and brings the arms forward. k .15 = head duck,
   // .6 = slouch, 1 = deep crouch-walk; below that the controller blends into the crawl. Tunable: Rig3D.LOW.
-  const LOW = { drop: 3, dropE: .8, lean: 1.25, head: -.6, x: -1.3, arm: .45, stride: .3, yaw: -.32 };
+  const LOW = { drop: 1.5, dropE: 1, lean: 1.15, head: -1.2, x: -3.6, feet: -2.6, arm: .5, stride: .3, yaw: -.3, hu: -2.6, hs: -.1 }; // the back leans, the head stays upright and sinks between the shoulders
   function lowPose(b, k) {
     const o = Object.assign({}, b); if (k <= 0) return o;
     const L = LOW, drop = L.drop * Math.pow(k, L.dropE), hy0 = SK.hipY + b.y - .2, hy1 = hy0 - drop, x1 = b.x + L.x * k;
     for (const s of ['N', 'F']) { const h = b['h' + s], kk = b['k' + s];
       const fx = b.x + Math.sin(h) * SK.thigh + Math.sin(h - kk) * SK.shin, fy = hy0 - Math.cos(h) * SK.thigh - Math.cos(h - kk) * SK.shin;
-      const [H2, K2] = legIK(x1, hy1, b.x + (fx - b.x) * (1 - L.stride * k), fy); o['h' + s] = H2; o['k' + s] = K2; }
+      const [H2, K2] = legIK(x1, hy1, b.x + L.feet * k + (fx - b.x) * (1 - L.stride * k), fy); o['h' + s] = H2; o['k' + s] = K2; }
     o.y = b.y - drop; o.x = x1; o.lean = b.lean + L.lean * k; o.head = b.head + L.head * k; o.aN = b.aN + L.arm * k; o.aF = b.aF + L.arm * .8 * k;
-    o.yaw = lerp(b.yaw, L.yaw, k); o.ik = 0; return o;
+    o.hu = (b.hu || 0) + L.hu * k; o.hs = (b.hs || 1) + L.hs * k; o.yaw = lerp(b.yaw, L.yaw, k); o.ik = 0; return o;
   }
   // planted feet: solve the legs so the feet stay on the ground under a lowered pelvis
   function solveIK(p) {
     if (!p.ik) return p;
     const pel = [p.x, SK.hipY + p.y];
-    for (const [s, fx] of [['N', .7], ['F', -.6]]) { const [h, k] = legIK(pel[0], pel[1] - .2, fx, 1.35); p['h' + s] = h; p['k' + s] = k; p['f' + s] = 0; }
+    for (const [s, fx] of [['N', -1.4], ['F', 1.4]]) { const [h, k] = legIK(pel[0], pel[1] - .2, fx, 1.35); p['h' + s] = h; p['k' + s] = k; p['f' + s] = 0; }
     return p;
   }
 
   // ------------------------------------------------------------------ secondary motion: verlet chains in model space
   function Chain(n, len, opts) { this.n = n; this.len = len; this.o = opts || {}; this.p = []; this.pp = []; this.init = false; }
-  Chain.prototype.step = function (dt, anchor, vel, flow) {
+  Chain.prototype.step = function (dt, anchor, vel, flow, sway) { // sway: [x, y] px the loose end is thrown forward / up (follow-through)
     const n = this.n, len = this.len, g = this.o.g || 120, drag = this.o.drag || 2.4;
     if (!this.init) { for (let i = 0; i < n; i++) { const pt = [anchor[0] - (i + 1) * len * .5, anchor[1] - (i + 1) * len * .85]; this.p.push(pt.slice()); this.pp.push(pt.slice()); } this.init = true; }
     const steps = Math.max(1, Math.ceil(dt / .008)), h = dt / steps;
@@ -21670,21 +21792,44 @@ window.DESERT_HOUSES = [
         let vx = (p[0] - q[0]), vy = (p[1] - q[1]); const k = Math.exp(-drag * h); vx *= k; vy *= k;
         q[0] = p[0]; q[1] = p[1];
         // world motion: the body moves by vel*h, so the cloth lags (relative coords shift back)
-        p[0] += vx - vel[0] * h * (this.o.wind || 1) * .9 - (flow || 0) * h * 14; p[1] += vy - g * h * h - vel[1] * h * .5 + Math.sin((this.t = (this.t || 0) + h) * 7 + i) * h * h * 30 * (this.o.flutter || 0) * (Math.abs(vel[0]) > 20 ? 1 : .3);
+        p[0] += vx - vel[0] * h * (this.o.wind || 1) * .9 - (flow || 0) * h * 9; p[1] += vy - g * h * h - vel[1] * h * .5 + Math.sin((this.t = (this.t || 0) + h) * 7 + i) * h * h * 30 * (this.o.flutter || 0) * (Math.abs(vel[0]) > 20 ? 1 : .3);
       }
+      if (this.o.rest != null) { // soft pull to a trailing angle (0 = hanging, PI/2 = straight back): steady at any speed, lifts in a fall
+        const sp = Math.min(1, Math.abs(vel[0]) / 90), up = clamp(-vel[1] / 260, 0, 1), k = 1 - Math.exp(-16 * h); let ax = anchor[0], ay = anchor[1];
+        for (let i = 0; i < n; i++) { const a = this.o.rest + this.o.trail * sp + up * 1.1 + Math.sin(this.t * 3 - i * .9) * .16 * sp + (sway ? clamp((sway[1] * .35 - sway[0] * .4) * (.6 + .4 * i), -1.6, 1.6) : 0), p = this.p[i];
+          ax -= Math.sin(a) * len; ay -= Math.cos(a) * len; p[0] += (ax - p[0]) * k; p[1] += (ay - p[1]) * k; } }
       for (let it = 0; it < 3; it++) { let prev = anchor; for (let i = 0; i < n; i++) { const p = this.p[i]; let dx = p[0] - prev[0], dy = p[1] - prev[1], d = Math.hypot(dx, dy) || 1e-4; const f = (d - len) / d; p[0] -= dx * f; p[1] -= dy * f;
           if (this.o.back && p[0] > anchor[0] + this.o.back) p[0] = anchor[0] + this.o.back; if (this.o.floor != null && p[1] < this.o.floor) p[1] = this.o.floor; prev = p; } }
     }
     return this.p.map(p => [p[0], p[1]]);
+  };
+  // the drawn shape: one angle and one bend, in fixed steps (like drawn frames), so the same few shapes come back and are reused
+  Chain.prototype.frame = function (anchor, P, count) {
+    const a = []; let prev = anchor; for (const p of P) { a.push(Math.atan2(prev[0] - p[0], prev[1] - p[1])); prev = p; }
+    for (let i = 1; i < a.length; i++) { while (a[i] - a[i - 1] > PI) a[i] -= 2 * PI; while (a[i] - a[i - 1] < -PI) a[i] += 2 * PI; }
+    const n = a.length, A = (a[0] + a[n >> 1] + a[n - 1]) / 3, B = (a[n - 1] - a[0]) / (n - 1); // keep the last step until it has clearly moved on, so it doesn't flicker between two
+    const sa = .35, sb = .45; if (this.qa == null || Math.abs(A / sa - this.qa) > .75) this.qa = Math.round(A / sa); if (count < 3) this.qb = 0; else if (this.qb == null || Math.abs(B / sb - this.qb) > .75) this.qb = Math.round(B / sb);
+    const out = []; let x = anchor[0], y = anchor[1]; for (let i = 0; i < count; i++) { const t = this.qa * sa + (i - (n - 1) / 2) * this.qb * sb; x -= Math.sin(t) * this.len; y -= Math.cos(t) * this.len; out.push([x, this.o.floor != null ? Math.max(this.o.floor, y) : y]); }
+    out.k = this.qa + '.' + this.qb + ' '; return out;
   };
   Chain.prototype.reset = function () { this.init = false; this.p = []; this.pp = []; };
 
   // ------------------------------------------------------------------ controller: state machine + cross-fade + chains
   // loops are sampled at a fixed number of frames per cycle (like a sprite sheet), so steady motion hits the cache
   const qph = (ph, n) => Math.floor(ph * n) / n;
+  const loop = (ph, n) => { const i = Math.floor(ph * n) % n; return 1 + (i < 0 ? i + n : i) / n; }; // 1 + a phase that wraps, so the same frames come round again
+  // follow-through: a weight on a soft spring behind the head. When he stops, lands or slams, it keeps going, swings back and settles.
+  // Returns how far it is from the head: [forward, up] in px.
+  function follow(C, dt, head, vel, on) {
+    const F = C.fol || (C.fol = { x: 0, y: 0, vx: 0, vy: 0, h: head.slice(), v: vel.slice(), m: [0, 0] }); if (!on || dt <= 0) { if (!on) { F.x = F.y = F.vx = F.vy = 0; F.h = head.slice(); F.v = vel.slice(); } return [F.x, F.y]; }
+    for (let i = 0; i < 2; i++) { // how fast the head moves: the body's speed + the pose's (smoothed, so a walk's bob doesn't shake the hair)
+      F.m[i] += ((head[i] - F.h[i]) / dt - F.m[i]) * (1 - Math.exp(-dt * 25)); F.h[i] = head[i]; const now = vel[i] + F.m[i], dv = clamp(now - F.v[i], -130, 130); F.v[i] = now; if (i) F.vy -= dv * .5; else F.vx -= dv * .6; }
+    const n = Math.ceil(dt / .006), h = dt / n; for (let i = 0; i < n; i++) { F.vx += (-F.x * 190 - F.vx * 6) * h; F.x += F.vx * h; F.vy += (-F.y * 230 - F.vy * 8) * h; F.y += F.vy * h; }
+    F.x = clamp(F.x, -4, 4); F.y = clamp(F.y, -3, 4); return [F.x, F.y];
+  }
   function controller() {
     const C = { state: 'idle', st: 0, from: null, fadeT: 0, fadeD: .08, pose: full({}), phase: 0, ph: { walk: 0, run: 0, crawl: 0, climb: 0, cw: 0 }, t: 0, oneshot: null, osT: 0,
-      blinkT: 2.5, blink: 0, hbV: 0, hb: 0, lastVy: 0, chains: { scarf: new Chain(3, 1.9, { g: 90, drag: 2.2, back: -.9, flutter: 1, floor: .6 }), tip: new Chain(3, 1.7, { g: 70, drag: 3, back: 0, flutter: .5 }), cape: new Chain(3, 2.9, { g: 110, drag: 2.6, back: -1.2, flutter: .6, floor: .4 }) }, chainPts: null, airT: 0 };
+      blinkT: 2.5, blink: 0, hbV: 0, hb: 0, lastVy: 0, chains: { scarf: new Chain(3, 1.9, { wind: .12, rest: .35, trail: .75, g: 90, drag: 2.2, back: -.9, flutter: 1, floor: .6 }), tip: new Chain(3, 1.7, { wind: .08, rest: 1.15, trail: .3, g: 70, drag: 3, back: 0, flutter: .5 }), cape: new Chain(3, 2.3, { wind: .12, rest: .3, trail: .7, g: 110, drag: 2.6, back: -1.2, flutter: .6, floor: .4 }) }, chainPts: null, airT: 0 };
     C.play = (name) => { C.oneshot = name; C.osT = 0; };
     C.update = function (dt, s) {
       // s: {vx, vy, ground, face, crouch (0..1), crawlMove, climb, climbV, dig, digA, hurt, jet, glide, run, landV, look, neck}
@@ -21712,8 +21857,8 @@ window.DESERT_HOUSES = [
         case 'idle': p = anim('idle', qph(C.t / 2.6, 24) * 2.6); p.ik = 1; break;
         case 'walk': p = anim('walk', qph(C.ph.walk, 16)); break;
         case 'run': p = anim('run', qph(C.ph.run, 14)); break;
-        case 'climb': p = T && T.shuffle ? anim('climbShuffle', qph(T.ph, 12)) : T && T.moving === false ? anim('climbHang', 0) : anim(T && T.vine ? 'vine' : 'climb', qph(T && T.ph != null ? T.ph : C.ph.climb, 12)); if (T && T.wall) p.yaw = -2.05; break;
-        case 'rope': p = T.moving ? anim('rope', qph(T.ph, 12)) : anim('ropeHang', 0); break;
+        case 'climb': p = T && T.shuffle ? anim('climbShuffle', qph(T.ph, 12)) : T && T.moving === false ? anim('climbHang', 0) : anim(T && T.vine ? 'vine' : 'climb', qph(T && T.ph != null ? T.ph : C.ph.climb, 12)); if (T && T.wall) p.yaw = -2.05; else { p.grip = loop((T && T.ph != null ? T.ph : C.ph.climb) * GRABS, 14); p.gw = T && T.shuffle ? -1 : (T && T.vine ? 3.4 : 2.6) + (T && T.moving === false ? 10 : 0); } break;
+        case 'rope': p = T.moving ? anim('rope', qph(T.ph, 12)) : anim('ropeHang', 0); p.grip = loop(T.ph * GRABS, 14); p.gw = T.moving ? 1.8 : 11.8; break;
         case 'swim': p = anim('swim', qph(T.ph, 12)); p.y += Math.sin(C.t * 3) * .3; break;
         case 'dive': p = anim('dive', qph(T.ph, 12)); break;
         case 'mantle': { const hang = anim('mantleHang', 0), push = anim('mantlePush', 0);
@@ -21726,8 +21871,8 @@ window.DESERT_HOUSES = [
           const c = s.crouch, moving = av > 4, U = .78;
           const base = moving ? anim('walk', qph(C.ph.cw, 16)) : solveIK(anim('idle', qph(C.t / 2.6, 24) * 2.6));
           if (c <= U) p = lowPose(base, c / U);
-          else { const low = moving ? anim('crawl', qph(C.ph.crawl, 12)) : anim('crouch', qph(C.t / 2.2, 12) * 2.2); p = mixPose(lowPose(base, 1), low, EASE.io((c - U) / (1 - U))); }
-          p.ik = 0; break; }
+          else { const low = moving ? anim('crawl', qph(C.ph.crawl, 12)) : anim('crouch', qph(C.t / 2.2, 12) * 2.2); p = mixPose(lowPose(base, 1), low, EASE.io((c - U) / (1 - U))); p.cv = EASE.io((c - U) / (1 - U)); p.cp = moving ? loop(C.ph.crawl, 12) : 0; }
+          p.sn = EASE.io(clamp((c / U - .35) / .55, 0, 1)); p.sp = moving ? loop(C.ph.cw, 16) : 0; p.ik = 0; break; }
         case 'air': {
           C.airT = C.st; const vy = s.vy;
           const a = anim('jump', 0), b = anim('apex', 0), f = anim('fall', 0);
@@ -21748,7 +21893,10 @@ window.DESERT_HOUSES = [
           const mixed = mixPose(p, o, w); if (keep) { for (const k of ['hN', 'kN', 'hF', 'kF', 'fN', 'fF']) mixed[k] = lerp(p[k], o[k], w * .5); } p = mixed; }
       }
       // digging: the body follows the swing (wind-up leans back, the strike drives forward)
-      if (s.dig && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) {
+      if (s.digU != null && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) { // the full-body swing
+        const D = dig(s.digU, s.digAim); p = Object.assign({}, p); p.da = aimQ(s.digAim == null ? DIG_AIM : s.digAim); for (const k of ['lean', 'chest', 'head']) p[k] = D[k]; p.sq = D.sq; p.dg = 1 + digQ(s.digU);
+        if (want === 'idle') { p.y = D.y; p.ik = 1; solveIK(p); }
+      } else if (s.dig && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) {
         const k = clamp((2.9 - s.digA) / 2.6, 0, 1), d = s.digK != null ? s.digK : 1;
         p.lean = lerp(p.lean, lerp(-.14, .42, k), d); p.chest = lerp(p.chest, lerp(-.1, .15, k), d); p.head = lerp(p.head, lerp(.15, -.2, k), d);
         p.aF = lerp(p.aF, lerp(.8, -.6, k), d); p.eF = lerp(p.eF, 1.1, d);
@@ -21765,10 +21913,11 @@ window.DESERT_HOUSES = [
       p.hb = (p.hb || 0) + C.hb;
       // chains (model space: X forward, Y up)
       const S = skeleton(p), vel = [s.vx * (s.face || 1), -s.vy], flow = Math.min(1, av / 80);
+      if (p.sn > 0 || p.cv > 0) { const y0 = SK.yaw + (p.yaw || 0); CY = Math.cos(y0); SY = Math.sin(y0); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); CY = Math.cos(SK.yaw); SY = Math.sin(SK.yaw); } // the cloth hangs from where the head really is
+      const sway = follow(C, dt, S.head.o, vel, s.swing !== false); if (s.look && s.look.hair === 'spiky') { p.hx = Math.round(clamp(sway[0] * .8, -2, 2.5)); p.hy = Math.round(clamp(sway[1] * .6, -1, 2)); } // whole px, only for hair that shows: every new value is a new frame to draw
       const CA = chainAnchors(S, s.look), sa = CA.sa, ta = CA.ta, ca = CA.ca;
-      C.chainPts = { scarf: C.chains.scarf.step(dt, sa, vel, flow), tip: C.chains.tip.step(dt, ta, vel, flow * .6) };
-      if (s.look && s.look.neck === 'cape') C.chainPts.cape = C.chains.cape.step(dt, ca, vel, flow);
-      if (s.look && s.look.neck === 'collar') C.chainPts.scarf = C.chainPts.scarf.slice(0, 2);
+      const K = s.look, W = !K ? ['scarf', 'tip'] : K.cloth || (K.cloth = [K.neck === 'collar' || K.neck === 'scarf' ? 'scarf' : 0, K.hair === 'hood' || K.hair === 'ponytail' || K.hat === 'wizard' ? 'tip' : 0, K.neck === 'cape' || K.capeC ? 'cape' : 0].filter(Boolean)); // only the cloth he wears
+      C.chainPts = {}; for (const n of W) { const an = n === 'scarf' ? sa : n === 'tip' ? ta : ca; C.chainPts[n] = C.chains[n].frame(an, C.chains[n].step(dt, an, vel, n === 'tip' ? flow * .6 : flow, sway), n === 'scarf' && K && K.neck === 'collar' ? 2 : 3); }
       C.pose = p; return p;
     };
     C.reset = () => { for (const k in C.chains) C.chains[k].reset(); C.from = null; };
@@ -21801,7 +21950,7 @@ window.DESERT_HOUSES = [
   // shoulder -> hand distance of an arm with elbow bend e (for the sprite's reach)
   const armReach = e => Math.sqrt(SK.upper * SK.upper + SK.fore * SK.fore + 2 * SK.upper * SK.fore * Math.cos(e));
   const Rig3D = {
-    SK, PART, ANIMS, restChains, armReach, POSE0, LIGHT, look, render, renderArm, controller, anim, full, mixPose, solveIK, lowPose, LOW, skeleton, legIK, strip, toImageData, stats, cache,
+    dig, DIG, SK, PART, ANIMS, restChains, armReach, POSE0, LIGHT, look, render, renderArm, controller, anim, full, mixPose, solveIK, lowPose, LOW, skeleton, legIK, strip, toImageData, stats, cache,
     attach(id, fn) { attached.set(id, fn); cache.clear(); }, detach(id) { attached.delete(id); cache.clear(); },
     clear() { cache.clear(); }, setYaw(y) { SK.yaw = y; CY = Math.cos(y); SY = Math.sin(y); cache.clear(); },
     defaultChains() { return { scarf: [[-3.5, 11.5], [-4.6, 10], [-5.4, 8.4]], tip: [[-4.6, 19.6], [-5.6, 18.6], [-6.2, 17.4]] }; },
@@ -50716,882 +50865,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
 </script>
 <script>
 /* @@GEARSETS begin */
-// Rig3D: a 3D skeletal character, posed by keyframed curves and rasterised to pixel art (Dead Cells' method, our look).
-// Plain script, own <script> block before the game IIFE (tools/patch_rig3d.py). Global `Rig3D`. No game dependencies.
-//
-// How it works (docs/character.md):
-//   1. Skeleton: hips, spine, chest, neck, head, upper/lower arms, hands, thighs, shins, feet + verlet chains (scarf tail,
-//      hood tip, ponytail, cape). Bone angles are absolute in the side (sagittal) plane, + = forward.
-//   2. Volumes: every body part is an ellipsoid (capsules are chains of spheres), owned by a bone, with a PART id.
-//   3. Raster: one ray per pixel centre (no anti-aliasing), orthographic camera turned YAW towards the viewer (3/4 view),
-//      nearest hit wins. Cel shading: n.L from a fixed upper-left light, 3-4 tones per part ramp, far-side limbs one tone
-//      darker, 1 px dark outline around the silhouette and where a nearer group overlaps a farther one (INTERSECTION).
-//   4. Colour IDs: each PART maps to a ramp slot ('skin','hair','cloak','scarf','shirt','trousers','boots','belt'...).
-//      Outfits recolour slots (palette swap) and swap parts (hair/hat/neck variants). Rig.attach adds your own parts.
-//   5. Animation: keyframe tables (Catmull-Rom for loops, per-key easing for one-shots), sampled into pose objects,
-//      cross-faded over ~80 ms between states, plus secondary motion (verlet chains, head bounce).
-//   6. Cache: a pose is quantised into a key; the rendered frame (Uint32 pixels) is kept in an LRU, so steady loops are blits.
-//
-//   Rig3D.render(pose, look, face)        -> frame {w,h,ox,oy,pix:Uint32Array, anchors} (cached)
-//   Rig3D.renderArm(a, bend, look, face)  -> near-arm sprite (shoulder at its origin), cached
-//   Rig3D.controller()                    -> {update(dt, st) -> pose, pose, state}
-//   Rig3D.anim(name, t)                   -> pose sampled from an animation table (t in s or phase 0..1 for loops)
-//   Rig3D.look(pal, parts)                -> look object (pal: {char:[r,g,b]}, parts: {hair,hat,neck})
-//   Rig3D.attach(id, fn)                  -> fn(api, pose, look) adds volumes every render (gear); Rig3D.detach(id)
-//   Rig3D.strip(names, look)              -> debugging: frames of every animation
-(function (root) {
-  'use strict';
-  const PI = Math.PI, clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t;
-
-  // ------------------------------------------------------------------ 3x3 math (row-major arrays)
-  const M3 = {
-    mul(A, B) { const r = new Array(9); for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]; return r; },
-    v(A, x, y, z) { return [A[0] * x + A[1] * y + A[2] * z, A[3] * x + A[4] * y + A[5] * z, A[6] * x + A[7] * y + A[8] * z]; },
-    rz(t) { const c = Math.cos(t), s = Math.sin(t); return [c, -s, 0, s, c, 0, 0, 0, 1]; },
-    rx(t) { const c = Math.cos(t), s = Math.sin(t); return [1, 0, 0, 0, c, -s, 0, s, c]; },
-    ry(t) { const c = Math.cos(t), s = Math.sin(t); return [c, 0, s, 0, 1, 0, -s, 0, c]; },
-    inv(m) { const [a, b, c, d, e, f, g, h, i] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C, k = 1 / det;
-      return [A * k, -(b * i - c * h) * k, (b * f - c * e) * k, B * k, (a * i - c * g) * k, -(a * f - c * d) * k, C * k, -(a * h - b * g) * k, (a * e - b * d) * k]; },
-    I: [1, 0, 0, 0, 1, 0, 0, 0, 1],
-  };
-  // a limb swung by angle t from "down" towards "forward" (+X); up-pointing bones use -t
-  const swing = t => M3.rz(t);
-
-  // ------------------------------------------------------------------ proportions (art px). Feet on y=0, ~21 px tall.
-  const SK = {
-    hipY: 4.65, hipZ: 1.45, thigh: 1.8, shin: 1.8, spine: 3.1, shY: -0.3, shZ: 3.7, upper: 1.4, fore: 1.2, neck: .8,
-    headR: 5.2, headUp: 6.5, yaw: .9, headTurn: .42,
-  };
-  // light: towards upper-left and the viewer, in L space (x forward/right, y down, z to viewer)
-  const LIGHT = (() => { const v = [-.7, -.72, .22], n = Math.hypot(...v); return v.map(x => x / n); })();
-
-  // ------------------------------------------------------------------ parts and colour ids
-  // slot = which ramp colours the part (outfits recolour slots); grp = INTERSECTION group (a nearer group over a farther
-  // one gets a line; same group never); far = drawn one tone darker (far-side limbs).
-  const PART = {
-    legF: { slot: 'trousers', grp: 1, far: 1 }, bootF: { slot: 'boots', grp: 1, far: 1 },
-    armF: { slot: 'shirt', grp: 2 }, handF: { slot: 'skin', grp: 2 }, torch: { slot: 'wood', grp: 2 },
-    hips: { slot: 'trousers', grp: 3 }, torso: { slot: 'shirt', grp: 3 },
-    legN: { slot: 'trousers', grp: 4 }, bootN: { slot: 'boots', grp: 4 },
-    collar: { slot: 'scarf', grp: 5 }, tail: { slot: 'scarf', grp: 9 }, cape: { slot: 'cloak', grp: 0 },
-    head: { slot: 'skin', grp: 6 }, hair: { slot: 'hair', grp: 6 }, hood: { slot: 'cloak', grp: 6 }, hoodtip: { slot: 'cloak', grp: 6 },
-    hat: { slot: 'hat', grp: 7 }, hat2: { slot: 'hat2', grp: 7 }, lamp: { slot: 'lamp', grp: 7 },
-    armN: { slot: 'shirt', grp: 8 }, handN: { slot: 'skin', grp: 8 }, gear: { slot: 'gear', grp: 10 },
-  };
-  // ramp chars of each slot in the Outfit palette (light -> dark), with hard-coded ramps for props
-  const SLOT_CHARS = { skin: 'sSk', hair: 'rrR', cloak: 'qweE', scarf: 'fFG', shirt: 'lLm', trousers: 'pPn', boots: 'vBx', belt: 'bbx' };
-  const FIXED = {
-    wood: ['#c08048', '#9a6638', '#5e3c20'], cloth: ['#6a5040', '#4a3a30', '#2e2420'], buckle: ['#ffe08a', '#ffe08a', '#c8964a'],
-    gear: ['#d6deea', '#8590a6', '#4a5068'], brass: ['#ffe27a', '#f0b23c', '#b87424'], rope: ['#f6e6bc', '#dcc08a', '#a8875a'], lamp: ['#fffbe0', '#ffe46a', '#e8a42e'],
-  };
-  const HATS = {
-    helm: { hat: ['#f4f8ff', '#b4bfd0', '#78849c', '#4c546a'], hat2: ['#f2705a', '#cc3f42', '#8e2a3c'] },
-    jester: { hat: ['#b98cf0', '#8452c8', '#552e8e'], hat2: ['#ffe27a', '#f0b23c', '#b87424'] },
-    mitre: { hat: ['#fffaf0', '#e8ded4', '#b4a8b4'], hat2: ['#ffe27a', '#f0b23c', '#b87424'] },
-    leaf: { hat: ['#d2f48c', '#6cba4c', '#2e7a44'], hat2: ['#9a6638', '#6e4428', '#4e321f'] },
-    miner: { hat: ['#fff3a0', '#ffd84a', '#e09a2a', '#9a5a22'], hat2: ['#6e6a7c', '#4a4658', '#2e2a38'] },
-    straw: { hat: ['#fff0b0', '#ecca6c', '#b8893a', '#8a5a2a'], hat2: ['#f2826e', '#c2463c', '#8a2e2a'] },
-    wizard: { hat: ['#c8a8ff', '#8a5ae0', '#5a2e9a', '#3a1e6a'], hat2: ['#fff0a0', '#f2c656', '#c08636'] },
-  };
-  const hexRGB = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const pack = c => (255 << 24 | c[2] << 16 | c[1] << 8 | c[0]) >>> 0;
-  const OUT_DEF = [0x1e, 0x14, 0x26];
-
-  // ------------------------------------------------------------------ looks (palette + part variants)
-  const DEF_PAL = {
-    o: '#1e1426', s: '#ffd2a6', S: '#e8a072', k: '#b4644f', c: '#f2826e', h: '#ffb466', r: '#f08a3c', R: '#b8482e', q: '#a8f0d2', w: '#52c4a6', e: '#2f8a8a',
-    E: '#245a6a', f: '#ffb15c', F: '#e8533e', G: '#a02c46', l: '#f2c46a', L: '#c9853f', m: '#8a4a36', b: '#5a3436', y: '#ffe08a', p: '#7f82c0', P: '#5a5c96',
-    n: '#3e3e70', v: '#b87a4e', B: '#7e4a36', x: '#4e2c32',
-  };
-  let lookSeq = 0;
-  function look(pal, parts) {
-    pal = pal || {}; parts = parts || {};
-    const P = {}; for (const k in DEF_PAL) P[k] = pal[k] ? (Array.isArray(pal[k]) ? pal[k] : hexRGB(pal[k])) : hexRGB(DEF_PAL[k]);
-    if (!pal.h) { const r = P.r; P.h = [Math.min(255, r[0] + 40), Math.min(255, r[1] + 42), Math.min(255, r[2] + 40)]; }
-    const ramps = {};
-    for (const s in SLOT_CHARS) ramps[s] = SLOT_CHARS[s].split('').map(ch => pack(P[ch]));
-    ramps.hair = [pack(P.h), pack(P.r), pack(P.R)];
-    for (const s in FIXED) ramps[s] = FIXED[s].map(h => pack(hexRGB(h)));
-    const hat = parts.hat && parts.hat !== 'none' ? parts.hat : null;
-    if (hat === 'wizard') { ramps.hat = ramps.cloak.slice(); ramps.hat2 = HATS.wizard.hat2.map(h => pack(hexRGB(h))); }
-    else if (hat && HATS[hat]) { ramps.hat = HATS[hat].hat.map(h => pack(hexRGB(h))); ramps.hat2 = HATS[hat].hat2.map(h => pack(hexRGB(h))); }
-    const letters = c => { const o = {}; for (const k in c) o[k] = Array.isArray(c[k]) ? c[k].map(h => pack(hexRGB(h))) : ramps[c[k]]; return o; };
-    const body = parts.body ? { rows: parts.body.rows, drop: parts.body.drop || 0, R: letters(parts.body.c) } : null, capeC = parts.capeC ? letters(parts.capeC) : null;
-    if (parts.shorts) ramps.shorts = parts.shorts.map(h => pack(hexRGB(h)));
-    if (parts.hatC) { ramps.hat = parts.hatC[0].map(h => pack(hexRGB(h))); ramps.hat2 = parts.hatC[1].slice(0, 3).map(h => pack(hexRGB(h))); } // the item's own colours
-    if (parts.boots) { const b = parts.boots; ramps.boots = [b.v, b.B, b.x].map(h => pack(hexRGB(h))); }
-    const L = {
-      ramps, out: pack(P.o || OUT_DEF), eye: pack(P.o), blush: pack(P.c), shade: pack(P.k),
-      hair: (parts.hair || 'hood') === 'hood' && hat && hat !== 'wizard' ? 'bob' : (parts.hair || 'hood'), hat, /* a hat over the hood shows a bob (as Outfit does) */ neck: parts.neck || 'collar', torch: parts.torch !== false, robe: parts.robe || null, body, capeC, hands: parts.hands ? parts.hands.map(h => pack(hexRGB(h))) : null, split: !!parts.split, plates: !!parts.plates, beard: !!parts.beard, extra: parts.extra || null,
-      id: ++lookSeq, sig: JSON.stringify([pal, parts]),
-    };
-    return L;
-  }
-
-  // ------------------------------------------------------------------ skeleton (forward kinematics, model space)
-  // model space: X forward, Y up, Z towards the viewer side (the "near" side). Pose angles are absolute side-plane angles.
-  function legIK(hx, hy, fx, fy) { // 2-bone IK in the side plane, knee bends forward. returns [hip, knee]
-    const a = SK.thigh, b = SK.shin, dx = fx - hx, dy = fy - hy, d = clamp(Math.hypot(dx, dy), .2, a + b - .001);
-    const base = Math.atan2(dx, -dy), cA = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), A = Math.acos(cA);
-    const cK = clamp((a * a + b * b - d * d) / (2 * a * b), -1, 1), K = PI - Math.acos(cK);
-    return [base + A, K];
-  }
-  const POSE0 = {
-    x: 0, y: 0, lean: .04, chest: 0, head: 0, tilt: 0, twist: 0,
-    aN: .1, eN: .3, aF: -.05, eF: .35, abN: .28, abF: .22,
-    hN: .02, kN: .04, fN: 0, hF: -.04, kF: .04, fF: 0,
-    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
-  };
-  const KEYS = Object.keys(POSE0);
-  function skeleton(p) {
-    const B = {};
-    const pel = [p.x, SK.hipY + p.y, 0];
-    const Rsp = M3.mul(M3.ry(p.twist || 0), swing(-(p.lean + p.chest)));
-    const Rhip = M3.mul(M3.ry((p.twist || 0) * .5), swing(-p.lean * .6));
-    B.pel = { o: pel, R: Rhip };
-    const chest = add(pel, M3.v(Rsp, 0, SK.spine, 0));
-    B.chest = { o: chest, R: Rsp };
-    const Rh0 = 0; const Rh = M3.mul(M3.mul(Rsp, M3.ry(-SK.headTurn - (p.twist || 0))), M3.mul(swing(-p.head), M3.rx(p.tilt || 0)));
-    const neck = add(chest, M3.v(Rsp, 0, SK.neck, 0));
-    B.head = { o: add(neck, M3.v(Rh, 0, SK.headUp * (p.hs || 1) + (p.hb || 0) + (p.hu || 0), 0)), R: Rh, neck, s: p.hs || 1 };
-    for (const side of ['N', 'F']) {
-      const z = side === 'N' ? 1 : -1, za = -z; // arms: the tool arm sits on the forward shoulder (as the sheet draws it)
-      const sh = add(chest, M3.v(Rsp, 0, SK.shY, za * SK.shZ));
-      const Ru = M3.mul(M3.mul(M3.ry((p.twist || 0)), swing(p['a' + side])), M3.rx(-za * p['ab' + side]));
-      const a0 = p.al || 1, al = a0 * (1 + .46 * clamp((a0 - 1) / .12, 0, 1)), el = add(sh, M3.v(Ru, 0, -SK.upper * al, 0)); // al: cartoon arm stretch (climbing reaches)
-      const Rf = M3.mul(Ru, swing(p['e' + side]));
-      const ha = add(el, M3.v(Rf, 0, -SK.fore * al, 0));
-      B['sh' + side] = { o: sh, R: Ru }; B['el' + side] = { o: el, R: Rf }; B['ha' + side] = { o: ha, R: Rf };
-      const hip = add(pel, M3.v(Rhip, 0, -.2, z * SK.hipZ));
-      let hA = p['h' + side], kA = p['k' + side];
-      const Rt = swing(hA), kn = add(hip, M3.v(Rt, 0, -SK.thigh, 0)), Rs = swing(hA - kA), an = add(kn, M3.v(Rs, 0, -SK.shin, 0));
-      B['hip' + side] = { o: hip, R: Rt }; B['kn' + side] = { o: kn, R: Rs }; B['an' + side] = { o: an, R: M3.rz(p['f' + side] || 0) };
-    }
-    return B;
-  }
-  const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-  const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-
-  // ------------------------------------------------------------------ camera: model -> L space (x forward, y down, z viewer)
-  let CY = Math.cos(SK.yaw), SY = Math.sin(SK.yaw);
-  function cam(v, sq) { const x = v[0] * CY - v[2] * SY, y = -v[1], z = v[0] * SY + v[2] * CY; return [x * sq.x, y * sq.y, z]; }
-  const CAMM = () => [CY, 0, -SY, 0, -1, 0, SY, 0, CY];
-
-  // ------------------------------------------------------------------ volume builder
-  // An ellipsoid: centre c (model), orientation R (model, columns = local axes), radii r=[x,y,z], part id, options:
-  //   region(q,n)  -> slot override / 'eye' etc. given the unit-space hit q (x fwd, y up, z near) and L-space normal
-  //   cut(q)       -> true where the shell is open (hood face opening): the far side shows through as the inside
-  const EDG = new Float64Array(9), ET1 = new Float64Array(9), ET2 = new Float64Array(9); // perfrender: ell() scratch
-  function mulTo(r, A, B) { for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]; return r; }
-  function Builder(sq) {
-    this.list = []; this.sq = sq; this.V = CAMM(); this.Q = [sq.x, 0, 0, 0, sq.y, 0, 0, 0, 1];
-  }
-  Builder.prototype.ell = function (c, R, r, part, o) {
-    EDG[0] = r[0]; EDG[4] = r[1]; EDG[8] = r[2]; const A = M3.mul(this.Q, mulTo(ET2, this.V, mulTo(ET1, R || M3.I, EDG)));
-    const Mi = M3.inv(A), cc = cam(c, this.sq);
-    const ex = Math.hypot(A[0], A[1], A[2]), ey = Math.hypot(A[3], A[4], A[5]);
-    const e = { A, Mi, c: cc, part, P: PART[part] || PART.gear, x0: Math.floor(cc[0] - ex), x1: Math.ceil(cc[0] + ex), y0: Math.floor(cc[1] - ey), y1: Math.ceil(cc[1] + ey), o: o || {} };
-    this.list.push(e); return e;
-  };
-  // chain nodes (secondary motion) live in a plane parallel to the screen through their anchor, so trailing cloth is
-  // never foreshortened or swallowed by the body it trails behind (a deliberate 2D cheat, as hand animators do)
-  Builder.prototype.flat = function (a, pt, db) { const dX = pt[0] - a[0], d = db || 0; return [a[0] + CY * dX - SY * d, pt[1], a[2] - SY * dX - CY * d]; };
-  Builder.prototype.ball = function (c, r, part, o) { return this.ell(c, M3.I, [r, r, r], part, o); };
-  // capsule from a to b (model), radius ra -> rb, as overlapping balls; o.s(s) gets the 0..1 position along it
-  Builder.prototype.cap = function (a, b, ra, rb, part, o) {
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(1, Math.ceil(d / .32));
-    for (let i = 0; i <= n; i++) { const t = i / n; this.ball([lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], lerp(ra, rb, t), part, o ? Object.assign({ s: t }, o) : { s: t }); }
-  };
-
-  // ------------------------------------------------------------------ the character's volumes
-  const attached = new Map();
-  // climbing, seen from behind: two poses that swap quickly. One hand is up at eye level, the other by the cheek, and the opposite leg
-  // is up. The arm starts at the shoulder, the elbow is a little out, the forearm points up. No hand goes above the eyes (14 px up).
-  const HI = 13, LO = 10.5, GRABS = 1.1;
-  const step = u => .5 + .5 * clamp(Math.sin(u * 2 * PI) * 3, -1, 1); // 0 = low, 1 = high, holds at both ends
-  function gripPose(S, p) {
-    const at = (x, up, d) => [x * CY + d * SY, up, -x * SY + d * CY], ph = p.grip - 1; // screen x, height, depth -> model
-    const along = p.gw < 0, rest = p.gw > 9, gw = rest ? p.gw - 10 : p.gw; for (const sd of ['N', 'F']) { const side = S['sh' + sd].o[0] * CY - S['sh' + sd].o[2] * SY < 0 ? -1 : 1, h = rest ? (side < 0 ? 0 : 1) : step(ph + (side < 0 ? 0 : .5)), up = along ? 12.5 + (h > .5 ? 1 - h : h) * 2 : LO + (HI - LO) * h, f = rest ? (side < 0 ? 1 : 0) : step(ph + (side < 0 ? .5 : 0));
-      S['ha' + sd].o = at(along ? side * 6 + (h - .5) * 2 : side * 5.4, up, -2); S['sh' + sd].o = at(side * 3.2, 8.8, 0); S['el' + sd].o = at(side * 5.2, 9 + h * .6, -.5); // shoulder, elbow a bit out, forearm up
-      S['an' + sd].o = at(along ? side * 2 + (f - .5) * 2.4 : side * Math.min(2, gw), 1.4 + f * (along ? 1 : 3), -1); S['kn' + sd].o = at(side * (2.2 + f * .6), 3 + f * 1.6, .6); }
-  }
-  // the deep crouch-walk (14 px tall): head upright in front, the back slanting down to the hips behind it, knees bent, feet stepping
-  function sneakPose(S, p) {
-    const v = p.sn, put = (k, x, up, d) => { const o = S[k].o, t = [x * CY + d * SY, up, -x * SY + d * CY]; S[k].o = [lerp(o[0], t[0], v), lerp(o[1], t[1], v), lerp(o[2], t[2], v)]; };
-    const foot = u => { if (p.sp <= 0) return null; u -= Math.floor(u); return u < .5 ? [3.5 - 14 * u, 0] : [-3.5 + 14 * (u - .5), 1.8 * Math.sin((u - .5) * 2 * PI)]; }; // 14 px per cycle, no sliding
-    put('pel', -6.4, 4.9, 0); put('chest', -3, 6, 0); put('head', 1.2, 8, 0); { const n = S.head.neck, t = [-1 * CY, 6, 1 * SY]; S.head.neck = [0, 1, 2].map(i => lerp(n[i], t[i], v)); }
-    for (const sd of ['N', 'F']) { const near = sd === 'N' ? 1 : -1, g = foot(p.sp - 1 + (near > 0 ? 0 : .5)) || [near * -1.8, 0], A = near > 0 ? 'F' : 'N'; // the near arm is called F
-      put('hip' + sd, -6.4, 4, near * 1.4); put('kn' + sd, -5 + g[0] * .6, 2.8 + g[1] * .6, near * 1.6); put('an' + sd, -5.6 + g[0] * .9, 1.2 + g[1], near * 1.6);
-      put('sh' + A, -2.2, 5, near * 2.6); put('el' + A, -1.6 - g[0] * .2, 3.8, near * 3); put('ha' + A, -.4 - g[0] * .4, 2.8, near * 3.4); }
-  }
-  // crawling on hands and knees, seen from the side, at most 12 px tall: head up in front, a long flat back, limbs under it. Opposite
-  // hand and knee move together; a limb on the ground slides back as fast as he moves (9 px per cycle).
-  function crawlPose(S, p) {
-    const v = p.cv, at = (x, up, d) => [x * CY + d * SY, up, -x * SY + d * CY], put = (k, x, up, d) => { const o = S[k].o, t = at(x, up, d); S[k].o = [lerp(o[0], t[0], v), lerp(o[1], t[1], v), lerp(o[2], t[2], v)]; };
-    const ph = p.cp - 1, limb = u => { if (p.cp <= 0) return [0, 0]; u -= Math.floor(u); return u < .6 ? [2.7 - 9 * u, 0] : [-2.7 + 5.4 * (u - .6) / .4, 1.4 * Math.sin((u - .6) / .4 * PI)]; };
-    put('pel', -11.5, 4.6, 0); put('chest', -6, 5, 0);
-    { const o = S.head.o.slice(), n = S.head.neck, t = at(-1, 6.2, 0), q = at(-4.5, 5.2, 0); S.head.o = [0, 1, 2].map(i => lerp(o[i], t[i], v)); S.head.neck = [0, 1, 2].map(i => lerp(n[i], q[i], v)); }
-    for (const sd of ['N', 'F']) { const near = sd === 'F' ? 1 : -1, h = limb(ph + (near > 0 ? 0 : .5)), g = limb(ph + (near > 0 ? .5 : 0)), sx = -5.5 + near * -.8;
-      put('sh' + sd, sx, 4.6, near * 2.6); put('el' + sd, sx + h[0] * .5 - .3, 2.8, near * 3.2); put('ha' + sd, sx + .8 + h[0], 1.3 + h[1], near * 3.4);
-      // the legs are named the other way round: N is the near one
-      const L = sd === 'F' ? 'N' : 'F'; put('hip' + L, -11.8, 3.8, near * 1.8); put('kn' + L, -11.4 + g[0] * .7, 1.5 + g[1] * .6, near * 2); put('an' + L, -14.6 + g[0] * .7, .8 + g[1] * .4, near * 2); }
-  }
-  // the pickaxe swing, u = 0..1 over one swing (DIG.secs): heave it up slowly, let it hang above and behind the head, slam it down
-  // fast, hold the impact. a / r = the tool arm's angle and reach, ta = the tool's angle (it trails the hands), the rest = the body.
-  const DIG = { secs: .65, lift: .36, hang: .6, slam: .69, hold: .86 };
-  // the arms only straighten once they are overhead (hidden behind the head), so they never stretch out in front
-  function dig(u) { const D = digAt(u), k = clamp((D.a - 2) / 1.1, 0, 1); D.r = lerp(4, 15, k * k * (3 - 2 * k)) + (D.r > 15 ? D.r - 15 : 0); return D; }
-  function digAt(u) {
-    u -= Math.floor(u); const E = t => t * t * (3 - 2 * t), mix = (A, B, t) => { const o = {}; for (const k in A) o[k] = lerp(A[k], B[k], t); return o; };
-    const low = { a: 1.15, r: 3.8, ta: 1.2, lean: .28, chest: .1, head: -.12, y: -.7, sq: 1 }, top = { a: 3.3, r: 15, ta: 4.6, lean: -.3, chest: -.14, head: .16, y: .25, sq: 1.04 }, hit = { a: 1.0, r: 4, ta: 1.12, lean: .66, chest: .2, head: -.3, y: -1.7, sq: .9 };
-    if (u < DIG.lift) { const t = u / DIG.lift, o = mix(low, top, E(t)); o.ta = lerp(low.ta, top.ta, E(Math.pow(t, 1.5))); return o; } // the heavy head lags behind the hands
-    if (u < DIG.hang) { const t = (u - DIG.lift) / (DIG.hang - DIG.lift), o = Object.assign({}, top); o.ta += .22 * Math.sin(t * PI); o.lean -= .07 * t; o.r += .5 * Math.sin(t * 22) * t; return o; } // sags back, arms tremble
-    if (u < DIG.slam) { const t = (u - DIG.hang) / (DIG.slam - DIG.hang), o = mix(top, hit, t * t); o.ta = lerp(top.ta, hit.ta, Math.pow(t, 2.6)); return o; }
-    if (u < DIG.hold) { const t = (u - DIG.slam) / (DIG.hold - DIG.slam), o = Object.assign({}, hit); o.ta += .16 * Math.exp(-t * 6) * Math.cos(t * 18); o.sq = lerp(.88, .97, E(t)); return o; } // a short judder in the stone
-    return mix(Object.assign({}, hit, { sq: .97 }), low, E((u - DIG.hold) / (1 - DIG.hold)));
-  }
-  function digGrip(S, p) { // the front hand holds the handle too. Raised: the arm starts in front, the elbow is beside the back of the head, the forearm goes behind it
-    const D = dig(p.dg - 1), s = S.shN.o, x = s[0] * CY - s[2] * SY + Math.sin(D.a) * D.r + Math.sin(D.ta) * 2.8, up = s[1] - Math.cos(D.a) * D.r - Math.cos(D.ta) * 2.8, k = clamp((up - 10) / 4, 0, 1), d = lerp(4.5, -13, k);
-    S.haF.o = [x * CY + d * SY, up, -x * SY + d * CY]; const q = S.shF.o, h = S.haF.o, m = [(q[0] + h[0]) / 2, (q[1] + h[1]) / 2 - .8, (q[2] + h[2]) / 2];
-    const back = clamp((7 - x) / 8, 0, 1), ex = q[0] * CY - q[2] * SY + lerp(2.5, -2.6, back), ed = lerp(3.5, 4.5, back), t = [ex * CY + ed * SY, q[1] + lerp(.8, 3.4, back), -ex * SY + ed * CY]; // never above the cheek, so the face stays clear
-    S.elF.o = [lerp(m[0], t[0], k), lerp(m[1], t[1], k), lerp(m[2], t[2], k)];
-  }
-  function build(b, p, L, opt) {
-    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
-    const far = 'F', near = 'N';
-    // legs
-    for (const side of [far, near]) {
-      const lp = 'leg' + side, bp = 'boot' + side, hip = S['hip' + side].o, kn = S['kn' + side].o, an = S['an' + side].o;
-      b.cap(hip, kn, 1.55, 1.35, lp); b.cap(kn, [lerp(kn[0], an[0], .3), lerp(kn[1], an[1], .3), lerp(kn[2], an[2], .3)], 1.35, 1.1, lp);
-      const fa = p['f' + side] || 0;
-      (b.boots || (b.boots = [])).push({ an, f: fa, k: b.list.length - 1, near: side === near });
-    }
-    // far arm (+ torch)
-    { const ff = !climb && opt && opt.geoArm ? v => b.flat(v, v, -4) : v => v; // geoArm (ladder/rope/ledge): both arms over the body, hands up by the head
-      const sh = ff(S.shF.o), el = ff(S.elF.o), ha = ff(S.haF.o);
-      arm(b, sh, el, ha, 'armF', 'handF');
-      if (p.torch > 0 && L.torch) { const t = torchPts(ha); b.cap(t[0], t[1], .55, .55, 'torch'); b.ball(t[1], .75, 'torch', { region: () => 'cloth' }); } }
-    if (L.plates) b.ball(S.shF.o, 2.0, 'armF', { region: () => 'brass' }); /* shoulder plate */ // hips, torso (belt band + buckle), cape behind
-    { const pel = S.pel, ch = S.chest;
-      b.ell(add(pel.o, M3.v(pel.R, 0, .1, 0)), pel.R, [lerp(2.3, 2.5, cv), lerp(1.6, 2.4, cv), 2.75], 'hips');
-      const tc = add(pel.o, M3.v(ch.R, 0, lerp(1.95, 4.3, cv), 0));
-      b.ell(tc, ch.R, [lerp(3.4, 2.5, cv), lerp(2.75, 3.6, cv), lerp(3.9, 3, cv)], 'torso', { region: q => {
-        if (q.y < -.38 && q.y > -.72) return q.x > .55 && Math.abs(q.z) < .32 ? 'buckle' : 'belt';
-        if (q.y > .62 && q.x > -.2) return 'collarIn'; if (L.plates && q.y > -.36) return q.x > .2 && q.z < -.02 && q.z > -.3 ? 'hi' : null; if (L.split && q.z > .05) return 'scarf';
-        return null; } });
-      if (L.neck === 'cape' && !L.capeC) { const cs = b.chainPts && b.chainPts.cape; capeVolumes(b, S, cs); }
-    }
-    if (L.robe) { // a long robe: a bell from the hips to just above the boots; its hem follows the feet
-      const a = S.anN.o, f = S.anF.o, m = [(a[0] + f[0]) / 2, (a[1] + f[1]) / 2 + .2, 0], t = S.pel.o, dx = t[0] - m[0], dy = t[1] + 2.2 - m[1];
-      b.ell(m, M3.rz(Math.atan2(-dx, dy)), [Math.max(4.4, Math.abs(a[0] - f[0]) / 2 + 2.4), Math.hypot(dx, dy) * 1.25, 4.9], 'torso', { cut: q => q.y < 0, region: q => L.robe === 'stripe' ? (q.x > .3 && Math.abs(q.z + .1) < .24 ? 'scarf' : null) : q.y > .4 && q.y < .58 || (q.x > .3 && q.y < .4 && q.y > .12 && Math.abs(q.z + .2) < .12) ? 'rope' : null }); }
-    // neck piece
-    if (L.neck !== 'none') {
-      const ch = S.chest, base = add(S.head.neck, M3.v(ch.R, .7, -.05, 0));
-      b.ell(base, M3.mul(ch.R, M3.rz(-.12)), [5.0, 1.95, 5.0], 'collar', { region: (q) => q.y > .5 ? 'hi' : null });
-      if (L.neck === 'collar' || L.neck === 'scarf') {
-        const pts = b.chainPts && b.chainPts.scarf;
-        if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.sRef, CA.sa, -1.2); let prev = a0; const n = L.neck === 'scarf' ? pts.length : Math.min(3, pts.length);
-          for (let i = 0; i < n; i++) { const q = b.flat(CA.sRef, pts[i], -1.2); const r0 = 1.45 - i * .12, r1 = 1.45 - (i + 1) * .12; b.cap(prev, q, r0, r1, 'tail', { k: i }); prev = q; } }
-      }
-    }
-    // head + hair + hood / hats
-    head(b, S, p, L);
-    // near arm (body-baked variant only)
-    if (!noNear) { const f = climb ? v => v : v => b.flat(v, v, -4.5); nearArm(b, f(S.shN.o), f(S.elN.o), f(S.haN.o)); }
-    for (const fn of attached.values()) { try { fn(api(b, S), p, L); } catch (e) { } }
-    return S;
-  }
-  function torchPts(ha) { return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])]; }
-  // where the cloth chains hang from, and the screen-parallel plane they live in (ref): scarf tail from the back of the
-  // collar, hood tip / ponytail from the back-top silhouette of the head
-  function chainAnchors(S, L) {
-    const ch = S.chest, r = SK.headR * S.head.s, hooded = !L || L.hair === 'hood' || L.hat === 'wizard';
-    const hc = add(S.head.o, M3.v(S.head.R, -.7, .35, 0)), sRef = add(ch.o, M3.v(ch.R, 0, .55, 0));
-    return { sRef, sa: [sRef[0] - 3.7, sRef[1] - .2, sRef[2]], tRef: hooded ? hc : S.head.o,
-      ta: hooded ? [hc[0] - r * 1.0, hc[1] + r * .6, hc[2]] : [S.head.o[0] - r * .95, S.head.o[1] + r * .3, S.head.o[2]],
-      ca: add(ch.o, M3.v(ch.R, -1.6, .2, 0)) };
-  }
-  function nearArm(b, sh, el, ha) { arm(b, sh, el, ha, 'armN', 'handN'); }
-  // a sturdy arm: the elbow only bends a little, the sleeve keeps its width; the fist is placed as pixels in raster()
-  function arm(b, sh, el, ha, part, hand) {
-    const m = k => lerp(el[k], (sh[k] + ha[k]) / 2, b.elbow ? 0 : .65), e = [m(0), m(1), m(2)];
-    const w = b.bent ? 1.15 : 1.5; /* climbing: thin arms, tiny hands */ b.cap(sh, e, w, w, part); b.cap(e, ha, w, b.bent ? 1 : 1.4, part); b.ball(ha, b.bent ? .7 : 1.0, hand); (b.fists || (b.fists = [])).push({ p: ha, part: hand, k: b.list.length - 1 });
-  }
-  function capeVolumes(b, S, pts) {
-    const ch = S.chest, top = add(ch.o, M3.v(ch.R, -1.6, .2, 0));
-    const dz = SY < -.2 ? 5 : -.8; /* from behind the cape is in front of the body */ let prev = b.flat(top, top, dz); const P = pts || [[top[0] - 1, top[1] - 3], [top[0] - 2, top[1] - 6], [top[0] - 2.5, top[1] - 9]];
-    for (let i = 0; i < P.length; i++) { const q = b.flat(top, P[i], dz), d = Math.hypot(q[0] - prev[0], q[1] - prev[1]) || 1, ang = Math.atan2(q[0] - prev[0], -(q[1] - prev[1]));
-      const R = M3.rz(ang), mid = [(prev[0] + q[0]) / 2, (prev[1] + q[1]) / 2, (prev[2] + q[2]) / 2];
-      b.ell(mid, R, [.75, d * .62, (b.wide ? 6.0 : 2.9) + i * .35], 'cape'); prev = q; }
-  }
-  function head(b, S, p, L) {
-    const H = S.head, R = H.R, c = H.o, r = SK.headR * H.s;
-    const hair = L.hair, hooded = hair === 'hood' || L.hat === 'wizard';
-    // the head: hair cap region on top/back, face below the fringe line
-    b.ell(c, R, [r, r * .97, r], 'head', { face: true, region: (q) => {
-      if (L.beard && q.y < -.38 && q.x > -.2) return 'hair';
-      if (hair === 'tonsure') return q.y < .7 && (q.x < 0 || q.y > .62 - Math.abs(q.z) * .95 + (Math.sin(q.z * 14) > 0 ? .12 : 0)) ? 'hair' : null;
-      if (hair === 'back') return q.x < -.05 ? 'hair' : null;
-      const fr = .08 + .12 * Math.sin(q.z * 8 + 1.2);
-      if (q.y > fr || q.x < -.25 + (q.y < -.4 ? -.3 : 0)) return 'hair';
-      if (hair !== 'hood' && q.x < .1 && q.y > -.55) return 'hair';
-      return null; } });
-    if (hooded) {
-      const hc = add(c, M3.v(R, -.7, .35, 0));
-      const open = q => q.x < .05 ? 9 : (q.z / .74) ** 2 + ((q.y + .2) / .62) ** 2; /* a rounded face opening (< 1 = open) */ b.ell(hc, R, [r + 1.75, r + .6, r + 1.85], 'hood', { region: (q, n, e, inner) => inner ? 'inner' : open(q) < 1.45 ? 'rim' : q.z < -.45 ? 'far' : null,
-        cut: q => open(q) < 1 || q.y < -.97 });
-      const pts = b.chainPts && b.chainPts.tip;
-      if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.tRef, CA.ta); let prev = a0; for (let i = 0; i < pts.length; i++) { const q = b.flat(CA.tRef, pts[i]); b.cap(prev, q, 2.7 - i * .7, 2.7 - (i + 1) * .7, 'hoodtip'); prev = q; } }
-    } else if (hair !== 'tonsure' && hair !== 'back') {
-      // hair volume: a cap shell + style extras
-      const hc = add(c, M3.v(R, -.35, .35, 0));
-      b.ell(hc, R, [r + .45, r + .35, r + .45], 'hair', { cut: q => (q.x + Math.max(0, q.z) * .75 > .3 && q.y < .3) || q.y < (hair === 'bob' ? -.5 : -.15) || (q.x > -.1 && q.y < -.15) });
-      if (hair === 'spiky') for (const [ax, ay, az] of [[-.2, 1, 0], [-.7, .75, .3], [.35, .95, -.2], [-.9, .2, 0]]) { const o = add(c, M3.v(R, ax * r, ay * r, az * r)); b.cap(o, add(add(o, M3.v(R, ax * .5 - .3, ay * .5, az)), [CY * p.hx, p.hy, -SY * p.hx]), 1.9, 1.7, 'hair'); }
-      if (hair === 'buns') for (const z of [-1, 1]) b.ball(add(c, M3.v(R, -1.2, 3.3, z * 2.9)), 1.75, 'hair');
-      if (hair === 'ponytail') { const pts = b.chainPts && b.chainPts.tip; if (pts) { const CA = chainAnchors(S, L), a0 = b.flat(CA.tRef, CA.ta); let prev = a0; for (let i = 0; i < pts.length; i++) { const q = b.flat(CA.tRef, pts[i]); b.cap(prev, q, 1.35 - i * .25, 1.35 - (i + 1) * .25, 'hair'); prev = q; } } }
-    }
-    // hats
-    const hat = L.hat;
-    if (hat === 'leaf') { const t = add(c, M3.v(R, -.3, r * .85, 0)); b.ell(t, M3.mul(R, M3.rz(.25)), [r * .95, 1.55, r * .95], 'hat', { region: q => q.y > .5 && q.x < 0 ? 'hi' : null }); b.cap(add(t, M3.v(R, .3, 1.2, 0)), add(t, M3.v(R, .9, 2.6, 0)), .45, .35, 'hat2'); }
-    if (hat === 'miner') { const t = add(c, M3.v(R, -.1, r * .38, 0)); b.ell(t, R, [r + .8, r + .3, r + .8], 'hat', { cut: q => q.y < .12 });
-      b.ell(add(c, M3.v(R, .4, r * .3 + .2, 0)), R, [r + 1.3, .75, r + 1.1], 'hat', { region: () => 'dark' });
-      const lp = add(c, M3.v(R, r + .5, r * .55 + .6, 0)); b.ell(lp, R, [.9, 1.0, 1.1], 'lamp'); b.lamp = lp; }
-    const hp = (x, y, z) => add(c, M3.v(R, x * r, y * r, z * r)), tube = (P, r0, r1, part) => { const n = P.length - 1; for (let i = 0; i < n; i++) b.cap(P[i], P[i + 1], lerp(r0, r1, i / n), lerp(r0, r1, (i + 1) / n), part); };
-    if (hat === 'helm') { // closed helmet: steel all round, flared at the neck, a brass crest band and a plume; the eye slit is placed with the face
-      b.ell(hp(-.02, .04, 0), R, [r * 1.13, r * 1.12, r * 1.13], 'hat', { region: q => Math.abs(q.z + .12) < .1 && q.y > .3 ? 'brass' : null });
-      b.ell(hp(0, -.78, 0), R, [r * 1.1, 1.0, r * 1.1], 'hat', { region: () => 'dark' });
-      tube([hp(.15, 1.12, -.1), hp(-.2, 1.5, .3), hp(-.6, 1.4, .85), hp(-.9, .95, 1.3), hp(-1.05, .35, 1.5)], 1.15, 1.5, 'hat2'); }
-    if (hat === 'jester') { b.ell(hp(-.05, .3, 0), R, [r * 1.12, r * .95, r * 1.14], 'hat', { cut: q => q.y < (q.x < 0 ? -.85 : -.02), region: q => q.z < 0 ? 'hat2' : null });
-      for (const d of [-1, 1]) { const P = [hp(0, .85, -d * .45), hp(0, 1.4, -d * .95), hp(0, 1.25, -d * 1.5), hp(0, .7, -d * 1.75)]; tube(P, 1.9, .8, d > 0 ? 'hat2' : 'hat'); b.ball(P[3], 1.15, d > 0 ? 'hat' : 'hat2'); } }
-    if (hat === 'mitre') for (let i = 0; i <= 10; i++) { // stacked discs = a solid cone that reads from every side; gold band and cross
-      const t = i / 10, w = r * (i < 4 ? 1.08 : 1.08 - (t - .3) * 1.35); b.ell(hp(-.03, .46 + t * 1.45, 0), R, [w, 1.5, w], 'hat', { region: q => i < 2 ? 'hat2' : q.x > .1 && (Math.abs(q.z * w + .3) < .7 || (i === 5 && Math.abs(q.z * w + .3) < 2)) ? 'hat2' : null }); }
-    if (hat === 'straw') { const t = add(c, M3.v(R, -.2, r * .7, 0)); b.ell(t, R, [r + 3.2, .7, r + 3.0], 'hat'); b.ell(add(t, M3.v(R, 0, 1.4, 0)), R, [r * .78, 1.8, r * .78], 'hat', { region: q => q.y < -.2 ? 'band' : null }); }
-    if (hat === 'wizard') { const pts = b.chainPts && b.chainPts.tip; const base = add(c, M3.v(R, -.6, r + .3, 0)); let prev = base; const P = pts && pts.length ? pts.map(q => b.flat(base, [q[0], q[1] + 3.5])) : [[base[0] - .6, base[1] + 2.5, 0], [base[0] - 1.5, base[1] + 5, 0]];
-      for (let i = 0; i < P.length; i++) { const q = P[i]; b.cap(prev, q, 2.6 - i * .8, Math.max(.4, 2.6 - (i + 1) * .8), 'hat'); prev = q; } }
-  }
-  // what an attached builder gets (gear): bones + volume adders, in model space
-  function api(b, S) { return { S, ell: (c, R, r, part, o) => b.ell(c, R, r, part || 'gear', o), ball: (c, r, part, o) => b.ball(c, r, part || 'gear', o), cap: (a, c, ra, rb, part, o) => b.cap(a, c, ra, rb, part || 'gear', o), M3, add }; }
-
-  // ------------------------------------------------------------------ raster: ray per pixel centre, cel shade, outline
-  const RW = 56, RH = 50, OX = 26, OY = 41; // buffer, feet at (OX, OY)
-  const zb = new Float32Array(RW * RH), pid = new Int32Array(RW * RH), col = new Uint32Array(RW * RH), grp = new Int8Array(RW * RH), tone = new Int8Array(RW * RH);
-  const qbuf = new Float32Array(RW * RH * 3);
-  // perfrender: scratch buffers + one reused hit point object (cut/region are pure functions of q)
-  const qd = new Float64Array(RW * RH * 3), inner = new Uint8Array(RW * RH), outB = new Uint32Array(RW * RH), QS = { x: 0, y: 0, z: 0 };
-  const noLine = (g1, g2) => g1 === g2 || (g1 === 3 && g2 === 5) || (g1 === 5 && g2 === 3) || (g1 === 6 && g2 === 7) || (g1 === 7 && g2 === 6) || (g1 === 9 && g2 === 5) || (g1 === 5 && g2 === 9);
-  const bootM = new Uint8Array(RW * RH), wearM = new Uint8Array(RW * RH), wearD = new Uint32Array(RW * RH); const BOOT = { flat: ['00.', '11.', '110'], push: ['00.', '111', '.11'], lying: ['110', '110', '1..'], front: ['00.', '11.', '11.'] };
-  function raster(b, L, face, opt) {
-    zb.fill(-1e9); pid.fill(-1); col.fill(0); grp.fill(-1);
-    const list = b.list, Lx = face > 0 ? LIGHT[0] : -LIGHT[0], Ly = LIGHT[1], Lz = LIGHT[2];
-    for (let k = 0; k < list.length; k++) {
-      const e = list[k], Mi = e.Mi, c = e.c, m0 = Mi[2], m1 = Mi[5], m2 = Mi[8], a = m0 * m0 + m1 * m1 + m2 * m2, cut = e.o.cut;
-      const x0 = Math.max(0, e.x0 + OX), x1 = Math.min(RW - 1, e.x1 + OX), y0 = Math.max(0, e.y0 + OY), y1 = Math.min(RH - 1, e.y1 + OY);
-      const c0 = c[0], c1 = c[1], Z = -c[2], M0 = Mi[0], M3_ = Mi[3], M6 = Mi[6], Z0 = Mi[2] * Z, Z1 = Mi[5] * Z, Z2 = Mi[8] * Z; // perfrender: hoisted, same operands
-      for (let py = y0; py <= y1; py++) { const Y = py - OY + .5 - c1, Y0 = Mi[1] * Y, Y1 = Mi[4] * Y, Y2 = Mi[7] * Y;
-       for (let px = x0; px <= x1; px++) {
-        const X = px - OX + .5 - c0;
-        const u0 = M0 * X + Y0 + Z0, u1 = M3_ * X + Y1 + Z1, u2 = M6 * X + Y2 + Z2;
-        const bb = u0 * m0 + u1 * m1 + u2 * m2, cc = u0 * u0 + u1 * u1 + u2 * u2 - 1, D = bb * bb - a * cc; if (D < 0) continue;
-        const sD = Math.sqrt(D); let t = (-bb + sD) / a, inn = 0;
-        let q0 = u0 + t * m0, q1 = u1 + t * m1, q2 = u2 + t * m2;
-        if (cut && (QS.x = q0, QS.y = q1, QS.z = q2, cut(QS))) { t = (-bb - sD) / a; q0 = u0 + t * m0; q1 = u1 + t * m1; q2 = u2 + t * m2; QS.x = q0; QS.y = q1; QS.z = q2; if (cut(QS)) continue; inn = 1; }
-        const i = py * RW + px; if (t <= zb[i]) continue;
-        zb[i] = t; pid[i] = k; inner[i] = inn; qbuf[i * 3] = q0; qbuf[i * 3 + 1] = q1; qbuf[i * 3 + 2] = q2;
-        qd[i * 3] = q0; qd[i * 3 + 1] = q1; qd[i * 3 + 2] = q2; // perfrender: the normal is computed in the shade pass, for the visible hit only
-      } }
-    }
-    // one-pixel spurs on the silhouette (they pop from frame to frame) are dropped
-    for (let y = 1; y < RH - 1; y++) for (let x = 1; x < RW - 1; x++) { const i = y * RW + x; if (pid[i] >= 0 && (pid[i - 1] >= 0) + (pid[i + 1] >= 0) + (pid[i - RW] >= 0) + (pid[i + RW] >= 0) < 2) pid[i] = -1; }
-    // shade
-    const R = L.ramps;
-    for (let i = 0; i < RW * RH; i++) {
-      const k = pid[i]; if (k < 0) continue; const e = list[k], P = e.P;
-      // normal = Mi^T q (gradient of |Mi(p-c)|^2) from the same double q; fround = the Float32 hitN store it used to go through
-      let nx, ny, nz; { const Mi = e.Mi, q0 = qd[i * 3], q1 = qd[i * 3 + 1], q2 = qd[i * 3 + 2];
-        nx = Mi[0] * q0 + Mi[3] * q1 + Mi[6] * q2; ny = Mi[1] * q0 + Mi[4] * q1 + Mi[7] * q2; nz = Mi[2] * q0 + Mi[5] * q1 + Mi[8] * q2;
-        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl; if (inner[i]) { nx = -nx; ny = -ny; nz = -nz; }
-        nx = Math.fround(nx); ny = Math.fround(ny); nz = Math.fround(nz); }
-      let lam = nx * Lx + ny * Ly + nz * Lz;
-      if (e.part === 'head') lam += .5; // the face reads bright whichever way he turns
-      const q = QS; q.x = qbuf[i * 3]; q.y = qbuf[i * 3 + 1]; q.z = qbuf[i * 3 + 2];
-      let slot = P.slot, reg = e.o.region ? e.o.region(q, null, e, inner[i]) : null, ramp;
-      if (e.part === 'hips' && R.shorts) slot = 'shorts'; if (reg === 'cloth') slot = 'cloth'; else if (reg === 'hair') slot = 'hair'; else if (reg === 'belt') slot = 'belt'; else if (reg === 'buckle') slot = 'buckle'; else if (reg === 'scarf' || reg === 'hat2') slot = reg; else if (reg === 'brass' || reg === 'rope') slot = reg;
-      ramp = R[slot] || R.gear;
-      let tn = ramp.length >= 4 ? (lam > .8 ? 0 : lam > .22 ? 1 : lam > -.2 ? 2 : 3) : (slot === 'skin' ? (lam > .05 ? 0 : lam > -.45 ? 1 : 2) : slot === 'scarf' ? (lam > .5 ? 0 : lam > -.25 ? 1 : 2) : (lam > .6 ? 0 : lam > -.02 ? 1 : 2));
-      if (ramp.length === 3 && lam > .5 && !(slot === 'shirt' || slot === 'hair' || slot === 'scarf' || slot === 'skin' || slot === 'cloak' || slot === 'hat')) tn = 1; // matte parts: no highlight
-      if (slot === 'skin' && tn === 0) tn = 0;
-      if (reg === 'inner') tn = ramp.length - 1;
-      if (reg === 'dark' || reg === 'band') { ramp = reg === 'band' ? (R.hat2 || ramp) : ramp; tn = Math.min(ramp.length - 1, tn + (reg === 'dark' ? 2 : 0)); }
-      if (reg === 'cuff' && tn > 0) tn--; if (reg === 'rim' && tn > 0) tn--;
-      if (reg === 'collarIn' || reg === 'far') tn = Math.min(ramp.length - 1, tn + 1);
-      if (reg === 'hi' && tn > 0) tn--;
-      if (P.far) tn = Math.min(ramp.length - 1, tn + 1);
-      tone[i] = tn; col[i] = ramp[clamp(tn, 0, ramp.length - 1)]; grp[i] = P.grp;
-    }
-    // tone clean-up: a lone pixel whose 4 neighbours (same part group) agree on another tone takes that tone
-    for (let y = 1; y < RH - 1; y++) for (let x = 1; x < RW - 1; x++) {
-      const i = y * RW + x; if (pid[i] < 0) continue; const g = grp[i], c0 = col[i];
-      let same = 0, cand = 0, cc = -1, ok = true;
-      for (let k = 0; k < 4; k++) { const j = k === 0 ? i - 1 : k === 1 ? i + 1 : k === 2 ? i - RW : i + RW; if (pid[j] < 0 || grp[j] !== g) { ok = false; break; } if (col[j] === c0) same++; else { if (cc < 0) cc = col[j]; if (col[j] === cc) cand++; } }
-      if (ok && same === 0 && cand >= 4) col[i] = cc;
-    }
-    // boots (0 light, 1 mid, 2 dark; the toe points forward, the last row is the sole). Jacket and hands stay in front.
-    bootM.fill(0); if (b.boots) for (const o of b.boots) { const T = BOOT[o.f < -1 ? 'lying' : o.f < -.3 ? 'push' : o.dir > .2 || o.dir < -.2 ? 'flat' : 'front'], rb = R.boots;
-      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const t = T[r][c]; if (t === '.') continue;
-        const x = o.x + OX + (o.dir < -.2 ? 1 - c : c), y = o.y + OY - 2 + r, i = y * RW + x; if (x < 0 || y < 0 || x >= RW || y >= RH) continue;
-        if (pid[i] >= 0 && grp[i] !== 1 && grp[i] !== 4) continue;
-        bootM[i] = 1; pid[i] = o.k; grp[i] = o.near ? 4 : 1; zb[i] = o.z; col[i] = rb[Math.min(2, +t + (o.near ? 0 : 1))]; } }
-    if (b.face && L.hat === 'helm') { const ex = Math.round(b.face.x) + OX, ey = Math.round(b.face.y) + OY, on = (x, y, c) => { const i = y * RW + x; if (pid[i] >= 0 && list[pid[i]].part === 'hat') col[i] = c; };
-      for (let x = ex - 2; x <= ex + 5; x++) { on(x, ey - 1, R.hat[0]); on(x, ey, L.out); on(x, ey + 1, L.out); }
-      if (!b.face.closed) for (const x of b.face.sp === 3 ? [ex, ex + 3] : [ex + 1]) { on(x, ey, R.brass[0]); on(x, ey + 1, R.brass[0]); }
-      for (const x of [ex - 1, ex + 1, ex + 3, ex + 5]) for (const y of [ey + 3, ey + 4]) on(x, y, L.out); }
-    // clothes: a hand-placed pattern of materials (upper case = material, lower case = a seam or fold, '.' = leave). Light is added
-    // here, so it stays on the same side of the world. The near arm stays in front, except at the shoulder.
-    wearM.fill(0); if (b.wear) { const W = b.wear, B = L.body, n = B.rows.length, hips = list.findIndex(e => e.part === 'torso');
-      for (let r = 0; r < n; r++) { const row = B.rows[r], up = n - 1 - r - B.drop, y = W.y - up + OY, x0 = Math.round(W.x + W.k * Math.max(0, up)) - (row.length >> 1) + OX, a = row.search(/[^.]/), z = row.length - 1 - row.split('').reverse().join('').search(/[^.]/);
-        for (let c = a; c <= z; c++) { const ch = row[c], x = x0 + c, i = y * RW + x; if (ch === '.' || x < 0 || y < 0 || x >= RW || y >= RH) continue;
-          const part = pid[i] >= 0 ? list[pid[i]].part : ''; if (grp[i] === 6 && pid[i] >= 0 || grp[i] === 7 && pid[i] >= 0 || grp[i] === 10 && pid[i] >= 0) continue; if ((part === 'armF' || part === 'handF') && y - OY > W.sh + 1) continue;
-          const lit = face > 0 ? c - a : z - c, w = z - a, rp = B.R[ch.toUpperCase()]; if (!rp) continue;
-          const t = (lit <= w * .2 ? 0 : lit >= w * .72 ? 2 : 1) + (ch !== ch.toUpperCase() ? 1 : 0); pid[i] = hips; grp[i] = 3; zb[i] = 2; wearM[i] = 1; wearD[i] = rp[Math.min(rp.length - 1, 2)]; col[i] = rp[Math.min(rp.length - 1, t)]; } } }
-    // cape: one solid shape behind him; the hem swings back with the cloth chain
-    if (b.cape) { const K = b.cape, C = L.capeC, h = -K.y - 1, at = list.findIndex(e => e.part === 'torso'), tip = Math.max(-8, K.tip);
-      for (let r = 0; r <= h; r++) { const t = r / h, y = K.y + r + OY, l = Math.round(K.x - 5 - t * 1.4 + Math.min(0, tip + 3) * t * t), q = Math.round(K.x + 4 + t + Math.min(0, tip + 3) * t * .5);
-        for (let x = l; x <= q; x++) { const i = y * RW + x + OX; if (pid[i] >= 0 && (!K.back || /^(head|hair|hat|hat2|hood|hoodtip|arm|hand)/.test(list[pid[i]].part))) continue; const hem = r === h, d = x - l; pid[i] = at; grp[i] = 0; zb[i] = K.back ? 5 : -6; wearM[i] = 2; bootM[i] = 0; col[i] = hem ? C.Y[1] : C.R[r < 1 ? 0 : (face > 0 ? d < 1 : x > q - 1) ? 0 : (d + (r >> 2)) % 3 === 2 ? 2 : 1]; } } }
-    // fists: a 3x3 block with the light on the world's left (mitten hands read; tapering arms look like noodles)
-    if (b.fists) for (const o of b.fists) { const n = b.bent ? 2 : 3, w = cam(o.p, b.sq), x0 = Math.round(w[0] - n / 2) + OX, y0 = Math.round(w[1] - n / 2) + OY, H = L.hands || R.skin;
-      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const x = x0 + c, y = y0 + r, i = y * RW + x; if (x < 0 || y < 0 || x >= RW || y >= RH) continue;
-        if (pid[i] >= 0 && pid[i] !== o.k && zb[i] > w[2] + 1.6) continue; const lit = face > 0 ? c : n - 1 - c;
-        pid[i] = o.k; grp[i] = PART[o.part].grp; zb[i] = Math.max(zb[i], o.part === 'handF' ? 7 : w[2] + 1); wearM[i] = 0; bootM[i] = 0; col[i] = H[Math.min(H.length - 1, r === 2 || lit === n - 1 ? 1 : 0)]; }
-    }
-    // face decals: eyes, blush (only where the head is the visible surface)
-    if (b.face) { // hand-placed 2D face on the projected head: eyes 3 px apart, 2 px tall, blush below and outside
-      const F = b.face, isFace = (x, y) => { if (x < 0 || y < 0 || x >= RW || y >= RH) return false; const e = list[pid[y * RW + x]]; return !!e && e.part === 'head'; };
-      const ex = Math.round(F.x) + OX, ey = Math.round(F.y) + OY, sp = F.sp;
-      for (const x of sp === 3 ? [ex, ex + 3] : [ex + 1]) {
-        if (F.closed) { if (isFace(x, ey + 1)) col[(ey + 1) * RW + x] = L.eye; if (isFace(x - 1, ey + 1)) col[(ey + 1) * RW + x - 1] = L.shade; continue; }
-        if (isFace(x, ey)) col[ey * RW + x] = L.eye; if (isFace(x, ey + 1)) col[(ey + 1) * RW + x] = L.eye;
-      }
-      if (!L.beard) for (const [x, y] of [[ex - 1, ey + 2], [ex + 4, ey + 2]]) if (isFace(x, y) && isFace(x, y - 1)) col[y * RW + x] = L.blush;
-    }
-    // outline: silhouette ring + INTERSECTION lines where a nearer group overlaps a farther one
-    const out = outB; out.set(col);
-    for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) {
-      const i = y * RW + x;
-      if (pid[i] < 0) { let f = false; if (x > 0 && pid[i - 1] >= 0) f = true; else if (x < RW - 1 && pid[i + 1] >= 0) f = true; else if (y > 0 && pid[i - RW] >= 0) f = true; else if (y < RH - 1 && pid[i + RW] >= 0) f = true; if (f) out[i] = L.out; continue; }
-      const g = grp[i], z = zb[i];
-      for (let k = 0; k < 4; k++) { const j = k === 0 ? (x > 0 ? i - 1 : -1) : k === 1 ? (x < RW - 1 ? i + 1 : -1) : k === 2 ? (y > 0 ? i - RW : -1) : (y < RH - 1 ? i + RW : -1);
-        if (j < 0 || pid[j] < 0 || (bootM[i] && grp[j] !== 4 && grp[j] !== 2) || (wearM[i] === 1 && grp[j] !== 2) || (wearM[i] === 2 && wearM[j] === 2)) continue; if (noLine(g, grp[j])) continue;
-        if (zb[j] - z > .85) { out[i] = wearM[i] === 1 ? wearD[i] : L.out; break; } // an arm over clothes: a darker shade, not a black cut
-      }
-    }
-    // trim to the used box
-    let bx0 = RW, by0 = RH, bx1 = -1, by1 = -1;
-    for (let y = 0; y < RH; y++) for (let x = 0; x < RW; x++) if (out[y * RW + x]) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
-    if (bx1 < 0) return { w: 0, h: 0, ox: 0, oy: 0, pix: new Uint32Array(0) };
-    const w = bx1 - bx0 + 1, h = by1 - by0 + 1, pix = new Uint32Array(w * h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) pix[y * w + x] = out[(y + by0) * RW + x + bx0];
-    return { w, h, ox: OX - bx0, oy: OY - by0, pix };
-  }
-
-  // eyes: points on the head surface (model space), projected
-  function eyePoints(S, p, sq) {
-    const H = S.head, r = SK.headR, out = [];
-    for (const z of [.4, -.42]) {
-      const lp = [.86, -.12, z], n = Math.hypot(...lp), q = lp.map(v => v / n * r);
-      const w = cam(add(H.o, M3.v(H.R, q[0], q[1], q[2])), sq);
-      out.push({ x: w[0], y: w[1], z: w[2], closed: p.blink > .5 });
-      const lb = [.8, -.42, z * 1.35], nb = Math.hypot(...lb), qb = lb.map(v => v / nb * r), wb = cam(add(H.o, M3.v(H.R, qb[0], qb[1], qb[2])), sq);
-      out.push({ x: wb[0] + .3, y: wb[1] + .4, z: wb[2], blush: true });
-    }
-    return out;
-  }
-
-  // ------------------------------------------------------------------ public render with cache
-  const cache = new Map(); let CACHE_MAX = 1800; const stats = { hit: 0, miss: 0, ms: 0 };
-  function q(v, s) { return Math.round(v / s); }
-  function poseKey(p, chains) {
-    let k = '';
-    for (const n of KEYS) { const v = p[n] || 0; k += (n === 'dg' || n === 'grip' || n === 'cp' || n === 'sp' ? q(v, .004) : n === 'x' || n === 'y' || n === 'hb' || n === 'hu' ? q(v, .25) : n === 'hs' ? q(v, .03) : (n === 'x') ? q(v, .25) : n === 'sq' ? q(v, .02) : n === 'blink' || n === 'torch' || n === 'ik' || n === 'eyes' ? (v > .5 ? 1 : 0) : q(v, .06)) + ','; }
-    if (chains) for (const c in chains) { if (!chains[c]) continue; k += c + ':'; if (chains[c].k) { k += chains[c].k; continue; } for (const pt of chains[c]) k += q(pt[0], .75) + '.' + q(pt[1], .75) + ' '; }
-    return k;
-  }
-  function renderPose(p, L, face, opt) {
-    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
-    const sq = { x: 1 + (1 - (p.sq || 1)) * .9, y: p.sq || 1 };
-    const y0 = SK.yaw + (p.yaw || 0); CY = Math.cos(y0); SY = Math.sin(y0);
-    const b = new Builder(sq); b.chainPts = opt && opt.chains ? opt.chains : null;
-    const S = build(b, p, L, opt);
-    { const H = S.head, r = SK.headR * H.s, w = cam(add(H.o, M3.v(H.R, r * .84, -r * .14, r * .02)), sq); // centre of the eye pair
-      const turn = Math.cos(SK.yaw + (p.yaw || 0) + SK.headTurn); b.face = { x: w[0] - 1.5 * (turn > .0 ? 1 : 0), y: w[1] - .5, sp: turn > -.05 ? 3 : 1, closed: p.blink > .5 }; }
-    { const a = cam(S.pel.o, sq), n = cam(S.head.neck, sq), side = Math.sin(SK.yaw + (p.yaw || 0)), back = side < -.2, up = Math.abs(side) > .2 && a[1] - n[1] > 2 && Math.abs(n[0] - a[0]) < 3.2; // standing, seen from the front or from behind
-      b.wear = L.body && up ? { x: a[0], y: Math.round(a[1]), k: (n[0] - a[0]) / Math.max(1, a[1] - n[1]), sh: Math.round(cam(S.shF.o, sq)[1]) } : null;
-      const C = b.chainPts && b.chainPts.cape; b.cape = L.capeC && up ? { back, x: n[0], y: Math.round(n[1]), tip: C ? Math.min(0, cam(b.flat(S.pel.o, C[C.length - 1], 0), sq)[0] - n[0]) : -3 } : null; }
-    for (const o of b.boots) { const w = cam(o.an, sq); o.x = Math.round(w[0] - 1 + (Math.abs(CY) <= .2 ? Math.sign(w[0]) : 0)); /* from behind: one px apart */ o.y = Math.round(w[1] + .35); o.z = w[2] + (o.near ? 2 : -1); o.dir = CY; }
-    if (Math.sin(SK.yaw + (p.yaw || 0) + SK.headTurn) < -.2) b.face = null; // seen from behind: no face
-    const f = raster(b, L, face, opt);
-    // anchors in L space (x forward, y down, origin feet centre)
-    const A = {}; const pt = v => { const w = cam(v, sq); return [w[0], w[1]]; };
-    A.shoulder = pt(S.shN.o); A.shoulderF = pt(S.shF.o); A.hand = pt(S.haN.o); A.handF = pt(S.haF.o);
-    A.head = pt(add(S.head.o, M3.v(S.head.R, 0, SK.headR + .8, 0))); A.headC = pt(S.head.o); A.neck = pt(S.head.neck);
-    A.back = pt(add(S.chest.o, M3.v(S.chest.R, -2.6, -.6, 0))); A.chest = pt(S.chest.o); A.pel = pt(S.pel.o);
-    A.feet = [0, 0]; A.footN = pt(S.anN.o); A.footF = pt(S.anF.o); A.lamp = b.lamp ? pt(b.lamp) : null;
-    A.torch = pt(torchPts(S.haF.o)[1]);
-    f.anchors = A; f.S = S; CY = Math.cos(SK.yaw); SY = Math.sin(SK.yaw);
-    stats.ms += (typeof performance !== 'undefined' ? performance.now() : 0) - t0; stats.miss++;
-    return f;
-  }
-  function render(p, L, face, opt) {
-    const key = (face > 0 ? 'R' : 'L') + L.id + (opt && opt.noNearArm ? 'n' : opt && opt.geoArm ? 'g' : 'a') + '|' + poseKey(p, opt && opt.chains);
-    let f = cache.get(key);
-    if (f) { stats.hit++; cache.delete(key); cache.set(key, f); return f; }
-    f = renderPose(p, L, face, opt); f.key = key;
-    cache.set(key, f); if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-    return f;
-  }
-  // the near arm on its own (game-driven aiming/digging): shoulder at the sprite origin + a sub-pixel offset
-  // reach (screen px, shoulder -> hand centre) is solved with 2-bone IK; the elbow bends forward/down
-  function renderArm(a, reach, L, face, fx, fy) {
-    const key = 'arm' + (face > 0 ? 'R' : 'L') + L.id + '|' + q(a, .07) + ',' + q(reach, .2) + ',' + q(fx || 0, .5) + ',' + q(fy || 0, .5);
-    let f = cache.get(key); if (f) { stats.hit++; cache.delete(key); cache.set(key, f); return f; }
-    const sq = { x: 1, y: 1 }, b = new Builder(sq);
-    const sh = [(fx || 0) / CY, -(fy || 0), 0];
-    // arm lies in the side plane: L-space angle a (0 = down, PI/2 = forward). Undo the yaw squeeze so the screen angle is a.
-    // IK in screen units on a screen-parallel plane through the shoulder (no yaw foreshortening: exact hand reach)
-    const kS = Math.max(1, reach / (SK.upper + SK.fore - .05)), U = SK.upper * kS, F = SK.fore * kS, d = clamp(reach, .6, U + F - .01); // stretch to reach
-    const tx = Math.sin(a) * d, ty = -Math.cos(a) * d, base = Math.atan2(tx, -ty);
-    const A = Math.acos(clamp((U * U + d * d - F * F) / (2 * U * d), -1, 1));
-    const sgn = Math.sin(a) >= 0 ? -1 : 1; // the elbow drops below the line of the arm
-    const e2 = [Math.sin(base + sgn * A) * U, -Math.cos(base + sgn * A) * U];
-    const el = b.flat(sh, [sh[0] + e2[0], sh[1] + e2[1]]), ha = b.flat(sh, [sh[0] + tx, sh[1] + ty]);
-    nearArm(b, sh, el, ha); if (L.plates) b.ball(sh, 1.9, 'armN', { region: () => 'brass' }); b.face = null;
-    f = raster(b, L, face); const w = cam(ha, sq); f.hand = [w[0], w[1]]; f.key = key;
-    cache.set(key, f); if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value); stats.miss++;
-    return f;
-  }
-
-  // ------------------------------------------------------------------ animation tables
-  // Loops: keys at phase 0..1 (Catmull-Rom between them, cyclic). Gait loops list the first half; the second half is the
-  // mirror (near/far limbs swapped). One-shots: [t, pose, ease] with ease 'io' (smoothstep), 'o' (ease-out snap),
-  // 'i' (ease-in), 'b' (back-out overshoot), 'l' (linear).
-  const MIRROR = [['aN', 'aF'], ['eN', 'eF'], ['hN', 'hF'], ['kN', 'kF'], ['fN', 'fF']];
-  const ANIMS = {
-    idle: { loop: true, dur: 2.6, keys: [
-      [0, { y: 0, lean: .04, chest: 0, head: 0, aN: .5, aF: -.06, eN: 1.05, eF: .35 }],
-      [.5, { y: -.25, lean: .02, chest: -.04, head: .05, aN: .46, aF: -.02, eN: 1.12, eF: .42, hb: .15 }],
-    ] },
-    walk: { loop: true, gait: true, keys: [
-      [0, { yaw: -.15, y: -.15, lean: .1, head: -.02, hN: .5, kN: .08, fN: .25, hF: -.42, kF: .3, fF: -.35, aN: -.5, eN: .45, aF: .5, eF: .5 }],
-      [.125, { yaw: -.15, y: -.55, lean: .12, hN: .28, kN: .4, fN: 0, hF: -.18, kF: .75, fF: -.5, aN: -.3, aF: .32 }],
-      [.25, { yaw: -.15, y: .05, lean: .1, hN: -.02, kN: .12, fN: 0, hF: .25, kF: 1.15, fF: -.2, aN: 0, aF: 0, eN: .4, eF: .45 }],
-      [.375, { yaw: -.15, y: .25, lean: .09, hN: -.3, kN: .06, fN: -.1, hF: .48, kF: .55, fF: .15, aN: .3, aF: -.32 }],
-    ] },
-    run: { loop: true, gait: true, keys: [
-      [0, { yaw: -.35, y: -.3, lean: .34, head: -.2, hN: .78, kN: .3, fN: .2, hF: -.7, kF: .75, fF: -.6, aN: -.95, eN: 1.2, aF: .75, eF: 1.3, twist: -.1 }],
-      [.125, { yaw: -.35, y: -1.05, lean: .38, head: -.24, hN: .42, kN: .85, fN: -.05, hF: -.3, kF: 1.7, fF: -.5, aN: -.55, eN: 1.35, aF: .62, eF: 1.45, twist: -.05 }],
-      [.25, { yaw: -.35, y: .2, lean: .33, head: -.2, hN: -.05, kN: .35, fN: -.2, hF: .55, kF: 2.15, fF: -.2, aN: 0, eN: 1.3, aF: 0, eF: 1.4, twist: 0 }],
-      [.375, { yaw: -.35, y: .9, lean: .3, head: -.18, hN: -.62, kN: .45, fN: -.55, hF: 1.0, kF: 1.25, fF: .2, aN: .7, eN: 1.15, aF: -.85, eF: 1.3, twist: .08 }],
-    ] },
-    crawl: { loop: true, gait: true, legsOnly: true, keys: [
-      [0, { yaw: -.4, x: -7.6, y: -3.55, lean: 1.57, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .35, fN: -1.4, hF: -1.35, kF: 1.25, fF: -1.2, aN: 1.75, eN: .1, aF: .7, eF: .5, al: 1.5, abN: .1, abF: .1, torch: 0 }],
-      [.25, { yaw: -.4, x: -7.6, y: -3.4, lean: 1.55, head: -1.6, hu: -1.2, hs: .8, hN: -1.4, kN: .8, fN: -1.3, hF: -1.4, kF: .8, fF: -1.3, aN: 1.2, eN: .35, aF: 1.25, eF: .3, al: 1.5, abN: .1, abF: .1, torch: 0 }],
-    ] },
-    // ladder / rope / ledge hang: seen from behind (facing the wall), hands stretched up beside the hood
-    // (climb_2) a real climb, not a step in place: the reaching arm straight up past the hood, the other pulled down bent to
-    // the shoulder, the knee on the reaching side lifted high with the foot tucked up, the other leg hanging straight; the body
-    // bobs up as it pulls. Phase = distance climbed (TRV.climbP / 14 cycles), so the cadence follows the vertical speed.
-    // (climbfix) arms out beside the hood so the hands read from behind, the reaching hand at the hood's crown, the other
-    // pulled down with the elbow out; one knee lifts a little, the other leg stays straight: the standing height is kept
-    climb: { loop: true, gait: true, keys: [
-      [0, { yaw: -2.47, y: 0, lean: -.05, head: .05, aN: 2.95, eN: -.1, aF: 1.9, eF: 1.5, abN: .8, abF: 1.0, al: 2.1, hN: .9, kN: 1.4, fN: .2, hF: .05, kF: .15, fF: 0, torch: 0 }],
-      [.25, { yaw: -2.47, y: .3, lean: -.05, head: .05, aN: 2.75, eN: .35, aF: 2.75, eF: .35, abN: .85, abF: .85, al: 2.1, hN: .5, kN: .8, fN: .1, hF: .5, kF: .8, fF: .1, torch: 0 }],
-    ] },
-    // still on a ladder / vines / a claw wall: both hands up, knees a little bent, feet together
-    climbHang: { pose: { yaw: -2.47, y: .1, lean: -.04, head: .05, aN: 2.9, eN: .05, aF: 2.9, eF: .05, abN: .8, abF: .8, al: 2.0, hN: .3, kN: .5, fN: 0, hF: .1, kF: .3, fF: 0, torch: 0 } },
-    // shuffling sideways along vines: the arms reach out alternately to the side, small steps, a sway
-    climbShuffle: { loop: true, gait: true, keys: [
-      [0, { yaw: -2.47, y: .1, lean: -.04, head: .05, aN: 2.6, eN: .1, aF: 2.9, eF: .2, abN: 1.2, abF: .7, al: 2.0, hN: .6, kN: 1.0, fN: 0, hF: .2, kF: .4, fF: 0, twist: .12, torch: 0 }],
-      [.25, { yaw: -2.47, y: .2, lean: -.04, head: .05, aN: 2.8, eN: .2, aF: 2.8, eF: .2, abN: .85, abF: .85, al: 2.0, hN: .4, kN: .7, hF: .4, kF: .7, twist: 0, torch: 0 }],
-    ] },
-    // vines / ivy / hanging roots (tools/climb_game.js): the ladder climb from behind, hand over hand: one hand reaches high
-    // while the other pulls down to the shoulder, the knee on the reaching side lifts, the body sways a little toward it
-    vine: { loop: true, gait: true, keys: [
-      [0, { yaw: -2.47, y: 0, lean: -.06, head: .06, aN: 2.95, eN: -.1, aF: 1.9, eF: 1.5, abN: .8, abF: 1.0, al: 2.1, hN: .9, kN: 1.4, fN: .2, hF: .05, kF: .15, fF: 0, twist: .07, torch: 0 }],
-      [.25, { yaw: -2.47, y: .3, lean: -.05, head: .05, aN: 2.75, eN: .35, aF: 2.75, eF: .35, abN: .85, abF: .85, al: 2.1, hN: .5, kN: .8, fN: .1, hF: .5, kF: .8, fF: .1, twist: 0, torch: 0 }],
-    ] },
-    // traversal (docs/traversal.md): ladder climb above, rope climb, swim stroke, ledge pull-up
-    rope: { loop: true, gait: true, keys: [
-      [0, { yaw: -2.47, y: .1, lean: -.04, head: .05, aN: 3.0, eN: 0, aF: 2.3, eF: 1.2, abN: .6, abF: .75, al: 2.0, hN: .8, kN: 1.2, fN: -.2, hF: .3, kF: .6, fF: -.3, torch: 0 }],
-      [.25, { yaw: -2.47, y: .3, lean: -.02, head: .05, aN: 2.7, eN: .3, aF: 2.7, eF: .3, abN: .65, abF: .65, al: 2.0, hN: .55, kN: .9, fN: -.2, hF: .55, kF: .9, fF: -.3, torch: 0 }],
-    ] },
-    ropeHang: { pose: { yaw: -2.47, y: .2, lean: -.03, head: .05, aN: 2.9, eN: .1, aF: 2.9, eF: .1, abN: .6, abF: .6, al: 2.0, hN: .6, kN: 1.0, fN: -.2, hF: .3, kF: .7, fF: -.3, torch: 0 } },
-    swim: { loop: true, gait: true, legsOnly: true, keys: [
-      [0, { yaw: -.3, y: 1.2, lean: .95, head: -.85, aN: 1.95, eN: .2, aF: -.5, eF: .4, abN: .2, abF: .2, hN: -.35, kN: .45, fN: -.9, hF: .15, kF: .25, fF: -.9 }],
-      [.25, { yaw: -.3, y: 1.0, lean: .92, head: -.82, aN: 1.2, eN: .15, aF: .5, eF: .5, abN: .3, abF: .2, hN: -.05, kN: .25, fN: -.9, hF: -.25, kF: .5, fF: -.9 }],
-    ] },
-    // (swimdive) head-first dive: upright and streamlined (the game turns the whole sprite), arms straight overhead, toes
-    // pointed, a small flutter kick
-    dive: { loop: true, gait: true, legsOnly: true, keys: [
-      [0, { yaw: -.3, y: .3, lean: .04, head: .05, aN: 3.0, eN: .05, aF: 2.9, eF: .08, abN: .15, abF: .15, hN: .28, kN: .15, fN: -1.05, hF: -.22, kF: .12, fF: -1.05, torch: 0 }],
-      [.25, { yaw: -.3, y: .3, lean: .04, head: .05, aN: 3.0, eN: .05, aF: 2.9, eF: .08, abN: .15, abF: .15, hN: .02, kN: .32, fN: -1.0, hF: .02, kF: .18, fF: -1.0, torch: 0 }],
-    ] },
-    mantleHang: { pose: { yaw: -.6, y: .9, lean: .05, head: .1, aN: 2.6, eN: .15, aF: 2.6, eF: .15, abN: .6, abF: .6, al: 1.4, hN: .15, kN: .45, fN: -.5, hF: -.1, kF: .3, fF: -.5, sq: 1.04 } },
-    mantlePush: { pose: { yaw: -.2, y: -.2, lean: .4, head: -.15, aN: .55, eN: .15, aF: .8, eF: .2, hN: 1.1, kN: 1.5, fN: 0, hF: -.2, kF: .6, fF: -.5, sq: .99 } },
-    crouch: { loop: true, dur: 2.2, keys: [
-      [0, { yaw: -.4, x: -7.6, y: -3.55, lean: 1.57, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, torch: 0 }],
-      [.5, { yaw: -.4, x: -7.6, y: -3.6, lean: 1.58, head: -1.6, hu: -1.2, hs: .8, hN: -1.45, kN: .6, fN: -1.3, hF: -1.4, kF: .9, fF: -1.3, aN: 1.35, eN: .3, aF: 1.2, eF: .2, hb: .1, torch: 0 }],
-    ] },
-    bend: { pose: { yaw: -.25, x: -1.6, y: -1.9, lean: .75, head: -.55, ik: 1, aN: .9, eN: .2, aF: .5, eF: .4 } }, // half-way to the crawl (housefeel's in-between)
-    jump: { pose: { y: .55, lean: .12, head: .08, hN: -.12, kN: .3, fN: -.7, hF: -.38, kF: .55, fF: -.8, aN: -.75, eN: .35, aF: -.55, eF: .3, abN: .35, abF: .3, sq: 1.07, yaw: -.15 } },
-    apex: { pose: { y: 1.4, lean: .18, head: 0, hN: 1.0, kN: 1.75, fN: -.2, hF: .55, kF: 1.55, fF: -.4, aN: 1.35, eN: 1.0, aF: 1.7, eF: .8, abN: .5, abF: .4, sq: .98, yaw: -.2 } },
-    fall: { pose: { y: .6, lean: -.04, head: -.18, hN: .4, kN: .65, fN: 0, hF: -.25, kF: .95, fF: -.3, aN: 1.75, eN: .3, aF: 2.6, eF: .5, abN: .5, abF: .7, sq: 1.0 } },
-    land: { dur: .26, keys: [
-      [0, { y: -2.5, lean: .38, head: -.15, ik: 1, aN: .95, eN: .5, aF: .7, eF: .6, sq: .9 }, 'o'],
-      [.09, { y: .25, lean: .02, head: .05, ik: 1, aN: .2, eN: .3, aF: 0, eF: .3, sq: 1.04 }, 'io'],
-      [.26, { y: 0, lean: .04, ik: 1, aN: .12, aF: -.06, eN: .3, eF: .35, sq: 1 }, 'io'],
-    ] },
-    hurt: { dur: .34, keys: [
-      [0, { y: -.5, lean: -.38, head: -.35, aN: 1.9, eN: .9, aF: 2.3, eF: .7, ik: 1, blink: 1, sq: .94 }, 'o'],
-      [.34, { y: 0, lean: .04, head: 0, aN: .12, eN: .3, aF: -.06, eF: .35, ik: 1, sq: 1 }, 'io'],
-    ] },
-    respawn: { dur: .62, keys: [
-      [0, { y: -3.2, lean: .9, head: -.6, ik: 1, aN: .5, aF: .3, sq: .7, blink: 1 }, 'b'],
-      [.28, { y: .4, lean: -.05, head: .1, ik: 1, aN: 2.4, eN: .3, aF: 2.6, eF: .3, sq: 1.08 }, 'io'],
-      [.62, { y: 0, lean: .04, ik: 1, aN: .12, aF: -.06, eN: .3, eF: .35, sq: 1 }, 'io'],
-    ] },
-    death: { dur: .5, keys: [
-      [0, { y: 0, lean: .04, ik: 1, sq: 1 }, 'i'],
-      [.5, { y: -3.4, lean: 1.2, head: -.2, ik: 1, aN: .6, aF: .9, eN: .2, eF: .2, sq: .82, blink: 1 }, 'o'],
-    ] },
-    jet: { pose: { y: .4, lean: .16, head: .05, hN: .12, kN: .35, fN: -.7, hF: -.08, kF: .55, fF: -.8, aN: -.5, eN: .7, aF: -.4, eF: .8, sq: 1.02 } },
-    glide: { pose: { y: .5, lean: .55, head: -.45, hN: -.35, kN: .65, fN: -.6, hF: -.6, kF: .8, fF: -.7, aN: 2.0, eN: .35, aF: 2.3, eF: .3, abN: .5, abF: .5 } },
-  };
-  const EASE = { io: t => t * t * (3 - 2 * t), o: t => 1 - (1 - t) * (1 - t) * (1 - t), i: t => t * t, l: t => t, b: t => { const c = 1.70158; t -= 1; return 1 + t * t * ((c + 1) * t + c); } };
-  function full(p) { const o = Object.assign({}, POSE0, p); return o; }
-  function mirrorPose(p, legsOnly) { const o = Object.assign({}, p); for (const [a, b] of MIRROR) { if (legsOnly && a[0] !== 'h' && a[0] !== 'k' && a[0] !== 'f') continue; o[a] = p[b]; o[b] = p[a]; } if (p.twist != null) o.twist = -p.twist; return o; }
-  const prepared = {};
-  function prep(name) {
-    if (prepared[name]) return prepared[name];
-    const A = ANIMS[name]; if (!A) return null;
-    let keys = A.keys ? A.keys.map(k => [k[0], full(k[1]), k[2] || 'io']) : [[0, full(A.pose), 'l']];
-    if (A.gait) { const h = keys.map(k => [k[0] + .5, mirrorPose(k[1], A.legsOnly), k[2]]); keys = keys.concat(h); }
-    return prepared[name] = { A, keys };
-  }
-  function catmull(p0, p1, p2, p3, t) { const t2 = t * t, t3 = t2 * t; return .5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3); }
-  function anim(name, t) {
-    const P = prep(name); if (!P) return full({}); const K = P.keys, A = P.A;
-    if (K.length === 1) return Object.assign({}, K[0][1]);
-    if (A.loop) {
-      const ph = ((A.dur ? t / A.dur : t) % 1 + 1) % 1; let i = 0; while (i < K.length - 1 && K[i + 1][0] <= ph) i++;
-      const n = K.length, k1 = K[i], k2 = K[(i + 1) % n], k0 = K[(i - 1 + n) % n], k3 = K[(i + 2) % n];
-      const span = ((k2[0] - k1[0]) + 1) % 1 || 1, u = (ph - k1[0] + 1) % 1 / span, o = {};
-      for (const key of KEYS) o[key] = catmull(k0[1][key], k1[1][key], k2[1][key], k3[1][key], u);
-      o.blink = k1[1].blink; o.torch = k1[1].torch; o.ik = k1[1].ik; return o;
-    }
-    if (t <= K[0][0]) return Object.assign({}, K[0][1]);
-    for (let i = 0; i < K.length - 1; i++) if (t < K[i + 1][0]) { const u = (t - K[i][0]) / (K[i + 1][0] - K[i][0]), e = EASE[K[i + 1][2]] ? EASE[K[i + 1][2]](u) : u; return mixPose(K[i][1], K[i + 1][1], e); }
-    return Object.assign({}, K[K.length - 1][1]);
-  }
-  function mixPose(a, b, t) { const o = {}; for (const k of KEYS) o[k] = lerp(a[k], b[k], t); o.blink = t < .5 ? a.blink : b.blink; o.torch = t < .5 ? a.torch : b.torch; o.ik = t < .5 ? a.ik : b.ik; o.grip = t < .5 ? a.grip : b.grip; o.dg = t < .5 ? a.dg : b.dg; o.gw = t < .5 ? a.gw : b.gw; o.cp = t < .5 ? a.cp : b.cp; o.sp = t < .5 ? a.sp : b.sp; return o; }
-  // (slouch) the continuous posture between standing and the crawl: k 0..1 lowers the pelvis (the legs re-solved so the
-  // feet stay where the walk / idle pose put them, strides a little shorter), leans the torso forward, tips the head
-  // down a little (the face keeps looking ahead), pulls the hips back and brings the arms forward. k .15 = head duck,
-  // .6 = slouch, 1 = deep crouch-walk; below that the controller blends into the crawl. Tunable: Rig3D.LOW.
-  const LOW = { drop: 1.5, dropE: 1, lean: 1.15, head: -1.2, x: -3.6, feet: -2.6, arm: .5, stride: .3, yaw: -.3, hu: -2.6, hs: -.1 }; // the back leans, the head stays upright and sinks between the shoulders
-  function lowPose(b, k) {
-    const o = Object.assign({}, b); if (k <= 0) return o;
-    const L = LOW, drop = L.drop * Math.pow(k, L.dropE), hy0 = SK.hipY + b.y - .2, hy1 = hy0 - drop, x1 = b.x + L.x * k;
-    for (const s of ['N', 'F']) { const h = b['h' + s], kk = b['k' + s];
-      const fx = b.x + Math.sin(h) * SK.thigh + Math.sin(h - kk) * SK.shin, fy = hy0 - Math.cos(h) * SK.thigh - Math.cos(h - kk) * SK.shin;
-      const [H2, K2] = legIK(x1, hy1, b.x + L.feet * k + (fx - b.x) * (1 - L.stride * k), fy); o['h' + s] = H2; o['k' + s] = K2; }
-    o.y = b.y - drop; o.x = x1; o.lean = b.lean + L.lean * k; o.head = b.head + L.head * k; o.aN = b.aN + L.arm * k; o.aF = b.aF + L.arm * .8 * k;
-    o.hu = (b.hu || 0) + L.hu * k; o.hs = (b.hs || 1) + L.hs * k; o.yaw = lerp(b.yaw, L.yaw, k); o.ik = 0; return o;
-  }
-  // planted feet: solve the legs so the feet stay on the ground under a lowered pelvis
-  function solveIK(p) {
-    if (!p.ik) return p;
-    const pel = [p.x, SK.hipY + p.y];
-    for (const [s, fx] of [['N', -1.4], ['F', 1.4]]) { const [h, k] = legIK(pel[0], pel[1] - .2, fx, 1.35); p['h' + s] = h; p['k' + s] = k; p['f' + s] = 0; }
-    return p;
-  }
-
-  // ------------------------------------------------------------------ secondary motion: verlet chains in model space
-  function Chain(n, len, opts) { this.n = n; this.len = len; this.o = opts || {}; this.p = []; this.pp = []; this.init = false; }
-  Chain.prototype.step = function (dt, anchor, vel, flow, sway) { // sway: [x, y] px the loose end is thrown forward / up (follow-through)
-    const n = this.n, len = this.len, g = this.o.g || 120, drag = this.o.drag || 2.4;
-    if (!this.init) { for (let i = 0; i < n; i++) { const pt = [anchor[0] - (i + 1) * len * .5, anchor[1] - (i + 1) * len * .85]; this.p.push(pt.slice()); this.pp.push(pt.slice()); } this.init = true; }
-    const steps = Math.max(1, Math.ceil(dt / .008)), h = dt / steps;
-    for (let s = 0; s < steps; s++) {
-      for (let i = 0; i < n; i++) { const p = this.p[i], q = this.pp[i];
-        let vx = (p[0] - q[0]), vy = (p[1] - q[1]); const k = Math.exp(-drag * h); vx *= k; vy *= k;
-        q[0] = p[0]; q[1] = p[1];
-        // world motion: the body moves by vel*h, so the cloth lags (relative coords shift back)
-        p[0] += vx - vel[0] * h * (this.o.wind || 1) * .9 - (flow || 0) * h * 9; p[1] += vy - g * h * h - vel[1] * h * .5 + Math.sin((this.t = (this.t || 0) + h) * 7 + i) * h * h * 30 * (this.o.flutter || 0) * (Math.abs(vel[0]) > 20 ? 1 : .3);
-      }
-      if (this.o.rest != null) { // soft pull to a trailing angle (0 = hanging, PI/2 = straight back): steady at any speed, lifts in a fall
-        const sp = Math.min(1, Math.abs(vel[0]) / 90), up = clamp(-vel[1] / 260, 0, 1), k = 1 - Math.exp(-16 * h); let ax = anchor[0], ay = anchor[1];
-        for (let i = 0; i < n; i++) { const a = this.o.rest + this.o.trail * sp + up * 1.1 + Math.sin(this.t * 3 - i * .9) * .16 * sp + (sway ? clamp((sway[1] * .35 - sway[0] * .4) * (.6 + .4 * i), -1.6, 1.6) : 0), p = this.p[i];
-          ax -= Math.sin(a) * len; ay -= Math.cos(a) * len; p[0] += (ax - p[0]) * k; p[1] += (ay - p[1]) * k; } }
-      for (let it = 0; it < 3; it++) { let prev = anchor; for (let i = 0; i < n; i++) { const p = this.p[i]; let dx = p[0] - prev[0], dy = p[1] - prev[1], d = Math.hypot(dx, dy) || 1e-4; const f = (d - len) / d; p[0] -= dx * f; p[1] -= dy * f;
-          if (this.o.back && p[0] > anchor[0] + this.o.back) p[0] = anchor[0] + this.o.back; if (this.o.floor != null && p[1] < this.o.floor) p[1] = this.o.floor; prev = p; } }
-    }
-    return this.p.map(p => [p[0], p[1]]);
-  };
-  // the drawn shape: one angle and one bend, in fixed steps (like drawn frames), so the same few shapes come back and are reused
-  Chain.prototype.frame = function (anchor, P, count) {
-    const a = []; let prev = anchor; for (const p of P) { a.push(Math.atan2(prev[0] - p[0], prev[1] - p[1])); prev = p; }
-    for (let i = 1; i < a.length; i++) { while (a[i] - a[i - 1] > PI) a[i] -= 2 * PI; while (a[i] - a[i - 1] < -PI) a[i] += 2 * PI; }
-    const n = a.length, A = (a[0] + a[n >> 1] + a[n - 1]) / 3, B = (a[n - 1] - a[0]) / (n - 1); // keep the last step until it has clearly moved on, so it doesn't flicker between two
-    const sa = .35, sb = .45; if (this.qa == null || Math.abs(A / sa - this.qa) > .75) this.qa = Math.round(A / sa); if (count < 3) this.qb = 0; else if (this.qb == null || Math.abs(B / sb - this.qb) > .75) this.qb = Math.round(B / sb);
-    const out = []; let x = anchor[0], y = anchor[1]; for (let i = 0; i < count; i++) { const t = this.qa * sa + (i - (n - 1) / 2) * this.qb * sb; x -= Math.sin(t) * this.len; y -= Math.cos(t) * this.len; out.push([x, this.o.floor != null ? Math.max(this.o.floor, y) : y]); }
-    out.k = this.qa + '.' + this.qb + ' '; return out;
-  };
-  Chain.prototype.reset = function () { this.init = false; this.p = []; this.pp = []; };
-
-  // ------------------------------------------------------------------ controller: state machine + cross-fade + chains
-  // loops are sampled at a fixed number of frames per cycle (like a sprite sheet), so steady motion hits the cache
-  const qph = (ph, n) => Math.floor(ph * n) / n;
-  const loop = (ph, n) => { const i = Math.floor(ph * n) % n; return 1 + (i < 0 ? i + n : i) / n; }; // 1 + a phase that wraps, so the same frames come round again
-  const D_Q = u => Math.floor((u - Math.floor(u)) * 120) / 120; // 120 steps per swing: frames are reused, hands stay on the handle
-  // follow-through: a weight on a soft spring behind the head. When he stops, lands or slams, it keeps going, swings back and settles.
-  // Returns how far it is from the head: [forward, up] in px.
-  function follow(C, dt, head, vel, on) {
-    const F = C.fol || (C.fol = { x: 0, y: 0, vx: 0, vy: 0, h: head.slice(), v: vel.slice(), m: [0, 0] }); if (!on || dt <= 0) { if (!on) { F.x = F.y = F.vx = F.vy = 0; F.h = head.slice(); F.v = vel.slice(); } return [F.x, F.y]; }
-    for (let i = 0; i < 2; i++) { // how fast the head moves: the body's speed + the pose's (smoothed, so a walk's bob doesn't shake the hair)
-      F.m[i] += ((head[i] - F.h[i]) / dt - F.m[i]) * (1 - Math.exp(-dt * 25)); F.h[i] = head[i]; const now = vel[i] + F.m[i], dv = clamp(now - F.v[i], -130, 130); F.v[i] = now; if (i) F.vy -= dv * .5; else F.vx -= dv * .6; }
-    const n = Math.ceil(dt / .006), h = dt / n; for (let i = 0; i < n; i++) { F.vx += (-F.x * 190 - F.vx * 6) * h; F.x += F.vx * h; F.vy += (-F.y * 230 - F.vy * 8) * h; F.y += F.vy * h; }
-    F.x = clamp(F.x, -4, 4); F.y = clamp(F.y, -3, 4); return [F.x, F.y];
-  }
-  function controller() {
-    const C = { state: 'idle', st: 0, from: null, fadeT: 0, fadeD: .08, pose: full({}), phase: 0, ph: { walk: 0, run: 0, crawl: 0, climb: 0, cw: 0 }, t: 0, oneshot: null, osT: 0,
-      blinkT: 2.5, blink: 0, hbV: 0, hb: 0, lastVy: 0, chains: { scarf: new Chain(3, 1.9, { wind: .12, rest: .35, trail: .75, g: 90, drag: 2.2, back: -.9, flutter: 1, floor: .6 }), tip: new Chain(3, 1.7, { wind: .08, rest: 1.15, trail: .3, g: 70, drag: 3, back: 0, flutter: .5 }), cape: new Chain(3, 2.3, { wind: .12, rest: .3, trail: .7, g: 110, drag: 2.6, back: -1.2, flutter: .6, floor: .4 }) }, chainPts: null, airT: 0 };
-    C.play = (name) => { C.oneshot = name; C.osT = 0; };
-    C.update = function (dt, s) {
-      // s: {vx, vy, ground, face, crouch (0..1), crawlMove, climb, climbV, dig, digA, hurt, jet, glide, run, landV, look, neck}
-      C.t += dt; const av = Math.abs(s.vx);
-      let want;
-      // s.trv = {mode:'climb'|'rope'|'mantle'|'swim'|'grapple', ph (cycle phase), moving, k (mantle 0..1, <0 = hanging)}
-      const T = s.trv;
-      if (T && T.mode === 'mantle') want = 'mantle';
-      else if (T && T.mode === 'rope') want = 'rope';
-      else if ((T && T.mode === 'climb') || s.climb) want = 'climb';
-      else if (T && T.mode === 'swim') want = 'swim';
-      else if (T && T.mode === 'dive') want = 'dive';
-      else if (s.crouch > .05) want = 'crouch';
-      else if (s.jet) want = 'jet';
-      else if (s.glide) want = 'glide';
-      else if (!s.ground) want = 'air';
-      else if (av > 6) want = s.run ? 'run' : 'walk';
-      else want = 'idle';
-      if (want !== C.state) { C.from = C.pose; C.fadeT = 0; C.fadeD = want === 'air' ? .06 : C.state === 'air' ? .05 : .09; C.state = want; C.st = 0; }
-      C.st += dt;
-      // gait phases from distance, so feet don't skate
-      C.ph.walk += av * dt / 20; C.ph.run += av * dt / 23; C.ph.crawl += av * dt / 9; C.ph.cw += av * dt / (20 * (1 - LOW.stride * Math.min(1, (s.crouch || 0) / .78))); C.ph.climb += Math.abs(s.climbV || 0) * dt / 10;
-      let p;
-      switch (want) {
-        case 'idle': p = anim('idle', qph(C.t / 2.6, 24) * 2.6); p.ik = 1; break;
-        case 'walk': p = anim('walk', qph(C.ph.walk, 16)); break;
-        case 'run': p = anim('run', qph(C.ph.run, 14)); break;
-        case 'climb': p = T && T.shuffle ? anim('climbShuffle', qph(T.ph, 12)) : T && T.moving === false ? anim('climbHang', 0) : anim(T && T.vine ? 'vine' : 'climb', qph(T && T.ph != null ? T.ph : C.ph.climb, 12)); if (T && T.wall) p.yaw = -2.05; else { p.grip = loop((T && T.ph != null ? T.ph : C.ph.climb) * GRABS, 14); p.gw = T && T.shuffle ? -1 : (T && T.vine ? 3.4 : 2.6) + (T && T.moving === false ? 10 : 0); } break;
-        case 'rope': p = T.moving ? anim('rope', qph(T.ph, 12)) : anim('ropeHang', 0); p.grip = loop(T.ph * GRABS, 14); p.gw = T.moving ? 1.8 : 11.8; break;
-        case 'swim': p = anim('swim', qph(T.ph, 12)); p.y += Math.sin(C.t * 3) * .3; break;
-        case 'dive': p = anim('dive', qph(T.ph, 12)); break;
-        case 'mantle': { const hang = anim('mantleHang', 0), push = anim('mantlePush', 0);
-          p = T.k < 0 ? hang : T.k <= 1 ? mixPose(hang, push, EASE.io(T.k)) : mixPose(push, solveIK(full({ y: -.4, lean: .15, ik: 1, aN: .3, aF: .1 })), clamp(T.k - 1, 0, 1)); break; }
-        case 'jet': p = anim('jet', 0); p.y += Math.sin(C.t * 9) * .3; p.hN += Math.sin(C.t * 7) * .12; p.hF += Math.sin(C.t * 7 + 1) * .12; break;
-        case 'glide': p = anim('glide', 0); p.aN += Math.sin(C.t * 5) * .08; p.aF += Math.sin(C.t * 5 + .6) * .08; break;
-        case 'crouch': {
-          // (slouch) 0..1 continuous: c .78 (14 px) = deep crouch-walk (lowPose k 1); .78..1 blends into the crawl (on hands and
-          // knees half way, prone at 1). The gait keeps walking (shorter strides) until the crawl takes over.
-          const c = s.crouch, moving = av > 4, U = .78;
-          const base = moving ? anim('walk', qph(C.ph.cw, 16)) : solveIK(anim('idle', qph(C.t / 2.6, 24) * 2.6));
-          if (c <= U) p = lowPose(base, c / U);
-          else { const low = moving ? anim('crawl', qph(C.ph.crawl, 12)) : anim('crouch', qph(C.t / 2.2, 12) * 2.2); p = mixPose(lowPose(base, 1), low, EASE.io((c - U) / (1 - U))); p.cv = EASE.io((c - U) / (1 - U)); p.cp = moving ? loop(C.ph.crawl, 12) : 0; }
-          p.sn = EASE.io(clamp((c / U - .35) / .55, 0, 1)); p.sp = moving ? loop(C.ph.cw, 16) : 0; p.ik = 0; break; }
-        case 'air': {
-          C.airT = C.st; const vy = s.vy;
-          const a = anim('jump', 0), b = anim('apex', 0), f = anim('fall', 0);
-          if (vy < -40) p = mixPose(a, b, clamp((vy + 140) / 100, 0, 1));
-          else p = mixPose(b, f, clamp((vy + 40) / 160, 0, 1));
-          if (vy > 120) { const w = Math.min(1, (vy - 120) / 120); p.aN += Math.sin(C.t * 13) * .22 * w; p.aF += Math.sin(C.t * 13 + 2) * .22 * w; p.hN += Math.sin(C.t * 9) * .15 * w; }
-          if (C.st < .07 && vy < 0) { const k = C.st / .07; p = mixPose(solveIK(full({ y: -1.6, lean: .3, ik: 1, aN: -.5, aF: -.4, eN: .5, eF: .5, sq: .92 })), p, EASE.o(k)); }
-          break; }
-      }
-      if (want !== 'climb' && want !== 'crouch' && p.ik) solveIK(p);
-      // landing, hurt, respawn one-shots blend over the base
-      if (s.landV && s.ground) { C.oneshot = 'land'; C.osT = 0; C.landK = clamp(s.landV / 260, .35, 1); }
-      if (C.oneshot) {
-        const A = ANIMS[C.oneshot], d = A.dur; C.osT += dt;
-        if (C.osT >= d) C.oneshot = null;
-        else { const o = solveIK(anim(C.oneshot, C.osT)); let w = C.oneshot === 'land' ? (C.landK || 1) : 1; if (C.oneshot === 'land' && want !== 'idle') w *= .55;
-          const fade = Math.min(1, (d - C.osT) / .08); w *= fade; const keep = C.oneshot === 'land' && want !== 'idle';
-          const mixed = mixPose(p, o, w); if (keep) { for (const k of ['hN', 'kN', 'hF', 'kF', 'fN', 'fF']) mixed[k] = lerp(p[k], o[k], w * .5); } p = mixed; }
-      }
-      // digging: the body follows the swing (wind-up leans back, the strike drives forward)
-      if (s.digU != null && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) { // the full-body swing
-        const D = dig(s.digU); p = Object.assign({}, p); for (const k of ['lean', 'chest', 'head']) p[k] = D[k]; p.sq = D.sq; p.dg = 1 + D_Q(s.digU);
-        if (want === 'idle') { p.y = D.y; p.ik = 1; solveIK(p); }
-      } else if (s.dig && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) {
-        const k = clamp((2.9 - s.digA) / 2.6, 0, 1), d = s.digK != null ? s.digK : 1;
-        p.lean = lerp(p.lean, lerp(-.14, .42, k), d); p.chest = lerp(p.chest, lerp(-.1, .15, k), d); p.head = lerp(p.head, lerp(.15, -.2, k), d);
-        p.aF = lerp(p.aF, lerp(.8, -.6, k), d); p.eF = lerp(p.eF, 1.1, d);
-        if (want === 'idle') { p.y = lerp(p.y, lerp(.1, -.8, k), d); p.ik = 1; solveIK(p); }
-      }
-      if (s.hurt) { const o = anim('hurt', .34 - s.hurt); p = mixPose(p, o, clamp(s.hurt / .34, 0, 1)); }
-      // cross-fade
-      if (C.from && C.fadeT < C.fadeD) { C.fadeT += dt; const k = EASE.io(clamp(C.fadeT / C.fadeD, 0, 1)); p = mixPose(C.from, p, k); }
-      // blink + head bounce (spring on vertical velocity changes)
-      C.blinkT -= dt; if (C.blinkT <= 0) { C.blink = .13; C.blinkT = 2 + Math.random() * 3; } C.blink = Math.max(0, C.blink - dt);
-      if (C.blink > 0) p.blink = 1;
-      const acc = (s.vy - C.lastVy) / Math.max(dt, 1e-3); C.lastVy = s.vy;
-      C.hbV += (-C.hb * 260 - C.hbV * 16 + clamp(-acc * .004, -40, 40)) * dt; C.hb += C.hbV * dt; C.hb = clamp(C.hb, -.6, .6);
-      p.hb = (p.hb || 0) + C.hb;
-      // chains (model space: X forward, Y up)
-      const S = skeleton(p), vel = [s.vx * (s.face || 1), -s.vy], flow = Math.min(1, av / 80);
-      if (p.sn > 0 || p.cv > 0) { const y0 = SK.yaw + (p.yaw || 0); CY = Math.cos(y0); SY = Math.sin(y0); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); CY = Math.cos(SK.yaw); SY = Math.sin(SK.yaw); } // the cloth hangs from where the head really is
-      const sway = follow(C, dt, S.head.o, vel, s.swing !== false); if (s.look && s.look.hair === 'spiky') { p.hx = Math.round(clamp(sway[0] * .8, -2, 2.5)); p.hy = Math.round(clamp(sway[1] * .6, -1, 2)); } // whole px, only for hair that shows: every new value is a new frame to draw
-      const CA = chainAnchors(S, s.look), sa = CA.sa, ta = CA.ta, ca = CA.ca;
-      const K = s.look, W = !K ? ['scarf', 'tip'] : K.cloth || (K.cloth = [K.neck === 'collar' || K.neck === 'scarf' ? 'scarf' : 0, K.hair === 'hood' || K.hair === 'ponytail' || K.hat === 'wizard' ? 'tip' : 0, K.neck === 'cape' || K.capeC ? 'cape' : 0].filter(Boolean)); // only the cloth he wears
-      C.chainPts = {}; for (const n of W) { const an = n === 'scarf' ? sa : n === 'tip' ? ta : ca; C.chainPts[n] = C.chains[n].frame(an, C.chains[n].step(dt, an, vel, n === 'tip' ? flow * .6 : flow, sway), n === 'scarf' && K && K.neck === 'collar' ? 2 : 3); }
-      C.pose = p; return p;
-    };
-    C.reset = () => { for (const k in C.chains) C.chains[k].reset(); C.from = null; };
-    return C;
-  }
-
-  // ------------------------------------------------------------------ debugging helpers
-  function strip(names, L, face, opts) {
-    const out = []; const ctl = controller(); opts = opts || {};
-    for (const n of names) {
-      const A = ANIMS[n], N = opts.n || 8, fr = [];
-      for (let i = 0; i < N; i++) { let p;
-        if (A.pose) p = full(A.pose); else if (A.loop) p = anim(n, A.gait ? i / N : A.dur * i / N); else p = anim(n, A.dur * i / (N - 1));
-        if (p.ik || n === 'idle') { p.ik = 1; solveIK(p); }
-        fr.push(render(p, L, face || 1, { chains: restChains(p, L) })); }
-      out.push({ name: n, frames: fr });
-    }
-    return out;
-  }
-  function toImageData(f, ctx) { const id = ctx.createImageData(f.w, f.h); new Uint32Array(id.data.buffer).set(f.pix); return id; }
-
-  // chains hanging at rest behind the anchors (strips, villagers, previews)
-  function restChains(p, L) {
-    const S = skeleton(p), ch = S.chest, CA = chainAnchors(S, L), sa = CA.sa, ta = CA.ta;
-    const hang = (a, n, len, dx) => { const o = []; let x = a[0], y = a[1]; for (let i = 0; i < n; i++) { x += dx * len; y -= len * Math.sqrt(1 - dx * dx); o.push([x, y]); } return o; };
-    const c = { scarf: hang(sa, L && L.neck === 'scarf' ? 3 : 2, 1.9, -.5), tip: hang(ta, 3, 1.75, -.9) };
-    if (L && L.neck === 'cape') c.cape = hang(add(ch.o, M3.v(ch.R, -1.6, .2, 0)), 3, 2.9, -.25);
-    return c;
-  }
-  // shoulder -> hand distance of an arm with elbow bend e (for the sprite's reach)
-  const armReach = e => Math.sqrt(SK.upper * SK.upper + SK.fore * SK.fore + 2 * SK.upper * SK.fore * Math.cos(e));
-  const Rig3D = {
-    dig, DIG, SK, PART, ANIMS, restChains, armReach, POSE0, LIGHT, look, render, renderArm, controller, anim, full, mixPose, solveIK, lowPose, LOW, skeleton, legIK, strip, toImageData, stats, cache,
-    attach(id, fn) { attached.set(id, fn); cache.clear(); }, detach(id) { attached.delete(id); cache.clear(); },
-    clear() { cache.clear(); }, setYaw(y) { SK.yaw = y; CY = Math.cos(y); SY = Math.sin(y); cache.clear(); },
-    defaultChains() { return { scarf: [[-3.5, 11.5], [-4.6, 10], [-5.4, 8.4]], tip: [[-4.6, 19.6], [-5.6, 18.6], [-6.2, 17.4]] }; },
-  };
-  root.Rig3D = Rig3D;
-})(window.GEARSETS_RIG = {});
-// Preview gear for tools/rig3d_next.js (char_gear.html) and the game (tools/patch_gearsets.py). Rules: docs/gear-design.md
+// Preview gear for tools/rig3d.js (char_gear.html) and the game (tools/patch_gearsets.py). Rules: docs/gear-design.md
 // One GEAR entry is the whole item: data (same fields as GearLook's SET / Items weapons) + look on the character + thumbnail.
 //   slot   head | body | legs (feet) | back | weapon
 //   c      colour ramps, light -> dark. Taken from the thumbnail, so they match.
@@ -51668,7 +50942,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     return P;
   }
   const HOLD = { sword: [1.05, 4.6], staff: [1.25, 5.4], crozier: [1.25, 5.4], marotte: [1.2, 5.6] };
-  root.holdArm = k => HOLD[k] || null; root.heldItem = held; root.GEAR = GEAR; root.SETS = SETS; root.wear = wear;
+  root.holdArm = k => HOLD[k] || null; root.heldItem = held; root.GEAR = GEAR; root.SETS = SETS; root.BARE = BARE; root.wear = wear;
   root.OUTFITS = Object.fromEntries(Object.entries(SETS).map(([n, s]) => [n, wear(s.items, s.self)]));
 })(window.GEARSETS_DATA = {});
 window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210","#9ddcb3","#12201c","#75c09a","#2a8267","#224c42"],".....00000..........0111110........011111110......01121111110.....012311144440...01123114455660.01122774455556600720077455555560070.074555555560.0..074555555660....07445555660.....0554455660.....07755666650.....077788888770.....0007777700.........00000...."],"starter_jacket":[["#1e1418","#d04339","#f26832","#482011","#951f35","#e6a325","#2a140f","#824f19","#b67822","#f6b427"],".....................000000.........01111110.......0223333320......0122222210.....001111111400...05556666416550..05575536226550.0555355362635550058835537653885005587553755385500777666596667770.00388863888300...088883788880.....0000000000..................."],"starter_boots":[["#1e1418","#d57e4d","#bf6b41","#e89358","#733523","#612c25","#231110","#421c14","#a5522e"],"....000000.........01111230.......0344453300000...03333226144110..03322226333320...0777776322220...088555672270....058555687750..00885555688550.083388556688555008888568338855500555556888855550.00000055555500.......0555550..........00000...................."],"knight_helm":[["#1e1418","#f56560","#da2a32","#a7161d","#dbe5f5","#b7bfd8","#5b5a7a","#221119","#a0a5c3","#747596","#352f3f"],"........000............01220..........0122220.........02222220........023332230.....00456733330....048899973330...048859999730...08884486667320..08446668867330..0877777778600....0844475560......088a89aa60.......08a89a60.........088990...........0000......."],"knight_plate":[["#1e1418","#96a1ba","#5a5e75","#ec6c56","#261518","#bc3c2f","#eeefde","#f1ba2c","#5f3114","#fbdc68","#af771b","#343342","#afbbd2"],"......00000..........0122220.......00344444500....0674334358770..0667745558977700777a7b444b7a7a00aa77466ccc47aa0077a4211622244a0.00b442122bbb00....01cbb2bb120.....0211b2b22b0.....02214442bb0.....0a4469784a0.....0a789878aa0......004777400.........00000....."],"knight_boots":[["#1e1418","#bcc3db","#dbe6f7","#9a9dbc","#8386a7","#a7adc9","#251521","#1b0d16","#585778","#f6f9fb"],"..................000000.00000...01233340523340..03333340333340...033360.03360....067680.06680....058880.05880....076880.05660...0955780.062580..07763600227760.022346300262340.023333600623333003333380042333300888880.08888880.00000...000000................."],"knight_cape":[["#1e1418","#dc2f36","#270e10","#9e141b","#f8c739","#390f11","#efb733","#681317"],".....0000000........011122110......01331213310.....01112451110.....0555265550.....011111211110....011115561110....0111455561130...0114555561130..01114555561130..01145555554130.01114555555513300444455333756660.00447300037600....0000...000..................."],"knight_sword":[["#1e1418","#e2edfa","#7f8ab4","#6a6f97","#fced93","#e9b130","#25181c","#3f3948","#ab6f26","#673a1a","#face3f"],"............00.............0110...........01120..........011320..........01320..........011220.........011220.........011320......0.0011320......040113220.......05562200.........055720.........089054a0........090.0880.......050...00.........0.............."],"jester_cap":[["#1e1418","#bd49df","#862db2","#fbd758","#fcd138","#c0821c","#5d227a","#efb930","#fbe984"],"...................................................0000..0000.....011220033440...01122224344440..01222224455440.012666224555540.020006625550070..00.06777750.0..087007000070080.0750.0....0.0550.00..........00................................................."],"jester_motley":[["#1e1418","#f9d864","#220f14","#623a17","#df89f3","#fce78a","#f5bc2a","#9e36b8","#3b1443","#aa721b","#491755","#6b2280","#ae41cc"],".....................0000000.......0012333210.....044552226310...04778166693660.0477777733666660077a777766663690.0b277776666990...007b77666990.....07b77666990.....07b77666990....0cbb77666990....077b77666990.....0aabb999330......000000000..................."],"jester_shoes":[["#1e1418","#a26d1f","#2b1022","#f3bb2d","#fce27b","#c78a1f","#fdf6cb","#a035ba","#732387","#b342d0","#dd80f3"],"....................................................0000.000.......0122304220....00034510345000.06300220.0220630031077800797033009a99888089a990.0788888808888880.0888800.088880...0000....0000.................................................................."],"jester_marotte":[["#1e1418","#da7ff1","#a839c1","#662470","#fbe28f","#f2b929","#fdedba","#5c3614","#2c131a","#f9d156","#ca9b59","#b67c1b","#8f5e1c"],".....0000...........011120000......02222234450.....020322555550...0650266557750...0500686430070....0.046640.0650....06889a0.0bb0....069580...00.....078bb0.........04c000.........05b0...........0470...........06cb0...........0bb0.............00............."],"monk_robe":[["#1e1418","#ae6b37","#251110","#a06133","#744325","#462617","#f7dfaf","#d8bb89","#613620","#ecd09d"],"......0000..........00111100.......0112222130.....033222222140.....0112222340.....033213342330....033422224330....033244442330...03342455524330..03342676724330...044222722440.....0038698400......0338798440......0338728440......0338888440.......00000000...."],"monk_shoes":[["#1e1418","#29120d","#724124","#b06b38","#c3793e","#f3d7a2","#482717","#dec08c","#ccad79","#fae3b0","#5a331e","#8c5630"],"...................................0000..0000.....011110011110....023320024440....022220022220...05666600666650..07577807957870...0181a0011510...03322200b21220.04332220023333200222220.02222220.00000...000000................................................."],"monk_staff":[["#1e1418","#ce8541","#c47c3c","#b06d36","#724123","#a66633","#64381e","#522d1a","#945b30"],"..........000............01120..........0134530........01560450........0340.030........02400540.......01370050........0560..0........0150...........01560..........01200..........0180............050............010............0430.............00............."],"bishop_mitre":[["#1e1418","#f9db70","#bd801f","#eee2cd","#f9cc3a","#a36919","#baa385","#885312"],".......0..............010............01230..........0112310.........0432340........043323340.......043323340......04335453340....0443354533340...0233444443320...0263354533320....06335453360.....06335453360......077777770.......024444420........0000000....."],"bishop_vestments":[["#1e1418","#c5881e","#ebdabd","#f6ebd7","#fcd541","#f6be2d","#c3b6a9","#26100f","#87602f","#716055","#877464"],"....00000000......00112332110....0441112211150...0444112211440...06774444444760..03677788777660..03693a41839220.033693a418396220033933a458339220045933a458339450.07933a45833970...0633a4583360....0633a4183360...03366a41833660...033394186660.....0000000000..."],"bishop_shoes":[["#1e1418","#260c11","#c84333","#ea6b53","#a53126","#75231c","#fcfaf3","#f9c328","#4f1915","#fce16f","#fbce38","#fa9e82"],"...................................0000..0000.....011120031110...02245500443550..05677800567780..05987800898780.058a77455277720.03b112212311222002bb322123b322500425555052255550.055580.0555580...0000...00000.................................................."],"bishop_crozier":[["#1e1418","#fae373","#f5c336","#9e6716","#221013","#d2f6fb","#0980df","#41c1f4","#bd811c"],".........0000...........012220.........01233220.......012344320.......023454420.......023467420........02874420.......000444280......012122220.......012288880.......01220000......001300.........01200..........0120...........0220.............00............."]};
@@ -51677,7 +50951,8 @@ window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210
 // GEARSETS_DATA and the 16x16 thumbnails in GEARSETS_ICONS ([palette, 256 characters], '.' = clear).
 //   - worn pieces become rows of GearLook.SET, so stats, rarity, loot, recipes and tooltips work like all other armour
 //   - GearSets.dress(pal, parts) -> {pal, parts, sig}: the worn pieces on the new rig (called by r3dLook)
-//   - GearSets.rig draws them (tools/gearsets_rig.js); GearSets.worn() = wearing one. All other looks keep the game's Rig3D.
+//   - he is naked underneath: an empty head, body or feet slot shows his hair, skin and shorts. New games (and saves from before
+//     this) start with the traveller's clothes on.
 //   - weapons are Items of their combat kind, drawn in the hand by GearSets.held
 (function (root) {
   'use strict';
@@ -51698,7 +50973,7 @@ window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210
     const g = GEAR[id];
     if (g.slot === 'weapon') { weapons[id] = g; continue; }
     // the classic renderer recolours its own pieces, from a material made of the item's main colours
-    const r = Object.values(g.c), m = r[0].slice(0, 4), mat = 'gs' + id.replace(/[^a-z]/g, ''); while (m.length < 4) m.push(m[m.length - 1]);
+    const r = Object.values(g.c), m = (g.c.J || r[0]).slice(0, 4), mat = 'gs' + id.replace(/[^a-z]/g, ''); while (m.length < 4) m.push(m[m.length - 1]);
     GL.MAT[mat] = { n: g.name, g: g.tier, m, t: (r[1] || r[0])[1], tr: m.slice(1), b: m.slice(0, 3) };
     if (g.slot === 'back') GL.CLOAK[mat] = m;
     GL.SET.push([id, g.name, g.slot, mat, g.slot === 'back' ? 'cloak:' + mat : WORN[g.slot], g.stats, g.needs, g.desc]);
@@ -51711,30 +50986,35 @@ window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210
   function recipes() { const C = root.Crafting; if (C && C.RECIPES) for (const id in GEAR) if (!C.RECIPES.some(r => r.id === 'gl_' + id)) C.RECIPES.push(recipe(id, GEAR[id])); }
   recipes();
   addEventListener('load', () => { recipes(); // after GearLook has registered the worn pieces
-    const R = root.Rig3D; root.Rig3D = rig; GL.wire(); root.Rig3D = R; // GearLook's own hats and eye colour on this rig too
-    for (const id in GEAR) { const d = GL.DEFS[id]; if (d) { d.thumb = () => thumb(id); I.register(d); } } });
+    GL.wire();
+    for (const id in GEAR) { const d = GL.DEFS[id]; if (d) { d.thumb = () => thumb(id); I.register(d); } } clothes(); });
 
   // ------------------------------------------------------------------ the look on the new rig
-  const rig = root.GEARSETS_RIG.Rig3D, none = { sig: '' }, cache = new Map();
-  const shown = (s, k) => !!(s[k] && GEAR[s[k].id]) && !(k === 0 && GL.hideHelm());
-  function worn() { const s = root.Gear && root.Gear.slots; if (s) for (let k = 0; k < s.length; k++) if (shown(s, k)) return true; return false; }
+  const cache = new Map(), START = ['starter_hood', 'starter_jacket', 'starter_boots'];
+  const B0 = D.BARE.parts, BARE = { rows: B0.body.rows, c: Object.assign({}, B0.body.c, { S: 'skin' }) }, JACKET = { rows: GEAR.starter_jacket.body, c: { S: 'scarf', J: 'shirt', B: 'belt', Y: 'brass' } }; // any jacket without its own pattern, in its own colours
+  function clothes() { const s = root.Gear && root.Gear.slots; if (s) START.forEach((id, k) => { if (!s[k]) s[k] = I.make(id) || { id, n: 1 }; }); }
+  // a save without this part is older than the clothes: put them on once
+  if (root.SaveSys) root.SaveSys.register('clothes', { version: 1, order: 57, save: () => ({ v: 1 }), load() {}, reset: clothes });
   function dress(pal, parts) {
-    const s = root.Gear && root.Gear.slots; none.pal = pal; none.parts = parts; if (!s) return none;
-    let sig = '';
-    for (let k = 0; k < s.length; k++) if (shown(s, k)) sig += s[k].id + ' ';
-    if (!sig) return none;
+    const s = root.Gear && root.Gear.slots; if (!s) return { pal, parts, sig: '' };
+    let sig = ''; for (let k = 0; k < 4; k++) sig += (s[k] && !(k === 0 && GL.hideHelm()) ? s[k].id : '-') + ' ';
     let o = cache.get(sig);
-    if (!o) { o = { pal: {}, parts: {} };
-      for (const id of sig.trim().split(' ')) { const g = GEAR[id];
-        if (g.pal) { const p = g.pal(g.c); for (const k in p) o.pal[k] = rgb(p[k]); }
+    if (!o) { o = { pal: {}, parts: {} }; const ids = sig.trim().split(' ');
+      for (const id of ids) { const g = GEAR[id]; if (!g) continue;
+        if (g.pal) { const p = g.pal(g.c); for (const k in p) if (!(START.includes(id) && (GL.DEFS[ids[3]] ? 'fFG' : 'qweEfFG').includes(k))) o.pal[k] = rgb(p[k]); } // his own hood and scarf keep the colours chosen in Appearance (a worn cape would recolour the hood)
         Object.assign(o.parts, g.parts);
         if (g.slot === 'head' && !(g.parts && g.parts.hat)) o.parts.hat = 'none';
         if (g.hat) o.parts.hatC = g.hat(g.c);
-        if (g.body) o.parts.body = { rows: g.body, drop: g.drop, c: g.c };
+        if (g.body) o.parts.body = id === START[1] ? Object.assign({}, JACKET, { c: Object.assign({}, g.c, { S: 'scarf' }) }) : { rows: g.body, drop: g.drop, c: g.c };
         if (g.hands) o.parts.hands = g.hands(g.c);
         if (g.cape) o.parts.capeC = { R: g.c.R, Y: g.c.Y }; }
+      o.bare = ids.map(id => id === '-'); if (!o.bare[1] && !o.parts.body) o.parts.body = JACKET;
       cache.set(sig, o); }
-    return { pal: Object.assign({}, pal, o.pal), parts: Object.assign({}, parts, o.parts), sig };
+    const P = Object.assign({}, pal, o.pal), Q = Object.assign({}, parts, o.parts), skin = cs => { for (let k = 0; k < cs.length; k++) P[cs[k]] = pal['sSk'[k]]; };
+    if (o.bare[0] && Q.hair === 'hood') Q.hair = 'spiky';
+    if (o.bare[1]) { skin('lLm'); skin('pPn'); Q.shorts = B0.shorts; Q.body = BARE; if (Q.neck === 'collar') Q.neck = 'none'; }
+    if (o.bare[2]) skin('vBx');
+    return { pal: P, parts: Q, sig };
   }
 
   // ------------------------------------------------------------------ weapons in the hand: s runs along the weapon, k across it
@@ -51751,7 +51031,7 @@ window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210
   }
   const CB = root.Combat;
   if (CB) { const dh = CB.drawHeld; CB.drawHeld = function (put, hx, hy, dx, dy, inst, o) { return held(put, hx, hy, dx, dy, inst, o && o.ext) || dh.apply(this, arguments); }; }
-  root.GearSets = { GEAR, SETS: D.SETS, rig, worn, dress, held, thumb };
+  root.GearSets = { GEAR, SETS: D.SETS, JACKET, dress, held, thumb };
 })(window);
 /* @@GEARSETS end */
 </script>
@@ -58592,19 +57872,17 @@ setTimeout(dxGlue,0);
 // The game keeps its own logic (updateRig: aiming, strikes, the pickaxe arc); this glue only
 //   - feeds the player's state into a Rig3D controller (pose + secondary motion),
 //   - moves the gameplay anchors (shoulder, hand, tool tip, torch) to the rig's bones,
-//   - draws the cached body frame, the held tool, the near arm and the swing smear into the same rig buffer (rigC),
+//   - draws the cached body frame, the held tool and its arm into the same rig buffer (rigC),
 //   - hands Gear the same anchor object (GEARA) it reads from the classic frames.
 var R3D={ctl:null,look:null,lookSig:'',frame:null,arm:null,pose:null,shL:{x:2.5,y:-10.5},hand:{x:4,y:-8},lastG:true,airVy:0,lastX:null,lastY:null,forced:null,
-  armA:.6,armB:.3,smear:[],prevTa:null,lamp:null,ms:0,vl:new WeakMap()};
+  armA:.6,armB:.3,du:null,dB:null,lamp:null,ms:0,vl:new WeakMap()};
 function r3dOn(){ if(typeof Rig3D==='undefined') return false; if(typeof campLying==='function'&&campLying()) return false; /* @@RENV-004 asleep in a bedroll: the classic lie frame */ if(R3D.forced!=null) return R3D.forced;
   try{ return typeof Settings!=='undefined'&&Settings.v&&Settings.v('video.char')==='rig'; }catch(e){ return false; } }
-// the rig that draws the player: designed outfits (tools/gearsets.js) need the newer one, everything else keeps Rig3D
-function r3dRig(){ const R=typeof GearSets!=='undefined'&&GearSets&&GearSets.worn()?GearSets.rig:Rig3D; if(R3D.rig!==R){ R3D.rig=R; R3D.ctl=null; R3D.look=null; } return R; }
 // the outfit (wardrobe + gear override + boot recolour) as a Rig3D look; rebuilt only when it changes
-function r3dLookFor(o,pal){ return Rig3D.look(pal,{hair:o.hair||'hood',hat:o.hat||'none',neck:o.neck||'collar'}); }
+function r3dLookFor(o,pal){ return Rig3D.look(pal,{hair:o.hair||'hood',hat:o.hat||'none',neck:o.neck||'collar',torch:false,body:typeof GearSets!=='undefined'&&GearSets?GearSets.JACKET:null}); } // villagers: the same jacket in their own colours
 function r3dLook(){ /*perf7: same inputs as last frame -> same look*/
-  { const ov=typeof Outfit!=='undefined'&&Outfit.ver?Outfit.ver():-1; let OF=null; if(ov!==-1){ try{ OF=Outfit.frame(CHAR_FRAMES.idle[0]); }catch(e){ OF=undefined; } } const go=typeof gearPal==='function'&&gearOk(), gb=go?Gear.bootPal():null;
-    const K=R3D.lkK; if(R3D.look&&K&&OF!==undefined&&K[0]===ov&&K[1]===OF&&K[2]===go&&K[3]===gb&&K[4]===CHARP) return R3D.look; R3D.lkK=OF===undefined?null:[ov,OF,go,gb,CHARP]; }
+  { const ov=typeof Outfit!=='undefined'&&Outfit.ver?Outfit.ver():-1; let OF=null; if(ov!==-1){ try{ OF=Outfit.frame(CHAR_FRAMES.idle[0]); }catch(e){ OF=undefined; } } const go=typeof gearPal==='function'&&gearOk(), gb=go?Gear.bootPal():null, gs=go?Gear.slots:[];
+    const K=R3D.lkK; if(R3D.look&&K&&OF!==undefined&&K[0]===ov&&K[1]===OF&&K[2]===go&&K[3]===gb&&K[4]===CHARP&&K[5]===gs[0]&&K[6]===gs[1]&&K[7]===gs[2]&&K[8]===gs[3]) return R3D.look; R3D.lkK=OF===undefined?null:[ov,OF,go,gb,CHARP,gs[0],gs[1],gs[2],gs[3]]; }
   let pal=CHARP, parts={hair:'hood',hat:'none',neck:'collar'};
   if(typeof Outfit!=='undefined'){ try{ const OF=Outfit.frame(CHAR_FRAMES.idle[0]); if(OF&&OF.pal) pal=Object.assign({},CHARP,OF.pal);
     const o=Object.assign({},Outfit.get(),(Outfit.override&&Outfit.override())||{}); parts={hair:o.hair,hat:o.hat,neck:o.neck}; }catch(e){} }
@@ -58612,12 +57890,12 @@ function r3dLook(){ /*perf7: same inputs as last frame -> same look*/
   let gs=''; if(typeof GearSets!=='undefined'&&GearSets){ const D=GearSets.dress(pal,parts); pal=D.pal; parts=D.parts; gs=D.sig; } // worn outfits (tools/gearsets.js)
   { const A=R3D.lkA||(R3D.lkA=[]); let n=0, ch=!R3D.look; const q=v=>{ const o=A[n]; if(!(o===v||(o!==o&&v!==v))||n>=A.length){ A[n]=v; ch=true; } n++; }; /*perfdraw1: same values as the old JSON+colour signature, compared in place*/
     q(parts.hair); q(parts.hat); q(parts.neck); q(gs); for(const k in pal){ const c=pal[k]; if(c){ q(k); q(c[0]); q(c[1]); q(c[2]); } } if(A.length!==n){ A.length=n; ch=true; }
-    if(ch) R3D.look=r3dRig().look(pal,parts); }
+    if(ch) R3D.look=Rig3D.look(pal,parts); }
   return R3D.look; }
 // L-space screen angle (game convention: dirv(a)=[sin a, cos a], 0 = down, PI/2 = forward) of a model arm angle
 function r3dScrA(a,yaw){ return Math.atan2(Math.sin(a)*Math.cos(Rig3D.SK.yaw+(yaw||0)),Math.cos(a)); }
 function r3dUpdate(dt){
-  const p=player, t0=performance.now(), Rig3D=r3dRig(); if(!R3D.ctl) R3D.ctl=Rig3D.controller();
+  const p=player, t0=performance.now(); if(!R3D.ctl) R3D.ctl=Rig3D.controller();
   const L=r3dLook(), SW=rig.sw, digging=wand===0&&(lmb||SW.phase>0);
   // events: landing speed, respawn / teleport
   let landV=0; if(p.onGround&&!R3D.lastG) landV=R3D.airVy; R3D.lastG=p.onGround; if(!p.onGround) R3D.airVy=p.vy;
@@ -58636,6 +57914,7 @@ function r3dUpdate(dt){
   const s={vx:p.vx,vy:p.vy,ground:p.onGround,face:p.face,crouch:p.hfCrA||0,climb:!!(p.climbing||p.onLadder||p.climb),climbV:p.vy,
     dig:digging&&SW.phase>0,digA:rig.a,hurt:p.hurtT>2.66?p.hurtT-2.66:0,jet:gj&&Gear.jet&&Gear.jet.on,glide:gj&&Gear.glide&&Gear.glide.on,
     run:!!rig.running,landV,look:L,trv};
+  if(s.dig&&!trv&&s.crouch<=.05){ s.digU=SW.u||0; s.digAim=SW.aim; } // the full-body swing; crouched, the arm alone follows the game's arc
   let pose=R3D.ctl.update(dt,s); if(typeof CAMP!=='undefined'&&CAMP.sit&&CAMP.sitA>.5){ const sp=r3dVlPose('sit',0); if(sp) pose=Rig3D.full(sp); } /* @@RENV-004 seated at camp: the rig sits */ R3D.pose=pose;
   const chains=R3D.ctl.chainPts;
   const geo=!!(trv&&trv.mode!=='swim'&&!digging); // climbing / mantling: the tool arm is part of the 3D body (behind the head when raised)
@@ -58648,20 +57927,39 @@ function r3dUpdate(dt){
   // hand (rig.shL + 3.4 px along rig.a), so what you see and what digs coincide
   const BS={x:A.shoulder[0],y:A.shoulder[1]}; R3D.shL=BS;
   const gameArm=(digging||wand!==0)&&!(trv&&trv.mode!=='swim'&&!digging);
-  let a,reach,ta;
-  if(gameArm){ const [dx,dy]=dirv(rig.a), hx=rig.shL.x+dx*3.4-BS.x, hy=rig.shL.y+dy*3.4-BS.y; a=Math.atan2(hx,hy); reach=Math.hypot(hx,hy); ta=rig.ta; }
+  let a,reach,ta, dig=null;
+  if(pose.dg>0){ dig=Rig3D.dig(pose.dg-1,pose.da); a=dig.a; reach=dig.r; ta=dig.ta; }
+  else if(gameArm){ const [dx,dy]=dirv(rig.a), hx=rig.shL.x+dx*3.4-BS.x, hy=rig.shL.y+dy*3.4-BS.y; a=Math.atan2(hx,hy); reach=Math.hypot(hx,hy); ta=rig.ta; }
   else { a=r3dScrA(pose.aN,pose.yaw); reach=Rig3D.armReach(pose.eN); ta=p.onGround?(rig.running?a+2.2:1.25+Math.sin(R3D.ctl.ph.walk*6.283)*.1):1.05; }
   R3D.armA=a; R3D.ta=ta;
   const sx=Math.floor(BS.x), sy=Math.floor(BS.y);
   R3D.arm=Rig3D.renderArm(a,reach,L,p.face,BS.x-sx,BS.y-sy);
   R3D.hand={x:sx+R3D.arm.hand[0],y:sy+R3D.arm.hand[1]};
   const tw=L2W(A.torch[0],A.torch[1]); rig.torch={x:Math.floor(tw.x),y:Math.floor(tw.y)};
-  // smear: remember the tool head angle while the strike sweeps
-  const sweeping=SW.phase===2;
-  if(sweeping&&R3D.prevTa!=null) R3D.smear.push({a0:R3D.prevTa,a1:rig.ta,t:.07}); if(R3D.smear.length>3) R3D.smear.shift();
-  R3D.prevTa=sweeping?rig.ta:null; for(const m of R3D.smear) m.t-=dt; while(R3D.smear.length&&R3D.smear[0].t<=0) R3D.smear.shift();
+  // the swing trail (juice) follows the pick as drawn: a few points between the last frame and this one
+  if(dig&&SW.phase>=2&&R3D.du!=null&&SW.u>R3D.du&&R3D.du<Rig3D.DIG.slam){ const u0=Math.max(R3D.du,Rig3D.DIG.hang+.01), u1=Math.min(SW.u,Rig3D.DIG.slam), B0=R3D.dB||BS;
+    for(let k=1;k<=5&&u1>u0;k++){ const f=k/5, D=Rig3D.dig(u0+(u1-u0)*f,pose.da), w=L2W(B0.x+(BS.x-B0.x)*f+Math.sin(D.a)*D.r+Math.sin(D.ta)*11,B0.y+(BS.y-B0.y)*f+Math.cos(D.a)*D.r+Math.cos(D.ta)*11); rig.trail.push({x:w.x,y:w.y,t:.12}); } }
+  R3D.du=dig?SW.u:null; R3D.dB=BS;
   R3D.ms=performance.now()-t0;
 }
+// ---- the pickaxe / axe swing: a slow heave, a moment at the top, a fast slam, a hold on the hit (docs/animation.md). It takes as
+// long as the old swing (0.42 s before speed bonuses), so every system that counts swings keeps its pace.
+var SWT={lift:.13,hang:.13,slam:.04,hold:.066,back:.045}; // 26 frames at 60 fps, as before
+strikeUpdate=function(dt,aim,held){
+  const S=rig.sw, G=typeof Rig3D!=='undefined'&&Rig3D.DIG||{lift:.36,hang:.6,slam:.69,hold:.86}, eo=t=>1-(1-t)*(1-t), T=SWT;
+  if(!S.phase){ S.phase=1; S.t=0; S.from=rig.a; S.hit=false; }
+  S.t+=dt*ITS.spd*ubSpd();
+  if(S.phase===1){ S.aim=aim; const raise=Math.min(Math.PI*1.9,aim+2.9), k=Math.min(1,S.t/T.lift), h=Math.max(0,Math.min(1,(S.t-T.lift)/T.hang)); S.u=k*G.lift+h*(G.hang-G.lift);
+    if(h>=1){ S.phase=2; S.t=0; S.raise=raise; S.end=Math.max(-.55,aim-1.3); S.prev=raise; S.hit=false; S.tick=0; } return S.from+(raise-S.from)*eo(k); }
+  if(S.phase===2){ const k=Math.min(1,S.t/T.slam), a=S.raise+(S.end-S.raise)*k, a0=S.prev; S.u=G.hang+k*(G.slam-G.hang);
+    carveArc(a0,a); S.prev=a;
+    if(typeof Mobs!=='undefined') for(let j=1;j<=3;j++){ const hh=headAt(a0+(a-a0)*j/3); if(Mobs.hit(hh.w.x,hh.w.y,8,1,player.face)){ hitstop=Math.max(hitstop,.05); shake=Math.max(shake,2); } } // the slam is a few frames: check in between too
+    if(!r3dOn()){ const h=headAt(a); rig.trail.push({x:h.w.x,y:h.w.y,t:.12}); }
+    if(k>=1){ S.phase=3; S.t=0; S.impA=a; if(!S.hit) snd('swing',.55,rig.tip.x,rig.tip.y); } return a; }
+  if(S.phase===3){ const k=Math.min(1,S.t/T.hold); S.u=G.slam+k*(G.hold-G.slam); if(k>=1){ S.phase=4; S.t=0; } return S.impA; }
+  const k=Math.min(1,S.t/T.back), a=S.impA+.6*eo(k); S.u=G.hold+k*(.999-G.hold);
+  if(k>=1){ if(held){ S.phase=1; S.t=0; S.from=a; S.u=0; } else S.phase=0; }
+  return a; };
 function r3dShoulder(){} // kept for the updateRig hook; the classic shoulder is used for gameplay (parity)
 function r3dBlit(f,dx,dy,layer){ if(!f||!f.w) return; const face=player.face, w=f.w;
   for(let y=0;y<f.h;y++){ const Y=RCY+y-f.oy+dy; if(Y<0||Y>=RIGH) continue;
@@ -58681,8 +57979,6 @@ function r3dDraw(){
   rig32.fill(0); rigL.fill(0); rigF=player.face; partPix=[];
   const st={ta:R3D.ta}, f=R3D.frame; if(!f){ rigG.putImageData(rigImg,0,0); return; }
   r3dGear('drawRig',1);
-  r3dBlit(f,0,0,4);
-  r3dGear('drawFront',5);
   // held tool from the near hand (same art as the classic renderer)
   const fhx=R3D.hand.x, fhy=R3D.hand.y, [tdx,tdy]=dirv(st.ta);
   const hideTool=!!(R3D.trv&&R3D.trv.mode!=='swim'); // both hands are on the ladder / rope / ledge
@@ -58699,15 +57995,11 @@ function r3dDraw(){
     const gx=Math.floor(fhx+tdx*6.8), gy=Math.floor(fhy+tdy*6.8), gc=hex(WANDS[wand].color);
     rput(gx,gy,CC.white); rput(gx+1,gy,gc); rput(gx,gy+1,gc);
   }
-  commit(5);
-  // near arm over the handle
-  if(!R3D.geo) r3dBlit(R3D.arm,Math.floor(R3D.shL.x),Math.floor(R3D.shL.y),6);
-  // swing smear: a bright crescent behind the pickaxe head (drawn over, no outline, fades in 90 ms)
-  if(R3D.smear.length){ const shx=R3D.shL.x, shy=R3D.shL.y;
-    for(const m of R3D.smear){ const k=m.t/.07, n=Math.max(2,Math.ceil(Math.abs(m.a1-m.a0)/.05));
-      for(let j=0;j<=n;j++){ const u=j/n, a=m.a0+(m.a1-m.a0)*u, [dx,dy]=dirv(a), r0=10.8+(1-u)*1.2, r1=12.6+u*.4;
-        for(let r=r0;r<=r1;r+=.5){ const X=Math.floor(shx+dx*r+.5), Y=Math.floor(shy+dy*r+.5), XX=player.face>0?RCX+X:RCX-X-1, YY=RCY+Y; if(XX<0||YY<0||XX>=RIGW||YY>=RIGH) continue; const i=YY*RIGW+XX; if(rigL[i]>=4) continue;
-          rig32[i]=(r>r1-1.2&&k>.5)?0xffffffff:(k>.55?0xffd8f2ff:0xffa0c8e8); rigL[i]=7; } } } }
+  commit(2);
+  // the tool arm over the handle, then the body over both: he holds tools in his far hand
+  if(!R3D.geo) r3dBlit(R3D.arm,Math.floor(R3D.shL.x),Math.floor(R3D.shL.y),3);
+  r3dBlit(f,0,0,4);
+  r3dGear('drawFront',5);
   rigG.putImageData(rigImg,0,0);
 }
 // miner helmet lamp from the rig's lamp bone
