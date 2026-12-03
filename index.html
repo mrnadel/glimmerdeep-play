@@ -51526,29 +51526,29 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
 // The fighting side (block, parry) is tools/shields_game.js. Thumbnails: previews/gpt_icons/gear/<id>.png.
 //   rows  the shield seen from his side, held upright in front; letters = c. The rig adds the outline.
 //   win   parry window in seconds   guard  half hearts a block takes off a hit   walk  speed while it is up
-//   dmg   damage a parry deals (x his weapon's)   stun  seconds   fx  thorns | shards | burst
+//   dmg   damage a parry deals (x his weapon's)   stun  seconds   fx  its style: heal | charge | store | shards | burst
 (function (root) {
   'use strict';
   const ST = { H: '#e6edf2', G: '#b4bdcc', g: '#969db0', d: '#707183' };
   const DEFS = {
     oak_shield: { name: 'Oak Shield', tier: 0, win: .24, guard: 1, walk: .5, dmg: 1, stun: 1.3, needs: { plank: 5, stone: 4 }, station: null, color: '#cd8434',
-      desc: 'Broad planks and a good iron boss.', fx: '', does: 'Parry: stuns the attacker and throws shots back.',
+      desc: 'Broad planks and a good iron boss.', fx: 'heal', does: 'Living wood: a parry heals half a heart.',
       c: Object.assign({ W: '#df9c4b', w: '#a76327', n: '#693816' }, ST),
       rows: ['..GGg..', '.GWnwg.', 'GWWnwng', 'GWWnwnd', 'GWHGwnd', 'gWGgwnd', 'gWWnwnd', 'gWwnwnd', '.gwnwd.', '..ddd..'] },
-    spike_shield: { name: 'Spiked Buckler', tier: 1, win: .24, guard: 1, walk: .75, dmg: 2.2, stun: 1.2, needs: { copper_bar: 4, plank: 2 }, station: 'workbench', color: '#e16d2d',
-      desc: 'Small and light, with a point to make.', fx: 'thorns', does: 'Parry: hits back hard. Blocking hurts the attacker too.',
+    spike_shield: { name: 'Assault Shield', tier: 1, win: .24, guard: 1, walk: .75, dmg: 2.2, stun: 1.2, needs: { copper_bar: 4, plank: 2 }, station: 'workbench', color: '#e16d2d',
+      desc: 'Small and light, with a point to make. Point it at someone.', fx: 'charge', does: 'Raising it charges forward and rams whatever is in the way. Out of a roll or dash it goes further.',
       c: Object.assign({ O: '#fbb072', o: '#e16d2d', r: '#b54c23' }, ST),
       rows: ['..OOo...', '.OOooo..', 'OOooor..', 'OooGGr..', 'OoHHHGGd', 'oooggr..', 'oooorr..', '.ooorr..', '..rrr...'] },
     knight_shield: { name: "Knight's Shield", tier: 2, win: .28, guard: 3, walk: .4, dmg: 1.4, stun: 2.2, needs: { iron_bar: 5, cloth: 1 }, station: 'furnace', color: '#a21715',
-      desc: 'A kite of steel. Very little gets past it.', fx: '', does: 'Parry: a long stun. Blocks the heaviest blows.',
+      desc: 'A kite of steel. Very little gets past it.', fx: 'store', does: 'Stores the blows it blocks (up to 3). Lower it to send them back as a shockwave.',
       c: Object.assign({ R: '#c4261f', r: '#a21715', Y: '#fdef8c', y: '#fcd727' }, ST),
       rows: ['GGGGGGd', 'GRRYrrd', 'GRRYrrd', 'GYYyyyd', 'GRRyrrd', 'gRRyrrd', 'gRRyrrd', '.gRyrd.', '.gRyrd.', '..gyd..', '...d...'] },
     glimmer_shield: { name: 'Glimmer Ward', tier: 3, win: .28, guard: 2, walk: .55, dmg: 1.6, stun: 1.4, needs: { glimmer_bar: 4, glimmer: 6 }, station: 'furnace', color: '#62f7fd',
-      desc: 'Cut from one crystal. It remembers every blow.', fx: 'shards', does: 'Parry: throws three crystal shards.',
+      desc: 'Cut from one crystal. It remembers every blow.', fx: 'shards', does: 'Throws shots back even while you just block. A parry adds three crystal shards.',
       c: { F: '#8ca0c1', f: '#6c7fa8', k: '#465683', L: '#d7fafc', l: '#62f7fd', m: '#32cfea', n: '#078cad' },
       rows: ['..FFf..', '.FLlmk.', 'FLLlmnk', 'FLllmnk', 'FlllmnK', 'flllmnk', 'fllmmnk', 'flmmnnk', '.fmmnk.', '..fkk..'] },
     sun_shield: { name: 'Sun Aegis', tier: 4, win: .3, guard: 3, walk: .6, dmg: 2.4, stun: 1.8, needs: { ancient_bar: 5, glimmer_bar: 2 }, station: 'furnace', color: '#fbd427',
-      desc: 'The old kings held the dawn on one arm.', fx: 'burst', does: 'Parry: a burst of light stuns everything around you.',
+      desc: 'The old kings held the dawn on one arm.', fx: 'burst', does: 'Parry: a burst of light stuns everything around you and slows time.',
       c: { Y: '#fced89', y: '#fbd427', o: '#e1ac21', d: '#b37b1b', P: '#efe0fa', p: '#9c3de3', q: '#63209d' },
       rows: ['...Y....', 'Y.YYy.o.', '.YYyyoo.', '.YyyyooD', 'YYyPpood', 'yyypqood', '.yyyyod.', '.oyyood.', 'o.oodd.d', '...d....'] },
   };
@@ -72779,7 +72779,7 @@ function rchPose(){ const R=REACHING.on; if(!R) return null; let up; const p=pla
 // (tools/patch_shields.py), after fastfeel and reach. Items and art: tools/shields.js.
 // Raise (right click / the parry key) = up at once. A hit inside the first D.win seconds is parried; later ones are blocked.
 // Only hits from the front count. Attacking, rolling or climbing lowers it; still holding the key brings it back up.
-var SHD={up:false,t:0,fresh:false,req:0,cd:0,hm:false,hk:false,wasL:false,g:true,push:0,flash:0,calmT:0,given:false,n:{raise:0,parry:0,block:0,reflect:0}};
+var SHD={up:false,t:0,fresh:false,req:0,cd:0,hm:false,hk:false,wasL:false,g:true,push:0,flash:0,calmT:0,given:false,dash:null,air:1,load:0,healT:0,slow:0,n:{raise:0,parry:0,block:0,reflect:0}};
 const shDef=()=>typeof Shields!=='undefined'&&Shields.slot>=0&&gearOk()?Shields.worn():null;
 const shSide=x=>(x-(player.x+player.w/2))*(player.face||1)>-3;   // in front of him
 function shBusy(){ return ffBlocked()||ffBusy()||!!mvfMode()||mvfSwim()||mvfJet()||mvfGlide()||(player.hfCrA||0)>.3||(typeof CAMP!=='undefined'&&(CAMP.sit||CAMP.rest)); }
@@ -72794,23 +72794,26 @@ addEventListener('keyup',e=>{ if(Keys.is('parry',e.code)) SHD.hk=false; },true);
 addEventListener('blur',()=>{ SHD.hm=SHD.hk=SHD.wasL=false; });
 
 function shRaise(D,fresh){ SHD.up=true; SHD.t=0; SHD.fresh=fresh&&SHD.cd<=0; SHD.req=0; SHD.n.raise++; CB.atk=null; CB.buf=0; rig.sw.phase=0; SHD.wasL=lmb; lmb=false; lmbPressed=false;
-  if(fresh) ffSnd('whoosh',.3,{pitch:1.4}); }
-function shLower(){ if(!SHD.up) return; SHD.up=false; if(SHD.fresh) SHD.cd=.35; SHD.fresh=false; if(SHD.wasL) lmb=true; SHD.wasL=false; }   // mashing does not parry: a missed one needs a moment
+  if(SHD.hm) player.face=mx<player.x+player.w/2?-1:1;
+  if(fresh) ffSnd('whoosh',.3,{pitch:1.4}); if(D.fx==='charge'&&SHD.fresh&&SHD.air>0) shCharge(); }
+function shLower(){ if(!SHD.up) return; SHD.up=false; SHD.dash=null; if(SHD.load) shRelease(); if(SHD.fresh) SHD.cd=.35; SHD.fresh=false; if(SHD.wasL) lmb=true; SHD.wasL=false; }   // mashing does not parry: a missed one needs a moment
 { const o=mvfPre; mvfPre=function(dt,ax){ o(dt,ax); shTick(dt,ax); }; }
-function shTick(dt,ax){ const S=SHD, p=player, D=shDef(); if(!D&&!S.up) return; S.req-=dt; S.cd-=dt; S.flash-=dt; S.calmT-=dt; S.push*=Math.exp(-dt*14); S.g=p.onGround;
+function shTick(dt,ax){ const S=SHD, p=player, D=shDef(); if(!D&&!S.up) return; S.req-=dt; S.cd-=dt; S.flash-=dt; S.calmT-=dt; S.healT-=dt; S.push*=Math.exp(-dt*14); S.g=p.onGround; if(S.g) S.air=1;
   if(!ffFast()&&(FF.refl.length||FF.stun.size)){ ffReflTick(dt); ffStunTick(dt); }   // Classic style: fastfeel sleeps, but thrown-back shots and stuns still run
+  const ram=D&&D.fx==='charge'&&S.req>0&&!S.up&&S.cd<=0; S.boost=ram&&(FF.roll||MVF.dashLeft>0)?1:0; if(S.boost){ FF.roll=null; MVF.dashLeft=0; }   // the Assault Shield turns a roll or dash into a longer charge
   const held=S.hm||S.hk, ok=D&&!shBusy();
-  if(S.up){ S.t+=dt; if(!ok||lmbPressed||CB.buf>0||(!held&&S.t>D.win)) shLower(); }
+  if(S.up){ S.t+=dt; if(!ok||lmbPressed||CB.buf>0||(!held&&S.t>D.win&&!S.dash)) shLower(); }
   else if(ok&&(S.req>0||(held&&!lmb&&!CB.atk&&CB.buf<=0))) shRaise(D,S.req>0);
   if(!S.up){ Shields.pose=null; return; }
-  if(S.hm) p.face=mx<p.x+p.w/2?-1:1;
+  if(S.hm&&!S.dash) p.face=mx<p.x+p.w/2?-1:1;
   shPose(); shGuard(D); }
 const shAtk=m=>FF_ATK.test(m.state||'')||FF_SUB.test(m.sub||'')||m.hurtOn||(m.state==='air'&&m.mode==='atk');
 // before contact: attackers and shots that reach the shield
-function shGuard(D){ const S=SHD, p=player, f=p.face||1, x0=f>0?p.x+2:p.x-11, x1=f>0?p.x+p.w+11:p.x+p.w-2, y0=p.y-3, y1=p.y+p.h+2, parry=S.fresh&&S.t<=D.win;
+function shGuard(D){ const S=SHD, p=player, f=p.face||1, x0=f>0?p.x+2:p.x-11, x1=f>0?p.x+p.w+11:p.x+p.w-2, y0=p.y-3, y1=p.y+p.h+2, parry=S.fresh&&S.t<=D.win||!!S.dash;
   if(parry&&!Mobs.cfg.harmless) for(const m of Mobs.list()){ if(m.dead||m.hidden||m.under||!shAtk(m)||FF.stun.has(m.id)) continue; const B=Mobs.box(m); if(B[2]<x0||B[0]>x1||B[3]<y0||B[1]>y1) continue; shParry(D,m); break; }
   if(typeof Bestiary!=='undefined'&&Bestiary.proj){ const L=Bestiary.proj(); for(let i=L.length-1;i>=0;i--){ const q=L[i]; if(q.x<x0||q.x>x1||q.y<y0||q.y>y1||q.vx*f>0) continue;
     if(parry){ L.splice(i,1); ffReflect(q,null); S.n.reflect++; shParry(D,null); }
+    else if(D.fx==='shards'){ L.splice(i,1); ffReflect(q,null); S.n.reflect++; S.push=-2; S.flash=.05; ffSnd('ff_parry',.35,{pitch:1.3}); }
     else if(q.k==='web'){ L.splice(i,1); ffSnd('thud',.3,{pitch:1.6}); S.push=-2; } } } }
 function shAt(){ const P=Shields.pose, w=L2W(P?P.x+2:10,P?-P.up:-9); return w; }
 function shParry(D,m){ const S=SHD, p=player, at=shAt(), f=p.face||1; S.n.parry++; S.flash=.09; S.push=5; S.cd=0; FF.riposte=1.2; CB.cd=0;
@@ -72818,25 +72821,45 @@ function shParry(D,m){ const S=SHD, p=player, at=shAt(), f=p.face||1; S.n.parry+
   FF.ring.push({x:at.x,y:at.y,t:0,r:14,c:'#ffffff'}); ffSnd('ff_parry',.85); VFX.emit('hit_spark',at.x,at.y,{dir:f>0?0:Math.PI,power:1.6,color:'#ffffff'});
   const st=itSel(), s=ffWeapon()?Items.stats(st):null, dmg=D.dmg*(s&&s.dmg||1);
   const hit=(q,k)=>{ const d=Math.sign(q.x+q.w/2-p.x-p.w/2)||f; Mobs.hitMob(q,dmg*k,d,1.2,{src:'shield',iframe:.1,ang:d>0?0:Math.PI}); if(!q.dead){ ffStun(q,D.stun); if(!(q.mass>2.5)) q.vx=d*110; } };
-  if(m) hit(m,1);
+  if(m){ if(S.dash) S.dash.hit.add(m.id); hit(m,1); }
+  if(D.fx==='heal'&&S.healT<=0&&p.hp<p.hpMax){ S.healT=4; p.hp++; VFX.emit('sparkle',p.x+p.w/2,p.y+6,{power:1.6}); ffSnd('chime',.35); }
   if(D.fx==='shards') for(let i=-1;i<=1;i++) if(FF.refl.length<24) FF.refl.push({x:at.x,y:at.y,vx:f*210,vy:i*55-12,life:.7,dmg:dmg*.6,k:'shard',hit:new Set(m?[m.id]:[])});
-  if(D.fx==='burst'){ FF.ring.push({x:p.x+p.w/2,y:p.y+p.h/2,t:0,r:40,c:'#ffe27a'}); for(const q of Mobs.list().slice()) if(q!==m&&!q.dead&&!q.under&&Math.hypot(q.x+q.w/2-p.x-p.w/2,q.y+q.h/2-p.y-p.h/2)<40) hit(q,.5); } }
+  if(D.fx==='burst'){ S.slow=.55; FF.ring.push({x:p.x+p.w/2,y:p.y+p.h/2,t:0,r:40,c:'#ffe27a'}); for(const q of Mobs.list().slice()) if(q!==m&&!q.dead&&!q.under&&Math.hypot(q.x+q.w/2-p.x-p.w/2,q.y+q.h/2-p.y-p.h/2)<40) hit(q,.5); } }
 // the hit itself: parried (attacks that land without warning), blocked, or through
 { const o=cbEvent; cbEvent=function(e){ const S=SHD, D=S.up&&e&&e.type==='hitPlayer'&&!CB.dead?shDef():null;
   if(!D||!cbHarm()||/^(burn|geyser)$/.test(e.from||'')) return o(e);
   const p=player, m=Mobs.list().find(q=>!q.dead&&Math.abs(q.x+q.w/2-e.x)<4&&Math.abs(q.y+q.h/2-e.y)<4)||null;
   if(!shSide(e.x)&&!(m&&m.face===-p.face&&Math.abs(e.x-p.x-p.w/2)<10)) return o(e);   // a leap from the front may already be past his middle
   p.vy=S.g?0:p.vy*.3; p.onGround=S.g;
-  if(S.fresh&&S.t<=D.win+.05){ p.vx=0; shParry(D,m); return; }
+  if((S.fresh&&S.t<=D.win+.05||S.dash)){ p.vx=0; shParry(D,m); return; }
   p.vx=(e.dir||-p.face)*60; S.n.block++; S.push=-4; S.flash=.04; S.calmT=.8; shake=Math.max(shake,1.4); hitstop=Math.max(hitstop,.04);
   const at=shAt(); ffSnd('thud',.6,{pitch:1.5}); ffSnd('cb_hit',.4,{pitch:.7}); VFX.emit('hit_spark',at.x,at.y,{dir:p.face>0?0:Math.PI,power:.7,color:'#ffe7a0'});
   if(m&&!(m.mass>2.5)){ m.vx=p.face*95; m.vy=Math.min(m.vy,-30); }   // small ones bounce off
-  if(D.fx==='thorns'&&m) Mobs.hitMob(m,1,p.face,.8,{src:'shield',iframe:.3});
+  if(D.fx==='store'&&S.load<3){ S.load++; ffSnd('tick',.5,{pitch:.8+S.load*.25}); }
   const left=(e.dmg||1)-D.guard; if(left>0) o(Object.assign({},e,{dmg:left})); }; }
+
+// ---- Assault Shield: a short charge, once per airtime. Attackers it meets are parried, the rest are rammed
+function shCharge(){ const p=player; SHD.dash={t:0,T:SHD.boost?.3:.2,d:p.face||1,hit:new Set()}; SHD.air=0; ffSnd('ff_roll',.6,{pitch:.8}); MVF.sqV-=6; if(p.onGround) VFX.emit('dust_step',p.x+p.w/2-p.face*3,p.y+p.h,{dir:p.face>0?Math.PI:0,power:1.5}); }
+{ const o=mvfPhys; mvfPhys=function(dt,ax,sp,sub){ o(dt,ax,sp,sub); const R=SHD.dash, p=player; if(!R) return; const D=shDef(); R.t+=dt; if(!D||R.t>=R.T){ SHD.dash=null; p.vx=R.d*60; return; }
+  const k=R.t/R.T; p.face=R.d; p.vx=R.d*(290-130*k*k); if(!p.onGround) p.vy=Math.min(p.vy,12); SHD.push=0;
+  const x0=R.d>0?p.x+2:p.x-12, x1=R.d>0?p.x+p.w+12:p.x+p.w-2;
+  for(const m of Mobs.list().slice()){ if(m.dead||m.hidden||m.under||R.hit.has(m.id)) continue; const B=Mobs.box(m); if(B[2]<x0||B[0]>x1||B[3]<p.y-2||B[1]>p.y+p.h+2) continue;
+    R.hit.add(m.id); if(shAtk(m)&&!Mobs.cfg.harmless){ shParry(D,m); continue; } SHD.n.ram=(SHD.n.ram||0)+1;
+    const st=itSel(), s=ffWeapon()?Items.stats(st):null, heavy=m.mass>2.5, at=shAt();
+    Mobs.hitMob(m,1.2*(s&&s.dmg||1),R.d,1.4,{src:'shield',iframe:.15,ang:R.d>0?0:Math.PI}); if(!m.dead&&!heavy){ ffStun(m,.6); m.vx=R.d*120; m.vy=-50; }
+    Mobs.playerIframes(.25); SHD.calmT=.3; SHD.flash=.06; hitstop=Math.max(hitstop,.07); shake=Math.max(shake,2.2); ffKick(R.d,2.2); ffSnd('ff_bash',.6,{pitch:.8}); VFX.emit('hit_spark',at.x,at.y,{dir:R.d>0?0:Math.PI,power:1.2,color:'#ffe7a0'});
+    if(heavy){ SHD.dash=null; p.vx=-R.d*70; return; } } }; }   // big ones stop him
+{ const o=mvfDrawRig; mvfDrawRig=function(x,y){ if(SHD.dash&&ffFast()) ffGhost(x,y,0); return o(x,y); }; }
+// ---- Knight's Shield: what it blocked goes out as a wave in front of him
+function shRelease(){ const S=SHD, p=player, n=S.load, f=p.face||1, x=p.x+p.w/2, y=p.y+p.h, R=26+n*10; S.load=0; if(CB.dead||!shDef()||shDef().fx!=='store') return; S.n.wave=(S.n.wave||0)+1;
+  FF.ring.push({x:x+f*R*.5,y:y-6,t:0,r:R*.7,c:'#fff2c8'}); for(let i=1;i<=3;i++) VFX.emit('dust_step',x+f*R*i/3,y,{dir:f>0?0:Math.PI,power:1+n*.3}); ffSnd('ff_slam',.5+n*.12,{pitch:1.25-n*.1}); shake=Math.max(shake,1.5+n*.6); hitstop=Math.max(hitstop,.05);
+  for(const m of Mobs.list().slice()){ const d=(m.x+m.w/2-x)*f; if(m.dead||m.under||m.hidden||d<-4||d>R+m.w/2||m.y+m.h<y-24||m.y>y+6) continue; Mobs.hitMob(m,n*1.6,f,1.5,{src:'shield',iframe:.1,ang:f>0?-.3:Math.PI+.3}); if(!m.dead) ffStun(m,.3+n*.3); } }
+// ---- Sun Aegis: a slow moment after a parry
+{ const o=ffTime; ffTime=function(dt){ const v=o(dt); if(SHD.slow>0&&dt>0){ SHD.slow-=dt; return v*.35; } return v; }; }
 
 // ---- how it looks: the free hand holds it out (the reach pose), the weapon waits behind him, he walks slowly
 { const o=rchPose; rchPose=function(){ const S=SHD; if(!S.up){ return o(); } const P=shPose(); return {k:1,x:P.x,up:P.up}; }; }
-function shPose(){ const S=SHD, P=Shields.pose||(Shields.pose={}); P.x=Math.round((r3dOn()?8:5)+S.push+(S.t<.06?2:0)); P.up=8; P.flash=S.flash>0; return P; }
+function shPose(){ const S=SHD, P=Shields.pose||(Shields.pose={}); P.x=Math.round((r3dOn()?8:5)+S.push+(S.t<.06&&!S.dash?2:0)); P.up=8; P.flash=S.flash>0||S.load>0&&time%(.6/S.load)<.07; return P; }   // a loaded shield glints, faster the fuller it is
 { const o=ffRun; ffRun=function(b){ const v=o(b), D=SHD.up?shDef():null; return D?v*D.walk:v; }; }
 { const o=cbRig; cbRig=function(){ o(); if(SHD.up){ rig.a=-.7; rig.ta=-1.9; } }; }
 { const o=r3dDraw; r3dDraw=function(){ if(SHD.up) R3D.ta=-2.2; o(); }; }   // any tool points back over his shoulder
