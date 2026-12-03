@@ -49789,7 +49789,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     if (document.getElementById('cdock-style')) return; const H = window.HUD2, F = k => (H && H.frameCSS ? H.frameCSS(k) : ''), P = (H && H.palette) || {};
     const out = P.out || '#1e1418', gold = P.gold || '#ffd47e', brass = P.brass || '#e8b250';
     const s = document.createElement('style'); s.id = 'cdock-style'; s.textContent = `
-.gdinv .wrap:has(.cp:not([hidden])) .cdock{display:none}
+html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .wrap:has(.cp:not([hidden])) .cdock{display:none}
 .gdinv .cdock{align-self:center;order:-2;display:flex;flex-direction:column;max-height:calc(100vh - var(--u)*24)}
 .gdinv .cdock .hd{display:flex;align-items:center;gap:calc(var(--u)*3);white-space:nowrap}
 .gdinv .cdock .hd>span::before{background-image:var(--cd-ham)!important}
@@ -49890,8 +49890,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     P.classList.toggle('col', want); el.x.textContent = want ? '>' : '<';
     autoCol = false;
     if (!want && window.InvPoe && InvPoe.on && InvPoe.on() && InvPoe.colW()) {   // @@INVPOE the dock sits left of the right-hand column
-      const room = innerWidth - InvPoe.colW() - 8; P.style.removeProperty('--cd-cols'); el.g.style.maxHeight = '';
-      if (P.getBoundingClientRect().width > room) { P.classList.add('col'); el.x.textContent = '>'; autoCol = true; }   // no room: the icon strip
+      const room = innerWidth - InvPoe.colW() - 8 - (InvPoe.midW ? InvPoe.midW() : 0); P.style.removeProperty('--cd-cols'); el.g.style.maxHeight = '';
+      if (!InvPoe.cdb && P.getBoundingClientRect().width > room) { P.classList.add('col'); el.x.textContent = '>'; autoCol = true; }   // no room: the icon strip
       if (InvPoe.repan) InvPoe.repan();
       return;
     }
@@ -49948,7 +49948,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   }
   CD.key = function (st) {
     const Iv = I(); if (!Iv) return; if (st) stations = new Set(st);
-    if (Iv.isOpen && Iv.isOpen()) { const chest = document.querySelector('.gdinv .cp:not([hidden])'); if (!chest) { Iv.close(); return; } Iv.close(); }
+    if (Iv.isOpen && Iv.isOpen()) { const chest = document.documentElement.classList.contains('t2port') && document.querySelector('.gdinv .cp:not([hidden])'); Iv.close(); if (!chest) return; }
     if (C() && C().isOpen && C().isOpen()) C().close();
     if (userCol) { userCol = false; try { localStorage.setItem('gd_cdock', '0'); } catch (_) {} }   // C asks for the crafting: show it
     Iv.toggle(); sync();
@@ -50617,7 +50617,7 @@ ${S} .gdinv .cp .hd{align-self:stretch;gap:calc(var(--u)*6)}
 ${S} .gdinv .cp .ipnote{margin-top:calc(var(--u)*5);color:var(--t-dim,#9a8470);text-align:center;max-width:calc(var(--slot)*4 + var(--u)*8)}
 /* a trader: the offers docked against the column's left side (top edge shared, as tall as the offers), the inventory
    on the right; without the inventory (InvPoe.noTradeInv) the offers sit on the left edge */
-html.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
+html.t2port.ipoe.ipoe-trade body .gdinv .cdock{display:none!important}
 html.ipoe.ipoe-trade body .vltr{z-index:51;pointer-events:none;justify-content:flex-start;align-items:flex-start}
 html.ipoe body .vltr{justify-content:flex-start;align-items:flex-start}
 html.ipoe.ipoe-trade body .vltr > .pnl{position:absolute;right:var(--ipcw,0px);top:0;max-height:100%;max-width:calc(100vw - var(--ipcw,0px));box-sizing:border-box;
@@ -50702,6 +50702,13 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock.col .cd-st{display:flex!important}
 ${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd>span{display:inline-flex!important}
 ${S} .gdinv .wrap.ipoe-cdb .cdock.col .hd{justify-content:flex-start}
 ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(var(--u)*3) stretch!important}
+/* @@CENTERUI a chest / a trader's offers open in the middle of the screen (place() sets --cux); an upright phone keeps its sheet */
+html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr > .pnl{position:absolute;left:var(--cux,0px);right:auto;top:0;bottom:0;height:fit-content;margin:auto 0;
+  box-shadow:0 calc(var(--u)*3) 0 rgba(10,6,8,.45),inset 0 0 calc(var(--u)*16) rgba(6,3,4,.45)!important}
+html.ipoe.ipoe-t2low:not(.t2port) body .gdinv .wrap > .pnl.cp{padding-top:calc(var(--u)*11)!important}
+@keyframes cuIn{0%{opacity:0;transform:translateY(calc(var(--u)*6))}50%{opacity:.7;transform:translateY(calc(var(--u)*2))}100%{opacity:1;transform:none}}
+html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr.open > .pnl{animation:cuIn .16s steps(1,end) both}
+@media (prefers-reduced-motion: reduce){html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .vltr.open > .pnl{animation:none!important}}
 @media (prefers-reduced-motion: reduce){${S} .gdinv .wrap::before,${S} .gdinv .wrap > .pnl,html.ipoe body .vltr > .pnl{animation:none!important}}
 `;
     document.head.appendChild(st);
@@ -50737,6 +50744,16 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     while (home.length) { const [e, p, nx] = home.pop(); try { p.insertBefore(e, nx && nx.parentNode === p ? nx : null); } catch (_) {} }
     const act = pk && pk.querySelector('.ipk-act'); if (act) { while (act.firstChild) act.parentNode.insertBefore(act.firstChild, act); act.remove(); }
   }
+  // @@CENTERUI the open chest or trader panel, and its place: the middle of the screen, or as near as the column (and a craft dock beside it) allows
+  const mid = () => { const c = document.querySelector('.gdinv.open .cp'), t = document.querySelector('.vltr.open > .pnl'); return t || (c && !c.hidden ? c : null); };
+  function place() {
+    const m = IP.on() && mid(); if (!m) return;
+    const w = m.offsetWidth, dk = wrapEl && !wrapEl.classList.contains('ipoe-cdb') && wrapEl.querySelector('.cdock');
+    let R = innerWidth - (open() ? IP.w || 0 : 0); if (dk && dk.offsetWidth && open()) R = Math.min(R, dk.offsetLeft);
+    H.style.setProperty('--cux', Math.max(0, Math.round(Math.min((innerWidth - w) / 2, R - w))) + 'px');
+  }
+  IP.midW = () => { const m = mid(); return m ? m.offsetWidth : 0; };
+  const refit = () => { if (open()) { lay(); if (root.CraftDock && CraftDock.collapse) CraftDock.collapse(); } else repan(); };   // the dock folds to its icon strip when all three do not fit
   const open = () => { const r = document.querySelector('.gdinv'); return !!(r && r.classList.contains('open')); };
   // item square sizes: an icon is 16 art px drawn at a WHOLE number of device px per art px (ik), so it stays crisp.
   // Desktop: ik = round(1.5 K) (K = HUD2.s device px per HUD px): 1.5x the old 16 HUD px icons at K=2/4, 1.67x at K=3.
@@ -50781,16 +50798,17 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
         return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
       };
       wrapEl.classList.add('ipoe-m');   // measure the doll at its natural width (the tray stretches to the column)
-      for (const q of C) { if (q.z === 3 && 3 * (16 * q.ik / d + 6 * u) < 96 * u) continue;   // 3x only when three slots stand as tall as the character
-        m = apply(q); if (m.h <= Hm && m.ipw <= (P ? W : share(q.c) * W)) { pick = q; break; } }
+      const room = q => 1.2 * (16 * q.ik / d + 6 * u) + 42 * u;   // @@CENTERUI one row of recipes + the header
+      for (const tall of T ? [0] : [1, 0]) if (!pick) for (const q of C) { if (tall && q.flat || q.z === 3 && 3 * (16 * q.ik / d + 6 * u) < 96 * u) continue;   // 3x only when three slots stand as tall as the character
+        m = apply(q); if (m.h + (tall ? room(q) : 0) <= Hm && m.ipw <= (P ? W : share(q.c) * W)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
       wrapEl.classList.remove('ipoe-m');
       const ipw = P ? W : Math.round(Math.min(W - 8, m.ipw));
       // the craft dock under the pack when one row of recipes fits below gear + pack (else it stays left of the column)
       const dk = wrapEl.querySelector('.cdock'), gpH = m.gh + m.ph;
       wrapEl.classList.toggle('ipoe-noc', P && !IP.pcraft);
-      const dkOn = !!dk && !IP.craftSide && !H.classList.contains('ipoe-trade') && !(wrapEl.querySelector('.cp') && !wrapEl.querySelector('.cp').hidden) && getComputedStyle(dk).display !== 'none';
-      const cdb = dkOn && !(P && !IP.pcraft) && Hh - gpH >= 1.6 * (16 * pick.ik / d + 6 * u) + 44 * u;   // a whole row of tiles + the header, else beside
+      const dkOn = !!dk && !IP.craftSide && !(H.classList.contains('t2port') && mid()) && getComputedStyle(dk).display !== 'none';
+      const cdb = dkOn && !(P && !IP.pcraft) && Hh - gpH >= room(pick);   // a whole row of tiles + the header, else beside
       wrapEl.classList.toggle('ipoe-cdb', cdb); wrapEl.style.setProperty('--ipgp', gpH + 'px'); H.style.setProperty('--ipgpx', gpH + 'px'); IP.cdb = cdb; IP.gpH = gpH;
       H.classList.toggle('ipoe-pcraft', P && cdb && open());
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
@@ -50816,8 +50834,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     // other one sits on the left edge. The dock first, then a chest / trader (they dock against the column).
     const side = e => { if (!e || !e.offsetParent || getComputedStyle(e).display === 'none') return; const l = e.offsetLeft, r = l + e.offsetWidth; if (Math.abs(r - R) <= 3) R = Math.min(R, l); else L = Math.max(L, r); };
     if (!wrapEl.classList.contains('ipoe-cdb')) side(wrapEl.querySelector('.cdock'));   // under the pack it is part of the column
-    const cp = wrapEl.querySelector('.cp'); if (cp && !cp.hidden) side(cp);
-    side(document.querySelector('.vltr.open > .pnl'));
+    const m = mid(); if (m) { const l = m.offsetLeft, r = l + m.offsetWidth; if (l - L >= R - r) R = Math.min(R, l); else L = Math.max(L, r); }   // a centred panel: the wider side of it
     return [L, R];
   }
   function strip() {
@@ -50837,7 +50854,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
   IP.panY = S => { if (!PANY.to && !PANY.from) return 0; const v = panVal(performance.now(), PANY); if (v === PANY.to) PANY.from = v; return v / (S || 1); };
   function repan() {
     repanY();
-    const s = strip(), v = s ? Math.round(innerWidth / 2 - (s[0] + s[1]) / 2) : 0;
+    place(); const s = strip(), v = s ? Math.round(innerWidth / 2 - (s[0] + s[1]) / 2) : 0;
     if (s) { H.style.setProperty('--ipL', s[0] + 'px'); H.style.setProperty('--ipR', (innerWidth - s[1]) + 'px'); H.classList.add('ipoe-pan'); } else H.classList.remove('ipoe-pan');
     if (v === PAN.to) return; const now = performance.now(); PAN.from = panVal(now); PAN.to = v; PAN.t0 = now;
   }
@@ -50870,12 +50887,12 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
         H.classList.add('ipoe-trade');
         if (!Inventory.isOpen()) { tradeInv = true; Inventory.toggle(); }
       }
-      requestAnimationFrame(() => { if (open()) lay(); else repan(); });
+      requestAnimationFrame(refit);
       return r;
     };
     V.trade.close = function () {
       const was = V.trade.isOpen(), r = c.apply(this, arguments);
-      if (was) { H.classList.remove('ipoe-trade'); if (tradeInv && root.Inventory && Inventory.isOpen()) Inventory.close(); tradeInv = false; requestAnimationFrame(() => { if (open()) lay(); else repan(); }); }
+      if (was) { H.classList.remove('ipoe-trade'); if (tradeInv && root.Inventory && Inventory.isOpen()) Inventory.close(); tradeInv = false; requestAnimationFrame(refit); }
       return r;
     };
     V.trade._ipoe = true; return true;
@@ -50898,7 +50915,7 @@ ${S} .gdinv .wrap.ipoe-cdb .cdock .cd-sq{border-image:url(${SL}) 3 fill / calc(v
     if (!r || !(root.HUD2 && HUD2.palette) || !document.getElementById('uidesign-style')) { if (n < 120) setTimeout(() => boot(n + 1), 300); return; }
     css(); IP.apply();
     new MutationObserver(onInvClass).observe(r, { attributes: true, attributeFilter: ['class'] });
-    const cp = r.querySelector('.cp'); if (cp) new MutationObserver(() => { if (open()) lay(); }).observe(cp, { attributes: true, attributeFilter: ['hidden'] });
+    const cp = r.querySelector('.cp'); if (cp) new MutationObserver(() => { if (open()) refit(); }).observe(cp, { attributes: true, attributeFilter: ['hidden'] });
     (function wt(k) { if (!wrapTrade() && k < 60) setTimeout(() => wt(k + 1), 500); })(0);
     addEventListener('resize', () => { sizes(); if (open()) lay(); });
     IP.ready = true;
