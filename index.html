@@ -45839,7 +45839,8 @@ html.um .gdinv.open .s[data-r="3"] .ic::after,html.um .gdinv.open .s[data-r="4"]
 html.um .gdinv.open .s[data-r="4"] .ic::before{content:'';position:absolute;left:calc(var(--u)*1);top:calc(var(--u)*2);width:var(--u);height:var(--u);background:#fff8d0;
   box-shadow:calc(var(--u)*12) calc(var(--u)*9) 0 #ffe08a;animation:umTwinkle 1.6s steps(2) infinite}
 /* HUD: the selection ring slides between hotbar slots */
-html.um .h2 .hb{position:relative}
+.h2 .hb{position:relative}
+html:not(.um) .um-sel{display:none}   /* reduced motion: the slot draws its own ring */
 html.um .h2 .hs.on{box-shadow:0 0 0 var(--u) ${OUT}}
 .um-sel{position:absolute;left:0;top:0;pointer-events:none;z-index:3;transition:transform .09s steps(3);
   box-shadow:0 0 0 var(--u) ${OUT},0 0 0 calc(var(--u)*2) ${brass},0 0 0 calc(var(--u)*3) ${OUT},inset 0 var(--u) 0 ${hi}}
@@ -45948,23 +45949,28 @@ html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
   }
 
   // ------------------------------------------------------------------ HUD
+  // One ring only: the "installed" flag lives here, not on HUD2.setBar, because other modules (gearpanel) wrap setBar again
+  // and a flag on the function gets lost (that made a second ring). The ring is re-measured whenever the hotbar's size changes.
+  let selOn = false;
   function hudSel() {
-    const H = root.HUD2; if (!H || !H.setBar || H.setBar._um) return !!(H && H.setBar && H.setBar._um);
+    const H = root.HUD2; if (selOn || !H || !H.setBar) return selOn;
     const orig = H.setBar; let ov = null, last = -1;
+    const place = jump => {
+      const hb = document.querySelector('.h2 .hb'), on = hb && hb.children[last]; if (!on || !on.classList.contains('hs')) return false;
+      if (!ov) { ov = document.createElement('div'); ov.className = 'um-sel'; if (root.ResizeObserver) new ResizeObserver(() => place(true)).observe(hb); }
+      if (ov.parentNode !== hb) hb.appendChild(ov);
+      if (jump) ov.style.transition = 'none';
+      ov.style.width = on.offsetWidth + 'px'; ov.style.height = on.offsetHeight + 'px';
+      ov.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop - 2 * U()}px)`;
+      if (jump) { void ov.offsetWidth; ov.style.transition = ''; }
+      return true;
+    };
     H.setBar = function (slots, sel) {
       const r = orig.apply(this, arguments);
-      if (sel !== last) { const hb = document.querySelector('.h2 .hb'), on = hb && hb.children[sel];
-        if (hb && on && on.classList.contains('hs')) {
-          if (!ov) { ov = document.createElement('div'); ov.className = 'um-sel'; }
-          if (ov.parentNode !== hb) hb.appendChild(ov);
-          const u = U(); ov.style.width = on.offsetWidth + 'px'; ov.style.height = on.offsetHeight + 'px';
-          if (last < 0 || quiet()) { ov.style.transition = 'none'; ov.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop - 2 * u}px)`; void ov.offsetWidth; ov.style.transition = ''; }
-          else ov.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop - 2 * u}px)`;
-          last = sel;
-        } }
+      if (sel !== last) { const was = last; last = sel; if (!place(was < 0 || quiet())) last = was; }
       return r;
     };
-    H.setBar._um = true; return true;
+    return selOn = true;
   }
   function hudWatch() {
     const hearts = document.querySelector('.h2 .hearts');
@@ -49289,7 +49295,8 @@ window.HearthLook = (() => {
 // ===== hotdrag.js: reorder the always-visible hotbar by dragging (docs/ui.md "J. Hotbar drag") =====
 // Mouse: press a hotbar slot and move > 5 px: the icon lifts into a ghost that follows the cursor and leans toward the
 // motion (the uimotion lift and lean); release over another hotbar slot swaps the two slots, or merges the stack into
-// the same item there. Release anywhere else (or Esc, or a second button) cancels. A press + release without moving
+// the same item there. Release over the world throws the stack out that way, like dragging it out of the inventory.
+// Release beside the bar or on other UI (or Esc, or a second button) cancels. A press + release without moving
 // selects the slot, as before. The press never reaches the world, so a drag can never mine or use the held item.
 // Touch: long-press a slot (~0.35 s, it lifts and buzzes), then drag. A quick touch / swipe still picks slots.
 // The selected slot follows the item when you drag the selected one. The order lives in the inventory, so it is saved.
@@ -49304,6 +49311,13 @@ window.HearthLook = (() => {
   let d = null;                 // {id, i, x0, y0, touch, armed, drag, ghost, over, lx, tilt, timer, src}
   const slotsEl = () => document.querySelector('.h2 .hb.on');
   const slotAt = (x, y) => { const h = document.elementFromPoint(x, y), s = h && h.closest && h.closest('.h2 .hb .hs'); return s; };
+  // open world under the point? (the game canvas or the touch joystick zone; a near miss around the bar is not a throw)
+  const overWorld = (x, y) => {
+    const h = document.elementFromPoint(x, y); if (!h || !(h.id === 'game' || (h.closest && h.closest('.t2 .joy')))) return false;
+    const hb = slotsEl(); if (!hb || !hb.firstElementChild) return true;
+    const r = hb.getBoundingClientRect(), m = hb.firstElementChild.getBoundingClientRect().height / 2;
+    return x < r.left - m || x > r.right + m || y < r.top - m || y > r.bottom + m;
+  };
   const idxOf = s => (s && s.parentNode ? [...s.parentNode.children].indexOf(s) : -1);
   const selIdx = () => { const hb = slotsEl(); if (!hb) return -1; return [...hb.children].findIndex(c => c.classList.contains('on')); };
   const select = i => { if (window.HUD2 && typeof HUD2.onSlot === 'function') HUD2.onSlot(i); };
@@ -49355,7 +49369,8 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     if (t && b >= 0 && b !== D.i) {
       const r = HD.swap(D.i, b);
       if (r) { snd('place', { vol: .45, pitch: 1.4 }); for (const s of [t, D.src]) { s.classList.remove('um-pop'); void s.offsetWidth; s.classList.add('um-pop'); } }
-    } else snd('ui_click', { vol: .3, pitch: .8 });
+    } else if (drop && !t && !modal() && window.Inventory && Inventory.dropSlot && overWorld(x, y) && Inventory.dropSlot('player', D.i, false, x, y)) return;   // thrown into the world (onDrop plays the sound)
+    else snd('ui_click', { vol: .3, pitch: .8 });
   }
 
   // capture phase: runs before the slot's own select and before anything that digs or uses the held item
