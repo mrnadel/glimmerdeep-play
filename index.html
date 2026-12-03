@@ -9437,7 +9437,7 @@ function scan(x0,y0,x1,y1,grow){ if(!SNs||SNs.length<W){ SNs=new Int32Array(W); 
 function scan0(x0,y0,x1,y1,grow){
   const out=[];
   for(let y=Math.max(0,y0);y<=Math.min(H-1,y1);y++) for(let x=Math.max(0,x0);x<=Math.min(W-1,x1);x++){
-    const j=y*W+x; if(!sol[j]||(y>0&&sol[j-W]&&y<H-1&&sol[j+W])) continue; out.length=0; candidates(x,y,out); if(F.biomePlants&&out.length) F.biomePlants(x,y,out,0,depthAt(x,y)>F.opts.caveDepth); if(F.extraPlants&&y>0&&!sol[j-W]) F.extraPlants(x,y,out,SK(x,y-1));
+    const j=y*W+x; if(!sol[j]||(y>0&&sol[j-W]&&y<H-1&&sol[j+W])) continue; if(grow&&snY&&snY[x]===y) continue; /*snowplants*/ out.length=0; candidates(x,y,out); if(F.biomePlants&&out.length) F.biomePlants(x,y,out,0,depthAt(x,y)>F.opts.caveDepth); if(F.extraPlants&&y>0&&!sol[j-W]) F.extraPlants(x,y,out,SK(x,y-1));
     for(const c of out) if(!keyMap.has(c.key)) addPlant(c,grow);
   }
 }
@@ -9449,7 +9449,7 @@ F.init=function(w,h){ FPJ=null; /*perf7*/ W=w; H=h; N=W*H; sol=new Uint8Array(N)
   NS=Math.ceil(H/SH); cX0=new Int16Array(NS).fill(W); cX1=new Int16Array(NS).fill(-1); pX0=new Int16Array(NS).fill(W); pX1=new Int16Array(NS).fill(-1); };
 // world: placement without scanning; strips are populated / dropped as the camera moves
 F.setup=function(isSolid,surfaceTop,materialAt,rnd){ FPJ=null; F.solRow=null; /*perf7*/ isSolidFn=isSolid; surfFn=surfaceTop; matFn=materialAt||(()=>1);
-  SEED=((rnd?rnd():Math.random())*2147483647)|0; tcache.clear(); layers=[[],[],[],[],[],[]]; keyMap.clear(); parts.length=0; colDone.fill(0); sky.fill(255); };
+  SEED=((rnd?rnd():Math.random())*2147483647)|0; tcache.clear(); layers=[[],[],[],[],[],[]]; keyMap.clear(); parts.length=0; colDone.fill(0); sky.fill(255); snY=null; };
 // perf7: populate is a resumable job (the game slices it over frames ahead of the camera); same work, same order.
 // The solidity cache is filled row by row (was column by column: one cache miss per pixel). Between slices the job's
 // plants are kept out of layers/keyMap, so nothing else sees a half-populated strip.
@@ -9479,6 +9479,11 @@ F.rebuild=function(isSolid,surfaceTop,materialAt,rnd){ FPJ=null; /*perf7*/
   sky.fill(255); computeSky(0,0,W-1,H-1);
   scan(0,0,W-1,H-1,false);
 };
+// snow raised or lowered the ground top of column x from y0 to y1: its plants ride along (same key), nothing new sprouts there
+let snY=null;
+F.lift=function(x,y0,y1){ if(!isSolidFn||y0===y1||x<0||x>=W) return; if(!snY||snY.length!==W) snY=new Int16Array(W).fill(-1); snY[x]=y1; resort();
+  for(let l=0;l<layers.length;l++){ const arr=layers[l]; for(let i=lo(arr,x-1);i<arr.length;i++){ const p=arr[i]; if(p.dx>x+1) break;
+    if(p.x===x&&p.y===y0&&!(p.hang&&p.kind!=='drape')){ p.y=y1; p.dy+=y1-y0; } } } };
 F.invalidate=function(x0,y0,x1,y1){
   if(!isSolidFn) return; if(fpNear(x0,x1,200)) fpFlush(); /*perf7*/
   x0=Math.max(0,Math.floor(Math.min(x0,x1))-2); x1=Math.min(W-1,Math.ceil(Math.max(x0,x1))+2);
@@ -72342,6 +72347,7 @@ const bioCapped=(x,y)=>{ const s=surf[x]; return y>s&&y<s+16&&mask[s*W+x]===SNOW
 // whole pixels in the world), drifting against walls and trunks; it melts by day outside the tundra ----
 let SDEP=new Float32Array(1), SADD=new Uint8Array(1), accX=0; const ACC={ms:0,max:0};
 function bioAccInit(){ SDEP=new Float32Array(W); SADD=new Uint8Array(W); accX=0; }
+function snowLift(x,y0,y1){ if(typeof Foliage!=='undefined'&&foliageReady&&Foliage.lift) Foliage.lift(x,y0,y1); }   // plants ride on the snow
 function bioAccum(dt){ if(!BIO.on||SDEP.length!==W||typeof Weather2==='undefined'||dt<=0) return; const q0=performance.now();
   const st=Weather2.state(), sn=st.snow||0, wind=Math.sign(st.wind||-.3)||-1, day=daylight01();
   const x0=clamp(camX-48,2,W-3), x1=clamp(camX+VW+48,2,W-3), span=x1-x0+1, NPF=40, dtc=dt*span/NPF;
@@ -72356,9 +72362,10 @@ function bioAccum(dt){ if(!BIO.on||SDEP.length!==W||typeof Weather2==='undefined
       v=Math.min(10,v+g*dtc); }
     else if(Biomes.w(x,2)<.5&&v>0) v=Math.max(0,v-.06*(.3+.7*day)*(1+.5*Biomes.w(x,1)+.25*Biomes.w(x,3)+40*Biomes.w(x,4))*dtc);   // melts by day, slowly at night; fast in warm biomes
     for(const nx of [x-1,x+1]){ const dd=v-SDEP[nx]; if(dd>1.1){ const t=(dd-1.1)*.3; v-=t; SDEP[nx]+=t; } }   // relax: no spikes
-    SDEP[x]=v; const want=Math.floor(v);
+    SDEP[x]=v; const want=Math.floor(v), yT=y;
     while(SADD[x]<want){ const i=(y-1)*W+x; if(y<4||mask[i]||(x>=player.x-1&&x<player.x+player.w+1&&y-1>=player.y&&y-1<player.y+player.h+2)) break; mask[i]=SNOW; treeCol[i]=0; bg[i]=0; y--; surf[x]=y; SADD[x]++; if(y<dy0) dy0=y; if(y+1>dy1) dy1=y+1; if(x<dx0) dx0=x; if(x>dx1) dx1=x; }
-    while(SADD[x]>want){ const i=y*W+x; if(mask[i]!==SNOW){ SADD[x]=want; break; } mask[i]=0; y++; surf[x]=y; SADD[x]--; if(y-1<dy0) dy0=y-1; if(y>dy1) dy1=y; if(x<dx0) dx0=x; if(x>dx1) dx1=x; } }
+    while(SADD[x]>want){ const i=y*W+x; if(mask[i]!==SNOW){ SADD[x]=want; break; } mask[i]=0; y++; surf[x]=y; SADD[x]--; if(y-1<dy0) dy0=y-1; if(y>dy1) dy1=y; if(x<dx0) dx0=x; if(x>dx1) dx1=x; }
+    if(y!==yT) snowLift(x,yT,y); }
   if(dx1>=0) markDirty(dx0-1,dy0-2,dx1+1,dy1+2);
   const ms=performance.now()-q0; ACC.ms=ACC.ms*.95+ms*.05; if(ms>ACC.max) ACC.max=ms; }
 
@@ -72387,14 +72394,14 @@ function bioSnowTree(tr){ const b=tr.box, id=tr.id;
 const FOOT=[]; let footX=0;
 function bioFeet(dt){
   for(let k=FOOT.length-1;k>=0;k--){ const f=FOOT[k]; f.t-=dt; if(f.t>0) continue; FOOT.splice(k,1); const x=f.i%W, y=(f.i/W)|0;
-    if(!mask[f.i]&&mask[f.i+W]===SNOW&&!(x>=player.x-1&&x<player.x+player.w+1&&y>=player.y&&y<player.y+player.h+1)){ mask[f.i]=SNOW; markDirty(x-1,y-1,x+1,y+1); } }
+    if(!mask[f.i]&&mask[f.i+W]===SNOW&&!(x>=player.x-1&&x<player.x+player.w+1&&y>=player.y&&y<player.y+player.h+1)){ mask[f.i]=SNOW; snowLift(x,y+1,y); markDirty(x-1,y-1,x+1,y+1); } }
   const p=player, cx=p.x+p.w/2;
   if(p.onGround&&!BIO.wasG&&BIO.lastVy>90){ const gy=Math.round(p.y+p.h+1), gx=clamp(Math.round(cx),0,W-1); if(gy<H&&mask[gy*W+gx]===SNOW&&typeof VFX!=='undefined') VFX.emit('land_dust',cx,p.y+p.h,{power:1.3,color:'#eef4fd'}); }
   BIO.wasG=p.onGround; BIO.lastVy=p.vy||0;
   if(!p.onGround||Math.abs(p.vx)<15) return; if(Math.abs(cx-footX)<6) return; footX=cx;
   const fx=Math.round(cx+(((cx/6)|0)&1?-2:1)); let y=Math.round(p.y+p.h); if(fx<1||fx>=W-1||y<1||y>=H-3) return;
   while(y<H-3&&!mask[y*W+fx]) y++; if(mask[y*W+fx]!==SNOW) return;
-  let any=false; for(let x=fx-1;x<=fx+1;x++) for(let d=0;d<2;d++){ const yy=y+d, i=yy*W+x; if(mask[i]===SNOW&&mask[i+W]===SNOW&&mask[i+2*W]===SNOW&&(d===0?!mask[i-W]:x===fx&&!mask[i-W])){ mask[i]=0; FOOT.push({i,t:9+d*3+Math.random()*5}); any=true; } }
+  let any=false; for(let x=fx-1;x<=fx+1;x++) for(let d=0;d<2;d++){ const yy=y+d, i=yy*W+x; if(mask[i]===SNOW&&mask[i+W]===SNOW&&mask[i+2*W]===SNOW&&(d===0?!mask[i-W]:x===fx&&!mask[i-W])){ mask[i]=0; snowLift(x,yy,yy+1); FOOT.push({i,t:9+d*3+Math.random()*5}); any=true; } }
   if(any&&typeof VFX!=='undefined') VFX.emit('dust_step',cx,y,{dir:p.vx>0?Math.PI:0,color:'#eef4fd'});
   if(any) markDirty(fx-2,y-1,fx+2,y+1); while(FOOT.length>120){ FOOT[0].t=0; bioFeet(0); break; } }
 if(typeof Weather2!=='undefined') Weather2.noAccum=()=>BIO.on;   // snow piles up as real snow pixels (bioAccum), never as an overlay line
