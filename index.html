@@ -78228,7 +78228,7 @@ window.__tor=()=>({stats:TOR.stats,by:torches.reduce((o,t)=>{ const k=t.lamp?'la
 // Landing on snow, thick grass / bushes or leaves: snow and leaves dent under the feet and bulge at the rim, plants squash, the character sinks in
 // and is lifted back up, all on the same damped spring. Drawing only: the hitbox, the mask and jump heights never change.
 // Nothing runs while no dent is alive (a dent lives ~0.75 s).
-var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0,sx:0,was:false,jl:1.1,jr:28};
+var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0,sx:0,body:.1,was:false,jl:1.1,jr:28};
 function cuWave(t){ if(t<=0||t>CU.life) return 0; return Math.exp(-CU.z*CU.w*t)*Math.sin(CU.w*t)*Math.min(1,(CU.life-t)*6); }
 // the ground row (first solid with air above) of column x near row y, or -1
 function cuTop(x,y){ if(x<0||x>=W) return -1; for(let k=-6;k<=6;k++){ const yy=y+k; if(yy<1||yy>=H-8) continue; const m=mask[yy*W+x]; if(m&&!PASS[m]){ const u=mask[(yy-1)*W+x]; return u&&!PASS[u]?-1:yy; } } return -1; }
@@ -78246,7 +78246,7 @@ function cuBed(x,fy,up,dn){ if(x<0||x>=W) return 0;
 // the character rests on the bed, not on the floor under it: sprite lift in px, deeper while falling into the leaves
 function cuRest(dt){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x), x1=Math.ceil(p.x+p.w)-1; let s=0, n=0;
   if(CU.on&&!(typeof mvfSwim==='function'&&mvfSwim())) for(let x=x0;x<=x1;x++){ n++; const d=cuBed(x,fy,3,p.onGround?3:16); if(d) s+=Math.min(5,d*.5)*clamp((fy-cuBT)/d,0,1); }
-  const L=n?s/n:0; CU.up+=(L-CU.up)*(1-Math.exp(-dt*16)); if(CU.up<.05&&!L) CU.up=0;
+  const L=n?s/n:0; if(!p.onGround&&p.vy>0||p.onGround&&!CU.was&&L>.5) CU.up=L; else CU.up+=(L-CU.up)*(1-Math.exp(-dt*(p.onGround?8:16)));   /* settles on the leaves while falling in: no rise after landing */ if(CU.up<.05&&!L) CU.up=0;
   const on=p.onGround&&L>.5; CU.k+=((on?1:0)-CU.k)*(1-Math.exp(-dt*(on?16:7))); if(!on&&CU.k<.03) CU.k=0;
   if(on){ CU.px=p.x+p.w/2; CU.py=fy; if(!CU.was) CU.sx=CU.px; else if(Math.abs(CU.px-CU.sx)>13){ CU.sx=CU.px; cuKick(CU.px,fy,1.2,0); } }   // every step jiggles the leaves
   else if(CU.was&&!p.onGround) cuKick(CU.px,CU.py,5,Math.PI/CU.w);   // jumping off: they spring up
@@ -78280,14 +78280,14 @@ function cuLand(vy){ if(!CU.on||vy<CU.min||(typeof mvfSwim==='function'&&mvfSwim
 function cuEase(dt){ const Q=CU.q, p=player; let o=0; cuRest(dt); if(!Q.length){ if(typeof Foliage!=='undefined'&&Foliage.cush) Foliage.cush=null; CU.pf=CU.py-Math.round(CU.up); return CU.up<.3?0:-CU.up; }
   for(let i=Q.length-1;i>=0;i--){ const d=Q[i]; d.t+=dt; if(d.t>(d.bed?CU.jl+.2:CU.life)) Q.splice(i,1); }
   let d=null; for(const e of Q) if(!e.st) d=e;
-  if(d&&p.onGround&&Math.abs(p.x+p.w/2-d.x)<CU.r) o=d.a*cuWave(d.t)*cuProf(p.x+p.w/2-d.x)*Math.min(1,polSh());
+  if(d&&p.onGround&&Math.abs(p.x+p.w/2-d.x)<CU.r) o=Math.round(CU.body*d.a*cuWave(d.t)*cuProf(p.x+p.w/2-d.x)*Math.min(1,polSh()));   // whole px: the character barely moves, the ground does the bouncing
   if(typeof Foliage!=='undefined') Foliage.cush=Q.length?cuPlant:null;
   if(CU.up) o=Math.min(o-CU.up,2); if(p.onGround) CU.pf=CU.py+Math.round(o);   // in leaves: never deeper than 2 px into the floor below
   return Math.abs(o)<.3?0:o; }
 // shape of the dent across: 1 in the middle, a raised rim around it
 function cuProf(dx){ const u=Math.abs(dx)/CU.r; return u<1?.5+.5*Math.cos(u*Math.PI):0; }
 function cuRim(dx){ const u=(Math.abs(dx)/CU.r-.7)/.9; return u>0&&u<1?Math.sin(u*Math.PI)*.34:0; }
-function cuAt(x){ let v=0; for(const d of CU.q){ const dx=x+.5-d.x; if(d.bed||dx>18||dx<-18) continue; const t=d.t; v+=d.a*(cuProf(dx)*cuWave(t)-cuRim(dx)*Math.max(0,cuWave(t-.03))); } return v; }
+function cuAt(x){ let v=0; for(const d of CU.q){ const dx=x+.5-d.x; if(d.bed||dx>18||dx<-18) continue; const t=d.t; v+=d.a*(CU.body*cuProf(dx)*cuWave(t)-cuRim(dx)*Math.max(0,cuWave(t-.03))); } return v; }
 // height factor of a plant next to a landing
 function cuPlant(p){ let m=1; for(const d of CU.q){ const dx=p.dx+.5-d.x; if(dx>14||dx<-14||p.dy-d.y>8||d.y-p.dy>8) continue; const v=cuWave(d.t)*Math.cos(dx/14*1.57)*Math.min(1,d.a/4); m*=1-(v>0?.55:.22)*v; } return m; }
 // render, right after the terrain (transform -CX,-CY): moves the top rows of the dented columns
