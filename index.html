@@ -24118,6 +24118,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   AP.distTo = function (spec) { const t = target(spec, this); return t ? Math.hypot(t.x - this.x, t.y - this.y) : 1e9; };
   /** speech bubble (plain text; use ev.say for grammar) */
   AP.say = function (text, opt) { if (E.ui) E.ui.say(this, String(text), Object.assign({ name: this.name }, opt || {})); };
+  /** this thing has been read: E shows the same text again, and the prompt says so */
+  AP.reread = function (text, label, name) { this.data.again = text; this.data.againName = name; this.label = label || 'Read again'; };
   AP.facePlayer = function () { const h = H(); if (!h) return; const p = h.player(); this.face = p.x + p.w / 2 < this.x ? -1 : 1; };
   /** is it hostile right now (def/spawn hostile, a hittable that fights back while angry, or a fight behaviour on its stack) */
   AP.isHostile = function () { return !!this.hostile || this.bh.some(b => b.n === 'fight') || (this.hittable && this.hittable.fight && this.alarm > 0); };
@@ -24443,7 +24445,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     return best;
   }
   function interact(a) {
-    if (!a) return false; E.emit('actorInteract', { actor: a, type: a.type, ev: a.ev });
+    if (!a) return false; if (a.data.again) { a.say(a.data.again, { name: a.data.againName, sec: 6 }); return true; }   // read before: the same words again E.emit('actorInteract', { actor: a, type: a.type, ev: a.ev });
     if (a.comp && E.companions) { E.companions._interact(a); return true; }
     if (a.ev && !a.ev.ended) { a.ev.engage(); if (a.ev.hook('interact')) { a.ev.call('interact', a); return true; } }
     if (a.def.onInteract) { safe(a.type + '.onInteract', a.def.onInteract, a.def, a, a.ev); return true; }
@@ -28814,7 +28816,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       '"To whoever pulled our cart out of the mud: thank you! - the caravan"', '"The hermit in the deep says: answer, don\'t speak." ', '"Gone looking for my twin. If you see me, tell me to wait. - {name}"', '"Pilgrims welcome at the old ruins. Bring candles."'] },
     params: (ctx, r) => ({ name: pick(r, ['Pip', 'Ro', 'Wren']) }),
     setup(ev) { ev.spawn('travelers.note', { x: ev.site.x, y: ev.site.y, tag: 'n' }); },
-    interact(ev, a) { a.say(ev.text('note'), { sec: 6, name: 'Note' }); ev.data.read = 1; },
+    interact(ev, a) { const t = ev.text('note'); a.say(t, { sec: 6, name: 'Note' }); a.reread(t, null, 'Note'); ev.data.read = 1; },
     update(ev) { const a = ev.actor('n'); if (ev.data.read && a && a.playerDist() > 160) ev.succeed(); }, timeout: 150 });
 })();
 /* @@EVPACK:travelers end */
@@ -37962,8 +37964,8 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       if (a.tag !== 'bottle' || ev.data.opened) return;
       ev.data.opened = 1; a.label = null; ev.cue('sound', { name: 'glass', vol: .5, pitch: 1.4 });
       if (v === 'map') { const t = far(ev, [380, 1100]); if (!t) { E.ui.toast('The ink has washed away.'); return; } ev.data.dig = { x: t.x, y: t.y }; ev.data.out = ev.rng() < .7 ? 'chest' : 'clue'; setMap(t); E.ui.toast(ev.text('map', huntParams(ev, t))); Actors.despawn(a, 'read'); ev.go('hunt'); }
-      else if (v === 'letter') { E.ui.toast(ev.text('letter', ev.p.sender)); F.set('mystery.letter', true); F.set('mystery.letter.cast', ev.p.sender); ev.reward([{ item: 'glimmer', n: 1 }], at); }
-      else if (v === 'page') { Actors.despawn(a, 'read'); readPage(ev, s.x, s.y); }
+      else if (v === 'letter') { const t = ev.text('letter', ev.p.sender); E.ui.toast(t); a.reread(t); F.set('mystery.letter', true); F.set('mystery.letter.cast', ev.p.sender); ev.reward([{ item: 'glimmer', n: 1 }], at); }
+      else if (v === 'page') readPage(ev, s.x, s.y, a);
       else if (v === 'pearl') { E.ui.toast(ev.text('pearl')); ev.reward([{ item: 'glimmer', n: [2, 4] }, { item: 'tonic', n: 1 }], at); }
       else if (v === 'wish') { E.ui.toast(ev.text('wish')); ev.cue('sparkle', { x: a.x, y: a.y - 6, n: 20, colors: ['#d0fbff', '#ffe08a'] }); choices(ev, [{ key: 'light', label: 'Wish: light' }, { key: 'plenty', label: 'Wish: plenty' }, { key: 'health', label: 'Wish: health' }], s.x, s.y, 18); }
     },
@@ -38222,13 +38224,13 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     'Day 19. The well spoke. It wanted something back. I gave it my compass. Fool.',
     'Last page. I found the door. It opened at last. If you are reading this, I left the light on for you.',
   ];
-  function readPage(ev, x, y) {
+  function readPage(ev, x, y, a) {
     let author = F.get('mystery.journal.author'); if (!author) { author = E.cast.person({ rng: ev.rng, prof: 'alchemist' }); F.set('mystery.journal.author', author); }
     const n = Math.min(7, F.get('mystery.journal.pages', 0) + 1); F.set('mystery.journal.pages', n);
     const here = W().biomeAt(x), opts = worldBiomes().filter(b => b !== here), next = opts.length ? opts[Math.floor(ev.rng() * opts.length)] : here;
     if (n < 7) F.set('mystery.journal.next', next); else F.del('mystery.journal.next');
     const line = E.text.expand(PAGES[n - 1], { author: author.name }, ev.rng);
-    const v = voice(ev, x, y - 4, 'pageVoice'); if (v) v.say(line + (n < 7 ? '  [The next page blew toward the ' + next + '.]' : ''), { name: 'Journal page ' + n + '/7', sec: 10 });
+    const v = voice(ev, x, y - 4, 'pageVoice'), full = line + (n < 7 ? '  [The next page blew toward the ' + next + '.]' : ''), nm = 'Journal page ' + n + '/7'; if (v) v.say(full, { name: nm, sec: 10 }); a.reread(full, null, nm);
     E.ui.toast('Journal page ' + n + ' of 7'); ev.reward([{ item: 'glimmer', n: n }], { x, y: y - 6 }); ev.data.pageRead = 1; E.emit('mystery.page', { n, x, y });
   }
   def({
@@ -38260,7 +38262,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
         },
       },
     },
-    interact(ev, a) { if (a.tag !== 'page') return; Actors.despawn(a, 'read'); ev.cue('sound', { name: 'pickup', vol: .5 }); readPage(ev, a.x, a.y); endIn(ev, 9, 'success', 'read a page'); },
+    interact(ev, a) { if (a.tag !== 'page') return; a.data.settled = 1; ev.cue('sound', { name: 'pickup', vol: .5 }); readPage(ev, a.x, a.y, a); },   // stays until you walk away
     facts: { success: { 'mystery.journal.pages': { inc: 1 } } },
     onSuccess(ev) { /* readPage already counted the page; undo the declarative +1 (it exists so the director simulation can follow the chain) */ if (ev.data.pageRead) F.inc('mystery.journal.pages', -1); },
   });
@@ -39587,7 +39589,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     },
     interact(ev, a) {
       const v = ev.variant;
-      if (a.tag === 'cart') { a.label = null; const line = U.pick(ev.rng, INSPECT[v] || INSPECT.fake); E.ui.toast(line); ev.data.knows = 1;
+      if (a.tag === 'cart') { const line = U.pick(ev.rng, INSPECT[v] || INSPECT.fake); a.reread(line, 'Look again'); E.ui.toast(line); ev.data.knows = 1;
         if (v !== 'real' && ev.stage === 'stall') { const m = ev.actor('m'); if (m) { m.label = 'Accuse'; } } return; }
       if (a.tag !== 'm') return;
       if (ev.stage === 'dash') { if (a.playerDist() < 22) ev.go('caught'); return; }
@@ -39662,7 +39664,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
       freed: { enter(ev) { const w = ev.actor('w'); if (w) { w.say(U.pick(ev.rng, ['Thank you. I won\'t forget it.', 'You\'re a fair one. Here, all I have.'])); w.label = null; w.mark = null; ev.reward([{ item: 'glimmer', n: 1 + ev.tier }, { rep: 1 }], { x: w.x, y: w.y - 8 }); w.do('bandits.scram', { walk: true, t: 12 }); } F.set('bandits.innocent.freed', ev.p.wanted.name, { days: 10 }); ev.data._rewarded = true; }, after: 4, next: 'success' },
     },
     interact(ev, a) {
-      if (a.tag === 'board') { a.say(ev.text('poster', { wfull: ev.p.wanted.full })); ev.engage(); if (!ev.data.read) { ev.data.read = 1; a.label = null; ev.go('hunt'); setTimeout(() => { if (!ev.ended) a.say(ev.text('seen', { dir: dirWord(ev.site.x, ev.data.hx) })); }, 3500); } return; }
+      if (a.tag === 'board') { const t = ev.text('poster', { wfull: ev.p.wanted.full }); a.say(t); ev.engage(); ev.data.read = 1; ev.go('hunt'); const w = ev.text('seen', { dir: dirWord(ev.site.x, ev.data.hx) }); a.reread(t + ' ' + w); setTimeout(() => { if (!ev.ended) a.say(w); }, 3500); return; }
       if (a.tag === 'cuffs') { Actors.despawn(a, 'used'); F.inc('rep.villagers', -1); return ev.go('escort'); }
       if (a.tag !== 'w') return;
       if (a.label === 'Arrest') return ev.go('escort');
@@ -39881,10 +39883,10 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   E.defineMicro({
     id: 'bandits.poster', title: 'A wanted poster on the wind', tags: ['ambient', 'bandits', 'wind'], weight: .8,
     requires: { underground: false, weather: ['clear', 'fog', 'rain'] }, when: ctx => F.has('bandits.boss') || F.has('bandits.wanted') || F.get('bandits.met', 0) > 0,
-    site: { kind: 'surface', dist: [120, 200], offscreen: true, ahead: true }, timeout: 22,
+    site: { kind: 'surface', dist: [120, 200], offscreen: true, ahead: true }, timeout: 90,
     setup(ev) { const s = ev.site; ev.data.vx = s.x > pl().x ? -14 : 14; ev.spawn('bandits.p.drift', { x: s.x, y: s.y - 30, tag: 'pp' }); },
-    update(ev, dt) { const a = ev.actor('pp'); if (!a) return ev.succeed(); a.x += ev.data.vx * dt; a.y += Math.sin(ev.t * 2.3) * 6 * dt; },
-    interact(ev, a) { const w = F.get('bandits.wanted') || F.get('bandits.boss'); E.ui.toast('WANTED: ' + (w ? w.full || w.name : 'a bandit') + '. Reward offered.'); Actors.despawn(a, 'read'); ev.succeed(); },
+    update(ev, dt) { const a = ev.actor('pp'); if (!a) return ev.succeed(); if (a.data.again ? a.playerDist() > 160 : ev.t > 22) return ev.succeed(); if (a.data.again) return; a.x += ev.data.vx * dt; a.y += Math.sin(ev.t * 2.3) * 6 * dt; },
+    interact(ev, a) { const w = F.get('bandits.wanted') || F.get('bandits.boss'); const t = 'WANTED: ' + (w ? w.full || w.name : 'a bandit') + '. Reward offered.'; E.ui.toast(t); a.reread(t); },
   });
   E.defineMicro({
     id: 'bandits.reformed', title: 'A reformed bandit', tags: ['ambient', 'bandits', 'people'], weight: 1.2,
@@ -62981,9 +62983,9 @@ function fuQA(bb,g,add){ if(FU.mask!==mask) return; fuSettleGen();
 function fuReset(){ for(const o of FU.list) o.dead=true; FU.list=[]; FU.mask=mask; FPL=mask?new Uint8Array(W*H):null; FPM=mask; FU.sorted=null;
   try{ if(typeof CAMP!=='undefined'&&CAMP.seats) CAMP.seats=CAMP.seats.filter(s=>!s.fu); }catch(_){} }
 if(typeof SaveSys!=='undefined') SaveSys.register('furniture',{order:112,
-  save:()=>({v:1,uid:FU.uid,list:FU.mask===mask?FU.list.filter(o=>!o.dead).map(o=>({id:o.id,k:o.k,x:o.x,y:Math.round(o.y),hp:+(+o.hp).toFixed(2),open:o.open?1:0,burn:o.burn>0?+o.burn.toFixed(2):0,gen:o.gen?1:0,anchor:o.anchor?1:0,cid:o.cid||null,spr:fuK(o.k).dyn?fuP(o.k):undefined})):[]}),
+  save:()=>({v:1,uid:FU.uid,list:FU.mask===mask?FU.list.filter(o=>!o.dead).map(o=>({id:o.id,k:o.k,x:o.x,y:Math.round(o.y),hp:+(+o.hp).toFixed(2),open:o.open?1:0,burn:o.burn>0?+o.burn.toFixed(2):0,gen:o.gen?1:0,anchor:o.anchor?1:0,cid:o.cid||null,said:o.said,spr:fuK(o.k).dyn?fuP(o.k):undefined})):[]}),
   load(d){ fuReset(); FU.uid=Math.max(FU.uid,d.uid||1);
-    for(const r of d.list||[]){ if(r.spr&&!fuK(r.k)) fuDynKind(r.k,r.spr); if(!fuK(r.k)||!fuP(r.k)) continue; const o=fuNew(r.k,r.x,r.y+fuP(r.k).h,{id:r.id,hp:r.hp,open:!!r.open,burn:r.burn||0,gen:r.gen?1:0,chk:1,anchor:r.anchor?1:0,cid:r.cid||undefined}); }
+    for(const r of d.list||[]){ if(r.spr&&!fuK(r.k)) fuDynKind(r.k,r.spr); if(!fuK(r.k)||!fuP(r.k)) continue; const o=fuNew(r.k,r.x,r.y+fuP(r.k).h,{id:r.id,hp:r.hp,open:!!r.open,burn:r.burn||0,gen:r.gen?1:0,chk:1,anchor:r.anchor?1:0,cid:r.cid||undefined,said:r.said}); }
     FU.sorted=null; },
   reset(){ fuReset(); } });
 // ---- probes
@@ -64473,7 +64475,8 @@ function chTip(c,near){ const t=c.tier|0, nm=String(c.id).startsWith('deepruin')
 // ---------------------------------------------------------------- per frame: seen sites (map), guards, idle sparkle, fx
 function chUpdate(dt){ if(!mask) return; const t0=performance.now();
   CH.scanT-=dt; if(CH.scanT<=0){ CH.scanT=.25; const px=player.x+player.w/2, py=player.y+player.h;
-    for(const s of CH.sites){ if(!CH.seen[s.id]&&s.cx>camX+8&&s.cx<camX+VW-8&&s.cy>camY+8&&s.cy<camY+VH-8){ CH.seen[s.id]=1; chMapIcon(s);
+    for(const s of CH.sites){ if(s.told&&Math.abs(px-s.cx)+Math.abs(py-s.cy)>700) s.told=0;   // come back and it tells you again
+      if(!CH.seen[s.id]&&s.cx>camX+8&&s.cx<camX+VW-8&&s.cy>camY+8&&s.cy<camY+VH-8){ CH.seen[s.id]=1; chMapIcon(s);
         if(s.tier>=4&&typeof HUD2!=='undefined') try{ HUD2.say('You glimpse a '+s.name.toLowerCase()+'...'); }catch(_){} }
       if(s.guard==='guard'&&!CH.guard[s.id]){ const c=chRec(s.chest); if(c&&!c.lt&&Math.abs(px-s.cx)<110&&Math.abs(py-s.cy)<50) chGuardWake(s); }
       if(s.door&&!CH.solved[s.id]&&!s.told&&Math.abs(px-(s.door.x0+s.door.x1)/2)<70&&Math.abs(py-s.door.y1)<30){ s.told=1; if(typeof HUD2!=='undefined') try{ HUD2.say('A sealed door. Three runes wait in the dust.'); }catch(_){} } }
@@ -78427,19 +78430,28 @@ function gtScan(){ for(const o of FU.list.slice()){ const q=GT_OLD[o.k]; if(!q||
 const gtName=o=>'Rune gate · '+(typeof Biomes!=='undefined'&&Biomes.NAME&&Biomes.NAME[gtBio(o.x+22)]||'far away');
 function gtNext(o){ const g=GT.list.filter(q=>FU_K[q.k].gt===1&&!q.dead), i=g.indexOf(o); return g.length>1&&i>=0?g[(i+1)%g.length]:null; }
 function gtNear(){ if(GT.fx||GT.mask!==mask) return null; const px=player.x+player.w/2, py=player.y+player.h; let b=null, bd=1e9;
-  for(const o of GT.list){ const K=FU_K[o.k], d=Math.abs(o.x+o.w/2-px); if(o.dead||d>(K.gt===1?15:13)||py<o.y+6||py>o.y+o.h+6||d>=bd) continue; if(K.gt===2&&(!K.on||!o.gen)) continue; b=o; bd=d; } return b; }
-function gtSay(o){ const K=FU_K[o.k]; if(K.gt===2) return 'Read the rune'; if(!K.on) return 'Wake the gate'; const n=gtNext(o); return n?'Step through to '+gtName(n).split(' · ')[1]:'The gate finds no other gate'; }
+  for(const o of GT.list){ const K=FU_K[o.k], d=Math.abs(o.x+o.w/2-px); if(o.dead||d>(K.gt===1?15:13)||py<o.y+6||py>o.y+o.h+6||d>=bd) continue; if(K.gt===2&&!o.gen) continue; b=o; bd=d; } return b; }
+function gtSay(o){ const K=FU_K[o.k]; if(K.gt===2) return K.on?'Read the rune':'Read the rune again'; if(!K.on) return 'Wake the gate'; const n=gtNext(o); return n?'Step through to '+gtName(n).split(' · ')[1]:'The gate finds no other gate'; }
 function gtShow(x){ if(typeof MF==='undefined'||!MF.fog||MF.fog.length!==MPW*MPH) return; const c=Math.round(x/MAPS), r=Math.round(VW*.4/MAPS), a=Math.max(0,c-r), b=Math.min(MPW-1,c+r); let d=0;
   for(let i=a;i<=b;i++){ const y=Math.min(MPH-1,Math.floor(surf[Math.min(W-1,i*MAPS)]/MAPS)+5); d=Math.max(d,y); for(let j=0;j<=y;j++) MF.fog[j*MPW+i]=1; } MF.fogVer++; mfFogDirty(a,b,0,d); }
 function gtWake(o){ const K=FU_K[o.k]; if(K.on) return; gtSwap(o,o.k.replace('_cold','')); const cx=o.x+o.w/2, cy=o.y+21; itSparkle(cx,cy,36,['#a8f2ff','#46c8f8','#e2fbff'],90); fuSnd('crystal',.8,cx,cy,{pitch:.6}); }
-const gtTell=(o,t)=>HUD2.say(t,null,{x:o.x+o.w/2,y:o.y-3,color:'#a8f2ff'});   // written in the air over the stone or gate
-function gtRead(o){ const cx=o.x+o.w/2; let b=null, bd=1e18;
+const gtTell=(o,t,c)=>HUD2.say(t,null,{x:o.x+o.w/2,y:o.y-3,color:c||'#a8f2ff'});   // written in the air over the stone or gate
+const gtPin=b=>{ MF.pins.push({x:b.cx,y:b.cy,name:'Rune: '+CH_TN[b.tier|0]}); MF.pinVer++; }, gtPinned=s=>MF.pins.some(p=>p.x===s.cx&&p.y===s.cy);
+const gtWhere=(o,b)=>{ const dm=Math.round(Math.max(0,b.cy-o.y)/6); return CH_TN[b.tier|0]+' chest to the '+(b.cx<o.x+o.w/2?'west':'east')+(dm>3?', '+dm+' m down':'')+'.'; };
+// a rune read before (dark stone, paler text) tells the same again. o.said = the chest it told of; stones read before that was saved use the nearest rune pin
+function gtAgain(o){ const D=s=>Math.hypot(s.cx-o.x,(s.cy-o.y)*1.5)-s.tier*60, pin=s=>MF.pins.some(p=>p.name.startsWith('Rune: ')&&p.x===s.cx&&p.y===s.cy);
+  const b=o.said!=null?CH.sites.find(s=>s.id===o.said):CH.sites.filter(pin).sort((p,q)=>D(p)-D(q))[0], c=b&&chRec(b.chest), col='#8fb6c6'; fuSnd('crystal',.3,o.x+o.w/2,o.y,{pitch:.8});
+  if(!b){ gtTell(o,'This rune has told you all it knew.',col); return; }
+  if(!c||c.lt){ gtTell(o,gtWhere(o,b)+' You have opened it.',col); return; }
+  if(!gtPinned(b)&&MF.pins.length<10) gtPin(b);
+  gtTell(o,gtWhere(o,b)+(gtPinned(b)?' Marked on your map.':''),col); }
+function gtRead(o){ if(!FU_K[o.k].on){ gtAgain(o); return; } const cx=o.x+o.w/2; let b=null, bd=1e18;
   if(MF.pins.length>=10){ gtTell(o,'Your map is full, remove a pin first'); return; }
-  for(const s of CH.sites){ const c=chRec(s.chest); if(!c||c.lt||CH.seen[s.id]||MF.pins.some(p=>p.x===s.cx&&p.y===s.cy)) continue; const d=Math.hypot(s.cx-cx,(s.cy-o.y)*1.5)-s.tier*60; if(d<bd){ bd=d; b=s; } }
+  for(const s of CH.sites){ const c=chRec(s.chest); if(!c||c.lt||CH.seen[s.id]||gtPinned(s)) continue; const d=Math.hypot(s.cx-cx,(s.cy-o.y)*1.5)-s.tier*60; if(d<bd){ bd=d; b=s; } }
   if(!b){ gtTell(o,'The rune is silent, no hidden chest is left'); return; }
-  MF.pins.push({x:b.cx,y:b.cy,name:'Rune: '+CH_TN[b.tier|0]}); MF.pinVer++; gtSwap(o,o.k+'_cold');
-  itSparkle(cx,o.y+12,22,['#a8f2ff','#46c8f8','#fff0a8'],60); fuSnd('crystal',.7,cx,o.y,{pitch:1.1}); const dm=Math.round(Math.max(0,b.cy-o.y)/6);
-  gtTell(o,CH_TN[b.tier|0]+' chest to the '+(b.cx<cx?'west':'east')+(dm>3?', '+dm+' m down':'')+'. Marked on your map.'); }
+  gtPin(b); o.said=b.id; gtSwap(o,o.k+'_cold');
+  itSparkle(cx,o.y+12,22,['#a8f2ff','#46c8f8','#fff0a8'],60); fuSnd('crystal',.7,cx,o.y,{pitch:1.1});
+  gtTell(o,gtWhere(o,b)+' Marked on your map.'); }
 function gtUse(){ const o=gtNear(); if(!o) return false; if(GT.cd>0) return true; GT.cd=.35; const K=FU_K[o.k]; if(K.gt===2){ gtRead(o); return true; }
   const n=gtNext(o); if(!K.on){ gtWake(o); if(n){ gtShow(n.x+22); gtTell(o,'The gate leads to '+gtName(n).split(' · ')[1]); } return true; }
   if(n){ GT.fx={t:0,to:n,done:false}; fuSnd('crystal',.8,o.x+22,o.y+21,{pitch:.45}); } return true; }
