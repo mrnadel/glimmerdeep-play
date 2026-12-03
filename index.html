@@ -25102,8 +25102,8 @@ html.t2on input,html.t2on textarea{-webkit-user-select:text;user-select:text}
 .t2.modal .ctl *{pointer-events:none!important}
 .t2 .joy{position:absolute;left:0;bottom:0;width:calc(var(--tu)*230 + var(--sal,0px));height:calc(var(--tu)*230);pointer-events:auto;touch-action:none}
 .t2 .joy .base,.t2 .joy .knob{position:absolute;background:center/100% 100% no-repeat;image-rendering:pixelated;pointer-events:none}
-.t2 .joy .base{width:calc(var(--tu)*116);height:calc(var(--tu)*116);opacity:.55;transition:opacity .15s}
-.t2 .joy .knob{width:calc(var(--tu)*52);height:calc(var(--tu)*52);opacity:.7}
+.t2 .joy .base{left:calc(var(--sal,0px) + var(--tu)*34);bottom:calc(var(--tu)*18);width:calc(var(--tu)*116);height:calc(var(--tu)*116);opacity:.55;transition:opacity .15s}
+.t2 .joy .knob{left:calc(var(--sal,0px) + var(--tu)*66);bottom:calc(var(--tu)*50);width:calc(var(--tu)*52);height:calc(var(--tu)*52);opacity:.7}
 .t2 .joy.act .base{opacity:.85}.t2 .joy.act .knob{opacity:.95}
 .t2 .bt{position:absolute;pointer-events:auto;touch-action:none;display:grid;place-items:center;background:center/100% 100% no-repeat;image-rendering:pixelated;opacity:.72}
 .t2 .bt.dn{opacity:.95}
@@ -25197,8 +25197,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     const sr = 'var(--sar,0px)', sb = 'var(--sab,0px)';
     const put = (b, r, bt) => { b.style.right = `calc(${sr} + ${r * tu}px)`; b.style.bottom = `calc(${sb} + ${bt * tu}px)`; };
     put(el.J, 14, 16); put(el.U, 96, 22); put(el.E, 24, 100); put(el.R, 92, 100); put(el.Sp, 168, 62); put(el.Sm, 168, 22);
-    el.joy.style.bottom = sb; el.joy.style.paddingLeft = 'var(--sal,0px)';
-    restKnob();
+    el.joy.style.bottom = sb;
   }
   let fsFailed = false; // a refused request is not retried on every tap (each refusal can blur the page)
   let fsAuto = true; // the first tap goes fullscreen + landscape; after the player leaves it from the menu, only the menu brings it back
@@ -25261,14 +25260,8 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
   function syncMore() { for (const b of el.more.children) if (b._isOn) b.classList.toggle('on', !!b._isOn()); }
 
   // ---------------------------------------------------------------- joystick
-  const joy = { id: null, cx: 0, cy: 0, x: 0, y: 0, dir: { l: false, r: false, u: false, d: false } };
-  function restPos() { const r = el.joy.getBoundingClientRect(); return { x: r.left + Math.max(76 * tu, r.width * .4), y: r.bottom - 76 * tu }; }
-  function placeKnob(cx, cy, kx, ky) {
-    const r = el.joy.getBoundingClientRect(), bw = 116 * tu, kw = 52 * tu;
-    el.base.style.left = (cx - r.left - bw / 2) + 'px'; el.base.style.top = (cy - r.top - bw / 2) + 'px';
-    el.knob.style.left = (kx - r.left - kw / 2) + 'px'; el.knob.style.top = (ky - r.top - kw / 2) + 'px';
-  }
-  function restKnob() { const p = restPos(); placeKnob(p.x, p.y, p.x, p.y); }
+  // @@JOYFIX the base never moves: CSS anchors it (.joy .base), only the knob follows the thumb, up to the rim
+  const joy = { id: null, x: 0, y: 0, dir: { l: false, r: false, u: false, d: false } };
   function setDir(l, r, u, d) {
     const g = G(); if (!g || !g.keys) return; const k = g.keys, D = joy.dir;
     const L = code('left', 'KeyA'), R = code('right', 'KeyD');
@@ -25280,16 +25273,14 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     if (D.run !== run) { D.run = run; k[RC] = run; } // stick pushed to the rim = run
   }
   function joyMove(x, y) {
-    const R = 46 * tu; let dx = x - joy.cx, dy = y - joy.cy; const d = Math.hypot(dx, dy);
-    if (d > R) { // drag the base along so a long swipe keeps working
-      const over = d - R; joy.cx += dx / d * over; joy.cy += dy / d * over; dx = x - joy.cx; dy = y - joy.cy;
-    }
+    const R = 46 * tu, b = el.base.getBoundingClientRect(); let dx = x - b.left - b.width / 2, dy = y - b.top - b.height / 2; const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
     const nx = dx / R, ny = dy / R; joy.x = nx; joy.y = ny;
-    placeKnob(joy.cx, joy.cy, joy.cx + dx, joy.cy + dy);
+    el.knob.style.transform = `translate(${dx}px,${dy}px)`;
     const ax = Math.abs(nx), ay = Math.abs(ny);
     setDir(nx < -.32, nx > .32, ny < -.6 && ay > ax * .7, ny > .55 && ay > ax * .7);
   }
-  function joyEnd() { joy.id = null; joy.x = joy.y = 0; setDir(false, false, false, false); el.joy.classList.remove('act'); restKnob(); }
+  function joyEnd() { joy.id = null; joy.x = joy.y = 0; setDir(false, false, false, false); el.joy.classList.remove('act'); el.knob.style.transform = ''; }
 
   // ---------------------------------------------------------------- aim + use
   const aim = { wx: null, wy: null, shown: 0 };
@@ -25338,7 +25329,7 @@ html.t2on .tpx{max-width:min(calc(var(--u)*128),92vw)}
     // joystick
     el.joy.addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation(); if (joy.id !== null) return; joy.id = e.pointerId; try { el.joy.setPointerCapture(e.pointerId); } catch (_) {}
-      joy.cx = e.clientX; joy.cy = e.clientY; el.joy.classList.add('act'); joyMove(e.clientX, e.clientY);
+      el.joy.classList.add('act'); joyMove(e.clientX, e.clientY);
     });
     el.joy.addEventListener('pointermove', e => { if (e.pointerId !== joy.id) return; e.preventDefault(); e.stopPropagation(); joyMove(e.clientX, e.clientY); });
     const je = e => { if (e.pointerId !== joy.id) return; e.preventDefault(); e.stopPropagation(); joyEnd(); };
