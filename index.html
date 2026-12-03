@@ -78226,7 +78226,7 @@ window.__tor=()=>({stats:TOR.stats,by:torches.reduce((o,t)=>{ const k=t.lamp?'la
 // Landing on snow, thick grass / bushes or leaves: snow and leaves dent under the feet and bulge at the rim, plants squash, the character sinks in
 // and is lifted back up, all on the same damped spring. Drawing only: the hitbox, the mask and jump heights never change.
 // Nothing runs while no dent is alive (a dent lives ~0.75 s).
-var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0,sx:0,was:false,jl:1.4,jr:42};
+var CU={on:true,w:17.5,z:.2,life:.75,r:9,max:4,min:60,q:[],last:null,up:0,k:0,px:0,py:0,pf:0,sx:0,was:false,jl:1.1,jr:28};
 function cuWave(t){ if(t<=0||t>CU.life) return 0; return Math.exp(-CU.z*CU.w*t)*Math.sin(CU.w*t)*Math.min(1,(CU.life-t)*6); }
 // the ground row (first solid with air above) of column x near row y, or -1
 function cuTop(x,y){ if(x<0||x>=W) return -1; for(let k=-6;k<=6;k++){ const yy=y+k; if(yy<1||yy>=H-8) continue; const m=mask[yy*W+x]; if(m&&!PASS[m]){ const u=mask[(yy-1)*W+x]; return u&&!PASS[u]?-1:yy; } } return -1; }
@@ -78253,7 +78253,7 @@ function cuRest(dt){ const p=player, fy=Math.round(p.y+p.h), x0=Math.floor(p.x),
 function cuKick(x,y,a,t){ CU.q.push({x,y,t,a,k:'leaf',bed:1,st:1}); if(CU.q.length>CU.max+2) CU.q.shift(); }
 // the bush bounces as a whole: down in the middle and up around it, then the other way, running outwards
 function cuJig(x){ let v=0; for(const d of CU.q){ if(!d.bed) continue; const u=Math.abs(x+.5-d.x); if(u>=CU.jr) continue; const t=d.t-u/150; if(t<=0||t>=CU.jl) continue;
-    v+=d.a*Math.exp(-2*t)*Math.sin(CU.w*t)*Math.min(1,(CU.jl-t)*5)*Math.cos(u/13*1.5708)*(1-u/CU.jr)*(u>13?2:1.2); } return v; }
+    v+=d.a*Math.exp(-2.8*t)*Math.sin(CU.w*t)*Math.min(1,(CU.jl-t)*5)*Math.cos(u/9*1.5708)*(1-u/CU.jr)**2*(u>9?3.2:1.2); } return v; }
 // how much the leaves of column x follow the feet (0..1)
 function cuHold(x){ if(!CU.k) return 0; const u=(Math.abs(x+.5-CU.px)-3)/7; return u>=1?0:CU.k*(u<=0?1:.5+.5*Math.cos(u*Math.PI)); }
 function cuDepth(x,y){ let n=0; while(n<7&&cuMat(mask[(y+n)*W+x])) n++; return n; }
