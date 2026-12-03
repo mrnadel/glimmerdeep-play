@@ -50855,7 +50855,7 @@ function generate(){
   try{ dfStage('ch'); }catch(e){ console.warn('dbgfeat',e); } try{ if(typeof ugRooms==='function') ugRooms(); }catch(e){ console.warn('ugrooms',e); } try{ dfStage('ug'); }catch(e){ console.warn('dbgfeat',e); } /* @@DBGFEAT */ tm('ugrooms');
   try{ gqTerrainClean(); }catch(e){ console.warn('genqa clean',e); } tm('genqa'); try{ lfFinish(); }catch(e){ console.warn('landforms finish',e); } tm('lfFinish');
   if(typeof cmpFinish==='function') cmpFinish(); /* @@CAMPAIGN */
-  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */
+  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */ try{ torGen(); }catch(e){ console.warn('torches',e); } /* @@TORCHES */
   treesPrepare();
   colTopW=new Int16Array(W); colTopUpd(0,W-1);
   ringInit(); lightInit(); critWinInit(); stripsReset(); dlist=[]; mapInit();
@@ -53566,7 +53566,7 @@ function updateAmb(dt){
   shrooms=shrooms.filter(s=>!mask[s.y*W+s.x]&&mask[(s.y+1)*W+s.x]);
   gflowers=gflowers.filter(f=>!mask[f.y*W+f.x]&&mask[(f.y+1)*W+f.x]);
   for(const t of torches) if(t.x>camX-40&&t.x<camX+VW+40&&t.y>camY-40&&t.y<camY+VH+40&&Math.random()<dt*1.4) parts.push({x:t.x+(Math.random()-.5)*2,y:t.y-7,vx:(Math.random()-.5)*6,vy:-10-Math.random()*12,life:.9+Math.random()*.8,max:1.7,c:Math.random()<.5?'#ffb040':'#ff7a2a',glow:true});
-  torches=torches.filter(t=>t.prop||!t.slamp||lampAlive(t)); updateChests();
+  torches=torches.filter(t=>t.prop||!t.slamp||lampAlive(t)); torUpdate(dt); /* @@TORCHES */ updateChests();
   if(typeof Weather2!=='undefined'){ const w=weather; w.timer-=dt; if(w.timer<=0){ w.target=w.target>.5?0:1; w.timer=w.target?50+Math.random()*50:60+Math.random()*70; }
     const bw=bioWeather(w.target); if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; } Weather2.set(evWeather({rain:bw.rain, snow:bw.snow, storm:w.storm&&bw.rain>.3?1:0, wind:-.45-(typeof DS!=='undefined'?DS.storm*1.6:0), fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+(+window.__forceFog||0), ambient:mixc(pal.bot,pal.far,.5)}));
     w2Snap(); w2Key(); /*perfhaze*/ try{ Weather2.update(dt,W2SOL,W2SURF,W2COV,W2FAST); } finally{ W2FL.on=0; W2FL.w=null; W2FL.L=null; } /* perfweather: W2SOL = the isSolid closure this passed (water/lava stop weather (patch_water_6), @@VIS-003 walled cave air is roofed), W2SURF / W2COV the surface and leaf ones */ const st=Weather2.state(); w.rain=st.rain; w.flash=st.flash; }
@@ -57323,7 +57323,7 @@ window.__genQA=(opts)=>{ const o=Object.assign({trees:true,walk:true,reach:true,
       if(lost>3&&lost>p.n*.15) add('prop_damaged',p.x+p.w/2,p.yb-p.h/2,{name:p.name,px:lost});
       if(!/lantern|lamp|shelf|banner|window|candle|plant/.test(p.name)){ let held=false; const row=Pd.rows[Pd.h-1]; for(let c=0;c<row.length;c++){ if(row[c]==='.') continue; const x=p.x+c; if(x<0||x>=W||p.yb>=H) continue; const m=mask[p.yb*W+x]; if(m&&(!PASS[m]||isPlat(m))) held=true; } if(!held) add('prop_floating',p.x+p.w/2,p.yb,{name:p.name}); } }
     if(typeof fuQA==='function') fuQA(bb,g,add);
-  } tm('structures');
+  } if(typeof torQA==='function') torQA(add); /* torches */ tm('structures');
   // ---- enterability (housefeel's walk test: real movePlayer, A or D held) ----
   if(o.walk&&typeof window.__walkTest==='function'){ const wt=window.__walkTest(4); let k=0, jump=0, raised=0;
     for(const r of wt){
@@ -76908,6 +76908,67 @@ function scrDbg(){ if(typeof Debug==='undefined'||!Debug.add||SCR.dbg) return; S
 window.__scr=()=>({mouths:SCR.mouths,scaf:SCR.scaf,gate:SCR.gate,ledge:SCR.ledge,stats:SCR.stats,ms:SCR.ms,float:(LF.float||[]).length});
 window.__scrTp=k=>scrTp(k==='rune'?LF.list.filter(r=>r.rune).map(r=>({x:r.rune.x})):SCR[k]||[]);
 // @@SNOWCRAG end
+// @@TORCHES begin
+// ---------- torches need something to hold them (tools/torch_game.js, docs/torches.md) ----------
+// Every torch (not lamps: those belong to their prop) has a mount t.m: 'l' / 'r' bracket on the rock to the left / right,
+// 'b' bracket on a back wall, 'f' planted in the ground. One rule (torFit) serves generation, placing and losing support.
+// Geometry: flame at t.y-5, stick t.y-4..t.y+2, light at t.y-4. Only solid pixels count (no leaves, trunks or doors).
+var TOR={t:0,log:[],stats:{kept:0,moved:0,gone:0,fell:0}};
+const torS=(x,y)=>{ if(x<0||x>=W||y<0||y>=H) return false; const m=mask[y*W+x]; return m!==0&&!PASS[m]; };
+const torG=(x,y)=>{ if(x<0||x>=W||y<0||y>=H) return false; const m=mask[y*W+x]; return m!==0&&m!==LEAF&&(!PASS[m]||isPlat(m)&&m!==BRANCH); };
+function torFit(x,y,m){ if(x<4||x>=W-4||y<10||y>=H-5) return false;
+  for(let yy=y-7;yy<=y+1;yy++) if(torS(x,yy)) return false;
+  if(m==='f') return !torS(x,y+2)&&torG(x,y+3)&&(torG(x-1,y+3)||torG(x+1,y+3));
+  if(torS(x,y+2)) return false;
+  if(m==='b'){ for(let yy=y-8;yy<=y+3;yy++) for(let k=-2;k<=2;k++){ const i=yy*W+x+k; if(!bg[i]&&!mask[i]) return false; } return true; }   // wall behind all of it, not the rim of a sky hole
+  const d=m==='l'?-1:1; return torS(x+d*3,y)&&torS(x+d*3,y+1)&&!torS(x+d,y-2)&&!torS(x+d*2,y-1)&&!torS(x+d*2,y); }
+// the nearest spot that holds a torch around (x, y), at most R away; B = extra cost per mount (how much it is avoided)
+function torFind(x,y,R,B,self){ let best=null, bc=1e9;
+  for(let dy=-R;dy<=R;dy++) for(let dx=-R;dx<=R;dx++){ const d=Math.hypot(dx,dy); if(d>R||d>=bc) continue;
+    for(const m in B){ const c=d+B[m]; if(c<bc&&torFit(x+dx,y+dy,m)&&!torNear(x+dx,y+dy,self)){ bc=c; best={x:x+dx,y:y+dy,m}; } } }
+  return best; }
+function torNear(x,y,self){ for(const t of torches) if(t!==self&&!t.lamp&&Math.abs(t.x-x)<4&&Math.abs(t.y-y)<8) return true; return false; }
+const TOR_HAND={l:0,r:0,f:0,b:2.5}, TOR_GEN={l:0,r:0,b:1,f:9}, TOR_STAY={b:0,l:0,r:0,f:0};
+// a torch without a mount (generated, or from an older save): keep its place if something holds it there, else move it
+// to the nearest wall or floor; nothing in reach: a generated one disappears, a placed one drops as an item
+function torSettle(quiet){ let cut=false;
+  for(const t of torches){ if(t.lamp||t.m) continue; t.x=Math.round(t.x); t.y=Math.round(t.y);
+    const own=t.post!==undefined, q=torFind(t.x,t.y,own?12:30,own?TOR_STAY:TOR_GEN,t);
+    if(q){ const mv=q.x!==t.x||q.y!==t.y; TOR.stats[mv?'moved':'kept']++; t.x=q.x; t.y=q.y; t.m=q.m; }
+    else { t.gone=1; cut=true; TOR.stats.gone++; if(own&&!quiet) torDrop(t); } }
+  if(cut) torches=torches.filter(t=>!t.gone); }
+function torGen(){ TOR.stats={kept:0,moved:0,gone:0,fell:0}; torSettle(true); }
+function torDrop(t){ if(typeof itDrop==='function'&&typeof ITM!=='undefined'&&ITM) itDrop({id:'torch',n:1},t.x,t.y-2); else torchCount++; }
+// four times a second, near the camera: a torch whose wall or floor is gone takes another hold on the same spot or falls
+function torUpdate(dt){ TOR.t-=dt; if(TOR.t>0) return; TOR.t=.25; torSettle(); let cut=false; const x0=camX-VW, x1=camX+2*VW;
+  for(const t of torches){ if(t.lamp||t.x<x0||t.x>x1||torFit(t.x,t.y,t.m)) continue;
+    const q=torFind(t.x,t.y,1,TOR_STAY,t); if(q){ t.x=q.x; t.y=q.y; t.m=q.m; continue; }
+    t.gone=1; cut=true; TOR.stats.fell++; torDrop(t); }
+  if(cut) torches=torches.filter(t=>!t.gone); }
+// ---- placing: the torch snaps to the nearest hold within 10 px of the cursor (the cursor marks the flame)
+function torPlan(){ const t=target(); if(t.far) return {x:t.x,y:t.y+4,m:'b',why:'Too far'};
+  const q=torFind(t.x,t.y+4,10,TOR_HAND); if(!q) return {x:t.x,y:t.y+4,m:'b',why:'Needs a wall or floor'};
+  if(wlWet(q.x,q.y-5)) return Object.assign(q,{why:'Too wet'}); return q; }
+placeTorch=function(){ if(campTryLight()) return; if(torchCount<=0) return; const q=torPlan();
+  if(q.why){ if(typeof HUD2!=='undefined'&&torHeld()){ HUD2.denySlot(hsel); HUD2.showLabel('Torch',q.why,'#ff7a62'); } snd('tick',.4,q.x,q.y,{pitch:.7}); return; }
+  if(typeof Audio2!=='undefined') Audio2.play('place'); else sfx(400,.08,'triangle',.04,700);
+  torches.push({x:q.x,y:q.y,post:q.m==='f',m:q.m}); torchCount--; };
+function torHeld(){ const st=itSel(); return !!st&&st.id==='torch'; }
+// ---- look: f = stake in the ground, l / r = leaning out of an iron bracket, b = upright on a bracket
+function torStick(g,t){ const x=t.x, y=t.y, R=(c,a,b,w,h)=>{ g.fillStyle=c; g.fillRect(a,b,w,h); };
+  if(t.m==='l'||t.m==='r'){ const d=t.m==='l'?-1:1, s=k=>x+d*(k>>1);
+    for(let k=0;k<6;k++) R('#24140c',s(k)-1,y-4+k,3,1); R('#3a3540',x+d*2,y-1,1,4); R('#57505e',x+d*2,y-1,1,1);
+    for(let k=1;k<6;k++) R(k===1?'#8a5a36':'#6b4429',s(k),y-4+k,1,1); return; }
+  R('#24140c',x-1,y-4,3,7); R('#6b4429',x,y-3,1,t.m==='f'?6:5); R('#3a3540',x-1,y-3,3,1);
+  if(t.m==='f') R('#24140c',x-2,y+2,5,1); }
+drawTorchStick=function(t){ if(!t.lamp) torStick(nctx,t); };
+{ const _dg=fuDrawGhost; fuDrawGhost=function(Sd){ _dg(Sd); if(torchCount<=0||!torHeld()) return; const q=torPlan(), bad=!!q.why;
+  ctx.save(); ctx.scale(Sd,Sd); ctx.globalAlpha=bad?.3:.6; torStick(ctx,q); ctx.fillStyle=bad?'#ff6e5a':'#ffd250'; ctx.fillRect(q.x-1,q.y-6,3,2); ctx.fillRect(q.x,q.y-7,1,1); ctx.restore(); }; }
+// ---- genqa: every torch must be held
+function torQA(add){ for(const t of torches) if(!t.lamp&&!(t.m&&torFit(t.x,t.y,t.m))) add('torch_floating',t.x,t.y,{m:t.m||''}); }
+window.__torch=(x,y)=>{ torches.push({x,y,post:false}); return torches.length; };
+window.__tor=()=>({stats:TOR.stats,by:torches.reduce((o,t)=>{ const k=t.lamp?'lamp':t.m||'none'; o[k]=(o[k]||0)+1; return o; },{})});
+// @@TORCHES end
 if(typeof Inventory!=='undefined') Inventory.init(document.body);
 if(typeof Mobs!=='undefined') Mobs.init(W,H,Math.random);
 if(typeof Crafting!=='undefined'&&typeof Inventory!=='undefined') Crafting.init(document.body,Inventory);
