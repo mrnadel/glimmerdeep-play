@@ -1303,17 +1303,18 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
 
   // DT: set with the tables (t2Set)
   function terrainPixel(info,hash2){ if(!STRK) t2Need();
-    const m=info.m, x=info.x, y=info.y, da=info.da, t=info.top, b=info.bottom, i=((y&TM)<<9)|(x&TM);
+    /*@@GROUNDGAP*/ // the top row is ground, not outline: plants root and feet stand on it (edge: pictures of blocks keep the outline)
+    const m=info.m, x=info.x, y=info.y, top=info.top, b=info.bottom, t=info.edge?top:top+1, da=!info.edge&&top<=2&&info.da<2&&(top===1||b>1)?2:info.da, i=((y&TM)<<9)|(x&TM);
     const P=PAL[m]||PAL[1];
     let v, rimOK=true;
     if(m===1||m===2){
-      const runTop=info.depth-t+1;   // depth of the first solid pixel above in this column
+      const runTop=info.depth-top+1;   // depth of the first solid pixel above in this column
       if(runTop<=3&&(m===1||t<=3)){  // world surface: grass cap
         const g=m===1?G.depth(x,hash2):2;
         if(t<=g+1){
           if(da<=1||t===1) return G.out;
           if(t===2) return STRK[i]>.72?G.tip:G.hi;
-          if(t===3) return m===2?G.dark:STRK[i]<.3?G.mid:G.l1;
+          if(t===3) return m===2?G.d:STRK[i]<.3?G.mid:G.l1;
           if(t===g+1) return G.dark;
           const s=STRK[i]; return s>.64?G.l1:s<.3?G.d:G.mid;
         }
@@ -52426,7 +52427,7 @@ function shade(rx0,ry0,rx1,ry1){
     else if(m&&(PASS[m]||treeCol[i])){ T32[ri]=tsLook(hfLook(treeCol[i]||packc(MAT[m].tones[2]),m,x,y),m,x,y,i); E32[ri]=0; }
     else if(m){ const P=MAT[m], da=dA[li]>>1, t=td[li], b=bd[li], tx=TEXT[((y&511)<<9)|(x&511)]; let col, f=1;
       let boundary=false;
-      if(da>1){ const pm=PRI[m]; let n=x>0?mask[i-1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=x<W-1?mask[i+1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y>0?mask[i-W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y<H-1?mask[i+W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; } /*perf7: no array per pixel*/
+      if(da>1&&(t>3||m>2)){ const pm=PRI[m]; let n=x>0?mask[i-1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=x<W-1?mask[i+1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y>0?mask[i-W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y<H-1?mask[i+W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; } /*perf7: no array per pixel*/
       if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da; TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(sc?6:Biomes.tk(bb),col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
       else if(P.soft) col=P.fcol(x,y,da,t,tx);
       else if(da<=1) col=(m===DIRT&&t<=1)?P.topOut:P.out;
@@ -63297,6 +63298,7 @@ const LF_PAL=[null,
 let LF_CB=null, LF_CS=null, LF_CH=null;   // @@CRAGS rock courses: per row (offset 16) the course index, its first row, its height
 const LF_WARM=[null,hex('#6e5a4c'),hex('#4f5a3c'),hex('#6a6f86'),hex('#9a4a2a'),hex('#7a4a30')], LF_ROOT=[hex('#3a2216'),hex('#56331f')];
 function lfCol(x,y,da,t,b,tx){ const k=LFZK[x]||1, P=LF_PAL[k]||LF_PAL[1]; if(LF.dark&&LF.dark.has(y*W+x)) return P[(x+y)&1?0:1];
+  /*@@GROUNDGAP*/ if(t<=2&&da<2) da=2;
   if(da<=1) return P[0];
   if(k!==3&&y<LFZ0[x]+3+((hash2(x,17)*6)|0)&&hash2(x,19)<.32&&da<=3) return LF_ROOT[(y+x)&1];         // exposed roots under the lip (not in the snow)
   if(k===3){ // @@SCENES columnar cliff rock: tall uneven columns, a dark crack and a lit edge each, broken across here and there
@@ -72985,8 +72987,8 @@ function sandCol(x,y,da,t,tx){ const h=hash2(x,y);
 // sandstone: layered bands that wander a little, darker seams between them
 function ssBand(x,y){ return Math.floor((y+noise(x*.012,7)*14+noise(x*.05,9)*3)/5); }
 function ssCol(x,y,da,t,tx){ const b=ssBand(x,y);
+  /*@@GROUNDGAP*/ if(t<=1) return SSC[5];
   if(da<=1) return SSC[0];
-  if(t<=1) return SSC[5];
   if(ssBand(x,y-1)!==b&&tx>.25) return SSC[1];
   let k=2+((hash2(b,911)*3)|0); if(tx>.7) k++; else if(tx<.18) k--; if(da===2) k=Math.min(6,k+1);
   return SSC[clamp(k,1,6)]; }
@@ -74090,7 +74092,8 @@ const BID_FROST1=hex('#e4f0fc'), BID_FROST2=hex('#b4cce4');
 function bidSoil(x,y,t,da,b,col,m){
   if(b===2&&BID.on&&BID.soil&&BID.r2&&(m===STONE||m===DEEP)&&t<=5&&da<=3){ // frost ferns: feathery rime on exposed rock
     const f=bidVn(x,13,53)*(.5+.5*bidVn(y*3+x,17,54)); if(f>.28){ if((x+y*2)%5===0||(x*2-y+500)%7===0) return t<=2||da<=1?BID_FROST1:BID_FROST2; if(hash2(x,y+77)<.07) return BID_FROST1; } return col; }
-  if(!BID.on||!BID.soil||m!==DIRT||t<2||da<=1) return col;
+  /*@@GROUNDGAP*/ if(t<=2) da=2; t++;   // same rows as terrainPixel: the top row is lit ground
+  if(!BID.on||!BID.soil||m!==DIRT||da<=1) return col;
   const h=hash2(x*5+1,y*3+7);
   if(b===0){ if(t<=3&&h<.022) return BID_SPECK[Math.floor(hash2(x,y+9)*4)]; if(t===2&&bidVn(x,23,40)>.66&&h<.45) return bidMix(col,BID_MOSSL,.35); return col; }
   if(b===1){ // wet ground: a glossy sheen line, darker peat under the grass, mud pockets
@@ -75393,7 +75396,7 @@ function crMatThumb(m){
   for(let j=0;j<16;j++) for(let i=0;i<16;i++){ if((i===0||i===15)&&(j===0||j===15)) continue; let col;
     const da=Math.min(i+1,16-i,j+1,16-j);
     if(m<0){ const lava=m===-3, w=Math.sin(i*.8+j*.3)>.55-(j<3?.6:0); col=lava?(da<=1?[60,16,10]:j<2?[255,214,120]:w?[255,150,50]:[214,70,26]):(da<=1?[16,38,62]:j<2?[200,236,255]:w?[120,190,240]:[60,130,210]); }
-    else if(m<=4&&typeof terrainPixel==='function'){ col=terrainPixel({m,x:i+37,y:j+53,da,top:j+1,bottom:16-j,depth:j+1,crack:0},hash2); }
+    else if(m<=4&&typeof terrainPixel==='function'){ col=terrainPixel({edge:1,m,x:i+37,y:j+53,da,top:j+1,bottom:16-j,depth:j+1,crack:0},hash2); }
     else { const M=MAT[m]; if(!M) continue; const T=M.tones, r=hash2(i>>1,j>>1); col=da<=1?(M.out||[20,16,20]):j===1?T[3]:r<.25?T[0]:r>.8?T[3]:r>.5?T[2]:T[1]; }
     if(!col) continue; const k=(j*16+i)*4; d[k]=col[0]; d[k+1]=col[1]; d[k+2]=col[2]; d[k+3]=255; }
   g.putImageData(im,0,0); return c;
