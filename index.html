@@ -52818,8 +52818,8 @@ function generate(){
   if(typeof cmpShape==='function') cmpShape(base); /* @@CAMPAIGN */
   const surfB=surf.slice(); hvReset(); try{ lfShape(base); }catch(e){ console.warn('landforms shape',e); } hvReserve(calmOcc()); /* villages: tools/villages_game.js */ if(typeof cmpVillage==='function') cmpVillage(); /* @@CAMPAIGN */
   for(let x=0;x<W;x++){ const u=x/W;
-    stoneL[x]=surf[x]+Math.round((VH*.07+noise(x*.04,8)*VH*.05)*TG.dirt);
-    deepL[x]=single?Math.round(H*.8+(noise(x*.03,12)-.5)*H*.07):Math.min(H-8,surfB[x]+Math.round(VH*.34+(noise(x*.03,12)-.5)*VH*.09+noise(x*.007,44)*VH*.12));
+    const dk=TG.dpv===3&&!single?3:1; stoneL[x]=surf[x]+Math.round((VH*.07+noise(x*.04,8)*VH*.05)*TG.dirt*dk);
+    deepL[x]=single?Math.round(H*.8+(noise(x*.03,12)-.5)*H*.07):Math.min(H-8,surfB[x]+Math.round(VH*.34*dk+(noise(x*.03,12)-.5)*VH*.09+noise(x*.007,44)*VH*.12));
     bedL[x]=single?H-3:H-3-Math.round(noise(x*.06,90)*4);
   }
   if(typeof sky2Render==='undefined') for(let x=0;x<W;x++){ const bx=x%VW;
@@ -57669,14 +57669,16 @@ let dpB=null, dpJ=6, dpTier=0, dpKind='pickaxe', dpSel=null, dpRuins=[], dpGoal=
 let dpChk=0, dpDenyT=0, dpTink=4, dpUi={}, dpLastL=-1;
 // ---- deep worlds (depthbands, critic C2; docs/depth.md "Band heights"). TG.deep sizes NEW worlds so every layer band is
 // about dpBandT() px; TG.dpv is the bounds formula of the world in play (1 classic, 2 deep) and travels in the save's TG.
-const DP_DEEP_DEF=0;   // new worlds: 0 classic, 1 deep (deep costs generation time, see docs/depth.md)
-if(TG.deep===undefined){ let v=DP_DEEP_DEF; try{ const q=new URLSearchParams(location.search).get('deep'); if(q!==null) v=+q?1:0; else { const st=localStorage.getItem('gd_deep'); if(st==='0'||st==='1') v=+st; } }catch(_){} TG.deep=v; }
+const DP_DEEP_DEF=1;   // new worlds: 0 classic, 1 deep (docs/depth.md "Tall layers")
+// asked for every new world: loading an old shallow save must not make the next world shallow
+function dpDeepPref(){ let v=DP_DEEP_DEF; try{ const q=new URLSearchParams(location.search).get('deep'); if(q!==null) v=+q?1:0; else { const st=localStorage.getItem('gd_deep'); if(st==='0'||st==='1') v=+st; } }catch(_){} return v; }
+if(TG.deep===undefined) TG.deep=dpDeepPref();
 const dpBed=()=>Math.round(6+4*VH/270);   // ~ the bedrock top above H (bedrock: 4 + noise*6R + noise*3 px)
-const dpBandT=()=>TG.worldW<=1&&TG.worldH<=1?32:TG.worldW<=4?64:220;
+const dpBandT=()=>TG.worldW<=1&&TG.worldH<=1?32:TG.worldW<=4?190:window.MobPerf&&MobPerf.mobile?200:300;
 // setup() of a new world (not a save restore): the height that gives 5 bands of dpBandT() under the surface baseline
 // widedeep: a world over 8 screens wide gets thicker layers the wider it is (16: ~170 px, 24: ~236, 48: ~420)
 const dpWideT=()=>TG.worldW<=8?0:Math.round(95*Math.pow(TG.worldW/8,.83));
-function dpNewH(H0,se){ TG.dpv=TG.deep?2:1; const wt=dpWideT(); if(!TG.deep&&!wt) return H0;
+function dpNewH(H0,se){ TG.deep=typeof cmpOn==='function'&&cmpOn()?0:dpDeepPref(); TG.dpv=TG.deep?3:1;   /* 3: 2 with deep soil */ const wt=dpWideT(); if(!TG.deep&&!wt) return H0;
   const U=Math.ceil(5*(TG.deep?Math.max(dpBandT()*1.1,wt):wt))+dpBed(); let h=H0;
   for(let i=0;i<4;i++){ const Hb=h-se*VH, head=(Hb>VH?Math.round(Math.min(VH*.5,(Hb-VH)*.25)):0)+se*VH; h=Math.max(H0,Math.ceil(head+VH*TG.level+U)); }
   if(TG.worldW<=1&&TG.worldH<=1) h=Math.min(h,Math.floor(VH*1.49));   // a restored Tiny world reads worldH from round(H/VH): stay 1 screen
@@ -57728,7 +57730,7 @@ function dpApplyTier(){ for(const m of DPGATED){ const M=MAT[m]; M.hard=dpTier>=
 dpApplyTier();
 // ---- layer geometry
 function dpBounds(){
-  const base0=HEAD+VH*TG.level, R=VH/270, v2=TG.dpv===2, U=Math.max(40,(v2?H-dpBed():H)-base0), F=v2?[0,.185,.39,.595,.795]:[0,.2,.42,.63,.84], A=v2?.04:.1; /* depthbands: v2 = even bands, smaller wobble */
+  const base0=HEAD+VH*TG.level, R=VH/270, v2=TG.dpv>=2, U=Math.max(40,(v2?H-dpBed():H)-base0), F=v2?[0,.185,.39,.595,.795]:[0,.2,.42,.63,.84], A=v2?.04:.1; /* depthbands: v2 = even bands, smaller wobble */
   const B=[null]; /* smallfix VIS-004: built aside and swapped in whole, so dpB never holds fewer than 4 bounds */
   for(let k=1;k<=4;k++){ const a=new Int16Array(W), prev=B[k-1];
     for(let x=0;x<W;x++){ let y=base0+U*F[k]+(noise(x*.011,k*13.7+3)-.5)*U*A+(noise(x*.045,k*5.1+40)-.5)*14*R+(noise(x*.16,k*2.3+80)-.5)*4*R;
@@ -66692,7 +66694,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
     if(tall) ry=cvRg(40,62)*R;
     const x=cvRg(rx*.6+10,W-rx*.6-10), fl=tall?.62:cvRg(.48,.66), y=cvRg(yMin(x)+ry*1.05,yMax-ry*fl-6);
     if(y-ry*1.05<yMin(x-rx*.5)||y-ry*1.05<yMin(x+rx*.5)) continue;
-    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<(CALM.on?.65:.45)||CALM.on&&(tall||rx>48*R||ry>23*R))) continue; // topsoil stays sparser
+    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<(CALM.on?.65:.45)||CALM.on&&(tall||rx>48*R||ry>23*R))||CALM.on&&y+ry<top(1,x)&&(tall||rx>60*R||ry>26*R)) continue; // topsoil stays sparser
     if(nodes.some(o=>{ const dx=(o.x-x)/(o.rx+rx+14), dy=(o.y-y)/(o.ry+ry+12); return dx*dx+dy*dy<1; })) continue;
     const L=layerOf(x,y+ry*fl), K=KIND[L], kind=tall?'shaft':(rx>3.4*ry&&ry<21*R)?(L===3?'river':'gallery'):K.k;
     const n={id:nodes.length,L,x:Math.round(x),y:Math.round(y),rx:Math.round(rx),ry:Math.round(ry),fl,kind,arena:false,fy:Math.round(y+ry*fl)}; cvFloorInit(n); nodes.push(n); }
@@ -66766,10 +66768,10 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
     if(mn.length) for(const A of nodes.filter(n=>n.arena&&n.L>=1).sort((p,q)=>p.L-q.L)){
       let cur=mn.reduce((p,n)=>Math.abs(n.x-A.x)<Math.abs(p.x-A.x)?n:p), g=0;
       const has=(a,b)=>CAV.edges.some(e=>e.a===a.id&&e.b===b.id||e.a===b.id&&e.b===a.id);
-      while(cur!==A&&g++<7){ let next=null;
+      while(cur!==A&&g++<(TG.dpv===3?20:7)){ let next=null;
         if(A.fy-cur.fy<=150*R&&Math.abs(A.x-cur.x)<VW*1.3) next=A;
         else { let best=1e9; for(const n of nodes){ if(n===cur||n.fy<cur.fy+16||n.fy>A.fy-10||Math.abs(n.x-cur.x)>VW*.9) continue;
-            const c=Math.abs(n.x-A.x)+Math.abs(n.fy-(cur.fy+70*R))*.8; if(c<best){ best=c; next=n; } }
+            const c=Math.abs(n.x-A.x)+Math.abs(n.fy-(cur.fy+(TG.dpv===3?110:70)*R))*.8; if(c<best){ best=c; next=n; } }
           if(!next) next=A; }
         if(next.fy<cur.fy+6&&next!==A) break; if(has(cur,next)){ cur=next; continue; } cvLk(cur,next,cvRg(12,13.5)); const se=CAV.edges[CAV.edges.length-1]; se.spine=1; const P=se.pts&&se.pts.length?se.pts:[[cur.x,cur.fy],[next.x,next.fy]]; for(let i=0;i+1<P.length;i++) CAV.keep.push({x0:Math.min(P[i][0],P[i+1][0])-18,y0:Math.min(P[i][1],P[i+1][1])-20,x1:Math.max(P[i][0],P[i+1][0])+18,y1:Math.max(P[i][1],P[i+1][1])+18}); cur=next; }
       spines++; }
@@ -77471,7 +77473,7 @@ var CALM={on:false,z:[],K:{},
   MIX:[.9,.6,.4,.25,.12],           // how much of a world's 1st, 2nd .. 5th family of surface content there is (1 = a packed world)
   SCENE:[0,.1,.35,.6,.8],           // share of caverns that are built or overgrown sets, Topsoil .. Ancient Ruins
   GLOW:[.05,.25,.8,1,1],            // share of glowing mushrooms, flowers and crystals kept
-  ROOM:[0,.4,.75,1,1], CHEST:[.25,.7,1,1,1]};
+  ROOM:[0,.6,1,1,1], CHEST:[.25,.7,1,1,1]};
 TG.calm=.6;
 function calmStart(){ CALM.on=false; CALM.z=[]; CALM.K={}; const nS=W/VW, load=typeof SaveSys!=='undefined'&&SaveSys.loading||typeof SV!=='undefined'&&SV.pre;
   if(!load&&TG.force&&TG.force.length) TG.calm=0;   // Debug > Features > New: the forced feature gets all the ground
@@ -79365,7 +79367,7 @@ function ugRooms(){ const t0=performance.now(); UG.rooms=[]; UG.stats={cells:0,o
   for(let c=0;c*cw<W;c++) for(let bi=0;bi<S.bands.length;bi++){ UG.stats.cells++; const r=ugRng(c*7+bi,90211), band=S.bands[bi]; if(r()>S.on) continue; UG.stats.on++;
     const tx=Math.round(c*cw+cw*(.12+.76*r())), fr=band[0]+(band[1]-band[0])*r(), bio=typeof biomeAt==='function'?biomeAt(clamp(tx,0,W-1)):'forest', th=D.biomeTheme[bio]||'forest';
     if(UG.themes&&!UG.themes.includes(th)) continue;
-    let sM0=0; for(let x=Math.max(0,tx-80);x<=Math.min(W-1,tx+80);x+=4) sM0=Math.max(sM0,surf[x]); const L=layerAt(tx,Math.round(sM0+S.minBelowSurface+59+Math.max(0,H-34-35-(sM0+S.minBelowSurface+59))*fr)), pool=D.rooms.filter(e=>e.theme===th&&(!e.layers||e.layers.includes(L))); if(!pool.length||!calmCave(CALM.ROOM,L,hash2(c*7+bi,4243))) continue;
+    let sM0=0; for(let x=Math.max(0,tx-80);x<=Math.min(W-1,tx+80);x+=4) sM0=Math.max(sM0,surf[x]); const L=layerAt(tx,Math.round(sM0+S.minBelowSurface+59+Math.max(0,H-34-35-(sM0+S.minBelowSurface+59))*fr)), pool=D.rooms.filter(e=>e.theme===th&&(!e.layers||e.layers.includes(CALM.on?Math.min(L,2):L))); if(!pool.length||!calmCave(CALM.ROOM,L,hash2(c*7+bi,4243))) continue;
     const rec=ugPick(pool,tx,used,S,r), T=D.themes[th]; const w=Math.round(rec.w[0]+(rec.w[1]-rec.w[0])*r()), h=Math.round(rec.h[0]+(rec.h[1]-rec.h[0])*r());
     let sMax=0; for(let x=Math.max(0,tx-w);x<=Math.min(W-1,tx+w);x+=4) sMax=Math.max(sMax,surf[x]); const yLo=sMax+S.minBelowSurface+24+h/2, yHi=H-34-h/2; if(yHi<=yLo){ UG.stats.rej.thin=(UG.stats.rej.thin||0)+1; continue; }
     const ty=Math.round(yLo+(yHi-yLo)*fr), txc=clamp(tx,(w>>1)+40,W-(w>>1)-40);
