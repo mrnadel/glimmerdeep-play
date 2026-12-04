@@ -70036,11 +70036,12 @@ function hfDrawG(CX,CY){ const dt=Math.min(.05,lastDt||0); for(let k=HF.O.length
 // furniture, gates, ruin arches
 function hfObj(o,x,y){ if(!HF.on||o.dead) return; let q=HF.O.find(p=>p.o===o); if(!q){ if(HF.O.length>=4) HF.O.shift(); HF.O.push(q={o}); } q.t=0; q.hx=x; q.hy=y; q.s=null; o.shake=0; HF.n++; }
 // fuDraw: true = drawn squeezed
-function hfObjDraw(o,S,g){ if(!HF.O.length) return false; const q=HF.O.find(p=>p.o===o); if(!q) return false; const w=o.w, h=o.h, P=4, w2=w+2*P, h2=h+2*P, Y0=Math.round(o.y);
-  if(!q.s){ const c=mkC(); c.width=w2; c.height=h2; const e=c.getContext('2d'), f=fuFrame(o,S), cr=fuCracks(o,S); e.drawImage(f.c,P+f.dx,P+f.dy); if(cr&&!o.open) e.drawImage(cr,P,P); q.s=new Uint32Array(e.getImageData(0,0,w2,h2).data.buffer); }
-  const D=hfBuf(q,w2,h2), s=q.s, pl=fuK(o.k).place, ay=P+(pl==='ceiling'?0:pl==='wall'?h/2:h), fl=HF.flash*Math.max(0,1-q.t/.13); hfBounce(q.t,1);
-  for(let j=0;j<h2;j++) for(let i=0;i<w2;i++){ hfWhole(i,j,P+w/2,ay,w/2,h,q.hx-o.x+P,q.hy-Y0+P); if(HFX<0||HFY<0||HFX>=w2||HFY>=h2) continue; const c=s[HFY*w2+HFX]; if(c) D[j*w2+i]=fl>.02?hfLit(c,fl):c; }
-  q.g.putImageData(q.im,0,0); g.drawImage(q.c,o.x-P,Y0-P); return true; }
+function hfObjDraw(o,S,g){ if(!HF.O.length) return false; const q=HF.O.find(p=>p.o===o); if(!q) return false; const Y0=Math.round(o.y), P=4;
+  if(!q.s){ const f=fuFrame(o,S), cr=fuCracks(o,S), l=q.l=P+Math.max(0,-f.dx), u=q.u=P+Math.max(0,-f.dy);   // l, u: where the object's corner is; its picture can be bigger (PROPS look)
+    const c=mkC(); c.width=q.w=l+Math.max(o.w,f.dx+f.c.width)+P; c.height=q.h=u+Math.max(o.h,f.dy+f.c.height)+P; const e=c.getContext('2d'); e.drawImage(f.c,l+f.dx,u+f.dy); if(cr&&!o.open) e.drawImage(cr,l,u); q.s=new Uint32Array(e.getImageData(0,0,q.w,q.h).data.buffer); }
+  const w=q.w, h=q.h, l=q.l, u=q.u, D=hfBuf(q,w,h), s=q.s, pl=fuK(o.k).place, ax=l+o.w/2, ay=u+(pl==='ceiling'?0:pl==='wall'?o.h/2:o.h), hw=w/2-P, hh=h-2*P, fl=HF.flash*Math.max(0,1-q.t/.13); hfBounce(q.t,1);
+  for(let j=0;j<h;j++) for(let i=0;i<w;i++){ hfWhole(i,j,ax,ay,hw,hh,q.hx-o.x+l,q.hy-Y0+u); if(HFX<0||HFY<0||HFX>=w||HFY>=h) continue; const c=s[HFY*w+HFX]; if(c) D[j*w+i]=fl>.02?hfLit(c,fl):c; }
+  q.g.putImageData(q.im,0,0); g.drawImage(q.c,o.x-l,Y0-u); return true; }
 window.__hitfx=HF;
 // @@HITFX end
 // @@FALLENLOG begin
