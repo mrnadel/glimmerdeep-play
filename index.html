@@ -60733,7 +60733,7 @@ function trvPre(dt,ax){ const p=player; TRV.cd=Math.max(0,TRV.cd-dt); TRV.placeC
       return; }                                              // the game's own jump fires next (coyote > 0 while climbing)
     return; }
   if(m==='grapple'){ if(jumpPressed){ jumpPressed=false; trvFling(); } return; }
-  if(m==='mantle'){ jumpPressed=false; return; }
+  if(m==='mantle'||m==='squeeze'){ jumpPressed=false; return; }
   // swimming: Space at the surface jumps out, under water it is a stroke
   if(TRV.swim>.35&&jumpPressed&&!p.onGround){ jumpPressed=false; if(!TRV.head&&(trvBank(ax,trvSurfaceY(p.x+p.w/2))||(typeof Gear!=='undefined'&&Gear.ready&&Gear.has('jetpack')))){ p.vy=-150*Math.sqrt(trvK()); TRV.wj=.3; trvSplash(.7,true); } else { if(TRV.head) p.vy=Math.min(p.vy,-70); TRV.swimP+=2; } TRV.svy=p.vy; return; }
   if(TRV.cd>0||trvJet()) return;
@@ -60743,6 +60743,7 @@ function trvPre(dt,ax){ const p=player; TRV.cd=Math.max(0,TRV.cd-dt); TRV.placeC
     const r=trvRopeNear(p); if(r&&trvIntent(ax,trvRopeX(r,p.y+6),0,true)&&crouchOk()){ trvGrab('rope',null,r); if(jumpPressed&&fromUp) jumpPressed=false; return; } }
   if(dn&&p.onGround){ const cx=p.x+p.w/2, L=trvLadScan(cx,p.y+p.h,p.y+p.h+3,2); if(L&&L.n>=3&&Math.abs(L.cx-cx)<3.5&&crouchOk()){ trvGrab('climb',L,null); return; } }
   if(typeof clbTry==='function'&&clbTry(ax,up,dn,crouchOk,fromUp)) return;   // vines, ivy, hanging roots (after ladders and ropes)
+  if(typeof sqzTry==='function') sqzTry(dt,ax);   // (scramble) a rock step where there is no room to jump
 }
 function trvGrab(mode,L,r){ const p=player; TRV.mode=mode; TRV.lad=L?{cx:L.cx}:null; TRV.rope=r; TRV.vine=null; TRV.hook=null; TRV.mant=null;
   if(r){ const d=Math.max(8,p.y+6-r.y); r.av=(r.av||0)+clamp(p.vx/d*.9,-1.6,1.6); trvSnd('creak',.28,{pitch:1.6}); }
@@ -60786,7 +60787,7 @@ function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   trvDiveTick(dt); // (swimdive)
   const m=TRV.mode; if(m) TRV.wasSwim=false;
   if(m==='climb'||m==='rope'){ trvClimbPhys(dt,ax); return; }
-  if(m==='mantle'){ p.vx=0; p.vy=0; return; }
+  if(m==='mantle'||m==='squeeze'){ p.vx=0; p.vy=0; return; }
   if(trvDash(dt,ax)) return;   // (swimcrawl) the twist and the leap
   if(m==='grapple'){ trvPull(dt,ax); return; }
   if(TRV.swim>.35){ // swimming: buoyant, slower, W / Space up, S down
@@ -60821,7 +60822,7 @@ function trvClimbPhys(dt,ax){ const p=player, up=trvUp(), dn=trvDn(), r=TRV.rope
 }
 // moves the player while climbing or mantling (instead of movePlayer); returns true when it did
 function trvMove(dt){ const p=player, m=TRV.mode; if(!m||m==='grapple') return false;
-  if(m==='mantle') return trvMantleStep(dt);
+  if(m==='mantle') return trvMantleStep(dt); if(m==='squeeze') return sqzStep(dt);
   // (climbfix) feet on the ground and A / D without Up: walk off (ladder, rope or growth)
   { const ax0=(Keys.is('right')?1:0)-(Keys.is('left')?1:0); if((m==='climb'||m==='rope')&&ax0&&!trvUp()&&!boxFree(p.x,p.y+1,p.w,p.h)){ trvDetach(); p.onGround=true; p.vy=0; TRV.cd=.2; return false; } }
   if((m==='climb'||m==='rope')&&trvSliding()){ TRV.slideFx=(TRV.slideFx||0)-dt; if(TRV.slideFx<=0){ TRV.slideFx=.09; trvSnd(TRV.vine?'rustle':'creak',.12,{pitch:TRV.vine?1.4:2.2+Math.random()*.3});
@@ -74574,7 +74575,7 @@ function sloScan(dir){ const p=player; let r=Math.floor(p.y+p.h-.001)+1, x=dir>0
   return steps>1?rise/SLO.n:0; }
 // every tick, before the run speed is set
 function sloStep(dt,ax,sp){ const p=player, dir=ax||p.face||1, free=SLO.on&&!mvfMode()&&!mvfSwim()&&!mvfFly()&&!mvfJet();
-  const s=SLO.s=free?sloScan(dir):0, e=s*sloS(.8,2,s), cl=sloS(1.2,3,s);
+  const s=SLO.s=free?sloScan(dir):0, e=s*sloS(.8,2,s), cl=TRV.mode==='squeeze'?1:sloS(1.2,3,s);
   SLO.dir=dir; SLO.dk=1/Math.sqrt(1+e*e); SLO.k=ax?SLO.dk*(1-.4*cl):1;
   if(ax&&p.onGround&&SLO.k<.98&&MVF.dashLeft<=0){ const m=sp*SLO.k; if(p.vx*ax>m) p.vx=ax*m; }
   // pose: gone while he digs, fights, crouches or is in the air
@@ -74609,6 +74610,61 @@ function sloShoulder(){ const k=Math.round(sloQ()*3); if(k&&rig.shL) rig.shL.x+=
 function sloR3D(){ const c=sloQ(); return c&&sloHands()?{mode:'slope',c,ph:SLO.ph}:null; }
 window.__slope=()=>({s:+SLO.s.toFixed(2),k:+SLO.k.toFixed(2),c:+SLO.c.toFixed(2),ph:+SLO.ph.toFixed(2),vx:Math.round(player.vx),v:Math.round(SLO.v)});
 // @@SLOPE end
+// @@SCRAMBLE begin
+// Scrambling (tools/scramble_game.js, tools/patch_scramble.py, docs/traversal.md "Scrambling"). Runs inside the game IIFE, before
+// `// ---------- update ----------`. Where the ceiling is too low to jump, a rock step used to stop the player for good. Pushing
+// into it now looks for a short way up (a breadth-first search with the low body, hugging the rock) and he climbs along it,
+// ducking as much as each spot needs. In the open nothing changes: there he hops, jumps and grabs ledges.
+var SQZ={on:true, delay:.05, wait:.12, jump:29, rise:24, air:14, across:26, v:56, t:0, cd:0, lx:0, n:0, s:0, vs:0, len:0, dir:1, vh:21, finds:0, runs:0,
+  X:new Float32Array(160), Y:new Float32Array(160), L:new Float32Array(160), R:new Float32Array(160)};
+const SQZ_W=44, SQZ_H=60, SQZ_S=new Uint16Array((SQZ_W+1)*(SQZ_H+1)), SQZ_P=new Int16Array(SQZ_W*SQZ_H), SQZ_Q=new Int16Array(SQZ_W*SQZ_H);
+// the search; fills X, Y (feet) from where he is to the nearest spot to stand on higher up. Costs nothing unless he is stuck.
+function sqzFind(dir,rise){ const p=player, w=p.w, lo=HF_LOW, feet=Math.round(p.y+p.h); SQZ.finds++;
+  let sx=Math.round(p.x); if(!boxFree(sx,feet-lo,w,lo)){ sx=dir>0?Math.floor(p.x):Math.ceil(p.x); if(!boxFree(sx,feet-lo,w,lo)) return false; }
+  // window: 6 px behind .. SQZ.across ahead, with a 3 px rim for the holds; summed solid pixels
+  const x0=dir>0?sx-9:sx-SQZ.across-3, y0=feet-rise-lo-3, hh=Math.min(SQZ_H,rise+lo+10), ww=SQZ_W, S=SQZ_S, sw=ww+1;
+  for(let y=0;y<hh;y++){ let r=0; for(let x=0;x<ww;x++){ if(solid(x0+x,y0+y)) r++; S[(y+1)*sw+x+1]=S[y*sw+x+1]+r; } }
+  const sum=(a,b,c,d)=>S[d*sw+c]-S[b*sw+c]-S[d*sw+a]+S[b*sw+a];            // [a,c) x [b,d) in window px
+  const free=(x,f)=>x>=3&&x+w+3<=ww&&f-lo>=3&&f+3<=hh&&sum(x,f-lo,x+w,f)===0;
+  const P=SQZ_P, Q=SQZ_Q, st=(feet-y0)*ww+sx-x0; P.fill(-1); let a=0, b=0, goal=-1; Q[b++]=st; P[st]=st;
+  while(a<b&&goal<0){ const c=Q[a++], x=c%ww, f=(c/ww)|0;
+    if(y0+f<=feet-4&&(x0+x-sx)*dir>=3&&sum(x,f,x+w,f+2)>=3){ let g=0; for(let k=0;k<w&&!g;k++) for(let d=0;d<2&&!g;d++) if(solid(x0+x+k,y0+f+d)) g=mvfWallMat(mask[(y0+f+d)*W+x0+x+k])?1:2;
+      if(g===1&&sum(x,f,x+w,f+1)>0){ goal=c; break; } }
+    for(let k=0;k<8;k++){ const dx=k<4?(k===0?dir:k===1?0:k===2?-dir:0):(k&1?dir:-dir), dy=k<4?(k===1?-1:k===3?1:0):(k<6?-1:1), nx=x+dx, nf=f+dy, n=nf*ww+nx;
+      if(nf<0||nf>hh||n<0||n>=P.length||P[n]>=0||!free(nx,nf)||k>3&&(!free(nx,f)||!free(x,nf))) continue;
+      if(!sum(nx-3,nf-lo,nx+w+3,nf+3)) continue;                             // something to hold on to
+      P[n]=c; Q[b++]=n; } }
+  if(goal<0) return false;
+  let n=1; for(let c=goal;c!==st;c=P[c]) n++; if(n>150) return false;
+  const X=SQZ.X, Y=SQZ.Y, L=SQZ.L, R=SQZ.R; for(let i=n-1,c=goal;i>=0;i--,c=P[c]){ X[i]=x0+c%ww; Y[i]=y0+((c/ww)|0); }
+  // round the corners off where there is room
+  for(let it=0;it<10;it++) for(let i=1;i<n-1;i++){ const x=(X[i-1]+X[i]*2+X[i+1])/4, y=(Y[i-1]+Y[i]*2+Y[i+1])/4; if(boxFree(x,y-lo,w,lo)){ X[i]=x; Y[i]=y; } }
+  if(boxFree(p.x,feet-lo,w,lo)) X[0]=p.x; L[0]=0;
+  for(let i=0;i<n;i++){ if(i) L[i]=L[i-1]+Math.hypot(X[i]-X[i-1],Y[i]-Y[i-1]); let h=lo; while(h<HF_STAND&&boxFree(X[i],Y[i]-h-1,w,h+1)) h++; R[i]=h; }
+  // he ducks before the low part and stands up after it
+  for(let i=0;i<n;i++) SQZ_Q[i]=R[i]; for(let i=0;i<n;i++){ let m=99; for(let k=Math.max(0,i-3);k<=i+5&&k<n;k++) m=Math.min(m,SQZ_Q[k]); R[i]=m; }
+  SQZ.n=n; SQZ.len=L[n-1]; SQZ.dir=dir; return true; }
+// every tick from trvPre: pushing, not getting anywhere, and no room for a normal jump
+function sqzTry(dt,ax){ const p=player, S=SQZ; S.t=ax&&Math.abs(p.x-S.lx)<.15?S.t+dt:0; S.lx=p.x; if(S.cd>0){ S.cd-=dt; return false; }
+  if(!S.on||!ax||!(S.t>=(p.onGround?S.delay:S.wait)||jumpPressed&&p.onGround)||trvDn()||lmb||rig.sw.phase>0||TRV.mode||TRV.hook||TRV.swim>.35||MVF.dashLeft>0||!p.onGround&&p.vy<-10) return false;
+  if(boxFree(p.x+ax,p.y,p.w,p.h)||boxFree(p.x,p.y-S.jump,p.w,S.jump)) return false;
+  if(!sqzFind(ax,p.onGround?S.rise:S.air)){ S.cd=.12; return false; }
+  TRV.mode='squeeze'; S.s=0; S.vs=18; S.vh=HF_STAND-(p.hfCrA||0)*(HF_STAND-HF_LOW); S.runs++; jumpPressed=false; p.face=ax; p.vy=0; trvSnd('rustle',.3,{pitch:.9}); return true; }
+// moves him along the path (from trvMove). The direction keys go up and back down, no key holds on, S lets go.
+function sqzStep(dt){ const p=player, S=SQZ, n=S.n, ax=(Keys.is('right')?1:0)-(Keys.is('left')?1:0);
+  if(trvDn()){ sqzEnd(); return false; }
+  hfEase(dt); const lowK=1-.35*clamp((HF_STAND-S.vh)/9,0,1); S.vs+=(ax*S.dir*S.v*lowK-S.vs)*Math.min(1,dt*18); S.s=clamp(S.s+S.vs*dt,0,S.len);
+  let i=1; while(i<n-1&&S.L[i]<S.s) i++; const u=clamp((S.s-S.L[i-1])/Math.max(.001,S.L[i]-S.L[i-1]),0,1); let x=S.X[i-1]+(S.X[i]-S.X[i-1])*u, f=S.Y[i-1]+(S.Y[i]-S.Y[i-1])*u;
+  if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ const k=u>.5?i:i-1; x=S.X[k]; f=S.Y[k]; if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ sqzEnd(); return false; } }   // grazes a corner between two points; or the rock changed
+  const T=Math.min(S.R[i-1],S.R[i]), st=clamp((T-S.vh)*Math.min(1,dt*16),-90*dt,60*dt); S.vh+=st;
+  let h=clamp(Math.ceil(S.vh-.15),HF_LOW,HF_STAND); while(h>HF_LOW&&!boxFree(x,f-h,p.w,h)) h--;
+  S.vh=Math.min(S.vh,h+.85); p.x=x; p.h=h; p.y=f-h; p.crouch=h<HF_STAND; p.hfT=h; p.hfUpT=0; p.hfCrA=clamp((HF_STAND-S.vh)/(HF_STAND-HF_LOW),0,1);
+  p.vy=0; p.vx=S.dir*S.vs; p.onGround=true; p.coyote=.1; p.airJumps=1;
+  if(S.s>=S.len){ sqzEnd(); p.onGround=true; p.vx=S.dir*S.v*.8; } else if(S.s<=0&&S.vs<0){ sqzEnd(); S.cd=.2; }
+  return true; }
+function sqzEnd(){ TRV.mode=null; SQZ.t=0; SQZ.lx=-9; SQZ.cd=.03; player.vy=0; }
+window.__sqz=()=>({mode:TRV.mode,s:+SQZ.s.toFixed(1),len:+SQZ.len.toFixed(1),n:SQZ.n,vh:+SQZ.vh.toFixed(1),finds:SQZ.finds,runs:SQZ.runs});
+// @@SCRAMBLE end
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
   time+=dt; tod=(tod+dt/stgDayLen()*hlRate()/* @@HEARTHLOOK longer golden hour */*(Keys.is('passTime')?28:1))%1; campPre(dt); ldEmbers(dt);
