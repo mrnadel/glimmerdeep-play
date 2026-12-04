@@ -20982,8 +20982,8 @@ html #dbg.dx-slim .dx-head h3{display:none}
     for (const f of pending.splice(0)) f();
     if (!D.hidden && st.pop) openTab(st.tab);
   }
-  function dbgZoom(d) { let z = 0.6; try { z = parseFloat(localStorage.getItem('gd_dbgzoom')) || 0.6; } catch (_) {} if (d) z = Math.max(0.4, Math.min(1, Math.round((z + d) * 10) / 10));
-    try { localStorage.setItem('gd_dbgzoom', String(z)); } catch (_) {} if (D) { D.style.setProperty('--dbgz', z); const k = Math.max(1, Math.round(z / .3)); D.style.setProperty('--dxic', k * 16 / z + 'px'); D.style.setProperty('--dxk', k / 2); } if (ui && ui.open) requestAnimationFrame(place); return z; }
+  function dbgZoom(d) { const tch = document.documentElement.classList.contains('t2on'), ZK = tch ? 'gd_dbgzoomt' : 'gd_dbgzoom', Z0 = tch ? 0.7 : 0.6; let z = Z0; try { z = parseFloat(localStorage.getItem(ZK)) || Z0; } catch (_) {} if (d) z = Math.max(0.4, Math.min(1, Math.round((z + d) * 10) / 10));
+    try { localStorage.setItem(ZK, String(z)); } catch (_) {} if (D) { D.style.setProperty('--dbgz', z); const k = Math.max(1, Math.round(z / .3)); D.style.setProperty('--dxic', k * 16 / z + 'px'); D.style.setProperty('--dxk', k / 2); } if (ui && ui.open) requestAnimationFrame(place); return z; }
   window.__dbgZoom = dbgZoom;
   function setSlim(v) { st.slim = v; save(); D.classList.toggle('dx-slim', v); ui.x.textContent = v ? '«' : '»'; ui.x.title = v ? 'Open the debug menu' : 'Collapse'; if (v) closePop(false); }
   function icons() { for (const n of SECTIONS) { const im = ui.cats[n].querySelector('img'); if (im && !im.getAttribute('src')) { let u = ''; try { u = window.Items && Items.def(ICON[n]) ? Items.iconURL(ICON[n]) : ''; } catch (_) {} if (u) im.src = u; } } }
@@ -20995,12 +20995,12 @@ html #dbg.dx-slim .dx-head h3{display:none}
     D.style.setProperty('--dxmw', Math.round(dr.width) + 'px');
     const pop = ui.pop; pop.classList.remove('flip'); pop.style.top = '0px';
     // wide pickers reach over the hotbar's column: keep it in view, that is where given items land
-    const foot = pop.classList.contains('wide') ? u * 38 / z : 4;
+    const foot = pop.classList.contains('wide') ? u * 38 / z : document.documentElement.classList.contains('t2on') ? u * 10 : 4;
     ui.body.style.maxHeight = Math.max(120, innerHeight - dr.top - u * 26 - foot) + 'px';
     const pr0 = pop.getBoundingClientRect(), pr = { left: pr0.left, width: pr0.width / z };
     if (pr.left < 4 && dr.right + pr.width + u * 5 < innerWidth) pop.classList.add('flip'); // no room on the left: flip
     // align with the category, kept on screen
-    let top = br.top - dr.top - u * 4; const h = pop.offsetHeight; top = Math.max(-dr.top + 4, Math.min(top, innerHeight - dr.top - h - foot));
+    let top = br.top - dr.top - u * 4; const h = pop.offsetHeight; top = Math.max(document.documentElement.classList.contains('t2on') ? 0 : -dr.top + 4, Math.min(top, innerHeight - dr.top - h - foot)); // touch: under the top bar
     pop.style.top = Math.round(top) + 'px';
     pop.style.setProperty('--ay', Math.round(br.top - dr.top - top + br.height / 2 - u * 4) + 'px');
   }
@@ -25746,7 +25746,7 @@ html.t2port .h2 .pz .box.wide{width:auto}
 html.t2port .h2 .pz .keys{grid-template-columns:max-content 1fr}
 html.t2port .h2 .pz .keys span.d{white-space:normal}
 html.t2port .ofw .ow-box{grid-template-columns:auto!important;justify-items:center}
-html.t2port #dbg{z-index:9!important}
+html.t2on #dbg{--row:calc(min(28px,6vh)/var(--dbgz,.7));z-index:9!important;right:calc(var(--sar,0px)/var(--dbgz,.7));top:calc((var(--sat,0px) + var(--tu2,1px)*42)/var(--dbgz,.7))} html.t2on #dbg .dx-cats button,html.t2on #dbg .g button,html.t2on #dbg button.big,html.t2on #dbg .dx-fh,html.t2on #dbg .cb,html.t2on #dbg .sl,html.t2on #dbg .dx-sl,html.t2on #dbg .dx-x{min-height:var(--row);min-width:var(--row)}
 html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;pointer-events:none!important}
 `;
     document.head.appendChild(st);
@@ -25830,8 +25830,12 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
       if (r && r.then) r.then(lockScreen).catch(() => { fsFailed = true; lockScreen(); }); else lockScreen();
     } catch (_) {}
   }
-  // Auto: no lock, the game turns with the phone (and respects its own rotation lock)
-  function lockScreen() { try { const o = screen.orientation; if (!o) return; if (orient === 'auto') { T.locked = false; if (o.unlock) o.unlock(); } else if (o.lock) o.lock(orient).then(() => { T.locked = true; }).catch(() => { T.locked = false; }); } catch (_) {} }
+  // installed on the home screen (read before the page itself goes fullscreen)
+  const APP = T.app = mm('(display-mode: fullscreen)') || mm('(display-mode: standalone)');
+  // Auto: no lock, the game turns with the phone (and respects its own rotation lock). An installed app keeps the direction
+  // its manifest had when it was installed, and unlock() goes back to that: there 'any' means "follow the phone"
+  function lockScreen() { try { const o = screen.orientation; if (!o) return; if (orient === 'auto') { T.locked = false; if (APP && o.lock) o.lock('any').catch(() => {}); else if (o.unlock) o.unlock(); } else if (o.lock) o.lock(orient).then(() => { T.locked = true; }).catch(() => { T.locked = false; }); } catch (_) {} }
+  if (APP) { lockScreen(); document.addEventListener('fullscreenchange', lockScreen); } // Chrome drops the lock when fullscreen changes
   // first tap (a pointerup is a user activation): fullscreen, then the screen direction
   let fsLast = 0;
   addEventListener('pointerup', e => {
@@ -25864,7 +25868,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
       ['Settings', 'F10', () => tapKey('F10')],
       ['Fullscreen', '', () => fullscreen(true), () => !!(document.fullscreenElement || document.webkitFullscreenElement)],
     ];
-    if (T.debug) it.push(['Debug', '`', () => tapKey('Backquote')]);
+    it.push(['Debug', '`', () => tapKey('Backquote'), () => { const d = document.getElementById('dbg'); return !!d && !d.hidden; }]);
     return it;
   }
   function buildMore() {
@@ -25874,7 +25878,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
       const l = mk('', b, 'span'); l.textContent = label; const kt = key ? (window.ctlText || (k => k))(key, '') : ''; /* @@SMALLFIX2 a11y: no desktop keys on touch */ if (kt) { const k = mk('k', b, 'small'); k.textContent = kt; }
       b._isOn = isOn;
       b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); });
-      b.addEventListener('pointerup', e => { e.preventDefault(); e.stopPropagation(); fn(); buzz(5); if (!isOn) more(false); else setTimeout(syncMore, 300); });
+      b.addEventListener('pointerup', e => { e.preventDefault(); e.stopPropagation(); fn(); buzz(5); if (!isOn || label === 'Debug') more(false); else setTimeout(syncMore, 300); });
     }
   }
   function syncMore() { for (const b of el.more.children) if (b._isOn) b.classList.toggle('on', !!b._isOn()); }
@@ -50038,7 +50042,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     T('lighting', () => window.Lighting2 ? { backend: Lighting2.backend, gpu: window.GPULight && GPULight.G && GPULight.G.info ? GPULight.G.info() : null, noRays: Lighting2.cfg && Lighting2.cfg.noRays } : null);
     T('gpu', gpu);
     T('device', () => ({ mem: navigator.deviceMemory, cores: navigator.hardwareConcurrency, dpr: devicePixelRatio, screen: [screen.width, screen.height], avail: [screen.availWidth, screen.availHeight], win: [innerWidth, innerHeight], outer: [outerWidth, outerHeight],
-      orient: screen.orientation && screen.orientation.type, touch: navigator.maxTouchPoints, saveData: navigator.connection ? navigator.connection.saveData : undefined, net: navigator.connection ? navigator.connection.effectiveType : undefined,
+      orient: screen.orientation && screen.orientation.type, app: !!(window.Touch2 && Touch2.app), fs: !!document.fullscreenElement, touch: navigator.maxTouchPoints, saveData: navigator.connection ? navigator.connection.saveData : undefined, net: navigator.connection ? navigator.connection.effectiveType : undefined,
       battery, hidden: document.hidden, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches }));
     T('canvases', () => [...document.querySelectorAll('canvas')].filter(c => c.width * c.height >= 64 * 64).slice(0, 30).map(c => [c.id || c.className || '', c.width, c.height, getComputedStyle(c).display === 'none' ? 0 : 1]));
     T('memory', () => { const m = performance.memory; return m ? { used: Math.round(m.usedJSHeapSize / 1048576), total: Math.round(m.totalJSHeapSize / 1048576), limit: Math.round(m.jsHeapSizeLimit / 1048576) } : null; });
