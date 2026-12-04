@@ -46,8 +46,11 @@ G2.want = want;
 const P = CanvasRenderingContext2D.prototype;
 for (const k of ['fillRect', 'clearRect', 'strokeRect', 'drawImage', 'putImageData', 'fill', 'stroke', 'fillText', 'strokeText', 'reset', 'drawFocusIfNeeded']) {
   const f = P[k]; if (typeof f !== 'function') continue;
-  P[k] = function () { const c = this.canvas; if (c) c.__gv = (c.__gv | 0) + 1; return f.apply(this, arguments); };
+  const di = k === 'drawImage', cl = k === 'clearRect' || k === 'putImageData' || k === 'reset';
+  P[k] = function () { const c = this.canvas; if (c) { c.__gv = (c.__gv | 0) + 1; if (di) { const s = arguments[0]; if (s && s.__soft && s.width === c.width && s.height === c.height) c.__soft = true; } else if (cl && c.__soft) c.__soft = false; } return f.apply(this, arguments); };
 }
+{ const f = P.createRadialGradient; // @@PIXGLOW
+  P.createRadialGradient = function (x0, y0, r0, x1, y1, r1) { const c = this.canvas, h = c ? c.width / 2 : 0; if (c && c.width === c.height && h <= 128 && r0 === 0 && x0 === x1 && y0 === y1 && Math.abs(x0 - h) <= 1 && Math.abs(y0 - h) <= 1 && r1 >= h * .85 && r1 <= h * 1.1) c.__soft = true; return f.apply(this, arguments); }; }
 { const f = P.putImageData; // perfarch5: a put records the rect it writes (canvas.__gvr=[x,y,w,h,gvBase,gvNow]); puts in a row widen one rect
   P.putImageData = function (img, dx, dy, X, Y, Wd, Hd) { const c = this.canvas; if (c && img) { const g0 = c.__gv | 0;
     let ix0 = 0, iy0 = 0, ix1 = img.width, iy1 = img.height;
@@ -102,6 +105,11 @@ void main(){ vec4 c;
   if(vM==5){ c=texture(uT,vU)*vC.a; if(uRotAA>0){ vec2 l=vG.xy; c*=clamp(min(l.x,vR.x-l.x)*vR.z+.5,0.,1.)*clamp(min(l.y,vR.y-l.y)*vR.w+.5,0.,1.); }
     else if(vG.x<0.||vG.y<0.||vG.x>=vR.x||vG.y>=vR.y) c=vec4(0.); o=c; return; }
   if(vM==0) c=vC;
+  else if(vM==7){ float p=vG.z; vec2 q=floor(vU/p)-floor(vG.xy/p); float R=vG.w/p, n=clamp(floor(R/2.5+.5),2.,6.), t=length(q)/R;
+    c=t>=1.?vec4(0.):texture(uRamp,vec2(((floor(t*n)+.5)/n*255.+.5)/256.,(vG2+.5)/uRampH))*vC.a; }
+  else if(vM==8){ vec2 l=((floor(vU*vG.xy+vG.zw)+.5-vG.zw)/vG.xy)*2.-1.; float n=clamp(floor(min(vG.x,vG.y)/5.+.5),2.,6.), t=length(l);
+    c=t>=1.?vec4(0.):texture(uT,vec2(.5+(floor(t*n)+.5)/n*.5,.5))*vC.a; }
+  else if(vM==9) c=texture(uT,(floor(vU*vG.xy+vG.zw)+.5-vG.zw)/vG.xy)*vC.a;
   else if(vM==6) c=vC*texture(uT,vU).a; // perfarch10 (smokespr): a coverage sprite tinted
   else if(vM==1) c=texture(uT,vU)*vC.a;
   else if(vM==4){ vec2 ts=vec2(textureSize(uT,0)); vec2 p=vU*ts-.5; vec2 f=fract(p); ivec2 b=ivec2(floor(p))-1; vec4 wx=cw(f.x), wy=cw(f.y); c=vec4(0.);
@@ -150,7 +158,7 @@ function finishGL() { // the programs are linked: uniforms (once)
   gl.uniform1i(gl.getUniformLocation(prog, 'uT'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uRamp'), 1); gl.uniform1f(gl.getUniformLocation(prog, 'uRampH'), RAMP_H);
   G2.uRotAA = gl.getUniformLocation(prog, 'uRotAA'); gl.uniform1i(G2.uRotAA, G2.rotAA ? 1 : 0);
   G2.uF = gl.getUniformLocation(prog, 'uF'); gl.uniform2f(G2.uF, 1, -1); /*perfarch6*/ G2.uS = gl.getUniformLocation(prog, 'uS'); G2.uBC = gl.getUniformLocation(prog, 'uBC'); gl.uniform2f(G2.uBC, G2.BC[0], G2.BC[1]);
-  FU = {}; for (const u of ['uS', 'uN', 'uA', 'uB', 'uOrg', 'uNr', 'uAd', 'uAs', 'uBd', 'uBs', 'uAm', 'uBm', 'uBC']) FU[u] = gl.getUniformLocation(fgProg, u);
+  FU = {}; for (const u of ['uS', 'uN', 'uA', 'uB', 'uOrg', 'uNr', 'uAd', 'uAs', 'uBd', 'uBs', 'uAm', 'uBm', 'uBC', 'uPx']) FU[u] = gl.getUniformLocation(fgProg, u);
   gl.useProgram(fgProg); gl.uniform1i(FU.uN, 2); gl.uniform1i(FU.uA, 3); gl.uniform1i(FU.uB, 4); gl.useProgram(prog);
   ready = true; G2._css = null; sizeSync(); }
 // ---- blend modes (premultiplied colours; the screen is opaque, which multiply relies on) ----
@@ -316,11 +324,18 @@ function fillRect(x, y, w, h) {
     if (aa) { // the quad grew to whole pixels: extend the user-space corners the same way (axis transform)
       for (let i = 0; i < 4; i++) { ux[i] = (XS[i] - S.e) / S.a; uy[i] = (YS[i] - S.f) / S.d; } }
     for (let i = 0; i < 4; i++) { US[i] = ux[i]; VS_[i] = uy[i]; }
-    const p = g.p; if (g.k === 'r') quad(XS, YS, US, VS_, 0, 0, 0, S.alpha, R0, R1, R2, R3, p[0], p[1], p[2], p[5], g.row, 2);
+    const p = g.p; if (g.k === 'r' && pxOK() && p[2] === 0 && p[5] <= G2.px * 80) quad(XS, YS, US, VS_, 0, 0, 0, S.alpha, R0, R1, R2, R3, p[0], p[1], G2.px, p[5], g.row, 7); // @@PIXGLOW
+    else if (g.k === 'r') quad(XS, YS, US, VS_, 0, 0, 0, S.alpha, R0, R1, R2, R3, p[0], p[1], p[2], p[5], g.row, 2);
     else quad(XS, YS, US, VS_, 0, 0, 0, S.alpha, R0, R1, R2, R3, p[0], p[1], p[2], p[3], g.row, 3);
     for (let i = 0; i < 4; i++) { US[i] = 0; VS_[i] = 0; } return; }
   return slow('style ' + (fs && fs.constructor && fs.constructor.name), g => g.fillRect(x, y, w, h), [x0, y0, x1, y1]);
 }
+// @@PIXGLOW G2.px = screen px per game px (set by the game each frame; 0 = smooth glows)
+G2.px = 0; G2.pixGlow = true; const pxOK = () => G2.pixGlow && G2.px > 1 && cur === scrT && S.a === 1 && S.d === 1;
+function softImage(img, dx, dy, dw, dh, bl) {
+  const p = G2.px, a = S.alpha; if (a <= 0) return; dx = (Math.floor((dx + dw / 2) / p) + .5) * p - dw / 2; dy = (Math.floor((dy + dh / 2) / p) + .5) * p - dh / 2; // its middle is the middle of a game pixel
+  const e = texFor(img, 1); useState(e.t, bl); devRect(dx, dy, dw, dh); US[1] = US[2] = VS_[2] = VS_[3] = 1; const fx = dx / p, fy = dy / p;
+  quad(XS, YS, US, VS_, a, a, a, a, 1, 0, 0, 0, dw / p, dh / p, fx - Math.floor(fx), fy - Math.floor(fy), 0, 8); for (let i = 0; i < 4; i++) { US[i] = 0; VS_[i] = 0; } }
 function drawImage(img, a1, a2, a3, a4, a5, a6, a7, a8) {
   if (!live()) { if (img && img.__raw) arguments[0] = img.sync(); return NATIVE.drawImage.apply(ctx, arguments); } // gpuworld: raw -> its canvas
   const n = arguments.length; let sx_ = 0, sy_ = 0, sw, sh, dx, dy, dw, dh; const iw = img.naturalWidth || img.videoWidth || img.width, ih = img.naturalHeight || img.videoHeight || img.height;
@@ -328,7 +343,10 @@ function drawImage(img, a1, a2, a3, a4, a5, a6, a7, a8) {
   if (!iw || !ih || !dw || !dh || !sw || !sh) return;
   if (img === cv) img = gc; // reading the screen itself: the GL canvas content (preserveDrawingBuffer), through the slow path
   const bl = BL[S.gco]; const plain = bl !== undefined && bl !== 4 && S.filter === 'none' && !(S.sb > 0 && S.sc !== 'rgba(0, 0, 0, 0)');
-  const hq = S.smooth && S.sq !== 'low';
+  if (img.__soft && plain && pxOK() && isAxis() && n < 9 && dw > 0 && dh > 0 && dw <= G2.px * 160) return softImage(img, dx, dy, dw, dh, bl); // @@PIXGLOW
+  const art = S.smooth && pxOK() && Math.abs(dw / sw - G2.px) < .01 && Math.abs(dh / sh - G2.px) < .01; // its pixels are game pixels (eyes, crystals, flames painted again after the light): never smoothed
+  const snap = S.smooth && !art && pxOK() && dw > 0 && dh > 0 && (dw / sw > G2.px * 1.01 || S.gco === 'lighter' || S.gco === 'screen') && (dw !== sw || dh !== sh); // fog, aurora, light: one colour per game pixel
+  const hq = S.smooth && !art && !snap && S.sq !== 'low';
   const up = dw >= sw && dh >= sh; const cub = hq && up && G2.cubic && !(img instanceof HTMLImageElement);
   const ok = plain && isAxis() && (!hq || cub) && sw > 0 && sh > 0 && dw > 0 && dh > 0 && (img instanceof HTMLCanvasElement || img instanceof HTMLImageElement || (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap) || (typeof OffscreenCanvas !== 'undefined' && img instanceof OffscreenCanvas) || img.__raw) && img !== gc;
   if (!ok && img.__raw) img = img.sync(); // gpuworld: a Canvas2D path draws the up-to-date canvas
@@ -343,13 +361,14 @@ function drawImage(img, a1, a2, a3, a4, a5, a6, a7, a8) {
     dx += (x0 - sx_) * kx; dy += (y0 - sy_) * ky; dw = (x1 - x0) * kx; dh = (y1 - y0) * ky; sx_ = x0; sy_ = y0; sw = x1 - x0; sh = y1 - y0; devRect(dx, dy, dw, dh); }
   const x0 = XS[0], y0 = YS[0], x1 = XS[2], y1 = YS[2];
   const aa = (x0 !== Math.round(x0) || y0 !== Math.round(y0) || x1 !== Math.round(x1) || y1 !== Math.round(y1));
-  const lin = S.smooth && !cub ? 1 : 0, ea = !aa && !lin && !cub && G2.atOn ? atFor(img, iw, ih) : null; // perfarch9 (gl2d_10): small nearest sprites from the atlas
+  const lin = S.smooth && !art && !cub ? 1 : 0, ea = !aa && !lin && !cub && G2.atOn ? atFor(img, iw, ih) : null; // perfarch9 (gl2d_10): small nearest sprites from the atlas
   const e = ea || texFor(img, lin); useState(e.t, bl); const ox = ea ? ea.ox : 0, oy = ea ? ea.oy : 0; if (ea) AT.sQ++;
   let u0 = (ox + sx_) / e.w, v0 = (oy + sy_) / e.h, u1 = (ox + sx_ + sw) / e.w, v1 = (oy + sy_ + sh) / e.h;
   if (aa) { const X0 = Math.floor(x0), X1 = Math.ceil(x1), Y0 = Math.floor(y0), Y1 = Math.ceil(y1); const ku = (u1 - u0) / (x1 - x0), kv = (v1 - v0) / (y1 - y0);
     u0 += (X0 - x0) * ku; u1 += (X1 - x1) * ku; v0 += (Y0 - y0) * kv; v1 += (Y1 - y1) * kv; XS[0] = XS[3] = X0; XS[1] = XS[2] = X1; YS[0] = YS[1] = Y0; YS[2] = YS[3] = Y1; }
   US[0] = u0; VS_[0] = v0; US[1] = u1; VS_[1] = v0; US[2] = u1; VS_[2] = v1; US[3] = u0; VS_[3] = v1;
-  quad(XS, YS, US, VS_, a, a, a, a, aa ? x0 : 1, aa ? y0 : 0, aa ? x1 : 0, aa ? y1 : 0, 0, 0, 0, 0, 0, cub ? 4 : 1);
+  let kx = 0, ky = 0, bx = 0, by = 0; if (snap) { const p = G2.px; kx = dw / p * e.w / sw; ky = dh / p * e.h / sh; bx = dx / p - (ox + sx_) / e.w * kx; by = dy / p - (oy + sy_) / e.h * ky; } // @@PIXGLOW
+  quad(XS, YS, US, VS_, a, a, a, a, aa ? x0 : 1, aa ? y0 : 0, aa ? x1 : 0, aa ? y1 : 0, kx, ky, bx, by, 0, snap ? 9 : cub ? 4 : 1);
   for (let i = 0; i < 4; i++) { US[i] = 0; VS_[i] = 0; }
 }
 // perfarch6: mirrored image (a, d = +-1, no skew) drawn 1:1 on whole device pixels: one quad, texture coordinates swapped.
@@ -402,7 +421,7 @@ function mkGrad(g, k, p) { const gi = { k, p, stops: [], row: -1, rowF: -1, dirt
 const FVS = `#version 300 es
 in vec2 aP; uniform vec2 uS; out vec2 vP; void main(){ vP=aP; gl_Position=vec4(aP.x/uS.x*2.-1.,1.-aP.y/uS.y*2.,0.,1.); }`;
 const FFS = `#version 300 es
-precision highp float; uniform sampler2D uN, uA, uB; uniform vec2 uOrg; uniform vec4 uNr; uniform vec4 uAd, uAs, uBd, uBs; uniform ivec2 uAm, uBm; uniform vec2 uBC;
+precision highp float; uniform sampler2D uN, uA, uB; uniform vec2 uOrg; uniform vec4 uNr; uniform vec4 uAd, uAs, uBd, uBs; uniform ivec2 uAm, uBm; uniform vec2 uBC; uniform int uPx;
 in vec2 vP; out vec4 o;
 vec4 cw(float t){ float B=uBC.x, C=uBC.y; vec4 x=vec4(1.+t,t,1.-t,2.-t); vec4 w; for(int i=0;i<4;i++){ float a=abs(x[i]);
   w[i]= a<1. ? ((12.-9.*B-6.*C)*a*a*a+(-18.+12.*B+6.*C)*a*a+(6.-2.*B))/6. : a<2. ? ((-B-6.*C)*a*a*a+(6.*B+30.*C)*a*a+(-12.*B-48.*C)*a+(8.*B+24.*C))/6. : 0.; } return w; }
@@ -420,6 +439,7 @@ vec4 lay(vec4 c, sampler2D t, vec2 q, vec4 d, vec4 sr, ivec2 m){
   return q8(c+L); }
 void main(){ vec2 q=vP-uOrg; if(q.x<0.||q.y<0.){ o=vec4(0.); return; } q=min(q,uNr.xy-.5);
   vec4 n=texelFetch(uN,ivec2(floor(q*uNr.zw/uNr.xy)),0);
+  if(uPx>0){ vec2 p=uNr.xy/uNr.zw; q=(floor(q/p)+.5)*p; } // @@PIXGLOW
   vec4 c=lay(lay(n,uA,q,uAd,uAs,uAm),uB,q,uBd,uBs,uBm);
   o=q8(c*n.a); }`;
 let fgProg = null, FU = null;
@@ -444,7 +464,7 @@ function fg0(nat, dw, dh, fw, fh, fn) {
   try {
     flush();
     const tn = natT && natT.live && nat === natT.cv ? natT.te : texFor(nat, 0), ta = L[0] ? texFor(L[0].img, L[0].f === 1 ? 1 : 0) : null, tb = L[1] ? texFor(L[1].img, L[1].f === 1 ? 1 : 0) : null;
-    gl.useProgram(fgProg); gl.uniform2f(FU.uS, gc.width, gc.height); gl.uniform2f(FU.uBC, G2.BC[0], G2.BC[1]);
+    gl.useProgram(fgProg); gl.uniform2f(FU.uS, gc.width, gc.height); gl.uniform2f(FU.uBC, G2.BC[0], G2.BC[1]); gl.uniform1i(FU.uPx, G2.pixGlow ? 1 : 0);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tn.t); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, ta ? ta.t : white); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, tb ? tb.t : white); gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(FU.uOrg, S.e, S.f); gl.uniform4f(FU.uNr, dw, dh, nat.width, nat.height);
     const set = (l, d, sr, m) => { if (!l) { gl.uniform2i(m, 0, 0); return; } gl.uniform4f(d, l.dx, l.dy, l.dw, l.dh); gl.uniform4f(sr, l.sx, l.sy, l.sw, l.sh); gl.uniform2i(m, l.op === 'multiply' ? 1 : 2, l.f); };
@@ -43090,7 +43110,8 @@ function glowArt(ctx,Sd,m,k){ if(m.def.art){ const fx=artFx(m.def.art); const v=
     if(fx){ ctx.globalCompositeOperation='lighter'; glowHi(ctx,Sd,d,.5+.2*(.5+.5*Math.sin(T*2+m.id))+.5*k); } else emissiveHi(ctx,d); return; }
   const sp=m._sp; if(!sp||!sp.g) return; const fl=!!m._fl, ox=fl?sp.w-1-sp.ax:sp.ax, x0=m._dx-ox, y0=m._dy-sp.ay, pulse=.5+.5*Math.sin(T*2+m.id);
   ctx.globalAlpha=Math.min(1,.45+.2*pulse+.5*k+(m.flash>0?.4:0))*(m._a||1); ctx.drawImage((fl&&sp.gf)||sp.g,x0*Sd,y0*Sd,sp.w*Sd,sp.h*Sd);
-  ctx.globalAlpha=Math.min(1,(.18+.1*pulse+.35*k)*(m.def.c2?.45:1))*(m._a||1); const b=m.def.c2?1:2; ctx.drawImage((fl&&sp.gf)||sp.g,(x0-b)*Sd,(y0-b)*Sd,(sp.w+2*b)*Sd,(sp.h+2*b)*Sd); }
+  ctx.globalAlpha=Math.min(1,(.18+.1*pulse+.35*k)*(m.def.c2?.45:1))*(m._a||1); const gi=(fl&&sp.gf)||sp.g; ctx.globalAlpha*=.6; for(const [a,b] of GRIM) ctx.drawImage(gi,(x0+a)*Sd,(y0+b)*Sd,sp.w*Sd,sp.h*Sd); }
+const GRIM=[[1,0],[-1,0],[0,1],[0,-1]]; // @@PIXGLOW
 
 // the lynx family (glimmerlynx, emberlynx, wardlynx; once the Glimmerstag family): prowls and stalks at ~45 px, runs when far, leaps up to
 // ledges, and pounces: a glow build-up in a low crouch, an arc of light to where it will land, a ballistic leap, a
@@ -62233,10 +62254,10 @@ function mfClassify(a,b,c,d,one){ const C=MF.cls, MC=MF_MC||(MF_MC=mfMatCls()), 
     for(let cx=a;cx<=b;cx++){ const xa=Math.min(W-1,cx*M+o1), xb=Math.min(W-1,cx*M+o2);
       let g=0,st=0,cn=0,tk=0,wa=0,la=0,hw=0;
       for(let s=0;s<4;s+=one?4:1){ const x=s&1?xb:xa, y=s&2?yb:ya, i=y*W+x, m=mask[i];
-        if(m){ const k=MC[m]; if(k===MF_GND){ if(treeCol[i]) st++; else g++; } else if(k===MF_STR) st++; else if(k===MF_CAN) cn++; else tk++; }
+        if(m&&PASS[m]&&(bg[i]===160||treeCol[i]&&(m===39||m===32||m===58||m===59)&&y>surf[x]+8)) continue; if(m){ const k=MC[m]; if(m===90) g++; else if(k===MF_GND){ if(treeCol[i]) st++; else g++; } else if(k===MF_STR) st++; else if(k===MF_CAN) cn++; else tk++; }
         else if(LA&&LA(x,y)) la++;
         else if((FA&&FA(x,y)>0)||(wp&&wp[i])) wa++;
-        else if(bg[i]>=4) hw++; }
+        else if(bg[i]>=4&&bg[i]!==160) hw++; }
       let k;
       if(one){ g*=2; st*=2; wa*=2; hw*=2; } // one sample counts as a majority
       if(la) k=MF_LAV; else if(st&&st+hw>=2||st>=2) k=MF_STR; else if(g>=2) k=MF_GND; else if(wa>=2) k=MF_WAT; else if(hw>=2) k=MF_STR;
@@ -80307,7 +80328,7 @@ function csScene(c,kind){ const s=c.spots[c.spots.length>>1]; if(!s) return 'no 
   // 3. decks: a way up, each a double jump from the last, lanterns under them, the prize on the highest
   const mat=tim&&T.key!=='ember'?39:58, put=csFront(mat);
   for(const [,y,xa,xb] of D){ const tilt=(r()<.5?-1:1)*(1+r()*Math.min(4,(xb-xa)/9)); csBeam(xa,y+2-tilt/2,xb,y+2+tilt/2,6,R,put,{rag:1}); rec.decks++;
-    for(const x0 of [xa+7,xb-8]) for(let k=0;k<2;k++) for(let q=y,x=x0+k;q<y+90&&!solid(x,q);q++){ const i=q*W+x; if(mask[i]) continue; mask[i]=mat===39?32:SSTONE; treeCol[i]=packc(R[k?1:3],.8); } }   // two legs carry it
+    for(const x0 of [xa+7,xb-8]) for(let k=0;k<2;k++) for(let q=y,x=x0+k;q<y+90&&!solid(x,q);q++){ const i=q*W+x; if(mask[i]) continue; mask[i]=mat===39?32:58; treeCol[i]=packc(R[k?1:3],.8); } }   // two legs carry it
   for(const [x,y] of hold) csSkin(S,x,y,9+(r()*10|0),T,r);
   const under=(x,y)=>{ while(mask[y*W+x]) y++; return y; }; const L=[];
   const lamp=(x,y,n)=>{ if(L.some(q=>Math.abs(q-x)<30)||rec.lamps>4||solid(x-3,y+n+10)||solid(x+3,y+n+10)||solid(x-3,y+n+1)||solid(x+3,y+n+1)) return; L.push(x); rec.lamps++; csLamp(x,y,n); torches=torches.filter(t=>t.lamp||Math.abs(t.x-x)>34||Math.abs(t.y-y-n)>34); };
@@ -80423,7 +80444,7 @@ window.__cushion=(o)=>{ if(o) Object.assign(CU,o); return {on:CU.on,n:CU.q.lengt
 // Soft halos are light in the air: they are drawn as before.
 var GB={on:true,bx:0,by:0,x0:0,y0:0,x1:0,y1:0,m:null,runs:[],rn:-1,ox:0,oy:0,cut:null};
 // once per frame, before the first glow pass
-function gbFrame(){ const G=GB, m=G.m||(G.m=new Uint8Array(RIGW*RIGH)); G.rn=-1; G.x0=G.y0=1e9; G.x1=G.y1=-1e9; if(!G.on) return;
+function gbFrame(){ if(window.GL2D) GL2D.px=S*dpr; /* @@PIXGLOW */ const G=GB, m=G.m||(G.m=new Uint8Array(RIGW*RIGH)); G.rn=-1; G.x0=G.y0=1e9; G.x1=G.y1=-1e9; if(!G.on) return;
   G.bx=Math.round(player.x+player.w/2)-RCX; G.by=Math.round(player.y+player.h+(player.hfVy||0))-RCY;
   const q=typeof trvDiveQ==='function'?trvDiveQ():0, cs=Math.cos(q), sn=Math.sin(q), py=RCY-Math.round(player.h/2);   // a dive turns the sprite about the body centre (as xrRaster)
   for(let y=0,i=0;y<RIGH;y++) for(let x=0;x<RIGW;x++,i++){ let j=i;
