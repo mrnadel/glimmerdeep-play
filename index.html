@@ -74444,7 +74444,7 @@ function natHid(tr,x,y){ for(let i=trees.indexOf(tr)+1;i<trees.length;i++){ cons
 function natTrees(px,fy,out){ if(typeof trees==='undefined'||typeof tlFruitKind!=='function') return;
   for(const tr of trees){ const b=tr.box; if(!b||tr.bb||!tr.alive||tr.felled||tr.giant||px<b[0]-24||px>b[2]+24||fy<b[1]-4||fy-60>b[3]) continue;
     const fk=tlFruitKind(tr); if(!fk) continue; let q=null;
-    tlFruitEach(tr,(k,x,y,cp,e)=>{ const d=Math.abs(x-px)*.5+Math.max(0,fy-y-24)*.1; if((!q||d<q.d)&&rchCan(x,y)&&!natHid(tr,x,y)) q={k:'tree',tr,fk,slot:k,at:{x,y,cp,e},d,say:NAT_FRUIT_SAY[fk]||'Pick fruit'}; });
+    tlFruitEach(tr,(k,x,y,cp,e)=>{ const d=Math.abs(x-px)*.5+Math.max(0,fy-y-24)*.1, s=d-natAim(x,y); if((!q||s<q.s)&&rchCan(x,y)&&!natHid(tr,x,y)) q={s,k:'tree',tr,fk,slot:k,at:{x,y,cp,e},d,say:NAT_FRUIT_SAY[fk]||'Pick fruit'}; });
     if(q) out.push(q); } }
 function natPlants(px,fy,out,slow){ if(typeof Foliage==='undefined'||!Foliage.layers) return; const Ls=Foliage.layers();
   for(const L of Ls) for(let i=natLo(L,px-14);i<L.length;i++){ const p=L[i]; if(p.dx>px+14) break; const D=NAT_PLANT[p.kind]; if(!D||p.hang||p._nat||p.g<.95) continue;
@@ -74459,9 +74459,11 @@ function natHearth(px,fy,out,slow){ if(typeof HLG==='undefined'||!HLG||!HLG.D||t
 function natSpore(px,py,out){ if(typeof FF==='undefined'||!FF.spores||typeof Keys==='undefined'||!Keys.has||!Keys.has('bash')) return;
   for(const s of FF.spores){ if(s.t>0) continue; const d=Math.hypot(s.x-px,s.y-py); if(d<(FF.bashR||30)) out.push({k:'spore',s,d:d+6,say:'Bash off the spore (hold)',key:Keys.label('bash')}); } }
 function natBirds(px,fy,out){ const t=typeof wlCatchable==='function'?wlCatchable():null; if(t) out.push({k:'catch',e:t.e,x:t.x,d:t.d+8,say:'Catch the '+t.name}); }
+// how much the mouse points at something: 0 away from it, more the closer (not on touch, where it is only the last tap)
+function natAim(x,y){ if(window.Touch2&&Touch2.on) return 0; return Math.max(0,60-3*Math.hypot(smx/S+camX-x,smy/S+camY-y)); }
 function natFind(){ if(!natHere()) return null; const px=natPX(), fy=natFY(), slow=Math.abs(player.vx||0)<34, out=[];
   natTrees(px,fy,out); natPlants(px,fy,out,slow); natHearth(px,fy,out,slow); natSpore(px,player.y+player.h/2,out); natBirds(px,fy,out);
-  if(!out.length) return null; let b=out[0]; for(const o of out) if(o.d<b.d) b=o; b.dx=b.k==='tree'?b.d*2:b.k==='spore'||b.k==='catch'?99:b.d-(b.D&&b.D.slow?4:0); return b; }
+  if(!out.length) return null; let b=null, bs=1e9; for(const o of out){ const q=o.k==='spore'?[o.s.x,o.s.y]:rchAt(o), s=o.d-(q?natAim(q[0],q[1]):0); if(s<bs){ bs=s; b=o; } } b.dx=b.k==='tree'?b.d*2:b.k==='spore'||b.k==='catch'?99:b.d-(b.D&&b.D.slow?4:0); return b; }
 
 // ---------------------------------------------------------------- juice
 function natPop(id,n,x,y){ if(typeof Items==='undefined'||!Items.def(id)) return; if(typeof itDrop!=='function'||typeof pickups==='undefined'){ tlGive(id,n,x,y); return; }
@@ -74953,8 +74955,8 @@ function wlArea(x,y,r,power){ let n=0; const L=Critters.near(x,y,r+10).slice();
   return n; }
 
 // ---- catching (the E prompt is in natural.js: natBirds) and letting go
-function wlCatchable(){ if(typeof Critters==='undefined'||!Critters.near) return null; const x0=player.x, x1=player.x+player.w, y0=player.y, y1=player.y+player.h; let best=null, bd=13;
-  for(const e of Critters.near((x0+x1)/2,(y0+y1)/2,40)){ if(e.flock) continue; const b=Critters.box(e), d=Math.hypot(Math.max(0,b[0]-x1,x0-b[2]),Math.max(0,b[1]-y1,(y0-b[3])*.42)); if(d<bd&&WL_KIND[wlKind(e)]){ bd=d; best=e; } }
+function wlCatchable(){ if(typeof Critters==='undefined'||!Critters.near) return null; const x0=player.x, x1=player.x+player.w, y0=player.y, y1=player.y+player.h; let best=null, bd=13, bs=1e9;
+  for(const e of Critters.near((x0+x1)/2,(y0+y1)/2,40)){ if(e.flock) continue; const b=Critters.box(e), d=Math.hypot(Math.max(0,b[0]-x1,x0-b[2]),Math.max(0,b[1]-y1,(y0-b[3])*.42)), s=d-natAim((b[0]+b[2])/2,(b[1]+b[3])/2); if(d<13&&s<bs&&WL_KIND[wlKind(e)]){ bs=s; bd=d; best=e; } }
   return best?{e:best,d:bd,x:best.x,name:WL_KIND[wlKind(best)].name}:null; }
 function wlCatch(e){ const K=WL_KIND[wlKind(e)], b=Critters.box(e); if(!K||!Critters.take(e)) return false; const x=(b[0]+b[2])/2, y=(b[1]+b[3])/2; WL.caught++;
   natPop(K.live,1,x,y); snd('rustle',.5,x,y,{pitch:1.4}); if(typeof VFX!=='undefined') VFX.emit('sparkle',x,y,{power:.6}); rig.dip=.1; return true; }
