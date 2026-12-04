@@ -43607,7 +43607,7 @@ const B={ DEFS, BOSS_OF, REMAINS, P,
   get showHB(){ return showHB; }, set showHB(v){ showHB=!!v; },
   atlas, afr, animOf, drawHi, hiFrame, drawRemainsArt, spawnSpirit, SPIRIT_DEFS, spirits:()=>SPIRITS, spiritSpr, lights, motes:()=>MOTES.length, inkOf,
   boss(){ let best=null; for(const m of Mobs.list()) if(m.boss&&!m.dead&&m.introDone!==undefined&&(m.state==='intro'||m.state==='fight')) best=m; return best; },
-  fx:{burn,hurtP}, proj:()=>PROJ, hazards:()=>HZ, clearFx(){ PROJ.length=0; HZ.length=0; }, installItems, LOOT, RECIPES,
+  fx:{burn,hurtP,geyser,fallRock}, proj:()=>PROJ, hazards:()=>HZ, clearFx(){ PROJ.length=0; HZ.length=0; }, installItems, LOOT, RECIPES,
 };
 window.Bestiary=B;
 })();
@@ -66085,6 +66085,57 @@ function rlTick(dt){ const p=player, x=p.x+p.w/2, fy=p.y+p.h; RL.cd=Math.max(0,R
   for(let i=RL.ember.length-1;i>=0;i--){ const e=RL.ember[i]; if((e.t-=dt)<=0){ RL.ember.splice(i,1); continue; } if(Math.random()<dt*8) Mobs.puff(e.x+(Math.random()-.5)*5,e.y,1,['#ffd060','#ff9a30','#e05a20'],{sp:6,vy:-26,g:-20,life:.5,glow:true});
     if((e.h-=dt)<=0){ e.h=.4; for(const m of Mobs.list().slice()) if(!m.dead&&Math.abs(elCx(m)-e.x)<m.w/2+4&&m.y<e.y+3&&m.y+m.h>e.y-8){ WB.busy=true; try{ Mobs.hitMob(m,rlPower()*.35,0,0,{src:'bonus',iframe:.1}); }finally{ WB.busy=false; } } } } }
 Mobs.hooks.tick.push(rlTick);
+// Sealed caves (docs/lairs.md): now and then a closed cave lies in the rock, with a fight that is different every time and loot to match.
+// Nothing points to them. You notice veins of black glass in the rock, or a muffled growl, and dig.
+const LAIR={list:[], want:0, t:6, gr:5, cur:null, seed:null,
+  DANGER:['swarm','twisted','deeper','quake','geysers','glass'],   // two of these each time
+  SIZES:[[126,50],[108,44],[90,38],[68,32]] };
+const lrCalm=()=>typeof cmpCalm==='function'&&cmpCalm();
+const lrIn=(r,x,y,m)=>x>r.x-r.w/2-(m||0)&&x<r.x+r.w/2+(m||0)&&y>r.y-r.h-(m||0)&&y<r.y+(m||0)+2;   // (x,y) = the middle of its floor
+// room for one: natural rock with at most 40 % air, nothing built, lit or flooded (so nobody has settled there)
+function lrRoom(x0,y0,x1,y1,st){ let air=0, n=0; for(let y=y0;y<=y1;y+=st) for(let x=x0;x<=x1;x+=st){ const m=mask[y*W+x]; n++; if(!m){ if(++air>n*.4+14||(air&7)===1&&(bstWater(x,y)||bstLava(x,y))) return false; } else if(!lrNat(m)) return false; } return true; }
+const lrNat=m=>arNat(m)||m===58||(m>=93&&m<=101);   // rock, ledges and cave growth; never fossils or anything built
+const lrLit=(x0,y0,x1,y1)=>torches.some(t=>t.x>x0-30&&t.x<x1+30&&t.y>y0-30&&t.y<y1+30);
+// look for rock far from you; a few guesses at a time
+function lrSeek(n){ const px=player.x, py=player.y; for(let i=0;i<n;i++){ const [w,h]=LAIR.SIZES[Math.min(3,(i/n*4)|0)], x=Math.round(w+Math.random()*(W-2*w)), top=surf[x]+50; if(top+h+20>H-12) continue;
+    const y=Math.round(top+h+Math.random()*(H-12-top-h)), x0=x-(w>>1)-7, x1=x+(w>>1)+7, y0=y-h-7, y1=y+7; if(x0<4||x1>W-5||y0<4||y1>H-6||(Math.abs(x-px)<VW*1.3&&Math.abs(y-py)<VH*1.4)) continue;
+    const L=layerAt(x,y-(h>>1)); if(L<1||LAIR.list.some(r=>Math.abs(r.x-x)<260&&Math.abs(r.y-y)<120)) continue;
+    if(!lrRoom(x0,y0,x1,y1,7)||!lrRoom(x0,y0,x1,y1,2)||lrLit(x0,y0,x1,y1)||arProtected(x0,y0,x1,y1)) continue;
+    return lrCarve({x,y,w,h,L,done:null,d:lrPick()}); } return null; }
+function lrPick(){ const a=LAIR.DANGER.slice(), o=[]; while(o.length<2) o.push(a.splice((Math.random()*a.length)|0,1)[0]); return o; }
+function lrCarve(r){ const s=Math.random()*99, rock=[0,DPM.GRANITE,DPM.HOLLOW,DPM.EMBER,DPM.ANC][r.L];
+  for(let dy=-r.h-6;dy<=6;dy++) for(let dx=-(r.w>>1)-6;dx<=(r.w>>1)+6;dx++){ const i=(r.y+dy)*W+r.x+dx; if(!mask[i]&&(dx/(r.w/2+6))**4+((dy+r.h/2)/(r.h/2+6))**4<=1.15){ mask[i]=rock; treeCol[i]=0; } }   // its own shell: the caves it crosses end there
+  for(let dx=-(r.w>>1);dx<=r.w>>1;dx++){ const k=Math.sqrt(Math.max(0,1-(dx/(r.w/2))**2)), x=r.x+dx, t=Math.round(r.y-r.h*k*(.86+.14*noise((x+s)*.09,3))), f=Math.round(r.y-(1-k)*(1-k)*r.h*.5+noise((x+s)*.05,9)*1.5); for(let y=t;y<f;y++){ const i=y*W+x; mask[i]=0; treeCol[i]=0; } }
+  // the clue: thin veins of obsidian run out into the rock
+  for(let q=0;q<7;q++){ let a=q/7*6.283+Math.random()*.6, x=r.x+Math.cos(a)*r.w*.5, y=r.y-r.h/2+Math.sin(a)*r.h*.5; for(let k=0;k<70;k++){ a+=(Math.random()-.5)*.5; x+=Math.cos(a); y+=Math.sin(a); const i=(y|0)*W+(x|0); if(x<3||x>W-4||y<3||y>H-8||!mask[i]||PASS[mask[i]]||!arNat(mask[i])) { if(k>6) break; continue; } mask[i]=OBSID; if(k<40) if(arNat(mask[i+1])) mask[i+1]=OBSID; } }
+  markDirty(Math.max(1,r.x-(r.w>>1)-72),Math.max(1,r.y-r.h-72),Math.min(W-2,r.x+(r.w>>1)+72),Math.min(H-2,r.y+72)); LAIR.list.push(r); return r; }
+function lrKinds(r){ const L=Math.min(4,r.L+(r.d.includes('deeper')?1:0)), D=Bestiary.DEFS; return Object.keys(D).filter(k=>{ const d=D[k]; return !d.boss&&!d.retired&&!d.surface&&!d.segs&&L>=d.L[0]&&L<=d.L[1]&&/^(walker|flier|hopper)$/.test(d.move); }); }
+function lrWave(r){ r.wave++; const K=lrKinds(r), last=r.wave===3, small=K.filter(k=>Bestiary.DEFS[k].sz!=='large'), big=K.filter(k=>Bestiary.DEFS[k].sz==='large'); let n=Math.round((3+r.wave+r.w/60)*(r.d.includes('swarm')?1.6:1)), made=0;
+  const put=k=>{ const d=Bestiary.DEFS[k]; for(let i=0;i<40;i++){ const x=r.x+(Math.random()-.5)*r.w*.85, at=bstPlace(d,x,r.y-8-Math.random()*(d.place==='air'?r.h*.4:4)); if(!at||Math.abs(x-player.x)<14) continue; const m=Bestiary.spawn(k,at.x,at.y,{at:at.at,L:Math.max(r.L,1)}); if(!m) return null;
+      m.elSeen=m.sqSeen=1; m.lair=1; m.agg=true; m.noFlee=true; made++; Mobs.puff(at.x,at.y-5,10,['#6a6472','#a8a2b0','#d8d2de'],{sp:50,g:120,life:.5}); const f=elFits(d); if(f.length&&(r.d.includes('twisted')?Math.random()<.5:last&&made===1)) elMake(m,f[(Math.random()*f.length)|0]); return m; } return null; };
+  if(last&&big.length) put(big[(Math.random()*big.length)|0]); while(n-->0&&small.length) put(small[(Math.random()*small.length)|0]);
+  snd('bst_roar',.5,r.x,r.y-10,{pitch:1.3}); shake=Math.max(shake,3); return made; }
+function lrClean(){ const L=Mobs.list(); for(let i=L.length-1;i>=0;i--) if(L[i].lair) L.splice(i,1); }
+function lrWin(r){ r.done=bstDays(); LAIR.cur=null; snd('chime',.9,r.x,r.y-12,{pitch:.8}); shake=Math.max(shake,4); if(typeof VFX!=='undefined') VFX.emit('sparkle',r.x,r.y-14,{power:4});
+  const list=ldRoll({id:'cache@lair',tier:r.L>2&&Math.random()<.3?4:3,L:r.L,x:r.x,y:r.y,w:1,h:1},Math.random,r.L); list.unshift(wbMake(r.L,null,true)); list.filter(Boolean).forEach((s,i)=>itDrop(s,r.x+(i-(list.length-1)/2)*9,r.y-12)); }
+function lrTick(dt){ if(lrCalm()||DBG.mobs===false&&!LAIR.cur) return; const p=player, x=p.x+p.w/2, y=p.y+p.h;
+  if(LAIR.seed!==WSEED||LAIR.mask!==mask){ if(LAIR.seed!=null&&LAIR.seed!==WSEED) LAIR.list=[]; LAIR.seed=WSEED; LAIR.mask=mask; LAIR.cur=null; LAIR.t=8; }
+  if((LAIR.t-=dt)<=0){ LAIR.t=1.5; const want=clamp(Math.round(W/900),1,6); for(let i=LAIR.list.length-1;i>=0;i--){ const r=LAIR.list[i]; if(r.done!=null&&bstDays()-r.done>2&&Math.abs(r.x-x)>VW*1.5) LAIR.list.splice(i,1); }   // it stays as an ordinary cave, a new one closes elsewhere
+    if(BST.scanMask===mask&&!BST.gen&&LAIR.list.length<want) lrSeek(160); }
+  const r=LAIR.cur; if(!r){ for(const q of LAIR.list){ if(q.done!=null) continue; if(lrIn(q,x,y,-3)&&!CB.dead){ LAIR.cur=q; q.wave=0; q.wt=.7; q.hz=3; return; }
+      if((LAIR.gr-=dt/LAIR.list.length)<=0&&Math.hypot(q.x-x,q.y-q.h/2-y)<170){ LAIR.gr=8+Math.random()*8; snd('bst_growl',.28,q.x,q.y-10,{pitch:.55}); } } return; }
+  if(CB.dead||!lrIn(r,x,y,90)){ lrClean(); LAIR.cur=null; return; }   // you fell or fled: it waits, as full as before
+  let n=0; for(const m of Mobs.list()) if(m.lair&&!m.dead) n++;
+  if(n<=(r.wave<3?1:0)&&(r.wt-=dt)<=0){ r.wt=1.2; if(r.wave>=3){ lrWin(r); return; } if(!lrWave(r)) r.wave--; }   // no room just now: try again
+  if((r.hz-=dt)<=0&&lrIn(r,x,y,0)){ r.hz=2.4+Math.random()*1.6; if(r.d.includes('geysers')) for(const d of [0,-26,26]){ let gx=Math.round(x+d+(Math.random()-.5)*8), gy=y-4, k=0; while(k<24&&!solid(gx,gy)){ gy++; k++; } if(k&&k<24) Bestiary.fx.geyser(gx,gy,1.1,1); }
+    if(r.d.includes('quake')) for(let i=0;i<3;i++){ const gx=Math.round(x+(i-1)*20+(Math.random()-.5)*8); let gy=y-14, k=0; while(k<70&&!solid(gx,gy-1)){ gy--; k++; } if(k<70) Bestiary.fx.fallRock(gx,gy,.9+Math.random()*.3); } } }
+// glass: everyone in there hits twice as hard, you too
+{ const h0=Mobs.hitMob; Mobs.hitMob=function(m,dmg,dir,kb,o){ return h0.call(this,m,LAIR.cur&&LAIR.cur.d.includes('glass')&&m&&m.lair?dmg*2:dmg,dir,kb,o); };
+  const d0=GearLook.dmg; GearLook.dmg=function(n,k){ return d0.call(this,k==='hit'&&LAIR.cur&&LAIR.cur.d.includes('glass')?n*2:n,k); }; }
+Mobs.hooks.tick.push(lrTick);
+if(typeof SaveSys!=='undefined') SaveSys.register('lairs',{order:141,v:1,defaults:{list:[],seed:null},save:()=>({seed:LAIR.seed,list:LAIR.list.map(r=>({x:r.x,y:r.y,w:r.w,h:r.h,L:r.L,done:r.done,d:r.d}))}),
+  load(d){ LAIR.list=(d.list||[]).map(r=>Object.assign({},r)); LAIR.seed=d.seed; LAIR.mask=mask; LAIR.cur=null; LAIR.t=8; }, reset(){ LAIR.list=[]; LAIR.seed=null; LAIR.cur=null; }});
+window.__lair=()=>{ const r=LAIR.list.find(r=>r.done==null)||lrSeek(4000); if(r){ player.x=r.x; player.y=r.y-player.h-6; player.vx=player.vy=0; } return r; };   // debug: go to one
 // @@FIGHTS end
 // @@WATERLOOK begin
 // ---- water look glue (tools/patch_water.py, module tools/water_look.js): biome style per column, entities that
@@ -80777,6 +80828,7 @@ function lsArm(cx,cy,c,s,n,L,torn){ for(let t=2;t<n;t+=.5) for(let w=-1;w<=8;w+=
 function lsBusy(){ const B=new Uint8Array(W), m=(a,b,v)=>{ for(let x=Math.max(0,a|0);x<=Math.min(W-1,b|0);x++) if(!B[x]) B[x]=v; };
   for(const t of trees) if(t.bb) m(t.bb[0]-3,t.bb[1]+3,t.ruin?2:1); for(const p of BIO.pools) m(p.x0-2,p.x1+2,3); for(const e of CAV.entr) if(e.k!=='roots') m(e.x-(e.k==='sinkhole'?20:15),e.x+(e.k==='sinkhole'?20:15),4);
   for(const o of FU.list) if(Math.abs(o.y+o.h-surf[clamp(o.x,0,W-1)])<30) m(o.x-4,o.x+o.w+4,5); for(const s of CAMP.spots||[]) m(s.x-34,s.x+34,5); m(SPAWN.x-22,SPAWN.x+30,5);
+  for(const q of LF.list) if(q.kind==='pedestal') m(q.x0+8,q.x1-8,5); else if(q.rune&&q.rune.x!=null) m(q.rune.x-16,q.rune.x+16,5);   // rune stones stand alone
   if(typeof JG!=='undefined'&&JG.palms) for(const q of JG.palms.concat(JG.bananas||[])) m(q.x-8,q.x+8,5);
   for(let x=0;x<W;x++){ const y=surf[x]; if(x<12||x>W-13||Math.abs(surf[Math.min(W-1,x+5)]-surf[Math.max(0,x-5)])>10||!solid(x,y+6)||mask[y*W+x]&&PASS[mask[y*W+x]]) B[x]=B[x]||6; }
   return B; }
@@ -80793,7 +80845,9 @@ function lsGen(){ const t0=performance.now(); LS.list=[]; LS.trees=0; if(!LS.on|
   lsGroves(B,r); LS.ms=performance.now()-t0; }
 // groves: a tall tree with smaller ones leaning on it, at the edges of scenes and buildings and on ground nothing else uses
 function lsGroves(B,r){ const ok=x=>x>14&&x<W-14&&B[x-9]!==5&&B[x+9]!==5&&(B[x]===0||B[x]===7)&&B[x-9]!==3&&B[x+9]!==3&&!LS.list.some(q=>Math.abs(q.x-x)<Math.max(12,LS_KIND[q.k].w/2-2))&&!trees.some(t=>t.bb?x>t.bb[0]-8&&x<t.bb[1]+8:Math.abs(t.x-x)<8);
-  const add=(x,h)=>{ x=Math.round(x); if(!ok(x)||Math.abs(x-SPAWN.x)<26) return 0; for(let k=0;k<4;k++){ const t={x,y:surf[x],seed:(r()*1e9)|0,h:Math.round(h*VH/270),alive:true}; if(!lfTreeOk(t)) return 0; if(bioTree(t)){ trees.push(t); LS.trees++; return 1; } } return 0; };
+  // wide crowns (blossom, weeping) keep clear of buildings, gates and other trees: a trimmed crown looks broken
+  const wide=t=>!!(t.style&&/bloomwood|weepwood/.test(t.style.kind)), room=t=>{ const w=wide(t); if(trees.some(o=>!o.bb&&Math.abs(o.x-t.x)<(w||wide(o)?48:8))) return false; const d=w?52:12+t.h*.12; for(let x=Math.max(0,t.x-d|0);x<=Math.min(W-1,t.x+d);x++) if(B[x]===1||B[x]===2||w&&B[x]===5) return false; return true; };
+  const add=(x,h)=>{ x=Math.round(x); if(!ok(x)||Math.abs(x-SPAWN.x)<26) return 0; for(let k=0;k<4;k++){ const t={x,y:surf[x],seed:(r()*1e9)|0,h:Math.round(h*VH/270),alive:true}; if(!lfTreeOk(t)) return 0; if(bioTree(t)&&room(t)){ trees.push(t); LS.trees++; return 1; } } return 0; };
   for(let x=20;x<W-20;x+=7){ if(trees.some(t=>!t.bb&&Math.abs(t.x-x)<24)||!add(x,84+r()*56)) continue; const n=r()<.3?0:1+(r()*2|0), d=r()<.5?-1:1; for(let k=0;k<n;k++) add(x+(k?-d:d)*(10+r()*9),46+r()*30); x+=10+r()*42; } }
 window.__ls=()=>({list:LS.list,trees:LS.trees,ms:LS.ms});
 // @@CAVESCENE end
