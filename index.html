@@ -92,33 +92,37 @@ function parseCol(s) { // -> [r,g,b,a] 0..255, a 0..1 (unpremultiplied); null if
 let gl = null, gc = null, prog = null, vbo = null, white = null, rampTex = null, cv = null, ctx = null, scratch = null, sx = null;
 const VS = `#version 300 es
 in vec2 aP; in vec2 aU; in vec4 aC; in vec4 aR; in vec4 aG; in float aG2; in float aM;
-uniform vec2 uS; uniform vec2 uF; out vec2 vU; out vec4 vC; out vec4 vR; out vec4 vG; out float vG2; out vec2 vP; flat out int vM;
-void main(){ vU=aU; vC=aC; vR=aR; vG=aG; vG2=aG2; vP=aP; vM=int(aM+.5); gl_Position=vec4(aP.x/uS.x*2.-1.,uF.x+uF.y*aP.y/uS.y*2.,0.,1.); }`; // perfarch6: uF=(1,-1) screen, (-1,1) FBO
+uniform vec2 uS; uniform vec2 uF; out vec2 vU; out vec4 vC; out vec4 vR; out vec4 vG; out float vG2; out vec2 vP; flat out int vM; flat out int vA; flat out int vS;
+void main(){ vU=aU; vC=aC; vR=aR; vG=aG; vG2=aG2; vP=aP; int q=int(aM+.5); vM=q&15; vA=(q>>4)&1; vS=q>>5; gl_Position=vec4(aP.x/uS.x*2.-1.,uF.x+uF.y*aP.y/uS.y*2.,0.,1.); }`; // perfarch6: uF=(1,-1) screen, (-1,1) FBO
 const FS = `#version 300 es
-precision highp float; uniform sampler2D uT; uniform sampler2D uRamp; uniform float uRampH;
-in vec2 vU; in vec4 vC; in vec4 vR; in vec4 vG; in float vG2; in vec2 vP; flat in int vM; out vec4 o;
+precision highp float; uniform sampler2D uT[8]; uniform sampler2D uRamp; uniform float uRampH;
+in vec2 vU; in vec4 vC; in vec4 vR; in vec4 vG; in float vG2; in vec2 vP; flat in int vM; flat in int vA; flat in int vS; out vec4 o;
 uniform vec2 uBC; uniform int uRotAA;
+// smoothfps: the quad's texture unit (no mipmaps, so level 0 is what texture() would read)
+vec4 tx(vec2 p){ if(vS==0) return textureLod(uT[0],p,0.); if(vS==1) return textureLod(uT[1],p,0.); if(vS==2) return textureLod(uT[2],p,0.); if(vS==3) return textureLod(uT[3],p,0.); if(vS==4) return textureLod(uT[4],p,0.); if(vS==5) return textureLod(uT[5],p,0.); if(vS==6) return textureLod(uT[6],p,0.); return textureLod(uT[7],p,0.); }
+vec4 tf(ivec2 p){ if(vS==0) return texelFetch(uT[0],p,0); if(vS==1) return texelFetch(uT[1],p,0); if(vS==2) return texelFetch(uT[2],p,0); if(vS==3) return texelFetch(uT[3],p,0); if(vS==4) return texelFetch(uT[4],p,0); if(vS==5) return texelFetch(uT[5],p,0); if(vS==6) return texelFetch(uT[6],p,0); return texelFetch(uT[7],p,0); }
+vec2 tz(){ if(vS==0) return vec2(textureSize(uT[0],0)); if(vS==1) return vec2(textureSize(uT[1],0)); if(vS==2) return vec2(textureSize(uT[2],0)); if(vS==3) return vec2(textureSize(uT[3],0)); if(vS==4) return vec2(textureSize(uT[4],0)); if(vS==5) return vec2(textureSize(uT[5],0)); if(vS==6) return vec2(textureSize(uT[6],0)); return vec2(textureSize(uT[7],0)); }
 vec4 cw(float t){ float B=uBC.x, C=uBC.y; vec4 x=vec4(1.+t,t,1.-t,2.-t); vec4 w; for(int i=0;i<4;i++){ float a=abs(x[i]);
   w[i]= a<1. ? ((12.-9.*B-6.*C)*a*a*a+(-18.+12.*B+6.*C)*a*a+(6.-2.*B))/6. : a<2. ? ((-B-6.*C)*a*a*a+(6.*B+30.*C)*a*a+(-12.*B-48.*C)*a+(8.*B+24.*C))/6. : 0.; } return w; }
 float cov(){ // analytic coverage of an axis-aligned rect (device px) for its edge pixels; vR.z<vR.x means 'no AA'
   if(vR.z<vR.x) return 1.; vec2 a=max(vP-.5,vR.xy), b=min(vP+.5,vR.zw); vec2 d=clamp(b-a,0.,1.); return d.x*d.y; }
 void main(){ vec4 c;
-  if(vM==5){ c=texture(uT,vU)*vC.a; if(uRotAA>0){ vec2 l=vG.xy; c*=clamp(min(l.x,vR.x-l.x)*vR.z+.5,0.,1.)*clamp(min(l.y,vR.y-l.y)*vR.w+.5,0.,1.); }
-    else if(vG.x<0.||vG.y<0.||vG.x>=vR.x||vG.y>=vR.y) c=vec4(0.); o=c; return; }
+  if(vM==5){ c=tx(vU)*vC.a; if(uRotAA>0){ vec2 l=vG.xy; c*=clamp(min(l.x,vR.x-l.x)*vR.z+.5,0.,1.)*clamp(min(l.y,vR.y-l.y)*vR.w+.5,0.,1.); }
+    else if(vG.x<0.||vG.y<0.||vG.x>=vR.x||vG.y>=vR.y) c=vec4(0.); o=c; if(vA==1) o.a=0.; return; }
   if(vM==0) c=vC;
   else if(vM==7){ float p=vG.z; vec2 q=floor(vU/p)-floor(vG.xy/p); float R=vG.w/p, n=clamp(floor(R/2.5+.5),2.,6.), t=length(q)/R;
     c=t>=1.?vec4(0.):texture(uRamp,vec2(((floor(t*n)+.5)/n*255.+.5)/256.,(vG2+.5)/uRampH))*vC.a; }
   else if(vM==8){ vec2 l=((floor(vU*vG.xy+vG.zw)+.5-vG.zw)/vG.xy)*2.-1.; float n=clamp(floor(min(vG.x,vG.y)/5.+.5),2.,6.), t=length(l);
-    c=t>=1.?vec4(0.):texture(uT,vec2(.5+(floor(t*n)+.5)/n*.5,.5))*vC.a; }
-  else if(vM==9) c=texture(uT,(floor(vU*vG.xy+vG.zw)+.5-vG.zw)/vG.xy)*vC.a;
-  else if(vM==6) c=vC*texture(uT,vU).a; // perfarch10 (smokespr): a coverage sprite tinted
-  else if(vM==1) c=texture(uT,vU)*vC.a;
-  else if(vM==4){ vec2 ts=vec2(textureSize(uT,0)); vec2 p=vU*ts-.5; vec2 f=fract(p); ivec2 b=ivec2(floor(p))-1; vec4 wx=cw(f.x), wy=cw(f.y); c=vec4(0.);
-    ivec2 mx=ivec2(ts)-1; for(int j=0;j<4;j++){ vec4 row=vec4(0.); for(int i=0;i<4;i++) row+=texelFetch(uT,clamp(b+ivec2(i,j),ivec2(0),mx),0)*wx[i]; c+=row*wy[j]; }
+    c=t>=1.?vec4(0.):tx(vec2(.5+(floor(t*n)+.5)/n*.5,.5))*vC.a; }
+  else if(vM==9) c=tx((floor(vU*vG.xy+vG.zw)+.5-vG.zw)/vG.xy)*vC.a;
+  else if(vM==6) c=vC*tx(vU).a; // perfarch10 (smokespr): a coverage sprite tinted
+  else if(vM==1) c=tx(vU)*vC.a;
+  else if(vM==4){ vec2 ts=tz(); vec2 p=vU*ts-.5; vec2 f=fract(p); ivec2 b=ivec2(floor(p))-1; vec4 wx=cw(f.x), wy=cw(f.y); c=vec4(0.);
+    ivec2 mx=ivec2(ts)-1; for(int j=0;j<4;j++){ vec4 row=vec4(0.); for(int i=0;i<4;i++) row+=tf(clamp(b+ivec2(i,j),ivec2(0),mx))*wx[i]; c+=row*wy[j]; }
     c=clamp(c,0.,1.); c.rgb=min(c.rgb,c.aaa); c*=vC.a; }
   else { float t; if(vM==2){ float d=length(vU-vG.xy); t=(d-vG.z)/(vG.w-vG.z); } else { vec2 dd=vG.zw-vG.xy; t=dot(vU-vG.xy,dd)/dot(dd,dd); }
     t=clamp(t,0.,1.); vec4 r=texture(uRamp,vec2((t*255.+.5)/256.,(vG2+.5)/uRampH)); c=r*vC.a; }
-  o=c*cov(); }`;
+  o=c*cov(); if(vA==1) o.a=0.; }`;
 const NF = 18 /* x,y u,v rgba R0..3 G0..3 row mode */, MAXQ = 8192;
 const VB = new Float32Array(MAXQ * 6 * NF); let nq = 0;
 let curTex = null, curBlend = -1, curFilter = 0;
@@ -156,7 +160,7 @@ function setupGL() {
 
 function finishGL() { // the programs are linked: uniforms (once)
   progCheck(prog, 'main'); progCheck(fgProg, 'fg'); gl.useProgram(prog);
-  gl.uniform1i(gl.getUniformLocation(prog, 'uT'), 0); gl.uniform1i(gl.getUniformLocation(prog, 'uRamp'), 1); gl.uniform1f(gl.getUniformLocation(prog, 'uRampH'), RAMP_H);
+  gl.uniform1iv(gl.getUniformLocation(prog, 'uT'), [16, 17, 18, 19, 20, 21, 22, 23]); slotReset(); gl.uniform1i(gl.getUniformLocation(prog, 'uRamp'), 1); gl.uniform1f(gl.getUniformLocation(prog, 'uRampH'), RAMP_H);
   G2.uRotAA = gl.getUniformLocation(prog, 'uRotAA'); gl.uniform1i(G2.uRotAA, G2.rotAA ? 1 : 0);
   G2.uF = gl.getUniformLocation(prog, 'uF'); gl.uniform2f(G2.uF, 1, -1); /*perfarch6*/ G2.uS = gl.getUniformLocation(prog, 'uS'); G2.uBC = gl.getUniformLocation(prog, 'uBC'); gl.uniform2f(G2.uBC, G2.BC[0], G2.BC[1]);
   FU = {}; for (const u of ['uS', 'uN', 'uA', 'uB', 'uOrg', 'uNr', 'uAd', 'uAs', 'uBd', 'uBs', 'uAm', 'uBm', 'uBC', 'uPx']) FU[u] = gl.getUniformLocation(fgProg, u);
@@ -216,7 +220,13 @@ function rawTex(r, lin) {
 function gcTex() { for (const [s, e] of TX) if (frameN - e.used > 600) { gl.deleteTexture(e.t); TX.delete(s); } }
 
 // ---- batching ----
-function flush() { if (SB.open) endSlow(); if (!nq) return; drawQ(nq); G2.stats.quads += nq; nq = 0; }
+function flush() { if (SB.open) endSlow(); if (!nq) return; drawQ(nq); G2.stats.quads += nq; nq = 0; slotUse = 0; }
+// smoothfps: texture units 16-23 hold the textures of the running batch; SLOT / ADD go into each quad's mode
+G2.multi = Q.get('gl2dmulti') !== '0'; const SLT = new Array(8).fill(null); let slotUse = 0, slotNx = 0, SLOT = 0, ADD = 0, slotT = null;
+function slotReset() { for (let k = 0; k < 8; k++) { gl.activeTexture(gl.TEXTURE16 + k); gl.bindTexture(gl.TEXTURE_2D, white); SLT[k] = null; } gl.activeTexture(gl.TEXTURE0); slotUse = 0; slotNx = 0; SLOT = 0; slotT = null; }
+function slotFor(tex) { if (tex !== slotT || SLT[SLOT] !== tex) { if (!G2.multi) flush(); let k = SLT.indexOf(tex);
+    if (k < 0) { k = slotNx; slotNx = (slotNx + 1) & 7; if (slotUse >> k & 1) flush(); gl.activeTexture(gl.TEXTURE16 + k); gl.bindTexture(gl.TEXTURE_2D, tex); gl.activeTexture(gl.TEXTURE0); SLT[k] = tex; }
+    SLOT = k; slotT = tex; } slotUse |= 1 << SLOT; }
 // perfarch8 (gl2d_9): the n quads at VB[0..] drawn from a fresh region of the GPU buffer (a ring; orphaned when full)
 const RINGQ = MAXQ * 4; let vbOff = 0; G2.ring = Q.get('gl2dring') !== '0';
 // gl2dphone: phone GPUs copy a whole buffer that is written while in use, so there every batch gets its own small one
@@ -228,14 +238,14 @@ function drawPool(n) { let e = PB[pbK]; if (!e) { e = PB[pbK] = { v: gl.createVe
 function drawQ(n) { if (G2.pool) drawPool(n); else if (G2.ring) { if (vbOff + n > RINGQ) { gl.bufferData(gl.ARRAY_BUFFER, RINGQ * 6 * NF * 4, gl.DYNAMIC_DRAW); vbOff = 0; G2.stats.orphan = (G2.stats.orphan | 0) + 1; }
     gl.bufferSubData(gl.ARRAY_BUFFER, vbOff * 6 * NF * 4, VB, 0, n * 6 * NF); gl.drawArrays(gl.TRIANGLES, vbOff * 6, n * 6); vbOff += n; }
   else { gl.bufferSubData(gl.ARRAY_BUFFER, 0, VB, 0, n * 6 * NF); gl.drawArrays(gl.TRIANGLES, 0, n * 6); } G2.stats.draws++; }
-function useState(tex, blend) { if (SB.open) endSlow(); if (tex !== curTex || blend !== curBlend) { flush(); if (tex !== curTex) { gl.bindTexture(gl.TEXTURE_2D, tex); curTex = tex; } setBlend(blend); } if (nq >= MAXQ) flush(); }
+function useState(tex, blend) { if (SB.open) endSlow(); ADD = 0; if (blend === 1 && cur === scrT && G2.multi) { blend = 0; ADD = 16; } if (blend !== curBlend) { flush(); setBlend(blend); } if (nq >= MAXQ) flush(); if (tex !== white || !G2.multi) slotFor(tex); }
 // one quad: 4 device corners (x,y), 4 (u,v), colour, aa rect, gradient params, mode
 const QI = [0, 1, 2, 0, 2, 3];
 function quad(xs, ys, us, vs, r, g, b, a, R0, R1, R2, R3, G0, G1, G2_, G3, G4, mode) {
   let o = nq * 6 * NF; nq++;
   for (let k = 0; k < 6; k++) { const i = QI[k];
     VB[o] = xs[i]; VB[o + 1] = ys[i]; VB[o + 2] = us[i]; VB[o + 3] = vs[i]; VB[o + 4] = r; VB[o + 5] = g; VB[o + 6] = b; VB[o + 7] = a;
-    VB[o + 8] = R0; VB[o + 9] = R1; VB[o + 10] = R2; VB[o + 11] = R3; VB[o + 12] = G0; VB[o + 13] = G1; VB[o + 14] = G2_; VB[o + 15] = G3; VB[o + 16] = G4; VB[o + 17] = mode; o += NF; }
+    VB[o + 8] = R0; VB[o + 9] = R1; VB[o + 10] = R2; VB[o + 11] = R3; VB[o + 12] = G0; VB[o + 13] = G1; VB[o + 14] = G2_; VB[o + 15] = G3; VB[o + 16] = G4; VB[o + 17] = mode + ADD + SLOT * 32; o += NF; }
 }
 const XS = [0, 0, 0, 0], YS = [0, 0, 0, 0], US = [0, 0, 0, 0], VS_ = [0, 0, 0, 0];
 const ESX = [0, 0, 0, 0], ESY = [0, 0, 0, 0], ESU = [0, 0, 0, 0], ESV = [0, 0, 0, 0]; // perfarch6: endSlow's own corners
@@ -276,12 +286,12 @@ function endSlow() { if (!SB.open) return; SB.open = false; const x0 = SB.x0, y0
   if (G2.skipUp) { gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0); gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, scratch); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); }
   else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, x0 + w, y0 + h, gl.RGBA, gl.UNSIGNED_BYTE, scratch); // canvas sources ignore UNPACK_SKIP_*: upload from the origin
   e.used = frameN; G2.stats.uploads++; G2.stats.upKpx += w * h / 1000;
-  setBlend(SB.bl);
+  setBlend(SB.bl); const add0 = ADD; ADD = 0; slotFor(e.t);
   // perfarch6 (VIS-017/018): own corner arrays; endSlow runs inside the next fast op, after it filled XS/YS/US/VS_
   const LX = ESX, LY = ESY, LU = ESU, LV = ESV; LX[0] = x0; LY[0] = y0; LX[1] = x0 + w; LY[1] = y0; LX[2] = x0 + w; LY[2] = y0 + h; LX[3] = x0; LY[3] = y0 + h;
   const u0 = x0 / e.w, v0 = y0 / e.h, u1 = (x0 + w) / e.w, v1 = (y0 + h) / e.h; LU[0] = u0; LV[0] = v0; LU[1] = u1; LV[1] = v0; LU[2] = u1; LV[2] = v1; LU[3] = u0; LV[3] = v1;
   quad(LX, LY, LU, LV, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1);
-  drawQ(1); nq = 0;
+  drawQ(1); nq = 0; slotUse = 0; ADD = add0;
   sx.setTransform(1, 0, 0, 1, 0, 0); sx.globalCompositeOperation = 'source-over'; sx.globalAlpha = 1; sx.filter = 'none'; sx.shadowBlur = 0; if (G2.fullClear) sx.clearRect(0, 0, scratch.width, scratch.height); else sx.clearRect(x0, y0, w, h); } // perfarch8 (gl2d_9): only the used rect (every op was clipped to it)
 function unsupported(why) { G2.bad = why; G2.slowWhy['UNSUPPORTED ' + why] = (G2.slowWhy['UNSUPPORTED ' + why] | 0) + 1; }
 function devRect(x, y, w, h) { // user rect -> device corners (any transform)
@@ -401,7 +411,7 @@ function rotImage(img, sx_, sy_, sw, sh, dx, dy, dw, dh, iw, ih, bl) {
   let o = nq * 6 * NF; nq++; const LX = [-mx, dw + mx, dw + mx, -mx], LY = [-my, -my, dh + my, dh + my];
   for (let k = 0; k < 6; k++) { const i = QI[k];
     VB[o] = XS[i]; VB[o + 1] = YS[i]; VB[o + 2] = US[i]; VB[o + 3] = VS_[i]; VB[o + 4] = a; VB[o + 5] = a; VB[o + 6] = a; VB[o + 7] = a;
-    VB[o + 8] = dw; VB[o + 9] = dh; VB[o + 10] = kx; VB[o + 11] = ky; VB[o + 12] = LX[i]; VB[o + 13] = LY[i]; VB[o + 14] = 0; VB[o + 15] = 0; VB[o + 16] = 0; VB[o + 17] = 5; o += NF; }
+    VB[o + 8] = dw; VB[o + 9] = dh; VB[o + 10] = kx; VB[o + 11] = ky; VB[o + 12] = LX[i]; VB[o + 13] = LY[i]; VB[o + 14] = 0; VB[o + 15] = 0; VB[o + 16] = 0; VB[o + 17] = 5 + ADD + SLOT * 32; o += NF; }
   for (let i = 0; i < 4; i++) { US[i] = 0; VS_[i] = 0; } }
 // ---- slow-path drawing methods ----
 function pathBBox(extra) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [k, a, m] of path) { const pts = k === 'arc' || k === 'ellipse' ? [[a[0] - a[2] - (a[3] || 0), a[1] - a[2] - (a[3] || 0)], [a[0] + a[2] + (a[3] || 0), a[1] + a[2] + (a[3] || 0)]] : k === 'rect' || k === 'roundRect' ? [[a[0], a[1]], [a[0] + a[2], a[1] + a[3]]] : k === 'arcTo' ? [[a[0], a[1]], [a[2], a[3]]] : k === 'quadraticCurveTo' ? [[a[0], a[1]], [a[2], a[3]]] : k === 'bezierCurveTo' ? [[a[0], a[1]], [a[2], a[3]], [a[4], a[5]]] : k === 'moveTo' || k === 'lineTo' ? [[a[0], a[1]]] : [];
@@ -624,7 +634,7 @@ G2.natPx = function (px, w, h, X, Y) {
     if (semi) { if (!atBuf || atBuf.length < n) atBuf = new Uint32Array(Math.max(n, 4096)); src = atBuf; AT.semi++; // premultiplied by hand, like a canvas upload
       for (let i = 0; i < n; i++) { const c = px[i], a = c >>> 24; if (a === 255) { src[i] = c; continue; } if (!a) { src[i] = 0; continue; } const k = a / 255;
         src[i] = ((a << 24) | (Math.round(((c >>> 16) & 255) * k) << 16) | (Math.round(((c >>> 8) & 255) * k) << 8) | Math.round((c & 255) * k)) >>> 0; } }
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, AT.x, AT.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(src.buffer, src.byteOffset, n * 4)); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    if (curTex !== AT.t) { gl.bindTexture(gl.TEXTURE_2D, AT.t); curTex = AT.t; } gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, AT.x, AT.y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(src.buffer, src.byteOffset, n * 4)); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     e = px._at = { g: AT.gen, v, w, h, x: AT.x, y: AT.y }; AT.x += w + 1; if (h > AT.rh) AT.rh = h; AT.up++; AT.upKpx += n / 1000; }
   XS[0] = XS[3] = X; XS[1] = XS[2] = X + w; YS[0] = YS[1] = Y; YS[2] = YS[3] = Y + h;
   const u0 = e.x / AT.W, v0 = e.y / AT.H, u1 = (e.x + w) / AT.W, v1 = (e.y + h) / AT.H; US[0] = US[3] = u0; US[1] = US[2] = u1; VS_[0] = VS_[1] = v0; VS_[2] = VS_[3] = v1;
@@ -25795,7 +25805,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     MP.cap = MP.on ? (capQ != null ? capQ : T.cap) : 0; pace.due = 0;
     const L = window.Lighting2 && Lighting2.cfg;
     if (L) { if (!base) base = { fwd: L.gpuFwd, bwd: L.gpuBwd };
-      L.gpuFwd = T.fwd || base.fwd || 112; L.gpuBwd = T.bwd || base.bwd || 64;
+      L.gpuFwd = T.fwd || base.fwd || 48; L.gpuBwd = T.bwd || base.bwd || 24;
       L.noRays = T.rays === false ? true : !sv('video.rays', true); }
     try { if (window.Weather2) Weather2.density = Math.min(sv('video.weather', 1), T.weather); } catch (_) {}
     if (window.GL2D) GL2D.lq = MP.on && T.dpr > 0 && T.dpr <= 1; // bilinear light map (gl2dphone)
@@ -44468,8 +44478,8 @@ root.WaterLook=WL;
 'use strict';
 if(typeof window==='undefined'||!window.Lighting2||!Lighting2._attach) return;
 const L2=Lighting2, cfg=L2.cfg;
-if(cfg.gpuFwd==null) cfg.gpuFwd=112;  // forward bleed steps: exact up to this path length (measured: 81 and 100 needed in two worlds)
-if(cfg.gpuBwd==null) cfg.gpuBwd=64;   // backward bleed steps (measured: < 40 needed)
+if(cfg.gpuFwd==null) cfg.gpuFwd=48; /* smoothfps: was 112 */  // forward bleed steps: exact up to this path length (measured: 81 and 100 needed in two worlds)
+if(cfg.gpuBwd==null) cfg.gpuBwd=24; /* smoothfps: was 64 */   // backward bleed steps (measured: < 40 needed)
 if(cfg.gpuSync==null) cfg.gpuSync=false; // read the light back in the same frame (tests; costs a GPU stall)
 if(cfg.rbEvery==null) cfg.rbEvery=4;    // @@RBFIX2 start a light readback every N runs (CPU light queries only)
 const PAD=6; // padding rows between the stacked layers of the output canvas (edge rows repeated)
@@ -44815,7 +44825,7 @@ function runGL(o,rp){
   readback();
   G.ms=performance.now()-t0;
 }
-function readback(){ // @@RBFIX2 at most one readback in flight; read OR start per call, never both
+let rbSlow=0; function readback(){ // @@RBFIX2 at most one readback in flight; read OR start per call, never both
   rbRun++; const n=rgbWanted>0?2*LH:LH; if(rgbWanted>0) rgbWanted--;
   const now=()=>{ rbN=n; rbOX=curOX; rbOY=curOY; rbDone=rbRun; rbOK=true; rbShift(); };
   if(!pbos||cfg.gpuSync){ gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); now(); rbAge=0; return; }
@@ -44823,13 +44833,13 @@ function readback(){ // @@RBFIX2 at most one readback in flight; read OR start p
   if(rbFly){ // fences only update between tasks: a readback started in this task is never ready in it
     const st=gl.clientWaitSync(rbFly.s,0,0);
     if(st===gl.ALREADY_SIGNALED||st===gl.CONDITION_SATISFIED){ const q=rbFly; rbFly=null;
-      gl.bindBuffer(PB,q.b); gl.getBufferSubData(PB,0,RB,0,LW*q.n*4); gl.bindBuffer(PB,null); gl.deleteSync(q.s);
+      gl.bindBuffer(PB,q.b); const tR=performance.now(); gl.getBufferSubData(PB,0,RB,0,LW*q.n*4); const dR=performance.now()-tR; gl.bindBuffer(PB,null); gl.deleteSync(q.s); rbSlow=dR>3?Math.min(120,Math.max(15,rbSlow*2)):rbSlow>>1; /* smoothfps: a read that had to wait for the GPU: ask less often */
       rbN=q.n; rbOX=q.ox; rbOY=q.oy; rbDone=q.run; rbOK=true; rbShift(); info.rbReads=(info.rbReads||0)+1; }
     else if(!rbOK&&rbRun-rbFly.run>8){ // nothing read yet and many runs in one task (test batches): read once into memory, no PBO touched
       gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,RB.subarray(0,LW*n*4)); now(); info.syncReads=(info.syncReads||0)+1; }
     rbAge=rbRun-rbDone; return; }
   rbAge=rbRun-rbDone;
-  if(rbOK&&(rbRun-rbStart<Math.max(1,cfg.rbEvery|0)||!rbUsed)) return; // not due, or nobody asked for light since the last one
+  if(rbOK&&(rbRun-rbStart<Math.max(1,cfg.rbEvery|0,rbSlow)||!rbUsed)) return; // not due, or nobody asked for light since the last one
   const k=pboK; pboK^=1; let b=pbos[k];
   if(!b){ b=pbos[k]=gl.createBuffer(); gl.bindBuffer(PB,b); gl.bufferData(PB,RB.length,gl.STREAM_READ); } else gl.bindBuffer(PB,b);
   gl.readPixels(0,0,LW,n,gl.RGBA,gl.UNSIGNED_BYTE,0); gl.bindBuffer(PB,null);
