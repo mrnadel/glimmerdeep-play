@@ -41448,10 +41448,11 @@ function vstamp(G,S,pi,L,ox,oy){ if(L.px){ for(const [x,y,c] of L.px){ const P=S
     pts=pts.map(([x,y])=>[f*(x*C-y*N),x*N+y*C]); const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]), x0=Math.floor(Math.min(...xs)), x1=Math.ceil(Math.max(...xs)), y0=Math.floor(Math.min(...ys)), y1=Math.ceil(Math.max(...ys));
     let k=0, ramp=null, e=0, col=m?null:S.pal[t[0][0]]; if(m){ ramp=S.ramps[m[1]]; if(m[2]>='0'&&m[2]<='3') k=+m[2]; else { const ax=xs.reduce((a,b)=>a+b,0)/xs.length, ay=ys.reduce((a,b)=>a+b,0)/ys.length, l=1.45-(ax-cc[0])/R*.75-(ay-cc[1])/R*1.35+(m[2]==='+'?.45:m[2]==='-'?-.45:0); k=Math.round(l); } k=Math.max(0,Math.min(3,k+(L.sh|0))); }
     else e=(S.emis||'').includes(t[0][0])?1:0;
-    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const X=x+.5, Y=y+.5; let on=false; for(let a=0,b=pts.length-1;a<pts.length;b=a++){ const p=pts[a], q=pts[b]; if((p[1]>Y)!==(q[1]>Y)&&X<(q[0]-p[0])*(Y-p[1])/(q[1]-p[1])+p[0]) on=!on; } if(!on) continue;
+    const cut=[]; for(let y=y0;y<y1;y++){ const Y=y+.5; cut.length=0; for(let a=0,b=pts.length-1;a<pts.length;b=a++){ const p=pts[a], q=pts[b]; if((p[1]>Y)!==(q[1]>Y)) cut.push((q[0]-p[0])*(Y-p[1])/(q[1]-p[1])+p[0]); } if(cut.length>1) cut.sort((a,b)=>a-b);
+      for(let h=0;h+1<cut.length;h+=2) for(let x=Math.ceil(cut[h]-.5);x+.5<cut[h+1];x++){
       const key=(y+512)*1024+x+512; if(flags.includes('c')&&!cells.has(key)) continue; let kk=k;
       if(flags.includes('b')){ const row=Math.floor(y/5), u=x+(row&1?4:0)+400, bx=Math.floor(u/8), lit=-(x-cc[0])/R*.8-(y-cc[1])/R*1.1; kk=((y%5)+5)%5===4||u%8===7?0:Math.max(1,Math.min(3,Math.round(1.5+lit+((bx*7+row*5)&3)*.22-.3))); }
-      cells.set(key,{x,y,c:ramp?ramp[kk]:col,e:ramp?(S.glowK[m[1]]!=null&&kk>=S.glowK[m[1]]?1:0):e}); } }
+      cells.set(key,{x,y,c:ramp?ramp[kk]:col,e:ramp?(S.glowK[m[1]]!=null&&kk>=S.glowK[m[1]]?1:0):e}); } } }
   const cov=[]; for(const q of cells.values()){ const X=ox+lx+q.x, Y=oy+ly+q.y; if(Y>=oy) continue; gset(G,X,Y,{c:q.c,e:q.e,p:pi,b:!!L.bare}); cov.push([X,Y]); }   // nothing goes below the ground
   if(L.line!==0) for(const [X,Y] of cov) for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const n=gget(G,X+dx,Y+dy); if(n&&n.p!==pi&&!n.b) gset(G,X+dx,Y+dy,{c:S.line,e:0,p:n.p}); } }
 
@@ -42339,7 +42340,7 @@ const GEO_R=[17,18,16.5,18,17,16,18,17,18,16.5,17.5], geoShell=(a,tall)=>{ const
   const C=Math.cos(a), N=Math.sin(a), q=(x,y)=>`${x*C-y*N} ${x*N+y*C}`, cr=(x,y,l,w,b)=>d.push(...prism(x*C-y*N,x*N+y*C,l,w,b+a));
   d.push(`S3 ${q(-8,-8)} ${q(-5,-15)} ${q(3,-18)} ${q(14,-12)} ${q(17,-3)} ${q(10,4)} ${q(-4,4)}`,`t ${q(-6,-7)} ${q(-3,-13)} ${q(4,-16)} ${q(13,-11)} ${q(15,-3)} ${q(9,2)} ${q(-4,2)}`);
   const k=tall?1:.62; cr(4,0,23*k,7,.22); cr(11,0,17*k,6,.55); cr(-2,2,12*k,5,-.12); cr(7,3,9*k,4,.1); return d; };
-SPEC.geode={ W:130, H:110, OX:55, OY:85, out:'#1a1020', line:'#2a1c34', acc:'#d09aff',
+SPEC.geode={ W:130, H:110, OX:55, OY:85, out:'#08040c', line:'#140a1c', acc:'#d09aff',
   ramps:{ S:['#4c4458','#6d677a','#9490a2','#c6c4d4'], C:['#541a90','#8436cc','#ba74f0','#f2dcff'], A:['#4a1c26','#78323a','#a4524a','#cc8a62'] },
   glowK:{C:3}, pal:{ '*':'#e08cff', '+':'#ffffff', t:'#2a1244', k:'#1a1020' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
   pose(a,i){ let sy=0, sx=0, sa=0, wx=22, wy=-17, wr=-.12, op=.22, eye='*', drop=0, L=[0,0,0], up=[0,0,0], small=0, hide=0, jit=0;
@@ -42367,9 +42368,9 @@ SPEC.geode={ W:130, H:110, OX:55, OY:85, out:'#1a1020', line:'#2a1c34', acc:'#d0
     return {vec:V,ax:0,ay:-1}; } };
 
 // OLD KILN, the Ember Depths: a toad with a brick kiln for a back and furnace bars for teeth. Its throat swells before every attack.
-SPEC.kiln={ W:130, H:110, OX:55, OY:80, out:'#170d14', line:'#22141c', acc:'#ffa040',
-  ramps:{ A:['#36273c','#523f56','#725c70','#9a8296'], R:['#3e1e26','#64343a','#884c4a','#ac6c60'], I:['#34303c','#54505c','#7a7682','#a8a4ae'], F:['#c83c10','#f4701e','#ffb432','#fff0a8'], D:['#7a645c','#ac9484','#d4bea8','#f0e2cc'] },
-  glowK:{F:2}, pal:{ '*':'#ffa030', '+':'#fff0b0', k:'#170d14', m:'#3a0e10', w:'#a87468', h:'#725c70' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
+SPEC.kiln={ W:130, H:110, OX:55, OY:80, out:'#050206', line:'#0a0409', acc:'#ffa040',
+  ramps:{ A:['#3c364e','#68607e','#9a94b2','#d2cee0'], R:['#2c121a','#5c2a32','#843e40','#a85e54'], I:['#34303c','#54505c','#7a7682','#a8a4ae'], F:['#c83c10','#f4701e','#ffb432','#fff0a8'], D:['#7a645c','#ac9484','#d4bea8','#f0e2cc'] },
+  glowK:{F:2}, pal:{ '*':'#ffa030', '+':'#fff0b0', k:'#170d14', m:'#3a0e10', w:'#a87468', h:'#9a94b2' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
   pose(a,i){ let by=0, hx=0, hy=0, hr=0, jr=0, th=0, fire=1, eye='*', ff=0, bf=0, lift=0, fl=i%3, flame=0;
     if(a==='sleep'){ by=2; hy=2; fire=0; eye='k'; }
     else if(a==='idle'){ th=pick([0,0,.15,.25,.15,0],i); hy=pick([0,0,-1,-1,0,0],i); eye=i===5?'k':'*'; }
@@ -43347,6 +43348,7 @@ const c2A=(m,n)=>{ const C=C2(); return C&&C.anim(m.def.c2,n); };
 const C2MAP={ fernling:{ attack:i=>i<2?['wind',i?3:1]:['atk',[0,1,2,2,3,3][i-2]] } };
 // a boss with a plain brain: the frame follows what it is doing (m.sub) and for how long
 function bossPose(m){ const A=n=>c2A(m,n), sub=m.sub||'idle'; if(m._bs!==sub){ m._bs=sub; m._bt=T; } const age=T-m._bt, loop=n=>[n,Math.floor((T*A(n).fps)%A(n).n)];
+  if(m.state!=='fight'&&(m._wm|0)<99&&T-(m._wt||0)>.06){ m._wt=T; let k=m._wm|0; for(const n of ['idle','walk','wind','atk','roll','stun']){ const c=A(n)?A(n).n:0; if(k<c){ C2().frame(m.def.c2,n,k).n; k=-1; break; } k-=c; } m._wm=k<0?(m._wm|0)+1:99; }   // drawn one by one while it sleeps, so the fight never waits for art
   if(m.state==='sleep') return ['sleep',0]; if(m.state==='intro') return m.it>1.5?['sleep',0]:['wind',Math.min(5,Math.floor((1.5-m.it)*7))];
   if(/^wind/.test(sub)) return ['wind',Math.min(A('wind').n-1,Math.floor(windK(m)*A('wind').n))];
   if(sub==='roar'||sub==='summon') return ['wind',4+(Math.floor(T*12)%2)]; if(sub==='charge') return loop('roll'); if(sub==='stun') return loop('stun');
