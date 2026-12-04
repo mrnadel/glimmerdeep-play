@@ -83782,7 +83782,7 @@ function moonSprite(M){ if(M.s) return M.s; const r=Math.max(9,Math.round(VH*.11
 // on a still night more stars come out
 function moonStars(g){ const k=Math.max(WND.quiet*.9,weather.moon==='black'?MOON.k:0)*Math.min(1,pal.star*1.5)*(1-weather.rain); if(k<.1) return; g.save(); for(let i=0;i<90;i++){ const x=hash2(i,11)*VW|0, y=hash2(i,13)*VH*.5|0, b=i%11===0; g.globalAlpha=k*(.55+.45*Math.sin(time*(.6+i%5*.25)+i)); g.fillStyle=i%4?'#e8eeff':'#ffe8c8'; g.fillRect(x,y,1,1); if(b){ g.globalAlpha*=.5; g.fillRect(x-1,y,3,1); g.fillRect(x,y-1,1,3); } } g.restore(); }
 function moonSky(g,Sd){ if(!Sd) moonStars(g); const M=MOON.q, mu=((tod+.26)%1)/.52; if(!M||!M.c||MOON.k<.02||mu>1) return; const s=moonSprite(M), r=s.width>>1, x=Math.round(VW*(.1+.74*mu)), y=Math.round(VH*(.15-.03*Math.sin(Math.PI*mu))), a=MOON.k*(1-weather.rain*.8)*Math.min(1,pal.star*2);
-  if(Sd){ g.save(); g.globalCompositeOperation='lighter'; g.imageSmoothingEnabled=false; g.globalAlpha=a*(M.rim?.8:.5); g.drawImage(M.rim?s.ring:s,(x-r)*Sd,(y-r)*Sd,s.width*Sd,s.height*Sd); g.restore(); return; }   // again before the hills, as light only: their haze glows with it
+  if(Sd){ g.save(); g.globalCompositeOperation='source-over'; g.imageSmoothingEnabled=false; g.globalAlpha=a*(M.rim?.8:.6); g.drawImage(M.rim?s.ring:s,(x-r)*Sd,(y-r)*Sd,s.width*Sd,s.height*Sd); g.restore(); return; }   // again before the hills, half seen through: it shines through their haze
   g.save(); for(const [q,v] of [[2.6,.07],[1.9,.1],[1.4,.14]]){ g.fillStyle=M.c[4]+a*v+')'; g.beginPath(); g.arc(x,y,r*q,0,7); g.fill(); } g.globalAlpha=a; g.drawImage(s,x-r,y-r); g.restore(); }
 
 // red: more creatures, quicker, and worth more
