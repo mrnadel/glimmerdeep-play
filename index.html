@@ -66717,7 +66717,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
   cand.sort((p,q)=>p.c-q.c); const par=nodes.map((n,i)=>i), fnd=i=>{ while(par[i]!==i){ par[i]=par[par[i]]; i=par[i]; } return i; };
   const use=[]; for(const e of cand){ const ra=fnd(e.a.id), rb=fnd(e.b.id); if(ra!==rb){ par[ra]=rb; use.push(e); e.mst=1; } }
   for(const e of cand) if(!e.mst&&e.c<VW*.8&&cvR()<.16*D) use.push(e);
-  for(const e of use) if(!CALM.on||cvR()<.14) cvLk(e.a,e.b,cvR()<.2?cvRg(11,12):cvR()<.08?cvRg(14,16):cvRg(12,13.3));
+  for(const e of use) if(!CALM.on||cvR()<.14&&e.a.L===e.b.L) cvLk(e.a,e.b,cvR()<.2?cvRg(11,12):cvR()<.08?cvRg(14,16):cvRg(12,13.3));
   // make sure every boundary has a way down near both halves of a wide world (the tree may cross a boundary only once)
   for(let L=0;L<4;L++){ const nb=use.filter(e=>Math.min(e.a.L,e.b.L)===L&&e.a.L!==e.b.L).length, want=Math.max(1,Math.round(SX*.22*D));
     const up=nodes.filter(n=>n.L===L), dn=nodes.filter(n=>n.L===L+1); if(!up.length||!dn.length||CALM.on) continue;
@@ -66763,16 +66763,16 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
   tm('open');
   // 6b. descent spines: from the nearest opening, a chain of links that only go down (walk or fall, never climb) to every
   // arena from the Stone Caverns down, so the deep layers and the boss arenas are always reachable from the surface
-  { const mn=[...new Set(CAV.entr.filter(e=>e.k!=='roots'&&e.node!=null).map(e=>e.node))].map(id=>nodes[id]).filter(Boolean), mx=a=>Math.min(...mn.map(n=>Math.abs(n.x-a.x))); let spines=0;
+  { const mn=[...new Set(CAV.entr.filter(e=>e.k!=='roots'&&e.node!=null).map(e=>e.node))].map(id=>nodes[id]).filter(Boolean), mx=a=>Math.min(...mn.map(n=>Math.abs(n.x-a.x))), spEnd=cvRg(.55,.95); let spines=0;
     if(mn.length) for(const A of nodes.filter(n=>n.arena&&n.L>=1).sort((p,q)=>p.L-q.L||(CALM.on?mx(q)-mx(p):0)).slice(CALM.on?-1:0)){   // quiet worlds: one way down, to the bottom
      
       let cur=mn.reduce((p,n)=>Math.abs(n.x-A.x)<Math.abs(p.x-A.x)?n:p), g=0;
       const has=(a,b)=>CAV.edges.some(e=>e.a===a.id&&e.b===b.id||e.a===b.id&&e.b===a.id);
       while(cur!==A&&g++<(TG.dpv===3?40:7)){ let next=null;
         if(A.fy-cur.fy<=150*R&&Math.abs(A.x-cur.x)<VW*1.3) next=A;
-        else { let best=1e9; for(const n of nodes){ if(n===cur||n.fy<cur.fy+16||n.fy>A.fy-10||Math.abs(n.x-cur.x)>VW*.9) continue;
-            const c=Math.abs(n.x-A.x)+Math.abs(n.fy-(cur.fy+(TG.dpv===3?110:70)*R))*.8; if(c<best){ best=c; next=n; } }
-          if(!next) next=A; }
+        else { let best=1e9; for(const n of nodes){ if(n===cur||n.fy<cur.fy+16||n.fy>A.fy-10||Math.abs(n.x-cur.x)>VW*.9||CALM.on&&n.fyMax>surf[n.x]+(top(1,n.x)-surf[n.x])*spEnd) continue;
+            const c=Math.abs(n.x-(CALM.on?cur.x:A.x))+Math.abs(n.fy-(cur.fy+(TG.dpv===3?110:70)*R))*.8; if(c<best){ best=c; next=n; } }
+          if(!next){ if(CALM.on) break; next=A; } }
         if(next.fy<cur.fy+6&&next!==A) break; if(has(cur,next)){ if(CALM.on) CAV.keep.push({x0:Math.min(cur.x,next.x)-60,y0:cur.fy-24,x1:Math.max(cur.x,next.x)+60,y1:next.fy+4}); cur=next; continue; } cvLk(cur,next,cvRg(12,13.5)); const se=CAV.edges[CAV.edges.length-1]; se.spine=1; const P=se.pts&&se.pts.length?se.pts:[[cur.x,cur.fy],[next.x,next.fy]]; for(let i=0;i+1<P.length;i++) CAV.keep.push({x0:Math.min(P[i][0],P[i+1][0])-18,y0:Math.min(P[i][1],P[i+1][1])-20,x1:Math.max(P[i][0],P[i+1][0])+18,y1:Math.max(P[i][1],P[i+1][1])+18}); cur=next; }
       spines++; }
     CAV.stats.spines=spines; }
