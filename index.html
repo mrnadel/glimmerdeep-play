@@ -52469,7 +52469,7 @@ function generate(){
   try{ dfStage('ch'); }catch(e){ console.warn('dbgfeat',e); } try{ if(typeof ugRooms==='function') ugRooms(); }catch(e){ console.warn('ugrooms',e); } try{ dfStage('ug'); }catch(e){ console.warn('dbgfeat',e); } /* @@DBGFEAT */ tm('ugrooms');
   try{ gqTerrainClean(); }catch(e){ console.warn('genqa clean',e); } tm('genqa'); try{ lfFinish(); }catch(e){ console.warn('landforms finish',e); } tm('lfFinish');
   bnDeep(); if(typeof cmpFinish==='function') cmpFinish(); /* @@CAMPAIGN */
-  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */ try{ torGen(); }catch(e){ console.warn('torches',e); } /* @@TORCHES */
+  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ csGen(); }catch(e){ console.warn('cave scenes',e); } tm('cavescenes'); try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */ try{ torGen(); }catch(e){ console.warn('torches',e); } /* @@TORCHES */
   treesPrepare();
   colTopW=new Int16Array(W); colTopUpd(0,W-1);
   ringInit(); lightInit(); critWinInit(); stripsReset(); dlist=[]; mapInit();
@@ -80113,6 +80113,142 @@ function torQA(add){ for(const t of torches) if(!t.lamp&&!(t.m&&torFit(t.x,t.y,t
 window.__torch=(x,y)=>{ torches.push({x,y,post:false}); return torches.length; };
 window.__tor=()=>({stats:TOR.stats,by:torches.reduce((o,t)=>{ const k=t.lamp?'lamp':t.m||'none'; o[k]=(o[k]||0)+1; return o; },{})});
 // @@TORCHES end
+// @@CAVESCENE begin
+// ---------- Cave scenes: whole caverns composed like a hand-made set (tools/cavescene_game.js, docs/cavescenes.md) ----------
+// Every cavern tells one thing: what was built there (frames, plank or stone back walls, decks with lanterns under them)
+// and what took it back since (one growth per biome or layer that creeps over the rock and strings across the room).
+// The back layer is paint (bg = CS_BG, colour in bgCol), so it costs nothing per frame, never blocks and saves with the world.
+const CS_BG=160, CS={on:true,scenes:[],frames:0,ms:0};
+const CS_H=s=>s.split(' ').map(c=>hex('#'+c));
+const CS_WOOD={ warm:CS_H('17110c 41311f 5c4831 786044 967c5a c6aa7e'), frost:CS_H('141820 39424e 545e6a 737c86 98a0a6 d6e2ea'), cold:CS_H('100e1c 2c2a48 444066 5f5a84 827ca8 b4b0d8'),
+  char:CS_H('100a0a 2a2020 42322e 5c463e 7c6152 b98e68'), stone:CS_H('14151a 3a3f44 535a5c 70776f 929886 c2c4a6'), sand:CS_H('2a160c 6c4224 925f36 b7824c d8a96c f2d29a'), gold:CS_H('17120f 41382e 5f5341 7f7056 a6956f dcc994') };
+// growth: outline, dark, mid, light, lit, spark.  panel: planks, or a Building Kit stone.  frame: timber (posts and braces) or arch (columns)
+const CS_T={
+  forest:{id:93,g:CS_H('10180c 26401c 3f6627 5f9134 8fbf4c cdea86'),w:'warm',frame:'timber'},
+  autumn:{id:94,g:CS_H('26090c 5c1315 98261c c8452a ea7440 ffb274'),w:'warm',frame:'timber'},
+  swamp:{id:95,g:CS_H('0a1a1e 143e42 1d6a60 329a7a 70cf9a c8ffd2'),w:'warm',frame:'timber'},
+  snow:{id:96,g:CS_H('12243a 335c84 568fbc 86c0e2 c0eafa ffffff'),w:'frost',frame:'timber'},
+  desert:{id:97,g:CS_H('2c1606 743e10 b26a1a dc9a2e f6c85c fff0b2'),w:'sand',frame:'arch',panel:'sandstone_brick'},
+  jungle:{id:98,g:CS_H('200e26 4e1e54 823078 ba5094 e888b0 ffd0dc'),w:'stone',frame:'arch',panel:'mossy_temple_stone'},
+  hollows:{id:99,g:CS_H('180e34 3e2478 6640ae 946cda c8a2f6 f6e6ff'),w:'cold',frame:'timber',em:.3},
+  ember:{id:100,g:CS_H('260707 66110b aa270f e45617 ff9c36 ffe68e'),w:'char',frame:'timber',em:.4},
+  ruins:{id:101,g:CS_H('1e170e 503f1c 856b2d b89b46 e2cb78 fff3be'),w:'gold',frame:'arch',panel:'temple_stone'} };
+for(const k in CS_T){ const T=CS_T[k], g=T.g; T.key=k; if(MAT[T.id]) console.warn('cave scenes: material id taken',T.id,MAT[T.id].name);
+  MAT[T.id]={tones:g.slice(1,5),out:g[0],rim:g[4],hard:.7,name:'growth',soft:1,
+    fcol:(x,y,da,t)=>{ if(da<=1) return g[0]; if(t===2) return g[4]; if(da===2) return g[3]; const n=noise(x*.17,y*.17); return g[n>.64?3:n<.36?1:2]; }};
+  if(T.em) MAT[T.id].emis=(x,y,da)=>da>1&&da<5?packc(g[3],T.em*(1-da/6)):0;
+  PRI[T.id]=6; ITEM_OF[T.id]=k==='snow'?'ice':'fibre'; MN.hp[T.id]=.8; sgNat()[T.id]=1; }   // sgNat: cut loose, it falls like ground
+DPER.fibre=DPER.fibre||24;
+function csTheme(x,y){ const L=layerAt(x,y); if(L>=2) return CS_T[['hollows','ember','ruins'][L-2]]; return CS_T[typeof Biomes!=='undefined'&&BIO.on?Biomes.IDS[Biomes.idx(clamp(x|0,0,W-1))]:'forest']; }
+
+// waterfalls and the grotto keep their own look: nothing is built or grown in the way of a fall
+function csFall(xa,xb){ return typeof EF!=='undefined'&&EF.falls.some(f=>f.x>xa-9&&f.x<xb+9); }
+function csGrotto(S){ const g=typeof EF!=='undefined'&&EF.grotto; return g&&S.x1>g.bx0-6&&S.x0<g.bx1+6&&S.f((S.x0+S.x1)/2)>g.by0-6&&S.c((S.x0+S.x1)/2)<g.by1+6; }
+// ---- the open space of a room, column by column from a floor spot: F = first solid row, C = first open row
+function csSpace(sx,sy,xa,xb,cap){ const n=xb-xa+1, F=new Int16Array(n), C=new Int16Array(n); let lo=sx, hi=sx-1;
+  const col=(x,py)=>{ let y=-1; for(let d=0;d<=14&&y<0;d++) for(const q of [py-6-d,py-6+d]) if(q>2&&q<H-4&&!solid(x,q)){ y=q; break; } if(y<0) return -1;
+    let f=y; while(f<H-4&&f<py+60&&!solid(x,f)) f++; if(f>=py+40) return -1; let c=y; while(c>2&&f-c<cap&&!solid(x,c-1)) c--; if(f-c<12) return -1; F[x-xa]=f; C[x-xa]=c; return f; };
+  let p=sy; for(let x=sx;x<=xb;x++){ p=col(x,p); if(p<0) break; hi=x; } p=sy; for(let x=sx-1;x>=xa&&hi>=sx;x--){ p=col(x,p); if(p<0) break; lo=x; }
+  return hi-lo<24?null:{x0:lo,x1:hi,f:x=>F[clamp(x|0,lo,hi)-xa],c:x=>C[clamp(x|0,lo,hi)-xa]}; }
+// ---- the back layer: only over the cave's own rock wall, never over a room, a ruin or a crack to the sky
+function csBack(x,y,c,f){ if(x<2||y<2||x>=W-2||y>=H-4) return; const i=y*W+x, b=bg[i]; if(mask[i]&&!PASS[mask[i]]||!(b>=1&&b<=3||b===CS_BG)) return; bg[i]=CS_BG; bgCol[i]=packc(c,f); }
+function csShade(x,y,f){ const i=y*W+x; if(bg[i]===CS_BG) bgCol[i]=mulp(bgCol[i],f); }
+function csFront(m){ return (x,y,c)=>{ if(x<2||y<2||x>=W-2||y>=H-4) return; const i=y*W+x; if(mask[i]) return; mask[i]=m; treeCol[i]=packc(c); }; }
+// a beam of wood or stone between two points: outline, lit top-left edge, grain along it; a shadow falls on what is behind
+function csBeam(ax,ay,bx,by,w,R,put,o){ o=o||{}; const dx=bx-ax, dy=by-ay, L=Math.hypot(dx,dy)||1, ux=dx/L, uy=dy/L, h=w/2, p=Math.ceil(h)+2; let nx=-uy, ny=ux; if(nx*.6+ny>0){ nx=-nx; ny=-ny; }
+  const X0=Math.floor(Math.min(ax,bx)-p), X1=Math.ceil(Math.max(ax,bx)+p), Y0=Math.floor(Math.min(ay,by)-p), Y1=Math.ceil(Math.max(ay,by)+p), sd=(ax*7+ay*13)|0;
+  for(let pass=o.shade?0:1;pass<2;pass++) for(let y=Y0;y<=Y1;y++) for(let x=X0;x<=X1;x++){ const qx=x-ax, qy=y-ay, t=qx*ux+qy*uy, s=qx*nx+qy*ny, e=o.rag?hash2(Math.round(s)+sd,91)*4:0;
+    if(t<e-.5||t>L-e+.5||Math.abs(s)>h) continue; if(!pass){ csShade(x+2,y+3,.62); continue; }
+    const d=h-Math.abs(s), end=t<e+.5||t>L-e-.5; let k; if(d<1||end) k=0; else if(s>h-2) k=w>4?5:4; else { const g=noise(t*.09+sd,s*1.3+sd); k=g>.66?4:g<.34?2:3; if(s<-h+2) k=Math.min(k,2); }
+    put(x,y,R[k],o.f); } }
+const csB=f=>(x,y,c)=>csBack(x,y,c,f);
+// boards along the wall: long calm grain, a dark seam every 7 px, butt joints, ends broken off at different lengths, gaps
+function csPanel(S,xa,xb,top,bot,T,sd){ const R=CS_WOOD[T.w], kit=T.panel&&BKIT.P[T.panel];
+  for(let x=Math.max(S.x0,xa-9);x<=Math.min(S.x1,xb+9);x++){ const y0=Math.max(S.c(x),top(x)), y1=Math.min(S.f(x)-1,bot(x)+5);
+    for(let y=y0;y<=y1;y++){ const rh=kit?9:7, row=Math.floor(y/rh), r=y-row*rh, h=hash2(row+sd,3), e=kit?(hash2(row+sd,Math.floor((x+row%2*7)/14))-.5)*12:h*16-8, e2=kit?e:hash2(row+sd,8)*16-8;
+      if(x<xa+e||x>xb+e2||y>bot(x)+(hash2(row+sd,x>>4)-.6)*9) continue; const bd=Math.floor((x+h*60)/(34+h*20)); if(hash2(bd*5+row,sd)<.07) continue;
+      if(kit){ csBack(x,y,kit(x,y,9,9,TEXT[((y&511)<<9)|(x&511)]),.46); continue; }
+      const j=((x+h*60)%(34+h*20))<1, seam=r===0&&noise(x*.05+row*3,7)>.36, g=noise(x*.02+row*9.7,y*.42+sd)+(hash2(bd,row)-.5)*.16; csBack(x,y,R[seam||j?2:g>.63?4:g>.4?3:2],seam||j?.4:r===1?.58:.54); } } }
+function csArch(xa,xb,y,R,put,half){ const cx=(xa+xb)/2, rx=(xb-xa)/2, ry=Math.min(rx,16); for(let yy=Math.floor(y-ry-3);yy<=y;yy++) for(let x=xa-3;x<=xb+3;x++){ if(half&&x>cx+hash2(yy,half)*7-3) continue;
+    const a=Math.hypot((x-cx)/(rx+2.5),(yy-y)/(ry+2.5)), b=Math.hypot((x-cx)/(rx-2.5),(yy-y)/(ry-2.5)); if(a>1||b<1) continue; const an=Math.atan2((y-yy)/ry,(x-cx)/rx)/Math.PI*9, j=an-Math.floor(an)<.13;
+    put(x,yy,R[a>.93||b<1.09||j?0:a>.85?4:hash2(Math.floor(an),7)>.5?3:2]); } }
+// ---- growth: strands that flare where they hold on and thin out between, merged into one skin before they are shaded
+function csField(S){ const x0=S.x0-2, y0=S.top-2, w=S.x1-x0+3, h=S.bot-y0+3, A=new Float32Array(w*h);
+  const dot=(x,y,r)=>{ x-=x0; y-=y0; const r2=r*r, xa=Math.max(0,Math.ceil(x-r)), xb=Math.min(w-1,Math.floor(x+r)), yb=Math.min(h-1,Math.floor(y+r));
+    for(let yy=Math.max(0,Math.ceil(y-r));yy<=yb;yy++){ const b=(yy-y)*(yy-y), i=yy*w; for(let xx=xa;xx<=xb;xx++){ const d2=(xx-x)*(xx-x)+b; if(d2>=r2) continue; const d=r-Math.sqrt(d2); if(d>A[i+xx]) A[i+xx]=d; } } };
+  return {x0,y0,w,h,A,dot,
+    strand(ax,ay,bx,by,ra,rm,rb,r){ const L=Math.hypot(bx-ax,by-ay), n=Math.ceil(L), o=r()*99, sw=Math.min(16,L*.28), pts=[]; for(let k=0;k<=n;k++){ const t=k/n, e=Math.sin(t*Math.PI), x=ax+(bx-ax)*t+(noise(t*3.2+o,o)-.5)*2*sw*e, y=ay+(by-ay)*t+e*L*.05;
+        const u=t<.5?Math.pow(1-t*2,2.3)*ra:Math.pow(t*2-1,2.3)*rb; const q=rm+u+noise(t*9+o,3)*.9; if(q<4||k%2===0) dot(x,y,q); pts.push([x,y]); } return pts; },
+    paint(T){ const g=T.g; for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){ const v=A[y*w+x]; if(v<=.15) continue; const X=x+x0, Y=y+y0; if(v>.15&&A[(y-1)*w+x-1]<=.15) csShade(X+3,Y+4,.8);
+        const d=v-A[(y-1)*w+x-1]; let k=v<.8?0:v<1.7&&d>.3?4:d>.45?3:d<-.4?1:noise(X*.13,Y*.13)>.62?3:2; csBack(X,Y,g[k],.66); } } }; }
+const csRock=m=>m===DIRT||m===STONE||m===DEEP||(m>=50&&m<=53);
+const csSoft=m=>csRock(m)||m===CRYS||m>=55&&m<=57||m>=93&&m<=101;   // ores too: a vein over a loft is cut open
+// the same growth on the rock itself: a skin round a point, hanging thicker under ceilings with a few drips
+function csSkin(S,cx,cy,rad,T,r){ if(csFall(cx-rad,cx+rad)&&EF.falls.some(f=>Math.abs(f.x-cx)<rad+9&&cy>f.y-rad-6&&cy<f.y+200)) return; const o=r()*99; for(let y=Math.max(4,cy-rad);y<=Math.min(H-8,cy+rad);y++) for(let x=Math.max(4,cx-rad);x<=Math.min(W-5,cx+rad);x++){ const i=y*W+x; if(!csRock(mask[i])||y<surf[x]+12) continue;
+    const e=1-Math.hypot(x-cx,y-cy)/rad, k=Math.round(e*3+1+noise(x*.13+o,y*.13)*3); if(e<=0||e<.3&&noise(x*.2+o,y*.2)<.5) continue; let near=false; for(let d=1;d<=k&&!near;d++) near=!mask[i-d]||!mask[i+d]||!mask[i-d*W]||!mask[Math.min(W*H-1,i+d*W)]; if(near) mask[i]=T.id; }
+  for(let x=Math.max(S.x0,cx-rad);x<=Math.min(S.x1,cx+rad);x++){ const c=S.c(x), e=1-Math.abs(x-cx)/rad; if(Math.abs(c-cy)>rad||mask[(c-1)*W+x]!==T.id||S.f(x)-c<30) continue; let n=Math.round(e*(1+noise(x*.16+o,2)*7)); if(hash2(x,cy)>.9&&S.f(x)-c>44) n+=4+(r()*9|0);
+    for(let y=c;y<c+n&&!mask[y*W+x];y++) mask[y*W+x]=T.id; } }
+// a lantern on a chain from whatever is above (x,y)
+function csLamp(x,y,len){ for(let k=0;k<=len;k++){ const i=(y+k)*W+x; if(mask[i]) return; } for(let k=0;k<len;k++){ const i=(y+k)*W+x; mask[i]=59; treeCol[i]=packc(k&1?[92,72,56]:[48,36,32]); } const a=FU.auto; FU.auto=0; fuNew('lantern',x-2,y+len+9,{gen:1}); FU.auto=a; }
+
+// room for a deck: the ceiling is cut up to row y over xa..xb in a soft vault, when there is only rock up there
+function csLoft(S,xa,xb,y,r){ const a=xa-7, b=xb+7, o=r()*99, top=x=>{ const u=Math.abs((x-(a+b)/2)/((b-a)/2)); return Math.round(y+Math.pow(u,3)*18+(noise(x*.12+o,5)-.5)*7); };
+  if(a<=S.x0||b>=S.x1) return false; for(let x=a-6;x<=b+6;x+=2) for(let yy=S.c(x)-1,t=top(clamp(x,a,b))-8;yy>=t;yy-=2){ const i=yy*W+x; if(yy<surf[x]+16||!csSoft(mask[i])||bg[i]>3||!bg[i]) return false; }
+  for(let x=a;x<=b;x++) for(let yy=S.c(x)-1,t=top(x);yy>=t;yy--){ const i=yy*W+x; mask[i]=0; treeCol[i]=0; } return true; }
+const CS_LIFE=['bedroll','crate','barrel','stool','workbench','table','bookshelf','cauldron','barrel','crate'];
+const CS_GLOW={forest:'glow_mushroom',swamp:'glow_mushroom',autumn:'glow_mushroom',jungle:'glow_mushroom',snow:'crystal_cluster',hollows:'crystal_cluster',ruins:'crystal_cluster',desert:'brazier',ember:'brazier'};
+function csProp(S,k,x){ const P=PROPS[k], w=P?P.w>>1:9, y=S.f(x); if(!P||x-w<S.x0||x+w>S.x1) return 0; for(let q=x-w-1;q<=x+w+1;q++) if(Math.abs(S.f(q)-y)>2||S.f(q)-S.c(q)<P.h+3) return 0;
+  let g=y; for(let q=x-w;q<=x+w;q++) g=Math.min(g,S.f(q)); for(let yy=g-P.h;yy<g;yy++) for(let q=x-w;q<=x+w;q++) if(solid(q,yy)) return 0;
+  for(const o of FU.list) if(o.x<=x+w&&o.x+o.w>x-w&&o.y<g&&o.y+o.h>g-P.h) return 0; const kk=fuAutoKind(k,x-w,g); return fuNew(kk,x-(PROPS[kk].w>>1),g,{gen:1}); }
+
+// ---- one cavern
+function csScene(c,kind){ const s=c.spots[c.spots.length>>1]; if(!s) return 'no floor'; const scan=()=>csSpace(s[0],s[1],Math.max(6,c.x0-30),Math.min(W-7,c.x1+30),130), r=bkRng(c.x,c.y,WSEED+77); let S=scan(); if(!S||S.x1-S.x0<54) return 'small';
+  let own=0, all=0; const box=()=>{ S.top=H; S.bot=0; for(let x=S.x0;x<=S.x1;x++){ S.top=Math.min(S.top,S.c(x)); S.bot=Math.max(S.bot,S.f(x)); } }; for(let x=S.x0;x<=S.x1;x++){ for(let y=S.c(x);y<S.f(x);y+=4){ const b=bg[y*W+x]; all++; if(b>3) own++; } } if(own>all*.12||csGrotto(S)) return 'taken';
+  const T=csTheme(c.x,c.y), R=CS_WOOD[T.w], Wd=S.x1-S.x0, ht=x=>S.f(x)-S.c(x), rec={x:c.x,y:c.floorY,x0:S.x0,x1:S.x1,theme:T.key,kind,decks:0,lamps:0,id:c.id};
+  // 1. what was built: a run of uneven bays over part of the room, the rest stays rock
+  const ww=clamp(Wd*(.42+r()*.26),46,200), a=Math.round(S.x0+10+r()*Math.max(0,Wd-20-ww)), P=[a]; while(P[P.length-1]<a+ww-18) P.push(P[P.length-1]+26+(r()*20|0)); const b=Math.min(S.x1-4,P[P.length-1]); P[P.length-1]=b;
+  // the decks first, as a plan: the ceiling makes room for them
+  const D=[]; if(kind!=='wild'){ let lv=0; const dir=r()<.5; for(let j=0;j<P.length-1;j++){ const k=dir?j:P.length-2-j, xa0=P[k]-5+(r()*4|0), xb0=P[k+1]+5-(r()*4|0), cut=(xb0-xa0)*.42|0;
+      if(c.arena&&k>0&&k<P.length-2||r()<.15){ lv=0; continue; } if(csFall(xa0,xb0)&&EF.falls.some(f=>f.x>xa0-9&&f.x<xb0+9&&Math.abs(f.y-S.f(xa0))<200)){ lv=0; continue; } const want=lv===1&&r()<.75?2:1; lv=0;
+      // the full bay first, then a short landing at either end of it
+      for(const [xa,xb] of [[xa0,xb0],[xa0,xb0-cut],[xa0+cut,xb0]]){ let fl=H, cl=0; for(let x=xa;x<=xb;x++){ fl=Math.min(fl,S.f(x)); cl=Math.max(cl,S.c(x)); }
+        for(let l=want;l>0&&!lv;l--){ const y=fl-1-24*l; if(y-cl>=23||csLoft(S,xa,xb,y-26,r)){ lv=l; D.push([(xa+xb)>>1,y,xa,xb]); } } if(lv) break; } } S=scan()||S; } box();
+  const hd=56+(r()*24|0), tp=x=>Math.max(S.c(x),S.f(x)-hd-((x-a)/(b-a)-.5)*8), low=P.map(()=>r()<.3?0:.25+r()*.35), bot=x=>{ let k=0; while(k<P.length-2&&x>=P[k+1]) k++; return S.f(x)-ht(x)*low[k]; };
+  if(kind!=='wild') csPanel(S,a,b,tp,bot,T,(r()*999)|0);
+  const tim=T.frame==='timber', bk=csB(.6), bk2=csB(.46);
+  if(kind!=='wild') for(let k=0;k<P.length;k++){ const x=P[k], y0=Math.round(tp(x)), y1=S.f(x), lean=tim?(r()-.5)*5:0; if(tim){ if(k&&r()<.8){ const q=P[k-1], u=r()<.5; csBeam(q,u?S.f(q)-2:tp(q)+6,x,u?tp(x)+6:S.f(x)-2,3,R,bk2,{shade:1}); } csBeam(x+lean,y0-1,x,y1+1,4,R,bk,{shade:1}); }
+    else { const brk=r()<.25, t0=brk?y1-(y1-y0)*(.3+r()*.3):y0+Math.min(16,(y1-y0)*.35); csBeam(x,t0,x,y1+1,7,R,bk,{shade:1,rag:brk}); csBeam(x-5,y1-2,x+5,y1-2,4,R,bk); if(!brk) csBeam(x-5,t0,x+5,t0,4,R,bk); if(k) csArch(P[k-1],x,Math.round(Math.max(tp(x),tp(P[k-1])))+14,R,bk,r()<.35?k:0); } }
+  if(tim&&kind!=='wild') for(let k=1;k<P.length;k++) if(r()<.85) csBeam(P[k-1]-3,tp(P[k-1])+3,P[k]+3,tp(P[k])+3,4,R,bk,{shade:1});
+  // 2. what took it back: strands from the ceiling to the floor across the room, a skin where they hold on
+  const G=csField(S), nG=kind==='wild'?clamp(Math.round(Wd/34),3,9):kind==='camp'?clamp(Math.round(Wd/90),1,3):clamp(Math.round(Wd/58),2,6), hold=[]; for(let k=0;k<nG;k++){ const x=Math.round(S.x0+8+(k+.2+r()*.6)*(Wd-16)/nG), z=Math.round(clamp(x+(r()-.5)*64,S.x0+5,S.x1-5)), big=(kind==='wild'?6:4)+r()*5; if(ht(x)>110) continue;
+    const p=G.strand(x,S.c(x)-1,z,S.f(z)+1,big,.9+r()*(kind==='wild'?2:.9),big*.8,r); hold.push([x,S.c(x)],[z,S.f(z)]);
+    for(let q=0;q<2;q++){ const m=p[Math.round(p.length*(.22+r()*.5))], up=r()<.65, e=Math.round(clamp(m[0]+(r()<.5?-1:1)*(10+r()*24),S.x0+3,S.x1-3)); G.strand(m[0],m[1],e,up?S.c(e)-1:S.f(e)+1,.8,.5,2+r()*4,r); if(up) hold.push([e,S.c(e)]); } }
+  G.paint(T);
+  // 3. decks: a way up, each a double jump from the last, lanterns under them, the prize on the highest
+  const mat=tim&&T.key!=='ember'?39:58, put=csFront(mat);
+  for(const [,y,xa,xb] of D){ const tilt=(r()<.5?-1:1)*(1+r()*Math.min(4,(xb-xa)/9)); csBeam(xa,y+2-tilt/2,xb,y+2+tilt/2,6,R,put,{rag:1}); rec.decks++;
+    for(const x0 of [xa+7,xb-8]) for(let k=0;k<2;k++) for(let q=y,x=x0+k;q<y+90&&!solid(x,q);q++){ const i=q*W+x; if(mask[i]) continue; mask[i]=mat===39?32:SSTONE; treeCol[i]=packc(R[k?1:3],.8); } }   // two legs carry it
+  for(const [x,y] of hold) csSkin(S,x,y,9+(r()*10|0),T,r);
+  const under=(x,y)=>{ while(mask[y*W+x]) y++; return y; }; const L=[];
+  const lamp=(x,y,n)=>{ if(L.some(q=>Math.abs(q-x)<30)||rec.lamps>4||solid(x-3,y+n+10)||solid(x+3,y+n+10)||solid(x-3,y+n+1)||solid(x+3,y+n+1)) return; L.push(x); rec.lamps++; csLamp(x,y,n); torches=torches.filter(t=>t.lamp||Math.abs(t.x-x)>34||Math.abs(t.y-y-n)>34); };
+  for(const d of D) if(r()<.8){ const x=d[0]+((r()-.5)*(d[3]-d[2])*.5|0); lamp(x,under(x,d[1]+1),1+(r()*3|0)); }
+  if(kind==='wild'){ let n=0; for(let k=0;k<9&&n<3;k++) if(csProp(S,CS_GLOW[T.key],Math.round(S.x0+12+(k*.618%1)*(Wd-24)))) n++; rec.lamps=n; }
+  else for(const x0 of P){ const x=x0+9; if(x>=S.x1) continue; const h=ht(x); if(h>=34&&h<96&&!D.some(d=>x>d[2]-3&&x<d[3]+3)) lamp(x,under(x,S.c(x)-1),2+(r()*Math.min(18,h-32)|0)); }
+  const hi=D.slice().sort((p,q)=>p[1]-q[1])[0]; const top=x0=>{ const t=[]; for(let x=x0-5;x<=x0+5;x++){ let y=hi[1]-12; while(!mask[y*W+x]&&y<S.f(x)) y++; t.push(y); } return t.sort((p,q)=>p-q)[4]; };
+  if(hi){ const yb=top(hi[0]); if(r()<.22){ const q=ugChest(hi[0],yb); if(q){ const id='chest@'+q.x+','+Math.round(yb); rec.chest=1; for(const [it,n] of [['glimmer',1+(r()*3|0)],['torch',2+(r()*3|0)],['rope',1+(r()*2|0)]]) if(r()<.75) Inventory.addToChest(id,it,n); } } else ugProp(r()<.5?'crate':'barrel',hi[0],yb); }
+  if(!c.arena){ if(kind==='camp'){ let k=r()*4|0; for(let x=a+8;x<b-6;x+=17+(r()*9|0)) if(csProp(S,CS_LIFE[k%CS_LIFE.length],x)) k++; }
+    else if(kind==='works') for(let k=0;k<2;k++) csProp(S,tim?['minecart','crate','barrel'][(r()*3)|0]:['pot','brazier'][(r()*2)|0],P[(r()*(P.length-1))|0]+13); }
+  CS.scenes.push(rec); return rec; }
+// timber frames along the tunnels between the rooms: somebody came this way
+function csTunnels(){ for(const e of CAV.edges){ if(!e.pts||e.k!=='tunnel') continue; let skip=20; for(let q=1;q<e.pts.length;q++){ const [ax,ay]=e.pts[q-1], [bx,by]=e.pts[q]; for(let t=0,n=Math.abs(bx-ax);t<n;t++){ if(--skip>0) continue; const x=Math.round(ax+(bx-ax)*t/n), y=Math.round(ay+(by-ay)*t/n);
+      if(x<30||x>W-30||solid(x,y)) continue; const T=csTheme(x,y); if(T.frame!=='timber') break; const S=csSpace(x,y+5,x-12,x+12,60); skip=8; if(!S||S.x1-S.x0<22) continue; const xa=x-9, xb=x+9, h=S.f(x)-S.c(x); if(h<19||h>40||Math.abs(S.f(xa)-S.f(xb))>7||bg[(S.c(x)+6)*W+x]>3) continue;
+      const R=CS_WOOD[T.w], b=csB(.6), yt=Math.max(S.c(xa),S.c(x),S.c(xb))+1; csBeam(xa,yt,xa-1,S.f(xa)+1,4,R,b); csBeam(xb,yt,xb+1,S.f(xb)+1,4,R,b); csBeam(xa-4,yt+1,xb+4,yt+1,4,R,b); csBeam(xa+1,yt+9,xa+7,yt+2,2,R,b); csBeam(xb-1,yt+9,xb-7,yt+2,2,R,b);
+      CS.frames++; skip=46+(hash2(x,y)*40|0); } } } }
+function csGen(){ const t0=performance.now(); CS.scenes=[]; CS.frames=0; CS.why={}; if(!CS.on||!CAV.gen||typeof BKIT==='undefined') return; csTunnels();
+  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; const near=done.slice().sort((p,q)=>Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY)-Math.abs(q.x-c.x)-Math.abs(q.y-c.floorY))[0], K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
+  CS.ms=performance.now()-t0; }
+window.__cs=()=>({n:CS.scenes.length,frames:CS.frames,ms:CS.ms,why:CS.why,scenes:CS.scenes});
+// @@CAVESCENE end
 // @@CUSHION begin
 // ---------- CUSHY LANDINGS (tools/cushion_game.js, patch_cushion.py; docs/traversal.md "Cushy landings") ----------
 // Landing on snow, thick grass / bushes or leaves: snow and leaves dent under the feet and bulge at the rim, plants squash, the character sinks in
