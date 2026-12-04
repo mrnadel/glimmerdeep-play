@@ -80100,17 +80100,17 @@ const bhCol=r=>hex(Items.RARITY[r].col), bhRgb=c=>c[0]+','+c[1]+','+c[2];
 
 // ---------------------------------------------------------------- items
 (function bhItems(){
-  for(const k in BH_K){ const K=BH_K[k]; Items.register({id:K.pid,name:K.part[0],type:'material',kind:'loot',stack:20,color:K.part[1],rarity:K.r,desc:K.pid2?'Cracked. Makes the '+K.charm[0]+'.':'Makes the '+K.charm[0]+'.'});
+  for(const k in BH_K){ const K=BH_K[k]; Items.register({id:K.pid,name:K.part[0],type:'material',kind:'loot',stack:20,color:K.part[1],rarity:K.r,desc:K.pid2?'Makes the '+K.charm[0]+'.':'Makes the '+K.charm[0]+'.'});
     if(K.pid2){ const A=window.ITEM_ART; if(A&&A[K.pid]) A[K.pid2]=['f2c14a'+A[K.pid][0].slice(6),A[K.pid][1]]; Items.register({id:K.pid2,name:'Perfect '+K.part[0].replace(/^[A-Z](?!iant)/,c=>c.toLowerCase()),type:'material',kind:'loot',stack:20,color:'#f2c14a',rarity:Math.min(4,K.r+1),desc:'Not a scratch on it. Makes the elder charm at once.'}); }
     const [name,ability,short,mods]=K.charm; if(typeof Gear!=='undefined'&&Gear.register&&!Gear.DEFS[K.cid]) Gear.register({id:K.cid,slot:'acc',name,gtier:Math.min(3,1+(K.r>>1)),rarity:K.r,color:K.part[1],icon:()=>{},desc:'Made from the '+K.part[0].toLowerCase()+'.',ability,short,mods});
     const A=window.ITEM_ART; if(A&&A[K.cid]) A[K.cid2]=['f2c14a'+A[K.cid][0].slice(6),A[K.cid][1]];   // the elder charm: the same, rimmed in gold
     if(typeof Gear!=='undefined'&&Gear.register&&!Gear.DEFS[K.cid2]) Gear.register({id:K.cid2,slot:'acc',name:'Elder '+name,gtier:3,rarity:Math.min(4,K.r+1),color:'#f2c14a',icon:()=>{},desc:'It remembers more than one of them.',ability:K.up[0],short:K.up[1],mods:K.up[2]}); }
   Items.register({id:'bone_flute',name:'Bone Flute',type:'tool',kind:'flute',stack:1,rarity:1,color:'#ecdcb8',desc:'Its notes glow when old bones lie close.',onUse:(G,it,inp)=>{ if(inp.pressed) bhFlute(); }});
-  Items.register({id:'bone_chisel',name:'Chisel',type:'tool',kind:'chisel',stack:1,rarity:1,color:'#a9b2c0',desc:'Hold to chip rock away beside old bones. Off the bone!',onUse:(G,it,inp)=>bhChisel(inp),trvGhost:(c,Sd)=>bhChiselAim(c,Sd)});
+  Items.register({id:'bone_chisel',name:'Old chisel',type:'material',kind:'loot',stack:20,rarity:0,color:'#a9b2c0',desc:'A keepsake. Your pickaxe wakes old bones just as well.'});
   const put=(id,needs,count,station,alt)=>{ if(Object.keys(needs).some(q=>!Items.def(q))) return; const r={id:'bh_'+id+(alt||''),name:Items.def(id)?Items.def(id).name:id,needs,gives:{item:id,count},station,cat:'tool'}, L=Crafting.RECIPES, i=L.findIndex(q=>q.id===r.id); if(i>=0) L[i]=r; else L.push(r); };
   put('bone_flute',{part_stag:1,bone:5},1,'workbench'); for(const k in BH_K){ const K=BH_K[k]; put(K.cid,{[K.pid]:1,bone:4+K.r*2,[K.bar]:1+(K.r>>1)},1,'workbench'); put(K.cid2,{[K.cid]:1,[K.pid]:K.r<2?2:1,bone:10,[K.bar]:2+(K.r>>1)},1,'workbench');
     if(K.pid2) put(K.cid2,{[K.pid2]:1,bone:10,[K.bar]:2+(K.r>>1)},1,'workbench','_p'); }
-  put('bone_chisel',{bone:2,copper_bar:1},1,'workbench');
+  { const L=Crafting.RECIPES, i=L.findIndex(q=>q.id==='bh_bone_chisel'); if(i>=0) L.splice(i,1); }
   if(typeof Onramp!=='undefined'&&!Onramp.SIDE.some(g=>g.id==='spirit')){ Onramp.SIDE.splice(1,0,{id:'spirit',text:'Free a spirit from its bones',tip:'Some still have a light in their eye',icon:'bone',reward:[['glimmer',8]]});
     ONR_TEST.spirit=()=>Object.keys(BN.got).length?1:BN.list.length?0:-1; }
 })();
@@ -80120,7 +80120,7 @@ const bhBone=m=>m===BN_TOP||m===BN_SIDE||m===BN_FOS;
 function bhCount(x,y){ let n=0; for(let oy=-3;oy<=3;oy++) for(let ox=-3;ox<=3;ox++) if(bhBone(mask[(y+oy)*W+x+ox])) n++; return n; }
 function bhAdd(q,x0,y0){ const k=q.type.slice(6); if(!BH_K[k]||!q.eye) return; let x=x0+q.eye[0], y=y0+q.eye[1], n=bhCount(x,y);
   if(n<10){ let b=1e9, bx=-1, by=0; for(let j=2;j<q.h-2;j+=2) for(let i=2;i<q.w-2;i+=2){ const d=(x0+i-x)**2+(y0+j-y)**2; if(d<b&&bhBone(mask[(y0+j)*W+x0+i])&&bhCount(x0+i,y0+j)>=12){ b=d; bx=x0+i; by=y0+j; } } if(bx<0) return; x=bx; y=by; n=bhCount(x,y); }
-  BN.list.push({k,x,y,s:+q.s.toFixed(2),c:q.palette[1]===BONE_LOOK.crystal[1]?1:0,n}); }
+  BN.list.push({k,x,y,s:+q.s.toFixed(2),c:q.palette[1]===BONE_LOOK.crystal[1]?1:0,n,bx:[x0,y0,x0+q.w,y0+q.h+10]}); }
 function bhMove(e){ let b=1e9, bx=-1, by=0; for(let y=Math.max(4,e.y-50);y<Math.min(H-5,e.y+50);y+=2) for(let x=Math.max(4,e.x-90);x<Math.min(W-5,e.x+90);x+=2){ const d=(x-e.x)**2+(y-e.y)**2; if(d<b&&bhBone(mask[y*W+x])&&bhCount(x,y)>=12){ b=d; bx=x; by=y; } }
   if(bx<0) e.got=2; else { e.x=bx; e.y=by; e.n=bhCount(bx,by); } }
 // a save from before the hunt: keep what really lies there, add the skeletons it does have
@@ -80159,43 +80159,40 @@ function bhGhost(k,s,flip,mount,seed){ const key=mount?k+flip:''; if(key&&BH.spr
   for(let y=0;y<q.h;y++) for(let x=0;x<q.w;x++){ const ch=q.colors[y][x]; if(ch==='.'||q.roles[y][x]==='F'||q.roles[y][x]==='Z') continue; const l=L[RUIN_KEYS.indexOf(ch)]; g.fillStyle='rgba('+col.map(v=>Math.round(v+(255-v)*Math.max(0,l-.35))).join()+','+(l<.2?.22:.34+l*.5).toFixed(2)+')'; g.fillRect(x,y,1,1); }
   const G2={c,eye:q.eye||[q.w>>1,q.h>>1],col}; if(key) BH.spr.set(key,G2); return G2; }
 
-// ---------------------------------------------------------------- careful digging: a rare skull shut in rock. Pickaxes and blasts bounce off it and off
-// the rock touching it, so nobody ruins one by accident; the chisel takes that rock away. Gone: the skull comes out. Chisel held on the bone: a crack.
-const BH_GR=[1,-1,2,-2], bhTouch=i=>BH_GR.some(d=>mask[i+d]===BN_FOS||mask[i+d*W]===BN_FOS);
-function bhZone(x,y,R){ let b=0, k=0, o=0; for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R) continue; const X=x+ox, Y=y+oy; if(X<3||Y<3||X>=W-3||Y>=H-5) continue; const i=Y*W+X, m=mask[i];
-    if(m===BN_FOS) b++; else if(BN_ROCK(m)&&bhTouch(i)){ k++; if([i-1,i+1,i-W,i+W].some(j=>!mask[j]||PASS[mask[j]])) o++; } } return [b,k,o]; }
-function bhCare(e,near){ if(e.b0===0) return false; if(e.b0===undefined){ e.R=13; while(e.R<25&&bhZone(e.x,e.y,e.R)[1]<24) e.R+=4; const z=bhZone(e.x,e.y,e.R); e.b0=BH_K[e.k].r>1&&mask[e.y*W+e.x]===BN_FOS&&z[1]>=24?z[0]:0; e.r0=z[1]; return false; }
-  if(!near) return false; const [,k,open]=bhZone(e.x,e.y,e.R); e.lit=open?1:0; e.p=clamp((e.r0-k)/(e.r0*.67),0,1);
-  if(k>e.r0*.33&&(open||k>e.r0*.78)) return false;   /* what is left may be shut inside the skull */ bhFree(e,(e.slip||0)<3); return true; }
-// the skull (or the rock gripping it) that pixel i belongs to
-function bhHeld(i){ const x=i%W, y=(i/W)|0, m=mask[i]; for(const e of BH.hold) if(!e.got&&(x-e.x)**2+(y-e.y)**2<=e.R*e.R&&(m===BN_FOS||BN_ROCK(m)&&bhTouch(i))) return e; return null; }
-function bhClink(e,i){ e.fl=time; if(time<(BH.ckT||0)) return; BH.ckT=time+.3; const x=i%W, y=(i/W)|0; snd('ff_parry',.5,x,y,{pitch:1.5}); for(let k=0;k<6;k++) parts.push({x,y,vx:(Math.random()-.5)*150,vy:-Math.random()*90,life:.28,max:.28,c:'#ffe7a0',glow:true});
-  if((BN.tip|0)<4&&time>(BH.tipT||0)){ BH.tipT=time+6; BN.tip=(BN.tip|0)+1; HUD2.say(Inventory.count('bone_chisel')?'Too delicate. Hold your Chisel':'Too delicate. Craft a Chisel',Items.iconURL('bone_chisel')); } }
-{ const _m=mnDmg; mnDmg=function(i,m){ if(BH.hold.length){ const e=bhHeld(i); if(e){ bhClink(e,i); return false; } } return _m(i,m); };
-  const _r=removePx; removePx=function(x,y,debris,settle,vx,vy){ if(BH.hold.length&&!BH.chis&&x>=0&&y>=0&&x<W&&y<H){ const e=bhHeld(y*W+x); if(e){ bhClink(e,y*W+x); return; } } return _r(x,y,debris,settle,vx,vy); }; }
-// the chisel: a flake of rock where you aim, a note for every clean tap (they climb, and you get faster), dust drawn into the eye. As hard as your best pickaxe
-const BH_SC=[0,2,4,7,9,12,14,16,19,21,24];
-function bhAim(){ const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(mx-px,my-py); return d<=46?[Math.round(mx),Math.round(my)]:null; }
-function bhChisel(inp){ if(inp.pressed) BH.stop=0; if(!inp.held||BH.stop||time<(BH.chT||0)) return; const A=bhAim(); if(!A) return; const [x,y]=A; if(time-(BH.tap||-9)>.9) BH.cb=0;
-  if(mask[y*W+x]===BN_FOS){ const e=bhHeld(y*W+x); BH.chT=time+.12; if(!e||e.slip>=3) return; if(time-(BH.bt2||-9)>.25) BH.bt=time; BH.bt2=time; snd('tick',.4,x,y,{pitch:.5}); if(time-BH.bt<.42) return;   // a brush with the bone only warns
-    e.slip=(e.slip||0)+1; e.hit=time; BH.stop=1; BH.cb=0; BH.bt=time; shake=Math.max(shake,2.5); hitstop=Math.max(hitstop,.06); snd(e.slip>2?'cr_shatter':'bst_crack',.7,x,y); for(let k=0;k<12;k++) parts.push({x,y,vx:(Math.random()-.5)*120,vy:-Math.random()*80,life:.5,max:.5,c:'#e6dcc0'}); return; }
-  const T=dpTier, L=[]; let hard=0, near=null, n=0; dpTier=Math.max(0,dpBestTier('pickaxe'));
-  for(let oy=-3;oy<=3;oy++) for(let ox=-3;ox<=3;ox++){ if(ox*ox+oy*oy>4) continue; const X=x+ox, Y=y+oy; if(X<3||Y<3||X>=W-3||Y>=H-5) continue; const i=Y*W+X, m=mask[i]; if(!BN_ROCK(m)) continue; if(DREQ[m]>dpTier){ hard=m; continue; } L.push(X,Y,m); }
-  if(L.some((v,j)=>j%3===0&&[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{ const j2=(L[j+1]+d[1])*W+v+d[0]; return !mask[j2]||PASS[mask[j2]]; }))){ BH.chis=1; for(let j=0;j<L.length;j+=3){ const X=L[j], Y=L[j+1], e=bhHeld(Y*W+X); if(e) near=e; const c=termAt(X,Y); removePx(X,Y,false,false,0,0); if(mask[Y*W+X]) continue; n++; const it=ITEM_OF[L[j+2]]; if(it) mined[it]=(mined[it]||0)+1;
-      if(n%2) parts.push({x:X,y:Y,vx:(player.x<X?-1:1)*(20+Math.random()*60),vy:-30-Math.random()*70,life:.45,max:.5,c:c?unpackCss(c):'#8a7a68'}); } BH.chis=0; }
-  dpTier=T; if(!n){ BH.chT=time+.15; if(hard) dpDeny(hard); return; }
-  markDirty(x-6,y-6,x+6,y+6); BH.tap=time; BH.cb=near?Math.min(40,(BH.cb||0)+1):0; BH.chT=time+(near?Math.max(.11,.22-BH.cb*.006):.13); const st=BH_SC[Math.min(BH_SC.length-1,BH.cb>>1)]; snd('dig_stone',.35,x,y,{pitch:1.5}); if(near){ snd('cr_ting',.4,x,y,{pitch:.7*Math.pow(2,st/12)}); near.fl=time-.8;
-    const col='rgb('+bhRgb(bhCol(BH_K[near.k].r))+')'; for(let k=0;k<3+BH.cb/6;k++){ const u=.35+Math.random()*.2, X=x+(Math.random()-.5)*6, Y=y+(Math.random()-.5)*6; parts.push({x:X,y:Y,vx:(near.x-X)/u,vy:(near.y-Y)/u,life:u,max:u,c:col,glow:true,g:0}); } } }
-// the rock still gripping a skull: shown with the chisel in hand, and for a moment when something bounced off it
-function bhGrain(e,a,put){ const R=e.R, c=bhRgb(bhCol(BH_K[e.k].r)); for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R||(ox+oy+e.x+e.y&1)) continue; const i=(e.y+oy)*W+e.x+ox; if(BN_ROCK(mask[i])&&(mask[i-1]===BN_FOS||mask[i+1]===BN_FOS||mask[i-W]===BN_FOS||mask[i+W]===BN_FOS)) put(e.x+ox,e.y+oy,1,1,c,a*(.45+.3*Math.sin(time*4+ox+oy))); } }
-function bhChiselAim(c,Sd){ const A=bhAim(), put=(x,y,w,h,col,a)=>{ c.globalAlpha=a; c.fillStyle='rgb('+col+')'; c.fillRect(x*Sd,y*Sd,w*Sd,h*Sd); }; for(const e of BH.hold) if(Math.abs(e.x-player.x)<52&&Math.abs(e.y-player.y)<52) bhGrain(e,1,put);
-  if(A){ const b=mask[A[1]*W+A[0]]===BN_FOS, hot=time-(BH.tap||0)<.07, R=hot?2:3; for(const [x,y] of [[-R,0],[R,0],[0,-R],[0,R],[1-R,1-R],[R-1,R-1],[1-R,R-1],[R-1,1-R]]) put(A[0]+x,A[1]+y,1,1,b?'255,90,74':'255,243,208',hot||b?1:.7); } c.globalAlpha=1; }
+// ---------------------------------------------------------------- hit the lights: one game for every skeleton, on the surface and in the rock
+// Its bones can't be broken while the spirit is still in them. The first hit anywhere sends a light running to the skull, and a light opens there.
+// Aim the pickaxe at it: a note, a crack of light, and the next one opens. After the last one the spirit is free and the bones are ordinary bones.
+const BH_SC=[0,2,4,7,9,12,14,16], bhNeed=e=>3+BH_K[e.k].r;
+function bhBox(e){ if(e.bx) return e.bx; const t=trees.find(t=>t.ruin&&t.bb&&bnKind(t)&&e.x>=t.bb[0]-2&&e.x<=t.bb[1]+2&&e.y>=t.bb[2]-2&&e.y<=t.bb[3]+14); return e.bx=t?[t.bb[0],t.bb[2],t.bb[1],t.bb[3]+14]:[e.x-30,e.y-26,e.x+30,e.y+26]; }
+function bhHeld(i){ if(!bhBone(mask[i])||wand===3) return null; const x=i%W, y=(i/W)|0; for(const e of BH.hold) if(!e.got){ const b=bhBox(e); if(x>=b[0]&&x<=b[2]&&y>=b[1]&&y<=b[3]) return e; } return null; }
+{ const _m=mnDmg; mnDmg=function(i,m){ if(BH.hold.length){ const e=bhHeld(i); if(e){ bhHit(e,i,1); return false; } } return _m(i,m); };
+  const _r=removePx; removePx=function(x,y,debris,settle,vx,vy){ if(BH.hold.length&&x>=0&&y>=0&&x<W&&y<H){ const e=bhHeld(y*W+x); if(e){ bhHit(e,y*W+x,0); return; } } return _r(x,y,debris,settle,vx,vy); };
+  const _l=bnLoose; bnLoose=function(t){ return BH.hold.some(e=>!e.got&&e.x>=t.bb[0]&&e.x<=t.bb[1]&&e.y>=t.bb[2]-2&&e.y<=t.bb[3]+14)?0:_l(t); }; }
+// the next light: on open bone near the skull, where he can reach it, away from the last one
+function bhSpot(e){ const px=player.x+player.w/2, py=player.y+9, L=[], o=e.sp, open=i=>!mask[i]||PASS[mask[i]]&&!bhBone(mask[i]); for(let y=e.y-26;y<=e.y+26;y+=2) for(let x=e.x-30;x<=e.x+30;x+=2){ if(x<5||y<5||x>=W-5||y>=H-6) continue; const i=y*W+x, d=Math.hypot(x-px,y-py);
+    if(d>24||Math.abs(x-px)<8&&Math.abs(y-py)<14||!bhBone(mask[i])||bhCount(x,y)<16||o&&Math.hypot(x-o[0],y-o[1])<9) continue; if(mask[i]===BN_FOS&&![4,-4,4*W,-4*W,7,-7,7*W,-7*W].some(q=>open(i+q))) continue; L.push([x,y]); }
+  if(!L.length) return o&&Math.hypot(o[0]-px,o[1]-py)<26?o:null; return L[(Math.random()*L.length)|0]; }
+function bhSay(t){ if((BN.tip2|0)<5&&time>(BH.tipT||0)){ BH.tipT=time+7; BN.tip2=(BN.tip2|0)+1; HUD2.say(t,Items.iconURL('bone')); } }
+function bhHit(e,i,pick){ if(time<(BH.ckT||0)) return; BH.ckT=time+.28; const x=i%W, y=(i/W)|0, px=player.x+player.w/2, py=player.y+9, c=bhCol(BH_K[e.k].r), col='rgb('+bhRgb(c)+')', S=e.sp, r=BH_K[e.k].r;
+  const clink=()=>{ snd('ff_parry',.4,x,y,{pitch:1.4}); for(let k=0;k<5;k++) parts.push({x,y,vx:(Math.random()-.5)*140,vy:-Math.random()*90,life:.28,max:.28,c:'#ffe7a0',glow:true}); };
+  if(!pick) return clink();
+  if(!S){ clink(); e.woke=e.woke||time+.4; for(let k=0;k<12;k++){ const u=.28+k*.02; parts.push({x:x+(Math.random()-.5)*3,y:y+(Math.random()-.5)*3,vx:(e.x-x)/u,vy:(e.y-y)/u,life:u,max:u,c:col,glow:true,g:0}); } snd('cr_ting',.4,x,y,{pitch:.8}); return; }   // a light runs along the bones to the skull
+  const d=Math.hypot(mx-S[0],my-S[1]), a=Math.atan2(my-py,mx-px)-Math.atan2(S[1]-py,S[0]-px), off=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));
+  if(d<9||off<.34&&Math.hypot(mx-px,my-py)>Math.hypot(S[0]-px,S[1]-py)-4){ e.hp=(e.hp|0)+1; e.off=0; e.p=e.hp/bhNeed(e); hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.2+e.p*1.4); snd('cr_ting',.75,S[0],S[1],{pitch:.7*Math.pow(2,BH_SC[Math.min(7,e.hp-1)]/12)}); snd('dig_stone',.4,S[0],S[1],{pitch:1.4});
+    (e.ck=e.ck||[]).push(S[0],S[1]); for(let k=0;k<16;k++){ const u=Math.random()*6.28, v=30+Math.random()*90; parts.push({x:S[0],y:S[1],vx:Math.cos(u)*v,vy:Math.sin(u)*v,life:.4,max:.4,c:k&1?col:'#fff6d8',glow:true}); }
+    for(let k=0;k<8;k++){ const u=.35+Math.random()*.2; parts.push({x:S[0],y:S[1],vx:(e.x-S[0])/u,vy:(e.y-S[1])/u,life:u,max:u,c:col,glow:true,g:0}); }
+    BN.tip2=5; if(e.hp>=bhNeed(e)){ e.sp=null; bhFree(e,(e.slip|0)<3); } else { e.sp=bhSpot(e)||S; e.spT=time; } return; }
+  clink(); e.off=(e.off|0)+1; e.spT=time; if(e.off<3||r<2) return;   // two free misses, so there is time to move the hand
+  e.off=0; if((e.slip|0)<3){ e.slip=(e.slip|0)+1; e.hit=time; shake=Math.max(shake,2); snd('bst_crack',.6,x,y); } }
+// awake: keep a light open where he can reach it
+function bhWake(e){ if(!e.woke||time<e.woke) return; const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(e.x-px,e.y-py); if(d>90){ e.woke=0; e.sp=null; return; }
+  if(e.sp&&(Math.hypot(e.sp[0]-px,e.sp[1]-py)>29||!bhBone(mask[e.sp[1]*W+e.sp[0]]))) e.sp=null; if(!e.sp&&d<54){ e.sp=bhSpot(e); if(e.sp){ e.spT=time; snd('cr_ting',.35,e.sp[0],e.sp[1],{pitch:1.4}); bhSay('Hit the light'); } else if(!e.open&&d<40) bhSay('Dig out the skull'); } }
 
 // ---------------------------------------------------------------- setting one free
-function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], none=!Object.keys(BN.got).length, first=!BN.got[e.k], r=K.r; BN.got[e.k]=(BN.got[e.k]||0)+1;
+function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], first=!BN.got[e.k], r=K.r; BN.got[e.k]=(BN.got[e.k]||0)+1;
   const drop=(id,n,vx)=>{ itDrop({id,n},e.x,e.y,{}); const p=pickups[pickups.length-1]; if(p&&p.st.id===id){ p.delay=p.t+1.1; p.vy=-120; p.vx=vx; } };
   drop(whole&&K.pid2||K.pid,e.c?2:1,player.face*-18); if(whole) for(let k=0;k<36;k++){ const a=k/36*6.28; parts.push({x:e.x+Math.cos(a)*9,y:e.y+Math.sin(a)*9,vx:Math.cos(a)*70,vy:Math.sin(a)*70,life:.7,max:.7,c:'#ffe08a',glow:true}); } if(e.c&&Items.def('perfect_crystal')) drop('perfect_crystal',1,player.face*24);
-  if(none&&!Inventory.count('bone_chisel')) drop('bone_chisel',1,player.face*-40);   // the first spirit leaves the tool for the rare ones
+  drop('bone',4+BONE_KINDS[e.k].size*4,player.face*-30);
   const q=bhGhost(e.k,Math.min(.9,Math.max(.5,e.s)),player.face>0,0,e.x*31+e.y); BH.ghosts.push({c:q.c,x:e.x-q.eye[0],y:e.y-q.eye[1],t:0,d:player.face>0?1:-1,col:q.col});
   hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),700);
   for(let k=0;k<26+r*8;k++){ const a=Math.random()*6.28, v=20+Math.random()*80; parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-30,life:.5+Math.random()*.6,max:1.1,c:Items.RARITY[r].col,glow:true}); }
@@ -80211,9 +80208,9 @@ function bhFlute(){ if(BH.cd>0) return; BH.cd=1.8; const px=player.x+player.w/2,
 function bhTick(dt){ BH.cd=Math.max(0,BH.cd-dt); if(BH.notes.length){ for(const n of BH.notes) n.t+=dt; BH.notes=BH.notes.filter(n=>n.t<1.7); }
   if(BH.ghosts.length){ for(const g of BH.ghosts) g.t+=dt; BH.ghosts=BH.ghosts.filter(g=>g.t<5.2); }
   BH.t-=dt; if(BH.t<=0){ BH.t=.12; const px=player.x, py=player.y; BH.near=BN.list.filter(e=>!e.got&&Math.abs(e.x-px)<VW*.75&&Math.abs(e.y-py)<VH*.9);
-    for(const e of BH.near){ const n=bhCount(e.x,e.y); e.open=0; for(let a=0;a<8&&!e.open;a++){ const i=Math.round(e.y+Math.sin(a*.785)*5)*W+Math.round(e.x+Math.cos(a*.785)*5); if(!mask[i]||PASS[mask[i]]) e.open=1; } if(!e.ok){ e.ok=1; if(n<e.n){ if(n<9) bhMove(e); else e.n=n; } continue; } if(bhCare(e,Math.abs(e.x-px)<70&&Math.abs(e.y-py)<70)) continue;   // rooms and roots made after it may have cut into it
+    for(const e of BH.near){ const n=bhCount(e.x,e.y); e.open=0; for(let a=0;a<8&&!e.open;a++){ const i=Math.round(e.y+Math.sin(a*.785)*5)*W+Math.round(e.x+Math.cos(a*.785)*5); if(!mask[i]||PASS[mask[i]]) e.open=1; } if(!e.ok){ e.ok=1; if(n<e.n){ if(n<9) bhMove(e); else e.n=n; } continue; } bhWake(e); if(e.got) continue;   // rooms and roots made after it may have cut into it
       if(n<=e.n*.45) bhFree(e); }
-    BH.hold=BH.near.filter(e=>e.b0&&!e.got);
+    BH.hold=BH.near.filter(e=>!e.got);
     const G=typeof Gear!=='undefined'&&Gear.has; for(const k in BH_K) BH.on[k]=G?Gear.has(BH_K[k].cid2)?2:Gear.has(BH_K[k].cid)?1:0:0;
     BH.troph=tod>.76||tod<.22?FU.list.filter(o=>o.k.startsWith('trophy_')&&Math.abs(o.x-px)<VW&&Math.abs(o.y-py)<VH).slice(0,6):null; }
   if(BH.on.skull&&typeof FF!=='undefined'&&FF.roll&&!FF.roll.rammed){ if(Mobs.hit(player.x+player.w/2+player.face*5,player.y+player.h-8,11,BH.on.skull*3,player.face)){ FF.roll.rammed=1; hitstop=Math.max(hitstop,.07); shake=Math.max(shake,2.5); snd('ff_bash',.7,player.x,player.y); } }
@@ -80226,11 +80223,13 @@ function bhDraw(){ if(!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&
   for(let i=0;i<BH.ore.length;i+=3){ const x=BH.ore[i], y=BH.ore[i+1], v=Math.sin(time*2.2+x*.31+y*.17); if(v>.1) q(x,y,v>.75?2:1,v>.75?2:1,BH_ORE[BH.ore[i+2]],.25+v*.5); }
   const px=player.x+3, py=player.y+10; for(const e of BH.near||[]){ const r=BH_K[e.k].r, d=Math.hypot(e.x-px,e.y-py), a=e.open||BH.on.wyrm>1?clamp(1.6-d/60,0,1):clamp(1.5-d/24,0,1); if(a<=0) continue;   // the eye opens as you come near; one shut in rock only right beside you
     const c=bhRgb(bhCol(r)), p=.65+.35*Math.sin(time*2.6+e.x), R=2; q(e.x-1,e.y-1,3,3,c,a*p); q(e.x-R,e.y,R*2+1,1,c,a*p*.55); q(e.x,e.y-R,1,R*2+1,c,a*p*.55); q(e.x,e.y,1,1,'255,255,245',a);
-    if(e.b0){ const n=e.slip|0, P=e.p||0; for(let k=0;k<3-n;k++){ const u=time*(1.2+P*5)+k*2.1, X=e.x+Math.round(Math.cos(u)*7), Y=e.y+Math.round(Math.sin(u)*5); q(X,Y,2,2,'255,214,110',a); }   // three gold sparks: three slips. They spin faster as it wakes
-      if(P>0){ const R2=Math.round(2+P*5); q(e.x-R2,e.y,R2*2+1,1,c,a*.5*P); q(e.x,e.y-R2,1,R2*2+1,c,a*.5*P); q(e.x-2,e.y-2,5,5,c,a*.45*P); }
-      if(e.fl&&time-e.fl<1.4) bhGrain(e,1-(time-e.fl)/1.4,q); if(e.hit&&time-e.hit<.25) q(e.x-4,e.y-4,9,9,'255,120,90',.35);
-      for(let k=0;k<n*2;k++){ const u=k*1.9+e.x; let X=e.x, Y=e.y; for(let j=0;j<4+n*2;j++){ X+=Math.cos(u+(j&1?.7:-.5)); Y+=Math.sin(u+(j&1?.7:-.5)); if(j>1&&bhBone(mask[(Y|0)*W+(X|0)])) q(X|0,Y|0,1,1,'24,16,14',.85); } } }
+    const P=e.p||0; if(e.woke&&r>1) for(let k=0;k<3-(e.slip|0);k++){ const u=time*(1.2+P*5)+k*2.1; q(e.x+Math.round(Math.cos(u)*7),e.y+Math.round(Math.sin(u)*5),2,2,'255,214,110',a); }   // three gold sparks: three slips. They spin faster as it wakes
+    if(P>0){ const R2=Math.round(2+P*6); q(e.x-R2,e.y,R2*2+1,1,c,a*.5*P); q(e.x,e.y-R2,1,R2*2+1,c,a*.5*P); q(e.x-2,e.y-2,5,5,c,a*.45*P); }
+    if(e.hit&&time-e.hit<.25) q(e.x-4,e.y-4,9,9,'255,120,90',.35);
+    if(e.ck) for(let k=0;k<e.ck.length;k+=2){ const X0=e.ck[k], Y0=e.ck[k+1]; for(let j=0;j<3;j++){ let u=j*2.1+X0, X=X0, Y=Y0; for(let z=0;z<5;z++){ q(X|0,Y|0,1,1,z<3?'255,250,225':c,.5+.35*Math.sin(time*5+z+j)); u+=((X0*7+Y0*3+z*5+j*11)%7-3)*.2; X+=Math.cos(u); Y+=Math.sin(u); } } }   // light shows through the cracks
     for(let k=0;k<2+r;k++){ const t=(time*.35+k*.37+e.x*.1)%1; q(e.x+Math.sin(k*2.4+time*.8)*(3+k),e.y-t*(9+r*3),1,1,c,a*(1-t)*.8); } }
+  for(const e of BH.hold) if(e.sp&&!e.got){ const [x,y]=e.sp, c=bhRgb(bhCol(BH_K[e.k].r)), t=time-(e.spT||0), R=Math.max(4,Math.round(13-t*34)), b=.75+.25*Math.sin(time*9), g=(X,Y,w,h,k,o)=>q(x+X,y+Y,w,h,k,o);   // the light to hit: a ring closes in on it
+    g(-3,-2,7,5,c,.4*b); g(-2,-3,5,7,c,.4*b); g(-2,-1,5,3,'255,246,208',b); g(-1,-2,3,5,'255,246,208',b); g(0,0,1,1,'255,255,255',1); for(const [X,Y,w,h] of [[-R,-R,3,1],[-R,-R,1,3],[R-2,-R,3,1],[R,-R,1,3],[-R,R,3,1],[-R,R-2,1,3],[R-2,R,3,1],[R,R-2,1,3]]) g(X,Y,w,h,'255,255,255',.9); }
   for(const n of BH.notes){ if(n.t<0) continue; const a=Math.min(1,(1.7-n.t)/.6)*(n.on?1:.55), x=n.x+(n.i-1.5)*9+Math.sin(n.t*4+n.i)*2, y=n.y-9-n.t*13; q(x,y,3,2,n.c,a); q(x+2,y-5,1,5,n.c,a); q(x+3,y-5,2,1,n.c,a); q(x+4,y-4,1,2,n.c,a); if(n.on){ q(x,y,1,1,'255,255,255',a); const k=(time*9+n.i|0)%4; q(x+[-2,6,5,-1][k],y+[-3,-6,2,3][k],1,1,'255,255,255',a); } }
   const night=clamp((Math.abs(tod-.5)-.26)/.04,0,1); if(BH.troph&&night>0) for(const o of BH.troph){ const k=Object.keys(BH_K).find(k=>BH_K[k].tid===o.k), u=time*.3+o.x, dx=Math.cos(u), g=bhGhost(k,BH_TS[k],dx>0,1,77), x=o.x+o.w/2+Math.sin(u)*30-g.c.width/2, y=o.y-24-g.c.height/2+Math.sin(u*2.3)*7; ctx.globalAlpha=night*.8*Math.min(1,Math.abs(dx)*4);
     for(let i=0;i<g.c.width;i+=2) ctx.drawImage(g.c,i,0,2,g.c.height,Math.round(x+i)*Sd,Math.round(y+Math.sin(i*.12-time*2.4)*1.6)*Sd,2*Sd,g.c.height*Sd); }
@@ -80239,7 +80238,7 @@ function bhDraw(){ if(!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&
   ctx.globalAlpha=1; ctx.restore(); }
 { const _id=itemsDraw; itemsDraw=function(){ _id(); bhDraw(); }; }
 if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); const put=(x,y,c,k,R)=>L.push({x:Math.round(x),y:Math.round(y),r:c[0]/255*k,g:c[1]/255*k,b:c[2]/255*k,radius:R});
-  for(const g of BH.ghosts) put(g.x+g.c.width/2+g.d*g.t*g.t*5.5,g.y+g.c.height/2-g.t*5-g.t*g.t*3.2,g.col,1.2*clamp((5.2-g.t)/2,0,1),90); if(BH.near) for(const e of BH.near) if(e.lit&&!e.got&&Math.abs(e.x-player.x)<60&&Math.abs(e.y-player.y)<60) { const px=player.x+3-e.x, py=player.y+9-e.y, d=Math.hypot(px,py)||1; put(e.x+px/d*Math.min(d,13),e.y+py/d*Math.min(d,13),bhCol(BH_K[e.k].r).map(v=>v*.4+150),.8,58); }   // an uncovered skull lights itself, so you see where you chip
+  for(const g of BH.ghosts) put(g.x+g.c.width/2+g.d*g.t*g.t*5.5,g.y+g.c.height/2-g.t*5-g.t*g.t*3.2,g.col,1.2*clamp((5.2-g.t)/2,0,1),90); for(const e of BH.hold) if(e.sp&&!e.got) put(e.sp[0],e.sp[1],bhCol(BH_K[e.k].r).map(v=>v*.5+128),.9,44);   // it lights the skull, so you see what you hit
   if(BH.troph) for(const o of BH.troph) put(o.x+o.w/2+Math.sin(time*.3+o.x)*30,o.y-24,bhCol(BH_K[Object.keys(BH_K).find(k=>BH_K[k].tid===o.k)].r),.55,46); }; }
 
 // ---------------------------------------------------------------- charm powers that answer to the game
@@ -80250,20 +80249,20 @@ if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L)
 
 // ---------------------------------------------------------------- Journal (Bones tab) and save
 if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1]}; }); return d; }; }
-if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,b0:e.b0,r0:e.r0,R:e.R,slip:e.slip,got:e.got|0})),got:BN.got,tip:BN.tip|0,all:BN.all|0,day:BH.day}),
-  load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BN.tip=d.tip|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
+if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,bx:e.bx,slip:e.slip,hp:e.hp,p:e.p,got:e.got|0})),got:BN.got,tip2:BN.tip2|0,all:BN.all|0,day:BH.day}),
+  load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BN.tip2=d.tip2|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
 // ---------------------------------------------------------------- Debug > Features > Bones
-// one buried in plain stone at the camera, with a lit room at its head, and a chisel
+// one buried in plain stone at the camera, with a lit room at its head
 function bhDebug(k,x,y){ const r=Math.random, size=BONE_KINDS[k].size; let q=null, e=null;
   for(let t=0;t<10;t++){ q=generateBones({kind:k,s:size===3?.5+r()*.2:size===2?.65+r()*.2:.9+r()*.4,moss:0,decay:.3,flip:false},r); const w=Math.min(130,q.w+60), h=q.h+44; let at=null, bs=.12;
     for(let d=0;d<460;d+=16) for(let a=0;a<6.2;a+=d?.6:7){ const X=Math.round(x+Math.cos(a)*d-w/2), Y=Math.round(y+Math.sin(a)*d*.7-h/2); if(X<8||X+w>W-8||Y+h>H-14||Y<surf[X+(w>>1)]+12||BN.list.some(o=>!o.got&&o.x>X-6&&o.x<X+w+6&&o.y>Y-6&&o.y<Y+h+6)||FU.list.some(o=>o.x+o.w>X&&o.x<X+w&&o.y+o.h>Y&&o.y<Y+h)) continue;
         let bad=0, c=0; for(let yy=Y;yy<Y+h;yy+=4) for(let xx=X;xx<X+w;xx+=4){ const m=mask[yy*W+xx]; c++; if(yy<surf[xx]+8||m===BED||m&&!BN_ROCK(m)&&!PASS[m]&&m!==CRYS&&!(m>=55&&m<=57)) bad++; } const sc=bad/c+d/5000; if(sc<bs){ bs=sc; at=[X,Y]; } }   // best spot: hardly any walls in it, and close by
     if(!at) return 'no rock without rooms near here'; const [X,Y]=at; for(let yy=Y;yy<Y+h;yy++) for(let xx=X;xx<X+w;xx++){ const i=yy*W+xx; if(mask[i]!==BED){ mask[i]=STONE; treeCol[i]=0; } }
-    const n0=BN.list.length, x0=X+46, y0=Y+22; bnFossil(q,x0,y0,false,false); bhAdd(q,x0,y0); e=BN.list.length>n0?BN.list[n0]:null; if(e){ bhCare(e,false); if(BH_K[k].r<2||e.b0) { const R=e.R, rx=e.x-R-3; for(let yy=e.y-17;yy<=e.y+12;yy++) for(let xx=rx-28;xx<rx;xx++) if(xx>X+1){ const i=yy*W+xx; if(mask[i]===BN_FOS&&xx>rx-6) continue; mask[i]=0; treeCol[i]=0; bg[i]=bg[i]||1; }
-        torches.push({x:rx-20,y:e.y-4,wall:true}); if(!Inventory.count('bone_chisel')) Inventory.addStack(Items.make('bone_chisel')); markDirty(X-2,Y-2,X+w+2,Y+h+2); return BH.at={x:rx-12,y:e.y+13}; } BN.list.pop(); } }
+    const n0=BN.list.length, x0=X+46, y0=Y+22; bnFossil(q,x0,y0,false,false); bhAdd(q,x0,y0); e=BN.list.length>n0?BN.list[n0]:null; if(e){ { const rx=e.x-16; for(let yy=e.y-17;yy<=e.y+12;yy++) for(let xx=rx-28;xx<e.x+5;xx++) if(xx>X+1){ const i=yy*W+xx; if(mask[i]===BN_FOS&&xx>rx-14) continue; mask[i]=0; treeCol[i]=0; bg[i]=bg[i]||1; }
+        torches.push({x:rx-20,y:e.y-4,wall:true}); markDirty(X-2,Y-2,X+w+2,Y+h+2); return BH.at={x:rx-12,y:e.y+13}; } BN.list.pop(); } }
   return 'no skull fitted, try again'; }
 if(typeof dfRegister==='function'){ const _d=dfRegister; dfRegister=function(){ _d(); const D=DBGF, mine=D.list.filter(F=>F.id.startsWith('ruin:bones:')); D.list=D.list.filter(F=>!mine.includes(F));
-  for(const k in BH_K){ const K=BH_K[k], R=Items.RARITY[K.r].name; dfAdd({id:'skull:'+k,name:R+' skull in rock: '+BONE_KINDS[k].name,grp:'Bones',tags:'rare skull skeleton fossil bone dig chisel '+(K.r>1?'careful':''),find:n=>dfNearest(BN.list.filter(e=>e.k===k&&!e.got&&mask[e.y*W+e.x]===BN_FOS),n,e=>({x:e.x,y:e.y})),here:(x,y)=>bhDebug(k,x,y),go:()=>{ const a=BH.at; BH.at=null; if(a){ teleport(a.x,a.y); player.face=1; } return a; },newWhy:()=>'in every new world'}); }
+  for(const k in BH_K){ const K=BH_K[k], R=Items.RARITY[K.r].name; dfAdd({id:'skull:'+k,name:R+' skull in rock: '+BONE_KINDS[k].name,grp:'Bones',tags:'rare skull skeleton fossil bone dig light',find:n=>dfNearest(BN.list.filter(e=>e.k===k&&!e.got&&mask[e.y*W+e.x]===BN_FOS),n,e=>({x:e.x,y:e.y})),here:(x,y)=>bhDebug(k,x,y),go:()=>{ const a=BH.at; BH.at=null; if(a){ teleport(a.x,a.y); player.face=1; } return a; },newWhy:()=>'in every new world'}); }
   for(const F of mine){ const k=F.id.slice(11); F.name='On the surface: '+BONE_KINDS[k].name; F.grp='Bones'; F.tags='skeleton bones skull surface '+k; D.list.push(F); } }; }
 window.__bones=()=>({list:BN.list,got:BN.got,on:BH.on});
 // @@BONES end
