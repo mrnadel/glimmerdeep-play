@@ -25134,7 +25134,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       // embedded (spawned in a pocket lower than the 21 px box, or terrain placed on it): hop to the nearest free spot;
       // with none close by stay put (the villager unstick would otherwise climb 8 px a frame straight up through rock)
       if (!h.human.free(v.x, v.y, a.doorMode()) && !unstuck(v, a.doorMode(), 24)) { v.vx = 0; v.vy = 0; a.x = v.x + 3; a.y = v.y + HH; return; }
-      if (a.pose === 'sit' || a.pose === 'sleep') v.vx = 0;
+      if (a.pose === 'sit' || a.pose === 'sleep' || a.pose === 'hurt' || a.pose === 'kneel') v.vx = 0;
       const dm = a.doorMode(), blocked = h.human.move(v, dt, ledge, dm);
       if (blocked && v.og && a.want && a.hopCd <= 0) { // hop over a small obstacle
         const dir = Math.sign(a.want); let clearAt = 0; for (let up = 5; up <= 16; up++) if (h.human.free(v.x + dir * 2, v.y - up, dm)) { clearAt = up; break; }
@@ -25143,14 +25143,14 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       a.hopCd = (a.hopCd || 0) - dt;
       a.x = v.x + 3; a.y = v.y + HH; a.vx = v.vx; a.vy = v.vy; a.og = v.og;
       v.face = a.face; v.anim += dt; v.waveT = a.pose === 'wave' ? 1 : 0;
-      v.st = a.pose === 'run' ? 'flee' : a.pose === 'walk' ? 'walk' : a.pose === 'cower' ? 'cower' : a.pose === 'sleep' ? 'sleep' : a.pose === 'sit' ? 'sit' : 'idle';
+      v.st = a.pose === 'run' ? 'flee' : a.pose === 'walk' ? 'walk' : a.pose === 'cower' ? 'cower' : a.pose === 'sleep' ? 'sleep' : a.pose === 'sit' || a.pose === 'hurt' || a.pose === 'kneel' ? a.pose : 'idle';
       if (a.pose === 'walk' && Math.abs(v.vx) < 1) v.st = 'idle';
       if (a.pose === 'cower') v.shake = (v.shake + dt * 30) % 2; if (a.pose === 'sleep') v.zT += dt;
     },
     draw(a, g) {
       const h = H(), v = a.v; let key = h.human.frameKey(v), b = h.human.bake(v, key); if (!b) { b = v.bake.get('idle0') || h.human.bake(v, 'idle0', true); key = 'idle0'; } if (!b) return;
       let X0 = Math.round(a.x), Y0 = Math.round(a.y), face = a.face || 1;
-      if (key === 'sleep') { X0 = Math.round(a.x) - 9; face = 1; }
+      if (a.pose === 'sleep' || a.pose === 'hurt') { if (!a.lieF) { const A = Spatial.groundNear(a.x - 9, a.y, 10), C = Spatial.groundNear(a.x + 9, a.y, 10); a.lieF = A != null && C != null && Math.abs(C - A) > 2 ? (C < A ? 1 : -1) : face; } face = a.lieF; const q = lay(a, b, face); { g.globalAlpha = Math.max(0, a.alpha); g.drawImage(q.c, X0 - q.ox, Y0 - q.oy + a.layO); g.globalAlpha = 1; return; } } else a.lieF = 0;   // someone lying down lies head uphill and does not flip over to look at you
       if (key === 'cower') X0 += v.shake > 1 ? 1 : 0;
       drawImg(g, b.c, b.ox, b.oy, X0, Y0, face, a.alpha);
       if (a.carry) drawCarry(g, a, X0, Y0);
@@ -25241,6 +25241,14 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (!r) { const p = Math.ceil(c.width / 2 * Math.abs(l) / 8), k = document.createElement('canvas'); k.width = c.width; k.height = c.height + 2 * p; const g = k.getContext('2d'), z = c.width * .25; for (let i = 0; i < c.width; i++) g.drawImage(c, i, 0, 1, c.height, i, p + Math.round(U.clamp(i + .5 - c.width / 2, -z, z) * l / 8), 1, c.height); r = M[l] = { c: k, p }; }
     return { c: r.c, p: r.p - Math.round(a.to) };
   }
+  // a lying person follows the slope under them (steps of 1/8, each drawn once and kept)
+  function lay(a, b, face) {
+    if (a.layX !== a.x || a.layY !== a.y) { a.layX = a.x; a.layY = a.y; const A = Spatial.groundNear(a.x - 9, a.y, 10), C = Spatial.groundNear(a.x + 9, a.y, 10); a.layS = A != null && C != null ? U.clamp(Math.round((C - A) / 18 * 8), -5, 5) : 0; a.layO = A != null && C != null ? U.clamp(Math.round((A + C) / 2 - a.y), -1, 3) : 0; }
+    const l = a.layS, M = b.lay || (b.lay = {}), k = face * 10 + l; if (M[k]) return M[k];
+    const w = b.c.width, p = Math.ceil(w * Math.abs(l) / 16) + 1, c = document.createElement('canvas'), ox = face > 0 ? b.ox : w - b.ox; c.width = w; c.height = b.c.height + 2 * p; const g = c.getContext('2d');
+    for (let i = 0; i < w; i++) { const j = face > 0 ? i : w - 1 - i, n = Math.min(j, b.neck + 3), q = face > 0 ? n : w - 1 - n; g.drawImage(b.c, j, 0, 1, b.c.height, i, p + Math.round((q - ox) * l / 8), 1, b.c.height); }   // the head stays in one piece
+    return M[k] = { c, ox, oy: b.oy + p };
+  }
   function drawImg(g, c, ox, oy, X0, Y0, face, alpha) {
     if (alpha < 1) g.globalAlpha = Math.max(0, alpha);
     if (face > 0) g.drawImage(c, X0 - ox, Y0 - oy);
@@ -25290,6 +25298,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   } });
   behaviour('sit', { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = 'sit'; st.t += dt; if (g.t != null && st.t >= g.t) { a.pose = 'idle'; return 'done'; } } });
   behaviour('sleep', { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = 'sleep'; st.t += dt; if ((g.t != null && st.t >= g.t) || (g.wake === 'player' && a.playerDist() < 24)) { a.pose = 'idle'; return 'done'; } } });
+  // wounded: lies on the ground and lifts an arm now and then; kneel: at work on the ground, praying, picking a lock
+  for (const n of ['hurt', 'kneel']) behaviour(n, { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = n; st.t += dt; if (g.t != null && st.t >= g.t) { a.pose = 'idle'; return 'done'; } } });
   behaviour('cower', { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = 'cower'; a.alarm = .5; st.t += dt; if (g.t != null && st.t >= g.t) { a.pose = 'idle'; return 'done'; } } });
   behaviour('wave', { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = 'wave'; if (g.to) { const t = target(g.to, a); if (t) a.face = t.x < a.x ? -1 : 1; } st.t += dt; if (st.t >= (g.t || 1.6)) { a.pose = 'idle'; return 'done'; } } });
   behaviour('face', { update(a, dt, g) { const t = target(g.to || 'player', a); if (t) a.face = t.x < a.x ? -1 : 1; return 'done'; } });
@@ -25348,7 +25358,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   /** front = false: the normal pass (with villagers, behind grass); true: the late pass after foliage and x-ray */
   function draw(g, front) {
     if (!LIST.length) return; const h = H(), t0 = performance.now(), c = h.cam(), VW = h.VW(), VH = h.VH();
-    for (const a of LIST) { if (a.gone || a.rig === 'mob' || !!a.front !== !!front) continue; if (a.hitT > 0 && ((a.hitT * 30) | 0) % 2) continue; if (a.x < c.x - 30 || a.x > c.x + VW + 30 || a.y < c.y - 10 || a.y - 30 > c.y + VH) continue; RIGS[a.rig].draw(a, g); }
+    for (const a of LIST) { if (a.gone || a.rig === 'mob' || !!(a.front || a.rig === 'human' && (a.pose === 'hurt' || a.pose === 'sleep')) !== !!front) continue;   // lying people press the grass down
+      if (a.hitT > 0 && ((a.hitT * 30) | 0) % 2) continue; if (a.x < c.x - 30 || a.x > c.x + VW + 30 || a.y < c.y - 10 || a.y - 30 > c.y + VH) continue; RIGS[a.rig].draw(a, g); }
     stats.draw = performance.now() - t0;
   }
   const EXC = [[0, 0], [0, 1], [0, 2], [0, 4]], Q = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 2], [1, 4]], ZZ = [[0, 0], [1, 0], [2, 0], [1, 1], [0, 2], [1, 2], [2, 2]];
@@ -25357,14 +25368,14 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (!LIST.length) return; const h = H(), t0 = performance.now(), c = h.cam(), VW = h.VW(), T = E.clock;
     for (const a of LIST) {
       if (a.gone || a.x < c.x - 30 || a.x > c.x + VW + 30) continue;
-      const top = a.y - (a.rig === 'human' ? 27 : a.rig === 'mob' && a.m ? a.m.h + 6 : 14);
+      const top = a.y - (a.rig === 'human' ? (a.pose === 'hurt' || a.pose === 'sleep' ? 20 : 27) : a.rig === 'mob' && a.m ? a.m.h + 6 : 14);
       const glow = a.def.glow; if (glow && !a.dead) { const r = glow.r || 10, x = a.x, y = a.y - (glow.dy != null ? glow.dy : 4), al = (glow.a || .6) * (.8 + .2 * Math.sin(T * 3 + a.uid)) * a.alpha;
         const gr = ctx.createRadialGradient(x * Sd, y * Sd, 0, x * Sd, y * Sd, r * Sd); gr.addColorStop(0, glow.color || 'rgba(255,230,140,.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al; ctx.fillStyle = gr; ctx.fillRect((x - r) * Sd, (y - r) * Sd, 2 * r * Sd, 2 * r * Sd); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
       const mk = a.alarm > 0 ? '!' : a.mark; if (mk === '!' || mk === '?') { const pts = mk === '!' ? EXC : Q, x = Math.round(a.x) - (mk === '?' ? 1 : 0), y = Math.round(top + Math.sin(T * (mk === '!' ? 18 : 3)) * .7);
         ctx.fillStyle = '#1e1426'; for (const [dx, dy] of pts) { ctx.fillRect((x + dx - 1) * Sd, (y + dy) * Sd, Sd * 3, Sd); ctx.fillRect((x + dx) * Sd, (y + dy - 1) * Sd, Sd, Sd * 3); }
         ctx.fillStyle = mk === '!' ? '#ffd27a' : '#bdf28a'; for (const [dx, dy] of pts) ctx.fillRect((x + dx) * Sd, (y + dy) * Sd, Sd, Sd); }
-      if (a.pose === 'sleep' && a.rig === 'human') { for (let k = 0; k < 3; k++) { const ph = ((a.anim * .45 + k / 3) % 1), x = Math.round(a.x - 4 + ph * 7), y = Math.round(a.y - 8 - ph * 12); ctx.globalAlpha = Math.sin(ph * Math.PI) * .9; ctx.fillStyle = '#dfe8ff'; for (const [dx, dy] of ZZ) ctx.fillRect((x + dx) * Sd, (y + dy) * Sd, Sd, Sd); } ctx.globalAlpha = 1; }
+      if (a.pose === 'sleep' && a.rig === 'human') { for (let k = 0; k < 3; k++) { const ph = ((a.anim * .45 + k / 3) % 1), x = Math.round(a.x + (a.lieF || 1) * 8 + ph * 7), y = Math.round(a.y - 14 - ph * 12); ctx.globalAlpha = Math.sin(ph * Math.PI) * .9; ctx.fillStyle = '#dfe8ff'; for (const [dx, dy] of ZZ) ctx.fillRect((x + dx) * Sd, (y + dy) * Sd, Sd, Sd); } ctx.globalAlpha = 1; }
     }
     stats.over = performance.now() - t0;
   }
@@ -25582,7 +25593,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // who the player just pressed E on: that actor's reply goes to the talk panel
   const talkTo = { uid: -1, t: -9 }; let talkHooked = false;
   function hookTalk() { if (talkHooked || !E.on) return; talkHooked = true; E.on('actorInteract', d => { if (d && d.actor) { talkTo.uid = d.actor.uid; talkTo.t = E.clock; } }); }
-  const headY = a => a.y - (a.rig === 'human' ? 25 : a.rig === 'mob' && a.m ? a.m.h + 4 : 12);
+  const headY = a => a.y - (a.rig === 'human' ? (a.pose === 'hurt' || a.pose === 'sleep' ? 18 : 25) : a.rig === 'mob' && a.m ? a.m.h + 4 : 12);
   const nearPl = (a, r) => { const h = H(), p = h && h.player && h.player(); return !p || Math.hypot(a.x - (p.x + p.w / 2), a.y - (p.y + p.h)) < r; };
   /**
    * show a line over an actor. opt: {name, sub, sec, ambient (chatter: rate-limited, can be switched off), color, panel}
@@ -29178,7 +29189,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
         timeout: 300, onTimeout: 'expire',
       },
       arrive: {
-        enter(ev) { for (const a of ev.all()) if (a.rig === 'human') { a.do('sit', {}); a.face = Math.sign(ev.p.rx - a.x) || 1; } const a = ev.actor('p'); if (a) { a.mark = null; say(ev, a, 'pray'); } ev.data.with = pl() && Math.abs(pl().x - ev.p.rx) < 160; },
+        enter(ev) { for (const a of ev.all()) if (a.rig === 'human') { a.do('kneel', {}); a.face = Math.sign(ev.p.rx - a.x) || 1; } const a = ev.actor('p'); if (a) { a.mark = null; say(ev, a, 'pray'); } ev.data.with = pl() && Math.abs(pl().x - ev.p.rx) < 160; },
         cue: { light: { color: 'rgba(255,236,170,.9)', r: 34, a: .5, dy: 14, pulse: true }, sparkle: true, sound: { name: 'chime', vol: .35, pitch: .8 }, every: 3, at: 'actor' },
         update(ev) { const a = ev.actor('p'); if (!a) return ev.expire('gone'); if (Math.abs(pl().x - ev.p.rx) < 160) ev.data.with = true; if (ev.stageT > 4 && !ev.data.p2) { ev.data.p2 = 1; say(ev, a, 'pray'); } },
         after: 10, next: 'bless',
@@ -29286,7 +29297,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
     start: 'down',
     stages: {
       down: {
-        enter(ev) { const a = ev.spawn('travelers.walker', { x: ev.site.x, y: ev.site.y, tag: 'i', cast: ev.p.cast, behave: ['sit', {}], label: 'Help' }); if (a) a.mark = '!'; ev.data.ht = 0; },
+        enter(ev) { const a = ev.spawn('travelers.walker', { x: ev.site.x, y: ev.site.y, tag: 'i', cast: ev.p.cast, behave: ['hurt', {}], label: 'Help' }); if (a) a.mark = '!'; ev.data.ht = 0; },
         cue: { sound: { name: 'creak', vol: .2, pitch: 1.6 }, every: 10, at: 'actor' },
         update(ev, dt) { const a = ev.actor('i'); if (!a) return ev.expire('gone'); a.facePlayer(); ev.data.ht -= dt; if (ev.data.ht <= 0 && a.playerDist() < 240) { ev.data.ht = 10; say(ev, a, 'help'); } },
       },
@@ -32521,7 +32532,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
           ev.data.bx = Math.round(bx); ev.data.by = by; ev.data.top = [s.x - dir * 8, s.y];
           if (ev.variant === 'rebuilt') { ev.go('builder'); return; }
           ev.spawn(P + '.planks', { x: bx + dir * 6, y: by, tag: 'planks' });
-          const t = ev.spawn(P + '.person', { x: bx, y: by, tag: 'trav', cast: ev.p.cast, behave: ['wave', { to: 'player', t: 2 }] }); if (t) t.mark = '?';
+          const t = ev.spawn(P + '.person', { x: bx, y: by, tag: 'trav', cast: ev.p.cast, behave: ev.variant === 'hurt' ? ['sit', {}] : ['wave', { to: 'player', t: 2 }] }); if (t) t.mark = '?';
           ev.cue('sound', { name: 'crash', vol: .6, range: 800, pitch: .8 }); ev.data.tryT = 6;
         },
         update(ev, dt) {
@@ -34108,7 +34119,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
           for (const f of ev.all('folk')) {
             const tgt = f.data.tgt != null ? Actors.get(f.data.tgt) : null;
             if (!tgt || tgt.dead) { const L = ev.all('crop').filter(c => !ev.all('folk').some(o => o.data.tgt === c.uid)); if (!L.length) { f.data.tgt = null; continue; } L.sort((a, b) => Math.abs(a.x - f.x) - Math.abs(b.x - f.x)); f.data.tgt = L[0].uid; f.data.wt = 2 + ev.rng() * 3; f.do('pathTo', { to: { x: L[0].x, y: L[0].y }, near: 3, give: 20 }); continue; }
-            if (Math.abs(tgt.x - f.x) < 6) { f.data.wt -= dt; f.pose = 'cower'; if (f.data.wt <= 0) { harvestCrop(ev, tgt, false); f.data.tgt = null; f.do('idle', { t: .6 }); } }
+            if (Math.abs(tgt.x - f.x) < 6) { f.data.wt -= dt; f.pose = 'kneel'; if (f.data.wt <= 0) { harvestCrop(ev, tgt, false); f.data.tgt = null; f.do('idle', { t: .6 }); } }
           }
           if (ev.variant === 'crows' && tick(ev, '_cr', dt, 8)) { const L = ev.all('crop').filter(c => c.playerDist() > 50); const c = L.length ? ev.pick(L) : null; const b = ev.actor('crow'); if (c && b) { ev.cue('sound', { name: 'rustle', vol: .5, x: c.x, y: c.y }); ev.cue('birds', { x: c.x, y: c.y, r: 20 }); c.despawn(); ev.data.lost++; } }
           if (ev.variant === 'crows') for (const b of ev.all('crow')) if (b.playerDist() < 36 && b.doing() !== 'flee') b.push('flee', { from: 'player', t: 1.5 });
@@ -34284,7 +34295,6 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
       call: {
         enter(ev) {
           const s = ev.site, o = side(ev), b = spots(ev, 1, 0, 10, o)[0] || s; ev.data.bx = b.x; ev.data.by = b.y; ev.p.elderName = ev.p.elder.name;
-          ev.spawn('village.prop', { x: b.x, y: b.y, tag: 'bed', sprite: 'village.bedroll' });
           ev.spawn('village.folk', { x: b.x + 9, y: b.y, tag: 'elder', cast: ev.p.elder, label: null, behave: ['sleep', {}] });
           ev.spawn('village.asker', { x: b.x + o * 18, y: b.y, tag: 'care', cast: ev.p.care, mark: '?', behave: ['idle', { face: { x: b.x, y: b.y } }] });
           ev.data.n = 3 + (ev.tier >= 2 ? 1 : 0);
@@ -40108,7 +40118,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
       creep: { update(ev, dt) { strikeTick(dt); thiefCaught(ev); } },
       door: {
         enter(ev) { const d = doorAt(ev.data.key, ev.site.door.x); ev.data.door = d ? d.id : null; ev.data.dOpen = doorOpen(d) ? 1 : 0; ev.data.dIron = doorIron(d) ? 1 : 0;
-          const a = ev.actor('thief'); if (a && !ev.data.dOpen) { a.do('idle', { pose: 'sit' }); if (ev.onScreen(a.x, a.y)) ev.say(a, 'pick'); } },
+          const a = ev.actor('thief'); if (a && !ev.data.dOpen) { a.do('kneel', {}); if (ev.onScreen(a.x, a.y)) ev.say(a, 'pick'); } },
         update(ev, dt) {
           strikeTick(dt); if (thiefCaught(ev)) return;
           ev.data.tk = (ev.data.tk || 0) - dt; if (!ev.data.dOpen && ev.data.tk <= 0) { ev.data.tk = .45; snd('tick', .35, ev.site.door.x, ev.site.door.y - 12, 1.6 + ev.rng() * .4); }
@@ -58191,6 +58201,7 @@ function vlGrid(rows,P,extraW,extraH){ const w=rows[0].length+2*P+(extraW||0), h
 function vlOutlineNew(g,isNew){ const h=g.length, w=g[0].length, add=[];
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(!isNew[y]||!isNew[y][x]) continue; for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const X=x+dx, Y=y+dy; if(X<0||Y<0||X>=w||Y>=h) continue; if(g[Y][X]==='.') add.push([X,Y]); } }
   for(const [x,y] of add) g[y][x]='o'; }
+const vlShut=F=>Object.assign({},F,{rows:F.rows.map((r,y)=>r.replace(/j/g,(c,x)=>(F.rows[y+1]||'')[x]==='j'?'s':'k'))}); // eyes closed
 // pose transforms on the character grid (rows of palette chars)
 function vlPose(F,key,P){
   const fy=F.fy, rows=F.rows;
@@ -58202,6 +58213,12 @@ function vlPose(F,key,P){
     for(let x=xl+5;x<=xl+8;x++){ put(x,yt+6,'B'); put(x,yt+7,'x'); }
     vlOutlineNew(g,isNew);
     return {g,ox:F.fx+P,oy:yt+8,sh:[F.sh[0]+P,F.sh[1]+P]}; }
+  if(key==='floor'||key==='kneel'){ // no seat under them: legs stretched out on the ground / folded under the body
+    const g=vlGrid(rows.slice(0,fy-4),P,7,10), isNew=g.map(r=>r.map(()=>false)); let xl=99; for(let y=fy-8;y<fy-4;y++){ const r=rows[y]; for(let x=0;x<r.length;x++) if(r[x]!=='.'){ xl=Math.min(xl,x); break; } }
+    xl=Math.max(0,(xl===99?7:xl)+1)+P; const yt=fy-5+P, put=(x,y,c)=>{ if(y>=0&&y<g.length&&x>=0&&x<g[0].length){ g[y][x]=c; isNew[y][x]=true; } };
+    if(key==='floor'){ for(let x=xl;x<xl+9;x++){ put(x,yt,'P'); put(x,yt+1,'n'); } for(let y=yt-2;y<yt+2;y++){ put(xl+9,y,'B'); put(xl+10,y,'x'); } }
+    else { for(let x=xl;x<xl+7;x++){ put(x,yt,'P'); put(x,yt+1,'P'); put(x,yt+2,'n'); } for(let x=xl-4;x<xl;x++){ put(x,yt+1,'B'); put(x,yt+2,'x'); } }
+    vlOutlineNew(g,isNew); return {g,ox:F.fx+P,oy:yt+(key==='floor'?2:3),sh:[F.sh[0]+P,F.sh[1]+P]}; }
   if(key==='cower'){ // head low and forward, torso hunched, boots folded (the housefeel crouch, plus a shiver when drawn)
     const n=rows.length, g=vlGrid(rows.map(r=>r.replace(/[^.]/g,'.')),P+2,0,0), off=P+2;
     const blit=(r0,r1,dy,dx)=>{ for(let r=Math.max(0,r0);r<=r1&&r<n;r++){ const row=rows[r]; for(let k=0;k<row.length;k++){ const ch=row[k]; if(ch==='.') continue; const Y=r+dy+off, X=k+dx+off; if(Y>=0&&Y<g.length&&X>=0&&X<g[0].length) g[Y][X]=ch; } } };
@@ -58215,21 +58232,34 @@ function vlPose(F,key,P){
     return {g,ox:P,oy:w+P,noArm:true}; }
   return {g:vlGrid(rows,P,0,0),ox:F.fx+P,oy:fy+P,sh:[F.sh[0]+P,F.sh[1]+P]};
 }
+// lying on the back: the standing body turned on its side. lie0 = still, lie1 / lie2 = an arm up, calling; nap0 = asleep in a bedroll
+function vlLie(v,key,force){
+  const k='L:'+(r3dOn()?'r':'c')+key; let b=v.bake.get(k); if(b) return b; if(!force&&VL.bakeBudget<=0) return null;
+  const nap=key==='nap0', o=v.bare||(v.bare={rec:{look:Object.assign({},v.rec.look,{hat:'none'})},bake:new Map()}), s=vlBake(o,'call'+(nap?3:+key[3]||0),true); if(!s) return null; // hat off
+  const w=s.c.width, h=s.c.height, c=document.createElement('canvas'); c.width=h+6; c.height=w+4; const g=c.getContext('2d',{willReadFrequently:true});
+  g.setTransform(0,-1,-1,0,h+3,w); g.drawImage(s.c,0,0); g.setTransform(1,0,0,1,0,0);
+  const d=g.getImageData(0,0,c.width,c.height).data; let x0=c.width,x1=0,yb=0; for(let y=0;y<c.height;y++) for(let x=0;x<c.width;x++) if(d[(y*c.width+x)*4+3]>40){ if(x<x0) x0=x; if(x>x1) x1=x; yb=y; }
+  let oy=yb-1; if(nap){ const F=vlComposed(v,CHAR_FRAMES.idle[0]), q=n=>{ const p=F.pal[n]||CHARP[n]; return p?'rgb('+p[0]+','+p[1]+','+p[2]+')':'#a04040'; }, R=(x,y,ww,hh,col)=>{ g.fillStyle=col; g.fillRect(x,y,ww,hh); };
+    const bw=Math.round((x1-x0)*.56), top=yb-8; g.clearRect(0,0,x0+bw-1,c.height); // the blanket covers him up to the chest, the mat and the pillow are under him
+    R(x0-1,top,bw+1,yb-top+1,'#1e1426'); R(x0,top+1,bw-1,yb-top-1,q('F')); R(x0,top+1,bw-1,1,q('f')); R(x0,yb-1,bw-1,1,q('G')); R(x0+bw-3,top+1,2,yb-top-1,'#e8dcc0');
+    R(x0-2,yb,x1-x0+5,3,'#1e1426'); R(x0-1,yb,x1-x0+3,1,'#e8dcc0'); R(x0-1,yb+1,x1-x0+3,1,'#b8a888'); oy=yb+3; }
+  b={c,ox:(x0+x1)>>1,oy,neck:x1-11}; v.bake.set(k,b); return b; }
 function vlBake(v,key,force){
+  if(key==='nap0'||key.startsWith('lie')) return vlLie(v,key,force);
   if(r3dOn()){ const rb=r3dVlBake(v,key,force); if(rb) return rb; }
   let b=v.bake.get(key); if(b) return b;
   if(!force&&VL.bakeBudget<=0) return null; VL.bakeBudget--; VL.stats.bakeN++;
   const m=/^([a-z]+)(\d*)$/.exec(key), anim=m[1], idx=+m[2]||0, CF=CHAR_FRAMES;
-  const src=anim==='wave'||anim==='sit'||anim==='sleep'||anim==='cower'?'idle':anim, list=CF[src]||CF.idle, base=list[Math.min(idx,list.length-1)]||CF.idle[0];
-  const F=vlComposed(v,base), P=4, pose=vlPose(F,anim==='sit'||anim==='sleep'||anim==='cower'?anim:'',P), g=pose.g, h=g.length, w=g[0].length;
+  const src=anim==='wave'||anim==='call'||anim==='floor'||anim==='kneel'||anim==='sit'||anim==='sleep'||anim==='cower'?'idle':anim, list=CF[src]||CF.idle, base=list[src==='idle'&&anim!=='idle'&&anim!=='wave'?0:Math.min(idx,list.length-1)]||CF.idle[0];
+  const F0=vlComposed(v,base), F=anim==='sleep'||(anim==='sit'||anim==='floor')&&idx||anim==='call'&&idx===3?vlShut(F0):F0, P=4, pose=vlPose(F,anim==='sit'||anim==='floor'||anim==='kneel'||anim==='sleep'||anim==='cower'?anim:'',P), g=pose.g, h=g.length, w=g[0].length;
   const px=new Uint32Array(w*h), lay=new Uint8Array(w*h), pal=F.pal, col=c=>{ const p=pal[c]||CHARP[c]; return p?packc(p):0; };
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const c=g[y][x]; if(c!=='.'){ const p=col(c); if(p){ px[y*w+x]=p; lay[y*w+x]=1; } } }
   // the front arm (drawRig draws it procedurally): from the frame's shoulder, a 2 px sleeve and a skin hand
   if(!pose.noArm&&pose.sh){ const cc=F.cc||{}, tun=cc.tun||CC.tun, tunD=cc.tunD||CC.tunD, skin=cc.skin||CC.skin, skinL=cc.skinL||CC.skinL;
     const ws=Math.sin(idx*Math.PI/4);
-    const a=pose.arm!=null?pose.arm:anim==='wave'?(idx?1.95:2.4):anim==='sit'?.85:anim==='walk'?.35+ws*.45:anim==='run'?.3+ws*.9:anim==='jump'||anim==='fall'?2.2:.42+(idx%2)*.04;
+    const a=pose.arm!=null?pose.arm:anim==='wave'?(idx?1.95:2.4):anim==='sit'||anim==='floor'?.85:anim==='kneel'?1.2:anim==='call'?[.2,1.45,1.8,.2][idx]:anim==='walk'?.35+ws*.45:anim==='run'?.3+ws*.9:anim==='jump'||anim==='fall'?2.2:.42+(idx%2)*.04;
     const own=[], put=(X,Y,c)=>{ if(X<0||Y<0||X>=w||Y>=h) return; const i=Y*w+X; px[i]=packc(c); lay[i]=2; own.push(i); };
-    const sx=pose.sh[0], sy=pose.sh[1], dx=Math.sin(a), dy=Math.cos(a), seen=new Set(), AL=anim==='wave'?4.4:2.6;
+    const sx=pose.sh[0], sy=pose.sh[1], dx=Math.sin(a), dy=Math.cos(a), seen=new Set(), AL=anim==='wave'||anim==='call'&&(idx===1||idx===2)?4.4:2.6;
     for(let s=0;s<=AL;s+=.3){ const cx=sx+dx*s, cy=sy+dy*s; for(let i=0;i<2;i++) for(let j=0;j<2;j++){ const X=Math.floor(cx-1+i+.5), Y=Math.floor(cy-1+j+.5), k=X*1000+Y; if(seen.has(k)) continue; seen.add(k); put(X,Y,s<1.4?(i?tunD:tun):skin); } }
     const hx=sx+dx*(AL+.8), hy=sy+dy*(AL+.8), X=Math.floor(hx-.5), Y=Math.floor(hy-.5); for(let j=0;j<2;j++) for(let i=0;i<2;i++) put(X+i,Y+j,i===0&&j===0?skinL:skin);
     const O=packc(VL_OUT), mine=new Set(own);
@@ -58237,8 +58267,11 @@ function vlBake(v,key,force){
   const c=document.createElement('canvas'); c.width=w; c.height=h; const gx=c.getContext('2d'), im=gx.createImageData(w,h); new Uint32Array(im.data.buffer).set(px); gx.putImageData(im,0,0);
   b={c,ox:pose.ox,oy:pose.oy}; v.bake.set(key,b); return b; }
 function vlFrameKey(v){ const CF=CHAR_FRAMES, t=v.anim;
-  if(v.st==='sleep') return 'sleep';
-  if(v.st==='sit') return 'sit';
+  if(v.st==='sleep') return v.seat?'sleep':'nap0';   // a bed under them, or a bedroll
+  if(v.st==='sit') return (v.seat?'sit':'floor')+(v.dozing?1:0);
+  if(v.st==='doze') return 'floor1';
+  if(v.st==='kneel') return 'kneel0';
+  if(v.st==='hurt') return 'lie'+(t%3.6<1.5?1+(Math.floor(t*4)%2):0);
   if(v.st==='cower') return 'cower';
   if(v.hop||!v.og) return (v.hop?v.hop.t/v.hop.T<.5:v.vy<0)?'jump0':'fall0';
   if(v.st==='flee'||(v.st==='walk'&&Math.abs(v.vx)>1)){ const run=v.st==='flee'&&CF.run, n=(run?CF.run:CF.walk).length; return (run?'run':'walk')+(Math.floor(t*(run?13:8.5))%n); }
@@ -58249,9 +58282,9 @@ function vlDraw(){
   for(const v of VL.list){ if(!v.placed) continue; const cx=v.x+3; if(cx<CX-30||cx>CX+VW+30||v.y>CY+VH+10||v.y+VL_H<CY-30) continue;
     let key=vlFrameKey(v), b=vlBake(v,key); if(!b){ b=v.bake.get('idle0')||vlBake(v,'idle0',true); key='idle0'; }
     let X0=Math.round(cx), Y0=Math.round(v.y+VL_H), face=v.face||1;
-    if(key==='sit'&&v.seat){ X0=v.seat.x+(v.seat.w>>1)+(v.seat.name==='chair'?1:0); Y0=v.seat.yb; }
+    if((key==='sit0'||key==='sit1')&&v.seat){ X0=v.seat.x+(v.seat.w>>1)+(v.seat.name==='chair'?1:0); Y0=v.seat.yb; }
     if(key==='sleep'&&v.seat){ X0=v.seat.x+5; Y0=v.seat.yb-6; face=1; }
-    else if(key==='sleep'){ X0=Math.round(v.x)-6; Y0=Math.round(v.y+VL_H); face=1; vlRoll(v,X0,Y0,b); }
+    else if(key==='nap0') face=1;
     if(key==='cower') X0+=v.shake>1?1:0;
     if(v.hopJoy>0) Y0-=Math.round(Math.sin(v.hopJoy/.5*Math.PI)*3);
     if(v.alpha<1) nctx.globalAlpha=Math.max(0,v.alpha);
@@ -58271,7 +58304,7 @@ function vlDrawOver(Sd){
   if(!vlOK()) return; const CX=camX, CY=camY, t0=performance.now();
   for(const v of VL.list){ if(!v.placed||v.alpha<=0) continue; const cx=v.x+3; if(cx<CX-20||cx>CX+VW+20) continue;
     const sleeping=v.st==='sleep'||v.st==='doze'||(v.st==='sit'&&v.dozing);
-    if(sleeping){ const bx=v.st==='sleep'?(v.seat?v.seat.x+8:Math.round(v.x)):cx+2, by=v.st==='sleep'?(v.seat?v.seat.yb-20:Math.round(v.y+VL_H)-18):v.y-2;
+    if(sleeping){ const bx=v.st==='sleep'?(v.seat?v.seat.x+8:Math.round(v.x)+10):cx+2, by=v.st==='sleep'?(v.seat?v.seat.yb-20:Math.round(v.y+VL_H)-18):v.y-2;
       for(let k=0;k<3;k++){ const ph=((v.zT*.45+k/3)%1), x=Math.round(bx+ph*7+Math.sin(ph*6+k)*1.5), y=Math.round(by-ph*12), a=Math.sin(ph*Math.PI);
         ctx.globalAlpha=a*.9; ctx.fillStyle='#dfe8ff'; const s=ph>.5?1:1; for(const [dx,dy] of VL_Z) ctx.fillRect((x+dx*s)*Sd,(y+dy*s)*Sd,Sd,Sd); } ctx.globalAlpha=1; }
     if(v.st==='flee'||(v.st==='cower'&&v.stT>.8)){ const x=Math.round(cx), y=Math.round(v.y-6+Math.sin(time*18)*.6); ctx.fillStyle='#1e1426'; for(const [dx,dy] of VL_EX){ ctx.fillRect((x+dx-1)*Sd,(y+dy)*Sd,Sd*3,Sd); ctx.fillRect((x+dx)*Sd,(y+dy-1)*Sd,Sd,Sd*3); } ctx.fillStyle='#ffd27a'; for(const [dx,dy] of VL_EX) ctx.fillRect((x+dx)*Sd,(y+dy)*Sd,Sd,Sd); } }
@@ -58306,7 +58339,7 @@ window.__vlProps=i=>{ const v=VL.list[i||0]; if(!v) return null; const nav=vlNav
   return {all:VL.props.filter(p=>v.home&&p.x>=v.home.bb[0]-10&&p.x<=v.home.bb[1]+10).map(p=>({n:p.name,x:p.x,yb:p.yb,ok:vlPropOK(p),node:!!vlNodeNear(nav,p.x+(p.w>>1),p.yb,null,4),reach:!!vlNodeNear(nav,p.x+(p.w>>1),p.yb,reach,4)})),bb:v.home&&v.home.bb,here:here&&[here.x,here.y,here.s],reach:reach.size}; };
 window.__vlBench=(i,n)=>{ const v=VL.list[i||0]; if(!v) return null; const R=vlRegion(v), t=[]; for(let k=0;k<(n||5);k++){ const t0=performance.now(); const n=vlBuild(R); t.push([+(performance.now()-t0).toFixed(2),n.tm]); } return t; };
 window.__vlWhy=i=>{ const v=VL.list[i||0]; if(!v) return null; const nav=vlNav(v); return {x:v.x,y:v.y,og:v.og,st:v.st,placed:v.placed,free:vlFree(v.x,v.y),nodes:nav.nodes.length,inside:nav.nodes.filter(n=>n.inside).length,near:nav.nodes.filter(n=>Math.abs(n.x-v.x-3)<12).map(n=>[n.x,n.y]).slice(0,10),bb:v.home&&v.home.bb}; };
-window.__vlSheet=(i,z)=>{ const v=VL.list[i||0]; if(!v) return null; z=z||6; const keys=['idle0','idle1','walk0','walk2','walk4','walk6','run1','run5','jump0','fall0','wave0','wave1','sit','cower','sleep'], bs=keys.map(k=>vlBake(v,k,true));
+window.__vlSheet=(i,z)=>{ const v=VL.list[i||0]; if(!v) return null; z=z||6; const keys=['idle0','idle1','walk0','walk2','walk4','walk6','run1','run5','jump0','fall0','wave0','wave1','sit','cower','sleep','sit1','floor0','floor1','kneel0','lie0','lie1','nap0'], bs=keys.map(k=>vlBake(v,k,true));
   const cw=40, c=document.createElement('canvas'); c.width=cw*keys.length*z; c.height=44*z; const g=c.getContext('2d'); g.imageSmoothingEnabled=false; g.fillStyle='#6a5a52'; g.fillRect(0,0,c.width,c.height);
   bs.forEach((b,k)=>{ g.fillStyle='#3a2e2a'; g.fillRect(k*cw*z,36*z,cw*z,z); g.drawImage(b.c,(k*cw+20-b.ox)*z,(36-b.oy)*z,b.c.width*z,b.c.height*z); }); return c.toDataURL(); };
 window.__vlScare=(x,y,r)=>vlScare(x,y,r||120,'boom');
@@ -59678,10 +59711,23 @@ function r3dVlPose(anim,idx){ const A=Rig3D.anim, P=Rig3D.full;
     case 'jump': return A('jump',0);
     case 'fall': return A('fall',0);
     case 'wave': { const p=A('idle',0); p.ik=1; Rig3D.solveIK(p); p.aN=idx?2.35:2.75; p.eN=idx?.9:.4; p.abN=.5; p.head=.1; return p; }
-    case 'sit': return P({y:1.1,lean:-.02,hN:1.57,kN:1.5,fN:.1,hF:1.5,kF:1.4,fF:.1,aN:.6,eN:.9,aF:.5,eF:.9});
+    case 'rest': { const p=A('idle',0); p.ik=1; Rig3D.solveIK(p); p.blink=idx?1:0; return p; }
+    case 'sit': return P({blink:idx?1:0,head:idx?.25:0,y:1.1,lean:-.02,hN:1.57,kN:1.5,fN:.1,hF:1.5,kF:1.4,fF:.1,aN:.6,eN:.9,aF:.5,eF:.9});
     case 'cower': { const p=P({y:-2.2,lean:.6,head:-.45,ik:1,aN:2.5,eN:2.0,aF:2.7,eF:2.0,abN:.5,abF:.5,blink:1}); return Rig3D.solveIK(p); }
   } return null; }
+// on the ground: the rig's own body down to the hips, with legs (and the calling arm) drawn onto it; its short 3D legs would not show
+function r3dGround(v,key,force){
+  const rk='r3d:'+key; let b=v.bake.get(rk); if(b) return b; const kind=key.slice(0,4), idx=+key.slice(-1)||0, shut=kind==='call'?idx===3:!!idx&&kind==='floo', s=r3dVlBake(v,'rest'+(shut?1:0),force); if(!s) return null;
+  const F=vlComposed(v,CHAR_FRAMES.idle[0]), q=n=>{ const p=F.pal[n]||CHARP[n]; return 'rgb('+p[0]+','+p[1]+','+p[2]+')'; }, c=document.createElement('canvas'), P=10, ox=s.ox+P, hip=s.oy-4; c.width=s.c.width+2*P; c.height=s.c.height+10;
+  const g=c.getContext('2d'), R=(x,y,w,h,col)=>{ g.fillStyle=col; g.fillRect(x,y,w,h); }, box=(x,y,w,h,col)=>{ R(x-1,y-1,w+2,h+2,'#1e1426'); R(x,y,w,h,col); };
+  const body=()=>g.drawImage(s.c,0,0,s.c.width,hip,P,0,s.c.width,hip); let oy=hip;
+  if(kind==='call'){ box(ox-4,hip-1,3,6,q('n')); box(ox,hip-1,3,6,q('P')); R(ox-4,hip+5,3,3,'#1e1426'); R(ox,hip+5,3,3,'#1e1426'); R(ox-4,hip+5,3,2,q('x')); R(ox,hip+5,3,2,q('B')); body(); oy=hip+8;
+    if(idx===1||idx===2){ const y=hip-5-(idx-1); box(ox+2,y,8,2,q('l')); R(ox+7,y,3,2,q('s')); } }
+  else if(kind==='knee'){ box(ox-3,hip-1,7,3,q('P')); R(ox-3,hip+1,7,1,q('n')); box(ox-7,hip,4,2,q('B')); body(); oy=hip+2; }
+  else { body(); box(ox,hip-2,9,2,q('P')); R(ox,hip-1,9,1,q('n')); box(ox+9,hip-4,2,4,q('B')); R(ox+10,hip-4,1,4,q('x')); }
+  b={c,ox,oy}; v.bake.set(rk,b); return b; }
 function r3dVlBake(v,key,force){
+  if(/^(floor|kneel|call)/.test(key)) return r3dGround(v,key,force);
   const rk='r3d:'+key; let b=v.bake.get(rk); if(b) return b;
   const m=/^([a-z]+)(\d*)$/.exec(key); if(!m) return null; const pose=r3dVlPose(m[1],+m[2]||0); if(!pose) return null;
   if(!force&&VL.bakeBudget<=0) return null; VL.bakeBudget--; VL.stats.bakeN++;
