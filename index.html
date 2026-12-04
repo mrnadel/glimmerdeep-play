@@ -65809,6 +65809,8 @@ function elKill(m){ const x=elCx(m), y=elCy(m);
   // loot like a small chest of this layer: its three best things
   const t=Math.random()<.15?2:1, plain=/^(torch|plank|stick|tonic|candle)$/, list=ldRoll({id:'cache@elite',tier:t,L:m.L,x:x|0,y:y|0,w:1,h:1},Math.random,Math.min(m.L,layerAt(x|0,y|0)));
   const val=s=>Items.isTool(s.id)?3:plain.test(s.id)?0:/ore$/.test(s.id)?1:2;
+  for(let i=list.length-1;i>=0;i--) if(Items.isTool(list[i].id)) list.splice(i,1);   // tools are for chests and the workbench
+  if(Math.random()<.35){ const w=wbMake(Math.min(m.L,layerAt(x|0,y|0))); if(w) list.push(w); }
   list.sort((a,b)=>val(b)-val(a)); list.slice(0,3).forEach((s,i)=>itDrop(s,x+(i-1)*7,y-2)); }
 // ---- drawing: a coloured outline, a small sign over its head, a ring around whoever is guarded
 const elTint=new WeakMap();
@@ -65843,15 +65845,29 @@ const PT={slots:[null],els:[],sips:3,max:3,cd:0,given:false,
   FIGHT:{small:.34,medium:.5,large:1,boss:2.5},  // sips for beating one, earned hit by hit; twice that for an elite
   accepts:s=>{ const d=s&&Items.def(s.id); return !!d&&d.type==='consumable'&&/tonic|potion|elixir|draught/i.test(d.name)&&ptHeal(d)>0; } };
 Inventory.potion=PT;
+// ---- brews: a small heal and a few seconds of something else. The icons are the Glimmer Tonic's with another liquid
+PT.BREWS=['tonic_swift','tonic_stone','tonic_ember']; PT.burn=PT.swift=PT.stone=0;
+for(const [id,name,k,t,liq,desc,needs] of [
+  ['tonic_swift','Swift Tonic','swift',7,['f9ee9a','dfa93a','93621c'],'Run a third faster for 7 seconds.',{glimmer:1,leaf:2,bat_wing:1}],
+  ['tonic_stone','Stone Tonic','stone',12,['cfc6ee','8d7fc0','54488a'],'The next blow does nothing (12 seconds).',{glimmer:1,leaf:2,chitin:1}],
+  ['tonic_ember','Ember Tonic','burn',8,['ffc27a','e8612e','8f2d1e'],'Your hits set monsters on fire for 8 seconds.',{glimmer:1,leaf:2,ember_core:1}]]){
+  const A=window.ITEM_ART; if(A&&A.tonic) A[id]=[A.tonic[0].slice(0,42)+liq.join(''),A.tonic[1]];
+  Items.register({id,name,type:'consumable',kind:'tonic',stack:20,rarity:1,color:'#'+liq[1],heal:1,brew:[k,t,'#'+liq[0]],desc,onUse(G,it,inp){ if(inp.pressed){ ptBrew(Items.def(id)); G.consume(it,1); } }});
+  if(window.Crafting&&Crafting.RECIPES) Crafting.RECIPES.push({id,name,needs,gives:{item:id,count:1},station:null,cat:'mat'}); }
+Items.DEFS.tonic.desc='Fizzy and bright. Click to drink: heals 1.5 hearts.';
+function ptBrew(d){ const [k,t,c]=d.brew; PT[k]=t; PT.col=c; player.hp=Math.min(player.hpMax,player.hp+d.heal); itSparkle(player.x+player.w/2,player.y+8,18,[c,'#ffffff'],40); }
+{ const g0=gearMod; gearMod=function(k){ return g0(k)*(k==='move'&&PT.swift>0?1.35:1); };
+  const d0=GearLook.dmg; GearLook.dmg=function(n,k){ if(k==='hit'&&n>0&&PT.stone>0){ PT.stone=0; Mobs.puff(player.x+3,player.y+10,16,['#cfc6ee','#8d7fc0','#ffffff'],{sp:80,g:160,life:.5}); cbSnd('dig_stone',.8,player.x+3,player.y+8,{pitch:.8}); return 0; } return d0.apply(this,arguments); }; }
 const ptHeals={};
-function ptHeal(d){ if(ptHeals[d.id]==null){ let n=0; try{ d.onUse({heal:v=>{ n=v; return false; },consume(){}},{id:d.id,n:1},{pressed:true}); }catch(_){} ptHeals[d.id]=n; } return ptHeals[d.id]; }
+function ptHeal(d){ if(d.heal!=null) return +d.heal; if(ptHeals[d.id]==null){ let n=0; try{ d.onUse({heal:v=>{ n=v; return false; },consume(){}},{id:d.id,n:1},{pressed:true}); }catch(_){} ptHeals[d.id]=n; } return ptHeals[d.id]; }
 function ptFill(n){ const a=PT.sips|0; PT.sips=Math.min(PT.max,PT.sips+n); if((PT.sips|0)>a&&PT.slots[0]) cbSnd('bubble',.25,player.x+3,player.y+6,{pitch:1.6}); }
 function ptDrink(){ if(CB.dead||paused||PT.cd>0) return;
   if(!PT.slots[0]) for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(PT.accepts(s)){ PT.slots[0]=Items.make(s.id); Inventory.remove(s.id,1); break; } }   // empty: takes one from the pack
-  const s=PT.slots[0]; if(!s||PT.sips<1||player.hp>=player.hpMax){ HUD2.denyPotion(); return; }
-  if(!G.heal(ptHeal(Items.def(s.id)))) return;
+  const s=PT.slots[0]; const d=s&&Items.def(s.id); if(!s||PT.sips<1||(player.hp>=player.hpMax&&!d.brew)){ HUD2.denyPotion(); return; }
+  if(d.brew) ptBrew(d); else if(!G.heal(Math.min(2,ptHeal(d)))) return;   // a sip is at most one heart: it refills, a drunk potion does not
   PT.sips--; PT.cd=.35; cbSnd('bubble',.6,player.x+3,player.y+6,{pitch:1.1}); }
-function ptTick(dt){ PT.cd=Math.max(0,PT.cd-dt); if(PT.sips<PT.max) ptFill(dt/PT.REST*(typeof campRegenK==='function'?campRegenK():1));
+function ptTick(dt){ for(const k of ['swift','stone','burn']) if(PT[k]>0){ PT[k]-=dt; if(Math.random()<dt*5) Mobs.puff(player.x+Math.random()*player.w,player.y+player.h-3,1,[PT.col],{sp:6,vy:-22,g:-10,life:.6,glow:true}); }
+  PT.cd=Math.max(0,PT.cd-dt); if(PT.sips<PT.max) ptFill(dt/PT.REST*(typeof campRegenK==='function'?campRegenK():1));
   if(!PT.given&&time>2){ PT.given=true; if(!PT.slots[0]) PT.slots[0]=Items.make('tonic'); }
   HUD2.setPotion(PT.slots[0],PT.sips,PT.max); }
 { const hit0=cbOnHit; cbOnHit=function(m,dmg){ hit0.apply(this,arguments);
@@ -65864,6 +65880,92 @@ if(window.Tip&&Tip.provider) Tip.provider(t=>{ const e=t.closest&&t.closest('.h2
 if(typeof SaveSys!=='undefined') SaveSys.register('potion',{order:132,v:1,defaults:{id:null,sips:3,given:false},save:()=>({id:PT.slots[0]?PT.slots[0].id:null,sips:+PT.sips.toFixed(2),given:PT.given}),
   load(d){ PT.slots[0]=d.id&&Items.def(d.id)?Items.make(d.id):null; PT.sips=clamp(+d.sips||0,0,PT.max); PT.given=!!d.given; }, reset(){ PT.slots[0]=null; PT.sips=PT.max; PT.given=false; }});
 // @@POTION end
+// @@FIGHTS begin
+// Weapon bonuses (docs/combat.md "Bonuses"): found weapons that change how you fight, not only numbers.
+// They live in Items.AFFIXES like the tools' ones, but hidden from Object.keys, so tool loot never rolls them.
+const WB={LIST:{
+    bursting:['Bursting','Kills explode'], storm:['Storm','Every fifth hit calls lightning'], thirsty:['Thirsty','A parry refills a potion sip'],
+    tumbling:['Tumbling','First hit after a dodge roll: triple damage'], vengeful:['Vengeful','Double damage for 4 s after you are hurt'], numbing:['Numbing','Every fourth hit stuns'] },
+  KINDS:['sword','spear','dagger','sling'], n:0, rollUsed:0, hurtAt:-9, hp:0, rip:0, busy:false, stats:{}};
+for(const k in WB.LIST) Object.defineProperty(Items.AFFIXES,k,{enumerable:false,value:{name:WB.LIST[k][0],desc:WB.LIST[k][1],weapon:1,mod(){}}});
+const wbDid=k=>{ WB.stats[k]=(WB.stats[k]||0)+1; };
+const wbHeld=()=>{ const s=itSel(); return s&&s.aff&&WB.LIST[s.aff]?s.aff:''; };
+function wbMake(L,R,best){ R=R||Math.random; const B=LD_BANDS[clamp(L|0,0,4)], t=best||R()<.25?B.tool[1]:B.tool[0], a=Object.keys(WB.LIST);
+  return Items.make(WB.KINDS[(R()*WB.KINDS.length)|0]+'_'+CH_TID[clamp(t,0,4)],{lvl:1+((R()*3)|0),aff:a[(R()*a.length)|0]}); }
+// damage near a point, in the weapon's own name; never sets off another bonus
+function wbArea(x,y,r,dmg,skip){ for(const m of Mobs.list().slice()){ if(m.dead||m===skip||m.under||m.hidden) continue; const q=cbMid(m); if(Math.hypot(q[0]-x,q[1]-y)<r+m.w/2) Mobs.hitMob(m,dmg,Math.sign(q[0]-x)||1,.8,{src:'bonus',iframe:.05}); } }
+{ const h0=Mobs.hitMob; Mobs.hitMob=function(m,dmg,dir,kb,o){
+    const src=o&&o.src; if(WB.busy||!m||m.dead||!/^(sword|spear|sling)$/.test(src||'')) return h0.apply(this,arguments);
+    const a=wbHeld(), q=cbMid(m);
+    if(a==='tumbling'&&FF.rollAt>WB.rollUsed&&time-FF.rollAt<1.2){ WB.rollUsed=FF.rollAt; dmg*=3; wbDid(a); }
+    if(a==='vengeful'&&time-WB.hurtAt<4){ dmg*=2; wbDid(a); }
+    const r=h0.call(this,m,dmg,dir,kb,o); if(!r) return r;
+    WB.busy=true; try{ WB.n++; const tier=(Items.def(itSel())||{}).tier|0;
+      if(a==='bursting'&&r.killed){ wbDid(a); cbFx({k:'ring',a:q,R:32,t:.22,c:tier}); snd('cb_hit',.7,q[0],q[1],{pitch:.6}); wbArea(q[0],q[1],32,dmg*.9,m); }
+      if(a==='storm'&&WB.n%5===0){ wbDid(a); const seen=new Set([m.id]); let p=[q[0],q[1]-90]; for(let t=m,i=0;t&&i<4;i++){ const b=cbMid(t); cbFx({k:"bolt",a:p,b,t:.2,c:tier}); t.iframe=0; if(!t.dead) h0.call(Mobs,t,dmg*1.2,1,.4,{src:'bonus',iframe:.05}); p=b; t=cbNear(b[0],b[1],80,seen); if(t) seen.add(t.id); } snd('cb_hit',.6,q[0],q[1],{pitch:1.7}); }
+      if(a==='numbing'&&WB.n%4===0&&!m.dead&&ffStun(m,1.1)) wbDid(a);
+      if(PT.burn>0&&!m.dead&&!(m.def&&m.def.weak&&m.def.weak.fire===0)){ m.brn=3; m.brnD=dmg*.25; m.brnT=.7; WB.hot=1; } }
+    finally{ WB.busy=false; } return r; }; }
+function wbTick(dt){
+  if(player.hp<WB.hp&&!CB.dead) WB.hurtAt=time; WB.hp=player.hp; if(WB.hurtAt>time) WB.hurtAt=-9; if(WB.rollUsed>time) WB.rollUsed=0;
+  if(FF.riposte>WB.rip+.3&&wbHeld()==='thirsty'){ ptFill(1); wbDid('thirsty'); } WB.rip=FF.riposte;   // both parries (sword and shield) open a riposte
+  if(WB.hot){ WB.hot=0; for(const m of Mobs.list().slice()){ if(!(m.brn>0)||m.dead) continue; WB.hot=1; if((m.brnT-=dt)>0) continue; m.brnT=.7; m.brn--; const q=cbMid(m); Mobs.puff(q[0],q[1],5,['#ffd060','#ff9a30','#e05a20'],{sp:20,vy:-30,g:-20,life:.5,glow:true}); WB.busy=true; try{ Mobs.hitMob(m,m.brnD,0,0,{src:'bonus',iframe:.02}); }finally{ WB.busy=false; } } } }
+Mobs.hooks.tick.push(wbTick);
+// rare chests hold one now and then, and some of their tonics are the special ones
+{ const r0=ldRoll; ldRoll=function(c,R,Lo){ const out=r0(c,R,Lo), q=R||Math.random, t=clamp(c.tier|0,0,4), L=Lo!=null?Lo:ldBandOf(c);
+    for(const s of out) if(s.id==='tonic'&&q()<.35) s.id=PT.BREWS[(q()*PT.BREWS.length)|0];
+    if(q()<[0,.08,.25,.4,.6][t]&&out.length<12){ const w=wbMake(L,q,t>=3); if(w) out.push(w); } return out; }; }
+window.__bonus=k=>{ const it=Items.make('sword_iron',{lvl:1,aff:k}); Inventory.addStack(it); return it; };
+// Squads (docs/bestiary.md "Squads"): deep monsters that fight together. A guard holds a stone shield in front of a thrower.
+// The shield stops every blow from the front, except while its bearer winds up, attacks or is stunned: roll behind it, parry it, or jump over.
+const SQ={next:0, SHOOT:{2:'spider',3:'imp',4:'imp'}, ROWS:['.kkk.','kHhhk','kHmmk','kHmsk','kHmsk','kHmsk','khmsk','khmsk','kmssk','.kkk.'], PAL:['#14101c','#f4efff','#c3bcd6','#8f88a6','#5f5876']};
+const sqOpen=m=>m.state==='wind'||m.state==='atk'||m.state==='recover'||m.state==='hurt'||m.state==='dormant'||FF.stun.has(m.id);
+function sqGuard(m){ m.grd=1; m.noFlee=true; m.state=m.state==='dormant'?'walk':m.state; return m; }
+function sqMake(m){ const d=Bestiary.DEFS[SQ.SHOOT[clamp(m.L,2,4)]], x=elCx(m), y=m.y+m.h; sqGuard(m); let n=0;
+  const at=bstFindSpot(d,x-m.face*14,y-18,110); if(at){ const q=Bestiary.spawn(d.id,at.x,at.y,{at:at.at,L:m.L}); if(q){ q.bst=q.elSeen=q.sqSeen=1; n++; } } return n; }
+function sqTick(){ if(SQ.next>time+120) SQ.next=0; for(const m of Mobs.list()){ if(!m.bst||m.sqSeen||m.dead||!m.def) continue; m.sqSeen=1;
+    if(m.L>=2&&m.def.move==='walker'&&!m.def.segs&&!m.el&&m.sz!=='small'&&time>=SQ.next&&Math.random()<.35){ SQ.next=time+25+Math.random()*25; sqMake(m); } } }
+function sqDraw(g,pass){ if(pass!==1) return; const V=Mobs.view;
+  for(const m of Mobs.list()){ if(!m.grd||m.dead||m.x>V[2]+20||m.x+m.w<V[0]-20||m.y>V[3]+20||m.y+m.h<V[1]-20) continue; const k=m.face>0?'im':'imf', im=SQ[k]||(SQ[k]=sqArt(m.face<=0));
+    const open=sqOpen(m), f=m.face>0?1:-1, x=Math.round(elCx(m)+f*(m.w/2+(open?-1:2)))-2, y=Math.round(m.y+m.h-10+(open?3:m.grdHit>time?1:0));   // lowered while it attacks
+    g.drawImage(im,x,y); } }
+function sqArt(flip){ const c=document.createElement('canvas'), P=SQ.PAL; c.width=5; c.height=SQ.ROWS.length; const g=c.getContext('2d'); SQ.ROWS.forEach((r,y)=>[...r].forEach((q,x)=>{ if(q==='.') return; g.fillStyle=P['kHhms'.indexOf(q)]; g.fillRect(flip?4-x:x,y,1,1); })); return c; }
+for(const id in Bestiary.DEFS){ const X=Mobs.ext[id]; if(!X||Bestiary.DEFS[id].boss) continue; const d0=X.dmg;
+  X.dmg=function(m,dmg,o){ if(m.grd&&!sqOpen(m)&&!/event|bonus/.test(o&&o.src||'')&&Math.sign(player.x+player.w/2-elCx(m))===m.face){
+      if(!(m.grdHit>time)){ snd('dig_stone',.6,elCx(m),elCy(m),{pitch:1.5}); Mobs.puff(elCx(m)+m.face*(m.w/2+3),elCy(m),5,['#ffffff','#b8b0c8'],{sp:60,g:200,life:.25}); } m.grdHit=time+.15; return null; }
+    return d0.apply(this,arguments); }; }
+Mobs.hooks.tick.push(sqTick); Mobs.hooks.draw.push(sqDraw);
+window.__squad=()=>{ const m=bstSpawnHere(layerAt(player.x|0,player.y|0)>3?'statue':'golemling'); if(!m) return null; m.elSeen=m.sqSeen=1; m.L=Math.max(2,m.L); return [m.kind,sqMake(m)]; };
+// Legendary relics do something nothing else does (docs/lootdepth.md "Legendary relics"). Their items and stats: tools/chests_game.js.
+const RL={cd:0, vy:0, ember:[], emT:0, dig:0, hits:0, n:{}, ORE:{[CRYS]:'glimmer',[DPM.COPPER]:'copper_ore',[DPM.IRON]:'iron_ore',[DPM.AORE]:'ancient_ore'},
+  SAY:{ relic_crown:'A blow that would end you leaves you standing and stuns all around. Once every 90 seconds.',
+        relic_treads:'Land from high up and the ground strikes everything near you. No fall damage.',
+        relic_amulet:'Your dodge roll leaves burning embers that hurt monsters.',
+        relic_harness:'Digging charges your next weapon hit, up to four times the damage.',
+        relic_pick:'One strike on ore brings down the whole vein.',
+        relic_staff:'Every blast calls down a falling star.' } };
+for(const id in RL.SAY){ const g=Gear.DEFS[id], d=Items.def(id); if(g){ g.ability=RL.SAY[id]; g.short=RL.SAY[id].split(/[.,]/)[0].toLowerCase(); } else if(d) d.desc+=' '+RL.SAY[id]; }
+const rlHas=id=>Gear.has(id), rlHolds=id=>(itSel()||{}).id===id, rlDid=k=>{ RL.n[k]=(RL.n[k]||0)+1; };
+function rlPower(){ let b=1; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i), d=s&&Items.def(s.id); if(d&&Combat.WEAPONS[d.kind]) b=Math.max(b,Items.stats(s).dmg||1); } return b; }   // as strong as his best weapon
+const rlRing=(x,y,R)=>cbFx({k:'ring',a:[x,y],R,t:.22,c:4});
+{ const d0=GearLook.dmg; GearLook.dmg=function(n,k){ const v=d0.apply(this,arguments); if(k!=='hit'||v<player.hp||RL.cd>0||!rlHas('relic_crown')) return v;
+    RL.cd=90; rlDid('crown'); const x=player.x+player.w/2, y=player.y+10; rlRing(x,y,60); for(const m of Mobs.list()) if(!m.dead&&Math.hypot(elCx(m)-x,elCy(m)-y)<90) ffStun(m,2); Mobs.playerIframes(1.5); CB.inv=1.5; snd('chime',.8,x,y,{pitch:.7}); return Math.max(0,player.hp-1); };
+  const h0=Mobs.hitMob; Mobs.hitMob=function(m,dmg,dir,kb,o){ if(RL.dig>=1&&!WB.busy&&/^(sword|spear|sling)$/.test(o&&o.src||'')&&rlHas('relic_harness')){ const k=1+Math.min(3,RL.dig*.25), r=h0.call(this,m,dmg*k,dir,kb,o); if(r){ RL.dig=0; rlDid('harness'); rlRing(elCx(m),elCy(m),14); } return r; } return h0.apply(this,arguments); };
+  const e0=explode; explode=function(x,y,rk){ const r=e0.apply(this,arguments); if(!RL.star&&rlHolds('relic_staff')){ RL.star=1; try{ rlDid('staff'); let yy=y; while(yy>y-110&&yy>2&&!solid(x|0,(yy-4)|0)) yy-=4; const it=itSel(), s=Items.stats(it); cbShot({k:'star',o:{boom:26},kid:1,x,y:yy,vx:0,vy:330,life:.6,s:Object.assign({kb:1},s,{tier:4}),it,d:.8}); } finally{ RL.star=0; } } return r; }; }
+// the vein: every joined pixel of the ore the pick just touched, as ordinary mined material
+function rlVein(){ const t=rig.tip; if(!t) return 0; let at=-1; for(let r=0;r<=13&&at<0;r++) for(let a=0;a<16&&at<0;a++){ const x=(t.x+Math.cos(a*.3927)*r)|0, y=(t.y+Math.sin(a*.3927)*r)|0; if(x>0&&y>0&&x<W-1&&y<H-1&&RL.ORE[mask[y*W+x]]) at=y*W+x; }
+  if(at<0) return 0; const m=mask[at], id=RL.ORE[m], q=[at], seen=new Set(q); let n=0, x0=W, y0=H, x1=0, y1=0;
+  while(q.length&&n<500){ const i=q.pop(), x=i%W, y=(i/W)|0; removePx(x,y,Math.random()<.06,false); if(mask[i]===m) continue; n++; x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y);
+    for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ const k=i+dy*W+dx; if(mask[k]===m&&!seen.has(k)){ seen.add(k); q.push(k); } } }
+  if(n){ mined[id]=(mined[id]||0)+n; itemsCollect(); markDirty(x0-2,y0-2,x1+2,y1+2); rlDid('pick'); snd('crystal',.5,t.x,t.y,{pitch:.8}); } return n; }
+function rlTick(dt){ const p=player, x=p.x+p.w/2, fy=p.y+p.h; RL.cd=Math.max(0,RL.cd-dt);
+  if(MN.hits!==RL.hits){ if(MN.hits>RL.hits){ if(rlHas('relic_harness')) RL.dig=Math.min(12,RL.dig+1); if(rlHolds('relic_pick')) rlVein(); } RL.hits=MN.hits; }
+  if(p.onGround&&RL.vy>190&&rlHas('relic_treads')){ const R=Math.min(60,20+RL.vy*.12); rlDid('treads'); rlRing(x,fy-2,R); shake=Math.max(shake,3); snd('bst_stomp',.6,x,fy,{pitch:1.2}); wbArea(x,fy-4,R,rlPower()*Math.min(3,RL.vy/160)); } RL.vy=p.onGround?0:p.vy;
+  if(FF.roll&&rlHas('relic_amulet')&&(RL.emT-=dt)<=0){ RL.emT=.05; if(RL.ember.length<24) RL.ember.push({x,y:fy-2,t:2.4,h:0}); rlDid('amulet'); }
+  for(let i=RL.ember.length-1;i>=0;i--){ const e=RL.ember[i]; if((e.t-=dt)<=0){ RL.ember.splice(i,1); continue; } if(Math.random()<dt*8) Mobs.puff(e.x+(Math.random()-.5)*5,e.y,1,['#ffd060','#ff9a30','#e05a20'],{sp:6,vy:-26,g:-20,life:.5,glow:true});
+    if((e.h-=dt)<=0){ e.h=.4; for(const m of Mobs.list().slice()) if(!m.dead&&Math.abs(elCx(m)-e.x)<m.w/2+4&&m.y<e.y+3&&m.y+m.h>e.y-8){ WB.busy=true; try{ Mobs.hitMob(m,rlPower()*.35,0,0,{src:'bonus',iframe:.1}); }finally{ WB.busy=false; } } } } }
+Mobs.hooks.tick.push(rlTick);
+// @@FIGHTS end
 // @@WATERLOOK begin
 // ---- water look glue (tools/patch_water.py, module tools/water_look.js): biome style per column, entities that
 // touch water (splashes, wakes, foam), player strokes, weather, underwater state. Visual + audio only, nothing saved.
@@ -74468,7 +74570,7 @@ function render(){
   const t=target(), wc=WANDS[wand].color, rr=wand===2?UB_R:wand===1?2:wand===3?(GOD.mode==='stamp'?3:GOD.mat===0?Math.round(GOD.size*2.2+4):GOD.size):Math.round(5*GVH/270);
   const cx=(wand===2||wand===3)?Math.round(mx):t.x, cy=(wand===2||wand===3)?Math.round(my):t.y;
   ctx.fillStyle=mnRetCol(wc); /* mining */ ctx.globalAlpha=.85*(1-CAMP.hud)*(typeof clRetA==='function'?clRetA():1); const seen=new Set();
-  if(cx===(cx|0)&&cy===(cy|0)){ let R=RETO.get(rr); if(!R){ R=[]; const sn=new Set(); for(let a=0;a<Math.PI*2;a+=1/(rr+2)){ const dx=Math.round(Math.cos(a)*rr), dy=Math.round(Math.sin(a)*rr), k=dx+','+dy; if(sn.has(k)) continue; sn.add(k); R.push(dx,dy); } RETO.set(rr,R); } // perf3
+  if(wand===0); /* pickaxe, axe: no ring */ else if(cx===(cx|0)&&cy===(cy|0)){ let R=RETO.get(rr); if(!R){ R=[]; const sn=new Set(); for(let a=0;a<Math.PI*2;a+=1/(rr+2)){ const dx=Math.round(Math.cos(a)*rr), dy=Math.round(Math.sin(a)*rr), k=dx+','+dy; if(sn.has(k)) continue; sn.add(k); R.push(dx,dy); } RETO.set(rr,R); } // perf3
     for(let q=0;q<R.length;q+=2){ const x=cx+R[q], y=cy+R[q+1]; if((x+y)&1) continue; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); } }
   else for(let a=0;a<Math.PI*2;a+=1/(rr+2)){ const x=Math.round(cx+Math.cos(a)*rr), y=Math.round(cy+Math.sin(a)*rr), k=x+','+y; if(seen.has(k)) continue; seen.add(k); if((x+y)&1) continue; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); }
   if(!(window.GCursor&&GCursor.on)){ ctx.fillStyle='#fff'; ctx.fillRect(Math.round(mx)*Sd,Math.round(my)*Sd,Sd,Sd); } ctx.globalAlpha=1;  ctx.setTransform(1,0,0,1,0,0);
