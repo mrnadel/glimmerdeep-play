@@ -75662,7 +75662,7 @@ window.__sqz=()=>({mode:TRV.mode,s:+SQZ.s.toFixed(1),len:+SQZ.len.toFixed(1),n:S
 // game IIFE, after the hero's movement modules. There are no terrain animations in here: a person has their own copy of the hero's
 // movement state (player, TRV, SLO, SQZ, MVF, rig), bodyIn swaps it in, and the hero's OWN functions run on it. So a new way to
 // move or a new pose for the hero reaches everybody. What is here is judgement: where to walk, jump, climb, swim or turn back.
-var BODY={cur:null, K:[], D:[], S:[], t:0, ax:0, n:0, ctl:null, stats:{in:0,look:0,bake:0}, safe:30, stroll:14, gap:24, deep:11};
+var BODY={cur:null, K:[], D:[], S:[], t:0, ax:0, n:0, ctl:null, stats:{in:0,look:0,bake:0}, safe:30, stroll:14, gap:32, deep:11};
 const BODY0={TRV:Object.assign({},TRV), SLO:Object.assign({},SLO), MVF:Object.assign({},MVF), rig:Object.assign({},rig)};
 const bodyNew=()=>({p:[], TRV:Object.assign({},BODY0.TRV,{mode:null,swim:0,lay:0,dive:0,climbP:0,swimP:0}), SLO:Object.assign({},BODY0.SLO), SQZ:null, MVF:Object.assign({},BODY0.MVF),
   rig:Object.assign({},BODY0.rig,{sw:{phase:0,t:0}}), key:null, T:null, sw:null, down:null, leap:0, air:0, look:null, lx:-99, ld:0, lt:0, wait:0, side:0, wall:0, n:0, busy:false});
@@ -75707,8 +75707,8 @@ function bodyLook(v,ax,on){ BODY.stats.look++; const y0=Math.round(v.y)+VL_H, x0
     if(bad==='drop'&&d<=(on?BODY.safe:BODY.stroll)) return null;
     if(bad==='water'&&d>60&&!bodyWet(c,y+30)) bad='drop';
     const far=bodyFar(x0,ax,y,at+3); if(far) return {act:'jump',at,w:far[0],y:far[1]-y};
-    if(bad==='drop'&&on&&d<150&&bodyOnward(c,ax,y+d)){ let n=0; const e=x0+ax*(at-1); for(let k=2;k<d;k+=3) for(let q=0;q<5;q++) if(vlSolid(e-ax*q,y+k)){ n++; break; } if(n*3>d*.6) return {act:'down',at,x:x0+ax*at}; }
-    return {act:bad==='water'?'water':'stop',at}; }
+    if(bad==='drop'&&on&&d<150&&bodyOnward(c,ax,y+d)){ let n=0; const e=x0+ax*(at-1); for(let k=0;k<d;k+=3){ for(let q=0;q<5;q++) if(vlSolid(e-ax*q,y+k)){ n=k; break; } if(k-n>VL_H) break; } if(d-n-VL_H<=BODY.safe) return {act:'down',at,x:x0+ax*at}; }   // a wall to hold on to; from the last of it they hang and drop
+  return {act:bad==='water'?'water':'stop',at}; }
   const far=bodyFar(x0,ax,y,at+2); return far?{act:'jump',at,w:far[0],y:far[1]-y}:{act:bad==='water'?'water':'stop',at}; }
 
 // push against a wall: the hero's scramble finds a way up (now: without waiting first)
@@ -75727,7 +75727,9 @@ function bodyStep(v,dt,want,o){ const b=v.body||(v.body=bodyNew()), ax=Math.abs(
       T.swim=q.done?0:1; T.lay=q.done?0:1; T.swimP+=dt*7; b.lx=-99; if(q.done) for(let k=0;k<8&&!vlFree(v.x,v.y);k++) v.y-=1; bodyPose(v,dt,ax); return false; } }
   if(T.swim){ T.swim=T.lay=0; b.busy=false; }
   // climbing down a cliff, face to the wall
-  if(b.down){ const D=b.down; T.mode='climb'; if(v.x!==D.x) v.x+=clamp(D.x-v.x,-45*dt,45*dt); else { const s=34*dt; T.climbP+=s; T.mvT=time; for(let k=0;k<s;k+=1){ const d=Math.min(1,s-k); if(vlFree(v.x,v.y+d)) v.y+=d; else { b.down=null; break; } } }
+  if(b.down){ const D=b.down; T.mode='climb'; if(v.x!==D.x) v.x+=clamp(D.x-v.x,-45*dt,45*dt); else { let w=0; for(let k=0;k<=VL_H+3&&!w;k+=3) for(let q=1;q<6&&!w;q++) if(vlSolid(D.s>0?Math.floor(v.x)-q:Math.floor(v.x)+5+q,Math.round(v.y)+k)) w=1;
+      if(!w){ b.down=null; T.mode=null; T.vine=null; b.busy=false; v.vy=0; v.og=false; b.lx=-99; b.key=null; return false; }
+      const s=34*dt; T.climbP+=s; T.mvT=time; for(let k=0;k<s;k+=1){ const d=Math.min(1,s-k); if(vlFree(v.x,v.y+d)) v.y+=d; else { b.down=null; break; } } }
     v.face=-D.s; v.vx=v.vy=0; v.og=!b.down; if(!b.down){ T.mode=null; T.vine=null; b.busy=false; v.face=D.s; b.lx=-99; } bodyPose(v,dt,ax); return false; }
   // the hero's scramble, up a step or a wall; nobody stops half way
   if(T.mode==='squeeze'){ bodyIn(v,ax||b.SQZ.dir); try{ sqzStep(dt); } finally { v.x=player.x; v.y=player.y+player.h-VL_H; v.vx=0; v.vy=0; v.og=true; bodyOut(v); } b.busy=T.mode==='squeeze'; if(!b.busy) for(let k=0;k<8&&!vlFree(v.x,v.y);k++) v.y-=1; b.lx=-99; bodyPose(v,dt,ax); return false; }
