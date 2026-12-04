@@ -69286,6 +69286,9 @@ const MN={on:true, swipe:true,
   tierK:[1,1.25,1.55,1.9,2.4],          // on top of ITS.dig (which already holds x1/1.3/1.65/2.1/2.7, level +7 %, Keen)
   reach:[6,7,8.5,10.5,13],  // px beyond the body box (x ITS.rad: level +2 %, Wide, tier radius)
   half:[1.3,1.35,1.4,1.45,1.55],        // wedge half-angle (rad)
+  stand:21,                 // body height standing up (px)
+  roll:.16,                 // how much lower the ceiling of a level tunnel gets in its waves (0 = straight)
+  fwd:1.5,                  // sideways reach of the round bite (x reach), so it clears as much as the old box did
   unitK:[.5,.5,.6,.75,1],   // unit (brick/plank) damage factor: a swipe hits every unit in it, so each unit is tougher
   impK:.55,                 // the region lands when the down-stroke is this far through
   decay0:2.5, decayR:.45,   // damage starts to heal after decay0 s, at decayR HP-fraction per second
@@ -69320,16 +69323,24 @@ function mnOcc(i){ const m=mask[i]; if(!m) return false; if(typeof window.digOcc
   if(m===11) return true;                                                  // door pixels
   if(UBM[m]&&UBK.on) return m===LOG?!!(typeof ubUnitOf==='function'&&ubUnitOf(i)):true;   // intact building unit (tree logs are pixels)
   return false; }
+// digging sideways (aim within 45 degrees of level; steeper aim carves upward): the whole half in front, so the ceiling keeps one height while the cursor moves
+const mnSide=(ux,down)=>!down&&Math.abs(ux)>.7?Math.sign(ux):0;
+// the ceiling of a level tunnel rolls gently (up to MN.roll lower, waves of ~45 px fixed in the world), so it is no straight line
+const mnRoof=x=>{ const k=1-MN.roll*(.5+.5*Math.sin(x*.14+2*Math.sin(x*.047))); return 1/(k*k); };
+// is the offset (px,py) from the body centre inside the bite? Digging down: within Rr of the body box. Else a round arch over an upright wall
+const mnIn=(px,py,hw,hh,Rr,ix,iy,down)=>{ if(down){ const ex=Math.max(0,Math.abs(px)-hw), ey=Math.max(0,Math.abs(py)-hh); return ex*ex+ey*ey<=Rr*Rr; } const ay=Math.min(py,-hh); return px*px*ix+ay*ay*iy<=1; };
 let MN_RB=new Int8Array(0); const MN_E=new Set();
 function mnRegion(st){ const t=mnTier(st), Rr=MN.reach[t]*Math.max(.5,ITS.rad||1), hA=MN.half[t];
-  const cx=player.x+player.w/2, cy=player.y+player.h/2, T=target(); let ux=T.x+.5-cx, uy=T.y+.5-cy; const ul=Math.hypot(ux,uy)||1; ux/=ul; uy/=ul;
-  const aim=Math.atan2(uy,ux), hw=player.w/2, hh=player.h/2, feet=Math.round(player.y+player.h), aimDown=my>feet+1;
-  const bx0=Math.max(1,Math.floor(cx-hw-Rr)), bx1=Math.min(W-2,Math.ceil(cx+hw+Rr)), by0=Math.max(1,Math.floor(cy-hh-Rr)), by1=Math.min(H-2,Math.ceil(cy+hh+Rr));
-  const bw=bx1-bx0+1, bh=by1-by0+1; if(bw<=0||bh<=0) return null; if(MN_RB.length<bw*bh) MN_RB=new Int8Array(bw*bh*2); const RB=MN_RB; RB.fill(0,0,bw*bh);
+  const feet=Math.round(player.y+player.h), aimDown=my>feet+1, ph=aimDown?player.h:Math.max(player.h,MN.stand);   // a ducked digger still cuts a tunnel to stand in
+  const cx=player.x+player.w/2, cy=player.y+player.h-ph/2, T=target(); let ux=T.x+.5-cx, uy=T.y+.5-cy; const ul=Math.hypot(ux,uy)||1; ux/=ul; uy/=ul;
+  const aim=Math.atan2(uy,ux), hw=player.w/2, hh=ph/2;
+  const rx=hw+Rr*MN.fwd, ry=hh+Rr, ix=1/(rx*rx), iy=1/(ry*ry);   // a round bite (mnIn): unless you dig down it is upright from the floor to head height, the arch is above (a lip would lift you, a low nose would make you duck)
+  const bx0=Math.max(1,Math.floor(cx-rx)), bx1=Math.min(W-2,Math.ceil(cx+rx)), by0=Math.max(1,Math.floor(cy-hh-Rr)), by1=Math.min(H-2,Math.ceil(cy+hh+Rr));
+  const side=mnSide(ux,aimDown), bw=bx1-bx0+1, bh=by1-by0+1; if(bw<=0||bh<=0) return null; if(MN_RB.length<bw*bh) MN_RB=new Int8Array(bw*bh*2); const RB=MN_RB; RB.fill(0,0,bw*bh);
   const cells=[]; let gate=null, gd=1e9; const c0x=Math.floor(cx), c0y=Math.floor(cy);
   for(let y=by0;y<=by1;y++){ if(!aimDown&&y>=feet) continue; const py=y+.5-cy;
-    for(let x=bx0;x<=bx1;x++){ const px=x+.5-cx; let da=Math.atan2(py,px)-aim; if(da>Math.PI) da-=2*Math.PI; else if(da<-Math.PI) da+=2*Math.PI; if(Math.abs(da)>hA) continue;
-      const ex=Math.max(0,Math.abs(px)-hw), ey=Math.max(0,Math.abs(py)-hh); if(ex*ex+ey*ey>Rr*Rr||(ex===0&&ey===0)) continue;   // not the body box itself
+    for(let x=bx0;x<=bx1;x++){ const px=x+.5-cx; let da=Math.atan2(py,px)-aim; if(da>Math.PI) da-=2*Math.PI; else if(da<-Math.PI) da+=2*Math.PI; if(Math.abs(da)>hA&&!(side&&px*side>0)) continue;
+      if(!mnIn(px,py,hw,hh,Rr,ix,iy*(side?mnRoof(x):1),aimDown)||(Math.abs(px)<=hw&&y>=Math.floor(player.y)&&py<=hh)) continue;   // not the body box itself
       // line of sight from the body centre: any occluder strictly before this cell hides it
       const L=Math.hypot(px,py), ns=Math.ceil(L*2); let blocked=false, lx=c0x, ly=c0y;
       for(let s=1;s<ns;s++){ const qx=Math.floor(cx+px*s/ns), qy=Math.floor(cy+py*s/ns); if(qx===lx&&qy===ly) continue; lx=qx; ly=qy; if(qx===x&&qy===y) break; if(mnOcc(qy*W+qx)){ blocked=true; break; } }
@@ -69340,7 +69351,21 @@ function mnRegion(st){ const t=mnTier(st), Rr=MN.reach[t]*Math.max(.5,ITS.rad||1
   const mat=[], edge=[]; for(const i of cells){ if(!mask[i]) continue; const x=i%W, y=(i/W)|0; RB[(y-by0)*bw+(x-bx0)]=2; mat.push(i); }
   for(const i of mat){ const x=i%W, y=(i/W)|0, li=(y-by0)*bw+(x-bx0);
     if(x===bx0||x===bx1||y===by0||y===by1||RB[li-1]!==2||RB[li+1]!==2||RB[li-bw]!==2||RB[li+bw]!==2) edge.push(i); }
-  return {cells,mat,edge,gate,t,Rr,hA,aim}; }
+  return {cells,mat,edge,gate,t,Rr,hA,aim,cx,cy,rx,ry,hh}; }
+// the rock left between the last bite and this one (teeth in a ceiling, steps in a slope): the same bite every 3 px of the
+// way between the two. These cells break only with a swing that breaks rock at least as hard (mnDmg), so they cost no swing.
+function mnSweep(R,hit){ MN.sw=null; const ux=Math.cos(R.aim), uy=Math.sin(R.aim), cH=Math.cos(R.hA), hw=player.w/2, hh=R.hh, aimDown=my>Math.round(player.y+player.h)+1, down=aimDown&&uy>.5, side=mnSide(ux,down);
+  let A=MN.last, dx=0, dy=0, L=0; if(A){ dx=R.cx-A.cx; dy=R.cy-A.cy; L=Math.hypot(dx,dy); if(time-A.t>8||L<.5||L>R.rx*2.2||Math.cos(R.aim-A.aim)<.6) A=null; }
+  if(!A){ if(!side) return; dx=dy=L=0; }
+  const n=Math.ceil(L/3), ax=R.cx-dx, ay=R.cy-dy, ix=1/(R.rx*R.rx), iy=1/(R.ry*R.ry), out=new Set();
+  const x0=Math.max(1,Math.floor(Math.min(R.cx,ax)-R.rx)), x1=Math.min(W-2,Math.ceil(Math.max(R.cx,ax)+R.rx)), y0=Math.max(1,Math.floor(Math.min(R.cy,ay)-R.ry)), y1=Math.min(H-2,Math.ceil(Math.max(R.cy,ay)+R.ry));
+  for(let x=x0;x<=x1;x++){ const roof=side?mnRoof(x):1; for(let y=y0;y<=y1;y++){ const i=y*W+x; if(!mask[i]||hit.has(i)) continue;
+    for(let k=0;k<=n;k++){ const f=n?k/n:0, px=x+.5-ax-dx*f, py=y+.5-ay-dy*f; if(!mnIn(px,py,hw,hh,R.Rr,ix,iy*roof,aimDown)||py>=(side?hh:0)) continue;   // a slope: the ceiling only, its floor keeps the steps you climb
+      if(px*ux+py*uy<cH*Math.hypot(px,py)&&!(side&&(px*side>0||py<-hh*.5))) continue;   // sideways: the arch closes over your head too, so a tunnel starts round
+      const gx=x+.5-R.cx, gy=y+.5-R.cy, ns=Math.ceil(Math.hypot(gx,gy)*2); let ok=!mnOcc(i);   // nothing behind a wall or a door
+      for(let s=1;ok&&s<ns;s++){ const q=Math.floor(R.cy+gy*s/ns)*W+Math.floor(R.cx+gx*s/ns); if(q===i) break; if(mnOcc(q)) ok=false; }
+      if(ok) out.add(i); break; } } }
+  if(out.size){ MN.sw=out; for(const i of out) hit.add(i); } }   // after the swipe's own cells: a Set keeps its order
 // carveArc hook: 0 = old behaviour (no pickaxe / swipe off), -1 = not this frame, 1 = `hit` holds the swipe region
 function mnSwipe(hit,a0,a1){ if(!MN.on||!MN.swipe||wand!==0) return 0; const st=mnPick(); if(!st) return 0; const S=rig.sw; if(!S) return 0;
   if(a0===S.raise) S.mnDone=0; if(S.mnDone) return -1;
@@ -69351,6 +69376,8 @@ function mnSwipe(hit,a0,a1){ if(!MN.on||!MN.swipe||wand!==0) return 0; const st=
   // cyArc later; run it here too so the red flash shows only what this swing can really strike
   if(typeof hdOcclude==='function'){ try{ hdOcclude(hit); }catch(_){} if(hit.size<R.cells.length){ const keep=new Set(R.mat.filter(i=>hit.has(i)));
     R.mat=[...keep]; R.edge=R.mat.filter(i=>!keep.has(i-1)||!keep.has(i+1)||!keep.has(i-W)||!keep.has(i+W)); } }
+  MN.brk=0; MN.at=R; mnSweep(R,hit);
+  if(MN.sw&&typeof hdOcclude==='function'){ try{ hdOcclude(hit); }catch(_){} }
   MN.pw=MN.base*MN.tierK[R.t]*Math.max(.2,(ITS.dig||1)*(typeof gearMod==='function'?gearMod('dig'):1)); MN.dn=0; MN.dmM=0; MN.flS=null; MN.gate=R.gate;
   MN.wk=[]; MN.wb=[]; MN.debP=Math.min(.35,MN.debMax/Math.max(1,R.mat.length)); MN.stat.swipes++; MN.stat.cells+=R.cells.length; return 1; }
 // debris per broken pixel: about MN.debMax per swipe at most (clarity: an action burst <= 30 particles)
@@ -69359,8 +69386,9 @@ function mnDeb(){ return !MN.warp&&Math.random()<MN.debP; }   // with the warp, 
 function mnWb(i,m){ const x=i%W, y=(i/W)|0; MN.wbM=m; MN.wb.push(x,y,(termAt(x,y)||packc(MAT[m].tones[2]))&0xffffff); return true; }
 function mnDmg(i,m){ if((m===TRUNK||m===BRANCH)&&treeOwn&&treeOwn[i]) return tlPickMul(m,i)>1&&mnWb(i,m);   // standing trees: the trees-loop budget
   if(m===LOG&&typeof flAt==='function'){ const r=flAt(i); if(r){ (MN.flS||(MN.flS=new Set())).add(r); return false; } }
-  const hp=mnHP(m); let e=MN.D.get(i); const d=(e&&e.m===m?e.d:0)+MN.pw/hp;
-  if(d>=.999){ if(e) MN.D.delete(i); MN.stat.broke++; return mnWb(i,m); }
+  const hp=mnHP(m); let e=MN.D.get(i);
+  if(MN.sw&&MN.sw.has(i)){ if(hp>MN.brk) return false; if(e) MN.D.delete(i); return mnWb(i,m); } const d=(e&&e.m===m?e.d:0)+MN.pw/hp;
+  if(d>=.999){ if(e) MN.D.delete(i); if(hp>MN.brk) MN.brk=hp; MN.stat.broke++; return mnWb(i,m); }
   if(!e){ e={d:0,t:0,m}; MN.D.set(i,e); } e.d=d; e.t=time; e.m=m; MN.dn++; MN.wk.push(i); MN.dmM=m; MN.stat.dmg++; return false; }
 // units (docs/unitbreak.md) inside the swipe: every covered unit takes the swing's damage (instead of one unit per swing)
 function mnUnitsEnd(){ const R=UBK.res; R.n=0; R.hit=0; R.m=0; R.x0=W; R.y0=H; R.x1=0; R.y1=0; UBK.sn=0; if(!UBK.on||!UBK.cov.size) return R;
@@ -69376,7 +69404,8 @@ function mnUnitsEnd(){ const R=UBK.res; R.n=0; R.hit=0; R.m=0; R.x0=W; R.y0=H; R
     else { UBK.D.set(u.key,e); ubCrack(u,e); hitstop=Math.max(hitstop,.025); for(const i of u.px) if(mask[i]===u.m) MN.wk.push(i); } }
   UBK.sn=R.n; return R; }
 // after the region's pixel loop: feel of a damage-only swing, the too-hard tell, fallen-log sections, XP
-function mnAfter(n2,hard,ubR){ const S=rig.sw, st=mnPick(), tx=rig.tip.x, ty=rig.tip.y;
+function mnAfter(n2,hard,ubR){ if(MN.brk&&MN.at) MN.last={cx:MN.at.cx,cy:MN.at.cy,aim:MN.at.aim,t:time}; MN.at=MN.sw=null;
+  const S=rig.sw, st=mnPick(), tx=rig.tip.x, ty=rig.tip.y;
   if(MN.wb.length){ const L=MN.wb; let sx=0, sy=0; const n=L.length/3; for(let k=0;k<L.length;k+=3){ sx+=L[k]; sy+=L[k+1]; } MN.wb=[]; const T=target(), k=MN.wpAim; mnWarp(L,(sx/n+.5)*(1-k)+(T.x+.5)*k,(sy/n+.5)*(1-k)+(T.y+.5)*k,MN.wbM||DIRT); }   // toward the impact (aim point)
   if(MN.wk.length){ mnWork(MN.wk); MN.wk=[]; }
   if(MN.flS&&typeof flPickHits==='function'){ flPickHits(MN.flS,MN.pw); MN.flS=null; S.hit=true; }
