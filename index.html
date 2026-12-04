@@ -23342,6 +23342,13 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 .tpx .eq{display:block;padding:var(--u) calc(var(--u)*3) 0;color:${gold}}
 .tpx .one b{font-weight:400;color:${gold}}
 .tpx.one small{color:${muted};font-size:var(--fs)}
+.tpx .mh{display:block;margin:calc(var(--u)*2) calc(var(--u)*3) var(--u);color:#9c8670}
+.tpx .mk{display:grid;grid-template-columns:repeat(5,calc(var(--u)*20));gap:var(--u);margin:0 calc(var(--u)*3)}
+.tpx .mn{display:flex;align-items:center;gap:calc(var(--u)*3);margin:0 calc(var(--u)*3) var(--u)}
+.tpx .tc,.tpx .tm{flex:none;display:grid;place-items:center;box-sizing:border-box;width:calc(var(--u)*20);height:calc(var(--u)*20);font-style:normal}
+.tpx .tc{border:0 solid;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch}
+.tpx .tc img{display:block;width:calc(var(--u)*16);height:calc(var(--u)*16);image-rendering:pixelated}
+.tpx .tm{color:#c4ae90}
 /* the old per-module tooltips give way to this one */
 .gdinv .tip,.cr-tip{display:none!important;visibility:hidden!important}
 `;
@@ -23434,6 +23441,16 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   }
   function itemName(id) { const IT = I(), d = IT && IT.def(id); return d ? (IT.name ? IT.name({ id }) : d.name) : id; }
 
+  // what an item makes, as thumbnails: one or two with their names, more as a grid. all = every one (a kept card), else two rows
+  const thumb = Tip.thumb = id => `<i class="tc" data-id="${esc(id)}"><img alt="" src="${I().iconURL(id)}"></i>`;
+  function makesHTML(id, all) {
+    const rs = usesOf(id), ids = [...new Set(rs.map(r => r.gives.item))].filter(k => I().def(k)); if (!ids.length) return '';
+    const h = `<span class="mh">${rs.every(r => r.station === 'furnace') ? 'Smelts into' : 'Makes'}</span>`;
+    if (ids.length <= 2) return h + ids.map(k => `<span class="mn" data-id="${esc(k)}">${thumb(k)}<span>${esc(itemName(k))}</span></span>`).join('');
+    const n = all || ids.length <= 10 ? ids.length : 9;
+    return h + `<span class="mk">${ids.slice(0, n).map(thumb).join('')}${n < ids.length ? `<i class="tm">+${ids.length - n}</i>` : ''}</span>`;
+  }
+
   // per-kind lines for things that have no stat rows
   const PROP_TXT = {   // props whose effect is not in any data table
     chest: [['Holds {v} stacks', 12, 'dur']], window: [['Lets {v} in', 'light', 'light']], platform: [['{v}: jump up through it', 'One-way', 'move']],
@@ -23500,7 +23517,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       if (names.length) {
         const smelt = rs.length && rs.every(r => r.station === 'furnace');
         const v = names.length <= 2 ? names.join(', ') : names.slice(0, 2).join(', ') + ' +' + (names.length - 2);
-        add(L((smelt ? 'Smelts into {v}' : 'Makes {v}'), v, d.kind === 'gem' ? 'mag' : 'dur'), smelt ? 2 : 3);
+        add(L((smelt ? 'Smelts into {v}' : 'Makes {v}'), v, d.kind === 'gem' ? 'mag' : 'dur'), 9);   // never shown: makesHTML draws it
       }
     }
     return out;
@@ -23610,7 +23627,9 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (inst.lvl && IT.MAX_LVL && inst.lvl < IT.MAX_LVL && IT.xpFrac) h += `<div class="xp"><i style="width:${Math.round(IT.xpFrac(inst) * 100)}%"></i></div>`;
     // 4. one short flavour line
     const ds = splitDesc(d.desc, all), fl = flavourOf(ds.fl);
-    if (fl) h += `<span class="fl">${esc(fl)}</span>`;
+    const mk = opt.makes === false ? '' : makesHTML(inst.id, opt.makes === 'all');
+    if (fl && !(mk && /^(makes|smelts)\b/i.test(fl))) h += `<span class="fl">${esc(fl)}</span>`;
+    h += mk;
     if (opt.place && d.type === 'placeable') h += `<span class="us">${(window.ctlText || (k => k))('Drag it into the world to place', 'Double-tap to place')}</span>`;   // @@PLACING
     // 5. hints (Alt or the setting): usage, stock, footer keys
     if (hintsOn()) {
@@ -23621,6 +23640,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       if (opt.have !== false && V && V.count && d.stack > 1) h += `<span class="hv">You have <b>${V.count(inst.id)}</b></span>`;
       const foot = (opt.foot || []).slice();
       if (cmp && !shift) foot.push('<b>Shift</b>: compare');
+      if (Tip.pin && opt.makes !== 'all' && !(window.Touch2 && Touch2.on)) foot.push('<b>Alt-click</b>: keep this open');
       if (foot.length) h += `<span class="ft">${foot.join('<br>')}</span>`;
     }
     return h;
@@ -23748,7 +23768,9 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     const k = Math.min(1, (innerHeight - pad * 2) / H2, (innerWidth - pad * 2) / (w0 + w2));
     const sc = k < 1 ? ` scale(${k.toFixed(3)})` : '', w = w0 * k, hh = h0 * k; w2 *= k;
     let tx = x + off, ty = y + off;
-    if (tx + w + w2 > innerWidth - pad) tx = x - off - w - w2;
+    const card = target && target.closest && target.closest('.tpc'), cb = card && card.getBoundingClientRect();   // beside a kept card, never over its rows
+    if (cb) tx = cb.right + 4;
+    if (tx + w + w2 > innerWidth - pad) tx = (cb ? cb.left - 4 : x - off) - w - w2;
     if (ty + hh > innerHeight - pad) ty = y - off - hh;
     tx = Math.max(pad, Math.min(innerWidth - w - w2 - pad, tx)); ty = Math.max(pad, Math.min(innerHeight - hh - pad, ty));
     for (const a of document.querySelectorAll('.h2 .clk, .h2 .dpq .gl')) { /* @@RENV-011 keep clear of the top HUD widget under the cursor */
@@ -23766,7 +23788,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   function resolveAt() {
     if (focusEl) return null;
     if (target && target.closest) {
-      if (target.closest('.tpx')) return null;
+      if (target.closest('.tpx') && !target.closest('.tpc [data-id], .tpc button')) return null;
       if (!target.closest('.t2t')) stripTitle(target, document.body);   // the touch bar's style rules use its titles
       const r = resolveDOM(target); if (r) return r;
     }
@@ -23790,7 +23812,20 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   let tmo = 0;
   function schedule(ms) { clearTimeout(tmo); tmo = setTimeout(() => { if (!raf) raf = requestAnimationFrame(tick); }, ms); }
   addEventListener('pointermove', e => { if (e.pointerType === 'touch' && window.Touch2 && Touch2.on && !Touch2._tipOK) return; /* @@TOUCH-TIP */ mx = e.clientX; my = e.clientY; target = e.target; if (e.shiftKey !== shift) shift = e.shiftKey; if (!raf) raf = requestAnimationFrame(tick); }, { passive: true, capture: true });
-  addEventListener('pointerdown', () => { if (cur) { hide(); } }, { passive: true, capture: true });
+  // Alt+click keeps the item's tip on screen (tools/tipcards.js); nothing under the cursor sees that click
+  let eat = false;
+  addEventListener('pointerdown', e => {
+    eat = false;
+    if (e.altKey && e.button === 0 && e.pointerType !== 'touch' && Tip.pin) {
+      mx = e.clientX; my = e.clientY; target = e.target;
+      const b = cur && el && el.classList.contains('on') ? el.getBoundingClientRect() : null, r = resolveAt(), q = target.closest && target.closest('.cdock .cd-t');
+      const rc = q && window.Crafting && Crafting.RECIPES.find(x => x.id === q.dataset.r), inst = (r && r.inst) || (rc && { id: rc.gives.item, n: 1 });
+      if (inst && Tip.pin(inst, b ? b.left : mx + 14, b ? b.top : my + 14)) { eat = true; e.preventDefault(); e.stopImmediatePropagation(); hide(); return; }
+    }
+    if (cur) hide();
+  }, { capture: true });
+  for (const t of ['mousedown', 'click', 'dblclick']) addEventListener(t, e => { if (eat && e.detail) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  for (const t of ['keydown', 'keyup']) addEventListener(t, e => { if (e.key === 'Alt' && (cur || eat)) e.preventDefault(); }, true);   // the browser's menu keeps its hands off Alt
   addEventListener('wheel', () => { if (cur) hide(); }, { passive: true, capture: true });
   const shiftK = v => e => { if (e.key === 'Alt' && alt !== v) { alt = v; if (cur) { lastHTML = ''; const k = cur.key; cur = null; pend = { key: k }; pendT = 0; if (!raf) raf = requestAnimationFrame(tick); } }
     if (e.key === 'Shift' && shift !== v) { shift = v; if (cur) { lastHTML = ''; const k = cur.key; cur = null; pend = { key: k }; pendT = 0; if (!raf) raf = requestAnimationFrame(tick); } } };
@@ -23821,6 +23856,132 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   (function boot(n) { if (window.HUD2 && HUD2.frameCSS && HUD2.u && window.Items) { ensure(); hudDefaults(); hookChest(); try { if (window.Settings && Settings.addOption) Settings.addOption('gameplay', 'tipHints', false, ['choice', 'Tooltip hints', [[false, 'Hold Alt'], [true, 'Always']], 'Key and usage hints at the bottom of item tooltips.']); } catch (_) {} try { Items.tooltipHTML = inst => Tip.item(inst, { cmp: false, have: false }) || ''; } catch (_) {} } else if (n < 400) setTimeout(() => boot(n + 1), 50); })(0);
 })();
 /* @@TIP end */
+</script>
+<script>
+/* @@TIPCARDS begin */
+// TipCards: item tips you keep on screen (docs/ui.md "Kept tips"). Plain script, own <script> block after tools/tip.js.
+//   Alt+click any item (pack, hotbar, craft tile, trade, pile in the world): its tip stays where it is, as a card.
+//   On a card every thumbnail is a button: what the item makes, what it needs, the station. A click opens that item in
+//   the same card, the arrow goes back, Alt+click opens it in a card of its own. Drag a card by its header; the cross
+//   or a right-click closes it. Cards stay when the inventory closes and hide while the game is paused.
+//   Hover lift, glint and tick come from ItemFX (its TARGETS has '.tpc .tc'). Nothing runs while no card is open.
+//   TipCards.open(inst|id, x, y) -> card     TipCards.closeAll()     TipCards.list
+(function () {
+  'use strict';
+  const Tip = window.Tip; if (!Tip) return;
+  const MAX = 6, TC = window.TipCards = { list: [] };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const snd = (n, o) => { try { window.Audio2 && Audio2.play(n, o); } catch (_) {} };
+  const have = id => { try { return Inventory.count(id); } catch (_) { return 0; } };
+  const name = id => { const d = Items.def(id); return d ? d.name : id; };
+  let timer = 0, z = 60;
+
+  function style() {
+    if (document.getElementById('tipcards-style')) return;
+    const u = n => `calc(var(--u)*${n})`, s = document.createElement('style'); s.id = 'tipcards-style'; s.textContent = `
+.tpx.tpc{pointer-events:auto;z-index:60;width:${u(112)};animation:tpcin .16s steps(4) both;user-select:none}
+.tpx.tpc.hid{visibility:hidden;pointer-events:none}
+.tpx.tpc:hover{box-shadow:0 0 0 var(--u) #eaa84e,0 ${u(3)} 0 rgba(14,9,16,.5)}
+.tpx.tpc.hey{animation:tpchey .3s steps(6)}
+.tpx.tpc.out{animation:tpcout .1s steps(3) both;pointer-events:none}
+.tpx.tpc.fwd>.bd{animation:tpcfwd .14s steps(4)} .tpx.tpc.bck>.bd{animation:tpcbck .14s steps(4)}
+.tpx.tpc .hb{cursor:grab;margin-bottom:${u(2)}} .tpx.tpc.drag .hb{cursor:grabbing}
+.tpx.tpc button{flex:none;width:${u(12)};height:${u(12)};padding:0;border:0 solid;border-image:var(--ui-img-btn) 3 fill / ${u(3)} stretch;background:none;font:inherit;line-height:1;color:#dcb48e;cursor:pointer}
+.tpx.tpc button:hover{border-image-source:var(--ui-img-btnH);color:#ffd892;transform:translateY(calc(var(--u)*-1))}
+.tpx.tpc button:active{border-image-source:var(--ui-img-btnD);transform:translateY(var(--u))}
+.tpx.tpc .mk{max-height:${u(88)};overflow-y:auto;scrollbar-width:thin}
+.tpx.tpc .tc,.tpx.tpc .nr{cursor:pointer}
+.tpx.tpc .tc:active{transform:translateY(var(--u))}
+.tpx.tpc .mn:hover,.tpx.tpc .nr:hover{background:rgba(255,190,110,.14);color:#ffd892}
+.tpx.tpc .mn:active,.tpx.tpc .nr:active{background:rgba(255,190,110,.06)}
+.tpx .nr{display:flex;align-items:center;gap:${u(3)};margin:0 ${u(3)} var(--u)}
+.tpx .nr b{font-weight:400;margin-left:auto;padding-right:var(--u);color:#9be86a;white-space:nowrap} .tpx .nr.no b{color:#ff8a6e}
+.tpx .nr.got b{animation:tpcgot .3s steps(4)}
+.tpx .nr small{margin-left:auto;font-size:inherit;color:#9c8670}
+@keyframes tpcin{from{transform:translateY(${u(4)});opacity:0;filter:brightness(1.8)}}
+@keyframes tpcout{to{transform:translateY(${u(3)});opacity:0}}
+@keyframes tpchey{30%{transform:translateY(${u(-3)});filter:brightness(1.5)}}
+@keyframes tpcfwd{from{transform:translateX(${u(6)});opacity:.2}}
+@keyframes tpcbck{from{transform:translateX(${u(-6)});opacity:.2}}
+@keyframes tpcgot{from{transform:scale(1.5);color:#fff}}
+@media (prefers-reduced-motion:reduce){.tpx.tpc,.tpx.tpc *{animation:none!important}}
+`; document.head.appendChild(s);
+  }
+
+  // ---------- what an item needs: one block per recipe, every row a button ----------
+  function needsHTML(id) {
+    const R = ((window.Crafting && Crafting.RECIPES) || []).filter(r => r && r.gives && r.needs && r.gives.item === id).slice(0, 3);
+    return R.map((r, i) => {
+      let h = `<span class="mh">${i ? 'Or' : r.gives.count > 1 ? 'For ' + r.gives.count + ' you need' : 'Needs'}</span>`;
+      for (const k in r.needs) h += `<span class="nr" data-id="${esc(k)}" data-need="${r.needs[k]}">${Tip.thumb(k)}<span>${esc(name(k))}</span><b></b></span>`;
+      if (r.station) h += Items.def(r.station) ? `<span class="nr" data-id="${esc(r.station)}">${Tip.thumb(r.station)}<span>${esc(name(r.station))}</span><small>nearby</small></span>` : `<span class="nr st">Made at a ${esc(r.station)}</span>`;
+      return h;
+    }).join('');
+  }
+  function counts(c) {
+    for (const e of c.el.querySelectorAll('[data-need]')) {
+      const n = have(e.dataset.id), need = +e.dataset.need, t = n + '/' + need, b = e.querySelector('b'); if (b.textContent === t) continue;
+      const was = e.classList.contains('no'); b.textContent = t; e.classList.toggle('no', n < need);
+      if (was && n >= need) { e.classList.remove('got'); void e.offsetWidth; e.classList.add('got'); }
+    }
+  }
+  function render(c, dir) {
+    const inst = c.hist[c.hist.length - 1], html = Tip.item(inst, { cmp: false, have: false, makes: 'all' }) || '', cut = html.indexOf('</div>') + 6, mk = html.indexOf('<span class="mh">');   // what it needs goes before what it makes
+    c.el.innerHTML = html.slice(0, cut) + `<div class="bd">${mk < 0 ? html.slice(cut) : html.slice(cut, mk)}${needsHTML(inst.id)}${mk < 0 ? '' : html.slice(mk)}</div>`;
+    const hb = c.el.querySelector('.hb'), btn = (k, txt, tip) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = txt; b.dataset.tip = tip; b.setAttribute('aria-label', tip); return b; };
+    if (c.hist.length > 1) hb.prepend(btn('back', '<', 'Back'));
+    hb.append(btn('x', 'x', 'Close'));
+    counts(c);
+    c.el.classList.remove('fwd', 'bck'); if (dir) { void c.el.offsetWidth; c.el.classList.add(dir); }
+    place(c);
+  }
+  function place(c) {
+    const p = 6, w = c.el.offsetWidth, h = c.el.offsetHeight;
+    c.x = Math.round(Math.max(p, Math.min(innerWidth - w - p, c.x))); c.y = Math.round(Math.max(p, Math.min(innerHeight - h - p, c.y)));
+    c.el.style.left = c.x + 'px'; c.el.style.top = c.y + 'px';
+  }
+  const front = c => { if (+c.el.style.zIndex === z && z > 60) return; if (++z > 78) { z = 60; for (const q of TC.list) q.el.style.zIndex = ++z; z++; } c.el.style.zIndex = z; };   // under ItemFX's brackets (80) and the hover tip (90)
+  function close(c, quiet) {
+    const i = TC.list.indexOf(c); if (i < 0) return; TC.list.splice(i, 1);
+    c.el.classList.remove('hey'); c.el.classList.add('out'); setTimeout(() => c.el.remove(), 110);
+    if (!quiet) snd('ui_click', { vol: .4, pitch: .8 });
+    if (!TC.list.length) { clearInterval(timer); timer = 0; }
+  }
+  function go(c, id) { c.hist.push({ id, n: 1 }); snd('ui_click', { vol: .45, pitch: 1.25 }); render(c, 'fwd'); }
+  function back(c) { if (c.hist.length < 2) return; c.hist.pop(); snd('ui_click', { vol: .45, pitch: 1 }); render(c, 'bck'); }
+
+  TC.open = function (inst, x, y) {
+    if (typeof inst === 'string') inst = { id: inst, n: 1 };
+    if (!window.Items || !Items.def(inst.id)) return null; style();
+    const old = TC.list.find(c => c.hist[c.hist.length - 1].id === inst.id);
+    if (old) { front(old); old.el.classList.remove('hey'); void old.el.offsetWidth; old.el.classList.add('hey'); snd('ui_click', { vol: .4, pitch: 1.4 }); return old; }
+    if (TC.list.length >= MAX) close(TC.list[0], true);
+    const el = document.createElement('div'), c = { el, x, y, hist: [Object.assign({}, inst)] }; el.className = 'tpx on tpc'; document.body.appendChild(el);
+    TC.list.push(c); front(c); render(c); snd('ui_open', { vol: .5, pitch: 1.2 });
+    // the world and the panels under a card never see its clicks (pointerup passes, so nothing under it gets stuck)
+    for (const t of ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'contextmenu']) el.addEventListener(t, e => e.stopPropagation(), { passive: true });
+    el.addEventListener('contextmenu', e => { e.preventDefault(); close(c); });
+    el.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (b) { b.dataset.k === 'x' ? close(c) : back(c); return; }
+      const t = e.target.closest('[data-id]'); if (t && t.dataset.id !== c.hist[c.hist.length - 1].id) go(c, t.dataset.id);
+    });
+    let d = null;
+    el.addEventListener('pointerdown', e => {
+      front(c); if (e.button !== 0 || !e.target.closest('.hb') || e.target.closest('button')) return;
+      d = { x: e.clientX - c.x, y: e.clientY - c.y }; el.setPointerCapture(e.pointerId); el.classList.add('drag');
+    });
+    el.addEventListener('pointermove', e => { if (d) { c.x = e.clientX - d.x; c.y = e.clientY - d.y; place(c); } });
+    const end = () => { d = null; el.classList.remove('drag'); }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+    if (!timer) timer = setInterval(() => { const off = !!document.querySelector('.h2 .pz.on'); for (const q of TC.list) { q.el.classList.toggle('hid', off); if (!off) counts(q); } }, 300);
+    return c;
+  };
+  TC.closeAll = () => { for (const c of TC.list.slice()) close(c, true); };
+  Tip.pin = (inst, x, y) => !!TC.open(inst, x, y);
+  // a thumbnail on a card has its own hover tip
+  Tip.provider(t => { const e = t.closest('.tpc [data-id]'); return e ? { key: 'img:' + e.dataset.id, inst: { id: e.dataset.id, n: 1 }, html: () => Tip.item(e.dataset.id, { have: false }) } : null; });
+  addEventListener('resize', () => { for (const c of TC.list) place(c); });
+})();
+/* @@TIPCARDS end */
 </script>
 <script>
 /* @@EVENTS-ENGINE begin */
@@ -41063,6 +41224,7 @@ html.gd-watch .h2 .clk .time[data-day]::before{content:'Day ' attr(data-day) ' Â
     ['.gdcraft .rn em .ic', null, 1],
     ['.vltr .it', 'img'],
     ['.cr-sl', 'img'],
+    ['.tpc .tc', 'img'],
   ];
   FX.TARGETS = TARGETS;
   const SEL = TARGETS.map(t => t[0]).join(',');
@@ -74791,6 +74953,31 @@ function rtLights(L){ for(const t of RTF.vis){ const k=t.style.rt, q=RT_L[k]; if
 window.__rareTree=(k,dx)=>{ const x=Math.round(player.x+(dx||40)), s=tlNewSap(x,surf[x],k,false); if(!RT[k].sap){ s.style=rtStyle(k); } const ok=tlGrow(s,3); s.dead=1; return ok||s.why; };
 window.__rareTrees=()=>trees.filter(rtOf).map(t=>[t.style.rt,t.x,t.h]);
 // @@RARETREES end
+// @@TREEFOOT begin
+// A tree's foot follows the land (docs/trees_loop.md "The foot on a slope"). drawTree knows one ground height, so on a slope or a
+// narrow hilltop a wide foot ended flat in the air. Here the roots sink down to the soil under them; where the drop is too deep they end.
+// Runs once per tree, right after it is drawn.
+const TFT={thin:7,full:20,deep:30,cliff:64,n:0};
+function tfGround(i){ const m=mask[i]; return !!m&&!PASS[m]&&m!==LEAF&&m!==LOG; }
+function tfFoot(tr){ const b=tr.box, id=tr.id; if(!b||!tr.alive||tr.bb||!treeOwn) return;
+  const wood=i=>treeOwn[i]===id&&(mask[i]===TRUNK||mask[i]===BRANCH), clr=i=>{ mask[i]=0; treeCol[i]=0; treeOwn[i]=0; }, top=tr.y-8, src=[]; let hit=0, yb=b[3];
+  for(const d of [-1,1]){ let join=-1, cut=false;   // from the trunk outwards; join: the lowest wood of the column before, so a root never comes loose
+    for(let x=d<0?tr.x:tr.x+1;x>=Math.max(1,b[0])&&x<=Math.min(W-2,b[2]);x+=d){
+      let y=Math.min(H-2,tr.y+6); while(y>=top&&!wood(y*W+x)) y--; if(y<top){ join=-1; cut=false; continue; }   // no foot here
+      let g=0; while(g<=TFT.cliff&&y+1+g<H-1&&!tfGround((y+1+g)*W+x)) g++; if(!g&&!cut){ join=y; continue; }
+      let t=1; while(t<TFT.full&&wood((y-t)*W+x)) t++;
+      if(t<TFT.full&&(cut||g>TFT.deep)){ for(let k=0;k<t;k++) clr((y-k)*W+x); cut=true; hit=1; continue; }   // a root over a deep drop ends
+      if(!g||g>TFT.cliff){ join=y; continue; }
+      src.length=0; for(let k=t-1;k>=0;k--) src.push(treeCol[(y-k)*W+x]);   // its colours, top to bottom
+      const y0=y-t+1; let s=Math.round(g*Math.min(1,Math.max(0,1-(t-TFT.thin)/(TFT.full-TFT.thin)))); if(join>=0) s=Math.max(0,Math.min(s,join-y0));   // a thin root slides down whole, the trunk only grows longer
+      for(let k=0;k<s&&k<t;k++) clr((y0+k)*W+x);
+      const L=t+g-s; for(let k=0;k<L;k++){ const i=(y0+s+k)*W+x; if(mask[i]&&!wood(i)) continue; mask[i]=TRUNK; treeOwn[i]=id; treeCol[i]=src[k<2?Math.min(k,t-1):Math.min(t-1,2+((k-2)*Math.max(1,t-2)/Math.max(1,L-2)|0))]; if(treeLeaf) treeLeaf[i]=0; treeClu[i]=0; treeBk[i]=0; }
+      join=y+g; if(join>yb) yb=join; hit=1; } }
+  if(!hit) return; b[3]=yb; TFT.n++; wDirty(b[0]-2,top-TFT.full,b[2]+2,yb+5,false); }
+{ const m0=matTree; matTree=function(tr){ m0(tr); try{ tfFoot(tr); }catch(e){ console.warn('tree foot',e); } };
+  // roots above the soil leave air behind when the tree is cleared or grows, not dirt
+  const e0=tlErase; tlErase=function(tr){ const b=tr.box; if(b) for(let y=Math.max(0,tr.y);y<=Math.min(H-1,b[3]+2);y++) for(let x=Math.max(0,b[0]-2);x<=Math.min(W-1,b[2]+2);x++){ const i=y*W+x; if(treeOwn[i]===tr.id&&PASS[mask[i]]&&y<surf[x]){ mask[i]=0; treeOwn[i]=0; treeCol[i]=0; } } return e0(tr); }; }
+// @@TREEFOOT end
 // @@PICKGLOW begin
 // The thing E would pick has a soft light outline (docs/natural.md "Juice"). Plants light up their own outline colour, everything
 // else gets a 1 px ring around its sprite. Runs after the rare trees (tools/patch_pickglow.py). Nothing runs while there is no target.
