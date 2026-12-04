@@ -9,6 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Glimmerdeep">
+<script>/* @@KEY-FIRST */addEventListener('keydown',function(e){if(window.__keyFirst)window.__keyFirst(e);},true);</script>
 <script>/* @@FEEDBACK-KEY */addEventListener('keydown',function(e){if(e.code!=='F8')return;e.preventDefault();e.stopImmediatePropagation();if(!e.repeat&&window.Feedback&&Feedback.toggle)Feedback.toggle();},true);</script>
 <!-- @@CTEXT-HEAD begin -->
 <style>/* Fredoka SemiBold subset (Latin, Hebrew), SIL Open Font License 1.1: assets/fonts/fredoka/OFL.txt */
@@ -78552,8 +78553,8 @@ function gcLook(k,a,pal,x){ const P=PROPS[k]; if(!P||!a) return; const L={w:a.ro
 // @@GATECHEST end
 // @@RUNEGATES begin
 // ---------- rune gates and rune stones (tools/runegates_game.js, docs/world.md "Rune gates and rune stones") ----------
-// Rune gate: a real portal, about one per biome. E wakes it, then E steps through to the next gate east (the last one leads
-// back to the first), also to places never seen. Rune stone: E reads it once, it pins the nearest unopened chest on the map.
+// Rune gate: a real portal, about one per biome. E wakes it and asks where to (gtPick), then the hero flies there as a
+// comet with the camera (gtGo), also to places never seen. Rune stone: E reads it once, it pins the nearest unopened chest on the map.
 // Both are furniture objects, so saving, breaking, light and glow come from the registry. The asleep / read twin is '<kind>_cold'.
 const GT={list:[],t:0,mask:null,fx:null,sig:'',cd:0,ms:0};
 const GT_OLD={rune_monument:['rune_gate_snow_cold',29,60],snow_gate:['arch_ruin_snow',57,48]};   // props of older worlds -> what they are now
@@ -78617,7 +78618,7 @@ const gtName=o=>'Rune gate · '+(typeof Biomes!=='undefined'&&Biomes.NAME&&Biome
 function gtNext(o){ const g=GT.list.filter(q=>FU_K[q.k].gt===1&&!q.dead), i=g.indexOf(o); return g.length>1&&i>=0?g[(i+1)%g.length]:null; }
 function gtNear(){ if(GT.fx||GT.mask!==mask) return null; const px=player.x+player.w/2, py=player.y+player.h; let b=null, bd=1e9;
   for(const o of GT.list){ const K=FU_K[o.k], d=Math.abs(o.x+o.w/2-px); if(o.dead||d>(K.gt===1?15:13)||py<o.y+6||py>o.y+o.h+6||d>=bd) continue; if(K.gt===2&&!o.gen) continue; b=o; bd=d; } return b; }
-function gtSay(o){ const K=FU_K[o.k]; if(K.gt===2) return K.on?'Read the rune':'Read again'; if(!K.on) return 'Wake the gate'; const n=gtNext(o); return n?'To '+gtName(n).split(' · ')[1]:'No other gate'; }
+function gtSay(o){ const K=FU_K[o.k]; if(K.gt===2) return K.on?'Read the rune':'Read again'; if(!K.on) return 'Wake the gate'; return gtNext(o)?'Travel':'No other gate'; }
 function gtShow(x){ if(typeof MF==='undefined'||!MF.fog||MF.fog.length!==MPW*MPH) return; const c=Math.round(x/MAPS), r=Math.round(VW*.4/MAPS), a=Math.max(0,c-r), b=Math.min(MPW-1,c+r); let d=0;
   for(let i=a;i<=b;i++){ const y=Math.min(MPH-1,Math.floor(surf[Math.min(W-1,i*MAPS)]/MAPS)+5); d=Math.max(d,y); for(let j=0;j<=y;j++) MF.fog[j*MPW+i]=1; } MF.fogVer++; mfFogDirty(a,b,0,d); }
 function gtWake(o){ const K=FU_K[o.k]; if(K.on) return; gtSwap(o,o.k.replace('_cold','')); const cx=o.x+o.w/2, cy=o.y+21; itSparkle(cx,cy,36,[gtCol(o,.5),gtCol(o,0),gtCol(o,.85)],90); fuSnd('crystal',.8,cx,cy,{pitch:.6}); }
@@ -78639,18 +78640,95 @@ function gtRead(o){ if(!FU_K[o.k].on){ gtAgain(o); return; } const cx=o.x+o.w/2;
   itSparkle(cx,o.y+12,22,['#a8f2ff','#46c8f8','#fff0a8'],60); fuSnd('crystal',.7,cx,o.y,{pitch:1.1});
   gtTell(o,gtWhere(o,b)+' Marked on your map.'); }
 function gtUse(){ const o=gtNear(); if(!o) return false; if(GT.cd>0) return true; GT.cd=.35; const K=FU_K[o.k]; if(K.gt===2){ gtRead(o); return true; }
-  const n=gtNext(o); if(!K.on){ gtWake(o); if(n){ gtShow(n.x+22); gtTell(o,'The gate leads to '+gtName(n).split(' · ')[1]); } return true; }
-  if(n){ GT.fx={t:0,to:n,done:false}; fuSnd('crystal',.8,o.x+22,o.y+21,{pitch:.45}); } return true; }
-function gtTick(dt){ if(GT.cd>0) GT.cd-=dt; GT.t-=dt; if(GT.mask!==mask){ GT.mask=mask; GT.fx=null; GT.t=0; GT.sig='-'; }
+  if(!K.on) gtWake(o); if(gtNext(o)) GT.ask=K.on?{o,t:0}:{o,t:.45}; return true; }
+
+// ---- where to? every other gate as a picture, west to east as they stand in the world
+function gtCss(){ if(document.getElementById('gtCss')) return; const e=document.createElement('style'); e.id='gtCss'; e.textContent=`
+.gtw{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;padding-bottom:calc(var(--u,2px)*20);font-family:Silkscreen,monospace;font-size:var(--fs,16px)}
+.gtw .ui-panel{max-width:94vw;max-height:72vh;overflow:auto;padding:calc(var(--u,2px)*5) calc(var(--u,2px)*7);box-sizing:border-box}
+.gtw .ui-title{text-align:center}
+.gtr{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--u,2px)*3)}
+.gtc{width:min-content;min-width:calc(var(--u,2px)*64);padding:calc(var(--u,2px)*3) calc(var(--u,2px)*2);border:0;background:none;font:inherit;color:var(--t-text,#f0e2c8);text-align:center;cursor:inherit;outline:0;line-height:1.15}
+.gtc canvas{display:block;margin:0 auto calc(var(--u,2px)*2);image-rendering:pixelated;transition:transform .12s steps(3)}
+.gtc small{display:block;white-space:nowrap;font-size:inherit;color:var(--t-dim,#a08c78)}
+.gtc.on{color:var(--t-title,#ffd98a);background:radial-gradient(closest-side,rgba(var(--c),.38),transparent)}
+.gtc.on canvas{transform:translateY(calc(var(--u,2px)*-2))}
+.gtc.here{opacity:.45}
+.h2{transition:opacity .3s} html.gtfly .h2{opacity:0!important;pointer-events:none}`; document.head.appendChild(e); }
+function gtPick(o){ gtPickEnd(); const g=GT.list.filter(q=>FU_K[q.k].gt===1&&!q.dead); if(g.length<2) return; gtCss(); for(const k in keys) keys[k]=false; lmb=false;
+  const el=document.createElement('div'); el.className='gtw'; el.innerHTML='<div class="ui-panel"><div class="ui-title">Where to?</div><div class="gtr"></div></div>'; const row=el.querySelector('.gtr'), u=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u'))||2;
+  const P=GT.pick={o,el,c:[],i:0}; let bd=1e9;
+  for(const q of g){ const b=document.createElement('button'), here=q===o, c=document.createElement('canvas'), d=Math.round((q.x-o.x)/6), t=document.createElement('span'), m=document.createElement('small');
+    const art=lit=>{ const S=fuSprite(lit?q.k.replace('_cold',''):q.k,false).frames[0]; c.width=S.width; c.height=S.height; c.style.width=S.width*u+'px'; c.style.height=S.height*u+'px'; c.getContext('2d').drawImage(S,0,0); };
+    b.className='gtc'+(here?' here':''); b.tabIndex=-1; b.style.setProperty('--c',gtRgb(q).join()); art(false); t.textContent=gtName(q).split(' · ')[1]; m.textContent=here?'Here':d<0?'◄ '+-d+' m':d+' m ►'; b.append(c,t,m); row.appendChild(b);
+    if(here) continue; const i=P.c.push({q,b,art})-1; if(Math.abs(d)<bd){ bd=Math.abs(d); P.i=i; }
+    b.onpointerenter=()=>gtSel(i); b.onclick=()=>{ gtSel(i); gtGo(); }; }
+  el.addEventListener('pointerdown',e=>{ e.stopPropagation(); if(e.target===el) gtPickEnd(); }); el.addEventListener('contextmenu',e=>e.preventDefault());
+  document.body.appendChild(el); document.documentElement.classList.add('gtfly'); gtSel(P.i); fuSnd('crystal',.4,o.x+22,o.y+21,{pitch:1.2}); }
+function gtSel(i){ const P=GT.pick; if(!P) return; const n=P.c.length, j=(i+n)%n; if(P.s===j) return; if(P.s!=null){ P.c[P.s].b.classList.remove('on'); P.c[P.s].art(false); if(typeof Audio2!=='undefined') Audio2.play('ui_click'); }
+  P.s=j; const c=P.c[j]; c.b.classList.add('on'); c.art(true); c.b.scrollIntoView({block:'nearest'}); }
+function gtPickEnd(){ if(GT.pick){ GT.pick.el.remove(); GT.pick=null; document.documentElement.classList.remove('gtfly'); } }
+function gtKey(e){ if(e.code==='F8'||!GT.pick&&!GT.fx||paused) return; e.preventDefault(); e.stopImmediatePropagation(); const P=GT.pick; if(!P) return; const c=e.code;
+  if(Keys.is('left',c)||c==='ArrowLeft') gtSel(P.s-1); else if(Keys.is('right',c)||c==='ArrowRight'||c==='Tab') gtSel(P.s+1);
+  else if(e.repeat) return; else if(Keys.is('interact',c)||c==='Enter'||c==='Space') gtGo(); else if(c==='Escape') gtPickEnd(); }
+window.__keyFirst=gtKey;   // before the pause menu and the inventory (patch_gatetravel.py)
+
+// ---- the journey: in (pulled into the gate), fly (a comet, the camera with it), out (thrown out of the other gate). The world
+// holds still meanwhile (gtHold), and on far trips the view climbs over the treetops, where only sky and scenery need drawing.
+const GT_IN=.42, GT_OUT=.4, gtS=k=>{ k=clamp(k,0,1); return k*k*(3-2*k); }, gtMid=o=>[o.x+o.w/2,o.y+o.h-21];
+function gtGo(){ const P=GT.pick; if(!P) return; const o=P.o, n=P.c[P.s].q; gtPickEnd(); if(n.dead||o.dead) return; plLetGo(); player.vx=player.vy=0; player.face=n.x<o.x?-1:1;
+  GT.fx={t:0,st:'in',from:o,to:n,calm:matchMedia('(prefers-reduced-motion: reduce)').matches}; document.documentElement.classList.add('gtfly'); fuSnd('crystal',.8,o.x+22,o.y+21,{pitch:.45}); fuSnd('whoosh',.5,o.x+22,o.y+21,{pitch:.6}); }
+function gtLaunch(f){ const a=gtMid(f.from), b=gtMid(f.to), c0=[cfx,cfy], o=f.to; f.st='fly'; f.t=0; f.far=Math.hypot(b[0]-a[0],b[1]-a[1])>VW*1.6;
+  f.st='move'; teleport(Math.round(o.x+o.w/2-player.w/2),o.y+o.h-1); updateCamera(0,true); f.c1=[cfx,cfy]; f.v1=[camX,camY]; f.st='fly'; cfx=c0[0]; cfy=c0[1]; f.c0=c0; f.a=a; f.b=b;   // the hero waits there, unseen
+  let top=Math.min(a[1],b[1]); if(f.far){ for(let x=Math.max(0,Math.min(a[0],b[0])|0);x<Math.max(a[0],b[0])&&x<W;x+=16) top=Math.min(top,surf[x]); top=Math.max(VH*.5,top-215-VH*.5); } else top=Math.max(20,top-VH*.3);
+  f.top=top; f.dur=f.calm?.3:clamp(1.15+Math.abs(b[0]-a[0])/VW*.14,1.2,2.7); f.x=a[0]; f.y=a[1]; f.vx=f.vy=0; updateCamera(0,false); gtBoom(a,f.from); }
+function gtBoom(p,o){ itSparkle(p[0],p[1],40,[gtCol(o,.5),gtCol(o,0),gtCol(o,.85)],130); shake=Math.max(shake,3); fuSnd('whoosh',.8,p[0],p[1],{pitch:.8}); fuSnd('crystal',.8,p[0],p[1],{pitch:.7}); }
+function gtFly(f,dt){ BIO.cand=null;   // the land says its name after the landing
+  const k=clamp(f.t/f.dur,0,1), x=f.far?gtS((k-.12)/.76):gtS(k), l=gtS(k/.36)*gtS((1-k)/.36), px=f.x, py=f.y;
+  f.x=f.a[0]+(f.b[0]-f.a[0])*x; f.y=(f.a[1]+(f.b[1]-f.a[1])*x)*(1-l)+f.top*l; if(dt>0){ f.vx=(f.x-px)/dt; f.vy=(f.y-py)/dt; }
+  f.k=k; f.lead=Math.sin(Math.PI*k)*VW*.1*Math.sign(f.b[0]-f.a[0]); if(f.far&&!f.sim&&k>.45){ f.sim=true; gtThere(f,()=>{ simUpdate(false); critUpdateWin(); }); }
+  if(k>=1){ f.st='out'; f.t=0; updateCamera(0,true); gtWake(f.to); gtShow(f.to.x+22); gtBoom(f.b,f.to); } }
+function gtThere(f,fn){ const x=camX, y=camY; GT.at=true; camX=f.v1[0]; camY=f.v1[1]; try{ fn(); } finally{ camX=x; camY=y; GT.at=false; } }
+// the drawn part of the world while flying far: what is in view, and with the time left what stands around the other gate
+function gtStream(f){ const t0=performance.now(), tEnd=t0+5, late=()=>performance.now()>tEnd, x0=Math.max(0,(camX-8)>>6), x1=Math.min(tilesX-1,(camX+VW+8)>>6), y0=Math.max(0,(camY-8)>>6), y1=Math.min(tilesY-1,(camY+VH+8)>>6);
+  for(let ty=y0;ty<=y1;ty++) for(let tx=x0;tx<=x1;tx++) if(!tileRes(tx,ty)) shadeTile(tx,ty);
+  treesIn(camX-48,camY-48,camX+VW+48,camY+VH+48,0); const [cx,cy]=f.v1; if(!f.ask){ f.ask=true; treeAsk(cx-VW,cx+2*VW,cy-VH,cy+2*VH); }
+  if(!late()) treesReady(tEnd); if(!late()) treesIn(cx-48,cy-VH,cx+VW+48,cy+VH+48,tEnd);
+  if(!late()){ const m=(cx+VW/2)/64, o=[]; for(let s=Math.max(0,(cx-VW*.4)>>6);s<=Math.min(stripF.length-1,(cx+VW*1.4)>>6);s++) if(stripF[s]!==3) o.push(s); o.sort((p,q)=>Math.abs(p-m)-Math.abs(q-m)); sjRun(o,late,tEnd); } }
+const gtAir=()=>GT.fx&&(GT.fx.st==='fly'||GT.fx.st==='move')?GT.fx:null;
+{ const _u=update; update=function(dt){ if(!GT.fx) return _u(dt); if(GT.mask!==mask){ gtStop(); return _u(dt); } time+=dt; updateRig(dt); updateParts(dt); if(typeof VFX!=='undefined') VFX.update(dt,solid); shake=Math.max(0,shake-dt*25); gtTick(dt); };
+  const _c=updateCamera; updateCamera=function(dt,snap){ const f=GT.fx; if(!f||f.st!=='fly') return _c(dt,snap); const k=f.calm?1:f.k||0, e=gtS(k);
+    cfx=f.x-(f.a[0]-f.c0[0])*(1-e)-(f.b[0]-f.c1[0])*e; cfy=f.y-(f.a[1]-f.c0[1])*(1-e)-(f.b[1]-f.c1[1])*e; camClamp(); };
+  const _s=streamFrame; streamFrame=function(sync){ const f=gtAir(); if(!f) return _s(sync); if(f.st==='move') return; return f.far&&!f.calm?gtStream(f):_s(sync); };
+  const _m=simUpdate; simUpdate=function(v){ const f=gtAir(); if(f&&!GT.at&&(f.far||f.st==='move')) return; return _m(v); };
+  const _w=critUpdateWin; critUpdateWin=function(){ const f=gtAir(); if(f&&!GT.at&&(f.far||f.st==='move')) return; return _w(); };
+  const _r=mfReveal; mfReveal=function(v){ if(!gtAir()) return _r(v); };   // places flown over stay unknown
+  const _l=campLights; campLights=function(L){ _l(L); const f=GT.fx; if(f&&f.st==='fly'){ const c=gtRgb(f.to); L.push({x:f.x+f.lead,y:f.y,r:c[0]/90,g:c[1]/90,b:c[2]/90,radius:90}); } };
+  // the hero: stretched into the gate, unseen while he flies, thrown out of the other one
+  const _d=mvfDrawRig; mvfDrawRig=function(x,y){ const f=GT.fx; if(!f) return _d(x,y); if(f.st!=='in'&&f.st!=='out') return; const q=f.st==='in'?f.t/GT_IN:1-f.t/GT_OUT, k=clamp(q,0,1), e=k*k, m=gtMid(f.st==='in'?f.from:f.to), s=f.st==='in'?1-e:Math.max(0,1-e+Math.sin((1-k)*Math.PI)*.16);
+    if(s<.04) return; nctx.save(); nctx.imageSmoothingEnabled=false; const cx=x+(m[0]-x)*e, cy=y-10+(m[1]-y+10)*e; nctx.translate(Math.round(cx),Math.round(cy)); nctx.scale(s*(1-.35*k),s*(1+.5*k*(1-k)*4)); nctx.translate(-x,-(y-10)); try{ _d(x,y); } finally{ nctx.restore(); } }; }
+function gtStop(){ GT.fx=null; document.documentElement.classList.remove('gtfly'); }
+// the comet, its tail, the streaks of air and the rings at both gates, in whole art pixels
+function gtRing(p,t,o,Sd){ if(t<0||t>.5) return; const r=6+t*150, n=Math.min(72,r*1.1|0), z=t<.2?3:2; ctx.globalAlpha=1-t*2; ctx.fillStyle=gtCol(o,.5); for(let i=0;i<n;i++){ const a=i/n*Math.PI*2; ctx.fillRect(Math.round(p[0]+Math.cos(a)*r)*Sd,Math.round(p[1]+Math.sin(a)*r)*Sd,z*Sd,z*Sd); } ctx.globalAlpha=1; }
+function gtOver(Sd){ const f=GT.fx; if(!f) return; const R=(x,y,w,h)=>ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,w*Sd,h*Sd);
+  if(f.calm){ ctx.globalAlpha=f.st==='in'?clamp(f.t/GT_IN,0,1):f.st==='out'?clamp(1-f.t/GT_OUT,0,1):1; ctx.fillStyle=gtCol(f.to,.7); ctx.fillRect(camX*Sd-Sd,camY*Sd-Sd,(VW+3)*Sd,(VH+3)*Sd); ctx.globalAlpha=1; return; }
+  if(f.st==='out'){ gtRing(f.b,f.t,f.to,Sd); return; } if(f.st!=='fly') return; gtRing(f.a,f.t,f.from,Sd);
+  const v=Math.hypot(f.vx,f.vy)||1, ux=f.vx/v, uy=f.vy/v, L=Math.min(95,12+v*.05), x=f.x+f.lead, y=f.y, o=f.k<.5?f.from:f.to, sp=clamp((v-900)/2200,0,1);
+  if(sp>0){ ctx.fillStyle='#ffffff'; ctx.globalAlpha=sp*.3; for(let i=0;i<14;i++){ const w=30+hash2(i,7)*60, q=(hash2(i,3)+f.t*(1.6+hash2(i,5)))%1, d=f.vx<0?q:1-q; R(camX-w+d*(VW+w),camY+hash2(i,9)*VH,w|0,1); } ctx.globalAlpha=1; }
+  for(let i=24;i>0;i--){ const q=i/24, z=Math.max(1,Math.round(9*(1-q))), w=Math.sin(f.t*22-i*.55)*q*5; ctx.globalAlpha=1-q*.8; ctx.fillStyle=gtCol(o,q<.25?.75:q<.55?.35:0); R(x-ux*L*q-uy*w-z/2,y-uy*L*q+ux*w-z/2,z,z); }
+  ctx.globalAlpha=.35; ctx.fillStyle=gtCol(o,0); R(x-8,y-5,16,10); R(x-5,y-8,10,16); ctx.globalAlpha=1; ctx.fillStyle=gtCol(o,.5); R(x-5,y-3,10,6); R(x-3,y-5,6,10); ctx.fillStyle='#ffffff'; R(x-3,y-2,6,4); R(x-2,y-3,4,6); }
+function gtTick(dt){ if(GT.cd>0) GT.cd-=dt; GT.t-=dt; if(GT.mask!==mask){ GT.mask=mask; gtStop(); gtPickEnd(); GT.ask=null; GT.t=0; GT.sig='-'; }
   if(GT.t<=0){ GT.t=.5; gtScan(); }
   // sparks drawn into an open gate
   for(const o of GT.list) if(!o.dead&&FU_K[o.k].gt===1&&FU_K[o.k].on&&o.x<camX+VW&&o.x+45>camX&&Math.random()<dt*9){ const a=Math.random()*Math.PI*2, c=Math.cos(a), n=Math.sin(a);
     parts.push({x:o.x+22.5+c*19,y:o.y+28+n*24,vx:-c*24,vy:-n*30,life:.65,max:.8,c:gtCol(o,Math.random()*.7),glow:true}); }
-  const f=GT.fx; if(!f) return; f.t+=dt; player.vx=0;
-  if(!f.done&&f.t>=.28){ f.done=true; const o=f.to; if(!o.dead){ teleport(Math.round(o.x+o.w/2-player.w/2),o.y+o.h-1); gtWake(o); gtShow(o.x+22); itSparkle(o.x+22,o.y+24,24,[gtCol(o,.5),gtCol(o,0)],80); } }
-  if(f.t>=.75) GT.fx=null; }
+  const q=GT.ask; if(q&&(q.t-=dt)<=0){ GT.ask=null; if(gtNear()===q.o&&!paused) gtPick(q.o); }
+  if(GT.pick&&gtNear()!==GT.pick.o) gtPickEnd();
+  const f=GT.fx; if(!f) return; f.t+=dt; player.vx=player.vy=0;
+  if(f.st==='in'){ const m=gtMid(f.from); for(let i=0;i<2;i++){ const a=Math.random()*6.28, r=26+Math.random()*14; parts.push({x:m[0]+Math.cos(a)*r,y:m[1]+Math.sin(a)*r,vx:-Math.cos(a)*r*3,vy:-Math.sin(a)*r*3,life:.3,max:.3,c:gtCol(f.to,Math.random()*.7),glow:true}); } if(f.t>=GT_IN) gtLaunch(f); }
+  else if(f.st==='fly') gtFly(f,dt); else if(f.t>=GT_OUT){ gtStop(); if(typeof VFX!=='undefined') VFX.emit('land_dust',player.x+player.w/2,player.y+player.h,{power:1}); if(typeof Audio2!=='undefined') Audio2.play('land'); } }
 { const _du=drUpdate; drUpdate=function(dt){ _du(dt); try{ gtTick(dt); }catch(e){ if(!GT.err){ GT.err=String(e); console.error('rune gates',e); } } }; }
-{ const _vo=vlDrawOver; vlDrawOver=function(Sd){ _vo(Sd); const f=GT.fx; if(!f) return; ctx.globalAlpha=clamp(f.t<.28?f.t/.28:1-(f.t-.34)/.4,0,1); ctx.fillStyle=gtCol(f.to,.7); ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height); ctx.globalAlpha=1; }; }
+{ const _vo=vlDrawOver; vlDrawOver=function(Sd){ _vo(Sd); ctx.save(); try{ gtOver(Sd); } finally{ ctx.restore(); } }; }
 // E: after everything already in the chain (events, camp, villagers, doors), before plants
 { const _p=vlPrompt; vlPrompt=function(){ const v=_p(); if(v) return v; const o=gtNear(); return o?(typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E')+' '+gtSay(o):null; };
   const _i=vlInteract; vlInteract=function(){ return _i()||gtUse(); }; }
@@ -78661,7 +78739,7 @@ window.__gates=()=>({ms:GT.ms,err:GT.err,list:GT.list.map(o=>({id:o.id,k:o.k,x:o
 // The prompt functions return text only ('E Wake the gate'). wpFind says which thing that text is about; a new source without a line
 // there shows under the player. Verbs in WPR_KEY need no words: you see the thing, so the key alone is enough.
 const WPR={txt:null,at:null,n:0,x:0,y:0,off:9};
-const WPR_KEY=/^(Open|Close|Raise|Lower|Pull|Talk|Next|Sit|Light|Pick|Take an|Cut|Gather|Harvest|Catch|Grab|Dig|Pet|Pat|Touch|Read|Wake|Look)\b(?!.*\bagain$)/;
+const WPR_KEY=/^(Open|Close|Raise|Lower|Pull|Talk|Next|Sit|Light|Pick|Take an|Cut|Gather|Harvest|Catch|Grab|Dig|Pet|Pat|Touch|Read|Wake|Travel|Look)\b(?!.*\bagain$)/;
 function wpFind(t){ const at=(x,y)=>()=>[x,y], box=o=>at(o.x+o.w/2,o.yb!=null?o.yb:o.y+o.h); let o;   // same order as hud()
   if(CMP.on&&t===cmpPrompt()) return cmpRudderNear()?at(CMP.L.rudder.x,CMP.L.rudder.y):null;
   if((o=Actors.nearestInteractable())&&t===Events._prompt()) return ()=>[o.x,o.y];
