@@ -60388,7 +60388,7 @@ function tlNotch(tr,ch,fin){ const id=tr.id, dep=fin?99:Math.min(ch.w-1,Math.max
 function tlChopFx(tr,x,y,side,fin){ const n=fin?14:8;
   for(let k=0;k<n;k++){ const c=Math.random()<.55?tlCss(tlFresh((Math.random()*3)|0)):tlCss(treeCol[y*W+x]||packc(MAT[TRUNK].tones[2]));
     parts.push({x:x+.5,y:y+.5-Math.random()*2,vx:-side*(35+Math.random()*95)+(Math.random()-.5)*30,vy:-40-Math.random()*90,life:.6+Math.random()*.6,max:1.2,c,bounce:true,glow:false}); }
-  if(typeof VFX!=='undefined') VFX.emit('dig_wood',x,y,{dir:side>0?0:Math.PI}); hfGround(x,y);
+  if(typeof VFX!=='undefined') VFX.emit('dig_wood',x,y,{dir:side>0?0:Math.PI}); hfRipple(x,y);
   snd('dig_wood',1,x,y,{pitch:.78+Math.random()*.14}); snd('thud',.4,x,y,{pitch:1.6});
   hitstop=Math.max(hitstop,fin?.07:.05); shake=Math.max(shake,fin?3.2:2.3); rig.dip=.12;
   // the crown shakes, leaves rain down, sometimes a fruit drops
@@ -69884,13 +69884,13 @@ function hfAdd(x,y,R,inside,col,o){ if(!HF.on) return; const t0=performance.now(
   if(HF.L.length>=HF.max) HF.L.shift(); HF.L.push({B,R,t:0,o:o||null,x0:o?o.x:0,y0:o?o.y:0}); HF.n++; HF.ms=performance.now()-t0; }
 // ground, rock, walls, trunks: solid things and walk-through things do not pass the wave on to each other
 const hfLeaf=m=>m===LEAF||!!(MAT[m]&&MAT[m].leafy);
-function hfGround(x,y,R){ if(x<1||y<1||x>=W-1||y>=H-1) return; const m0=mask[y*W+x]; if(!m0||hfLeaf(m0)) return; const p=PASS[m0];
+function hfRipple(x,y,R){ if(x<1||y<1||x>=W-1||y>=H-1) return; const m0=mask[y*W+x]; if(!m0||hfLeaf(m0)) return; const p=PASS[m0];
   hfAdd(x,y,mnBad(m0)?HF.hard:R||HF.rock,(X,Y)=>{ if(X<0||Y<0||X>=W||Y>=H) return false; const m=mask[Y*W+X]; return m>0&&PASS[m]===p&&!hfLeaf(m); },termAt); }
 // after a pickaxe swing (mnAfter): from the first pixel still standing along the aim
 function hfSwing(R){ if(!R||!R.mat.length) return; const ux=Math.cos(R.aim), uy=Math.sin(R.aim); let b=-1, bd=1e9;
   for(const i of R.mat){ const m=mask[i]; if(!m||hfLeaf(m)) continue; const px=i%W+.5-R.cx, py=((i/W)|0)+.5-R.cy, a=px*ux+py*uy, d=Math.abs(a)+2.5*Math.abs(px*uy-py*ux); if(d<bd){ bd=d; b=i; } }
   if(b<0||bd>30) for(let s=2;s<44;s++){ const x=Math.floor(R.cx+ux*s), y=Math.floor(R.cy+uy*s); if(x<1||y<1||x>=W-1||y>=H-1) break; const i=y*W+x; if(mask[i]&&!hfLeaf(mask[i])){ b=i; break; } }   // the swing broke it all: the rock behind
-  if(b>=0) hfGround(b%W,(b/W)|0); }
+  if(b>=0) hfRipple(b%W,(b/W)|0); }
 // furniture, gates, ruin arches: through the object's own picture
 function hfObj(o,x,y){ const S=fuSpr(o); if(!S||o.dead) return; const f=fuFrame(o,S), c=f.c, w=c.width, h=c.height, ox=o.x+f.dx, oy=Math.round(o.y)+f.dy;
   const D=c._hf||(c._hf=new Uint32Array(c.getContext('2d').getImageData(0,0,w,h).data.buffer)), at=(X,Y)=>{ X-=ox; Y-=oy; return X<0||Y<0||X>=w||Y>=h?0:D[Y*w+X]; };
