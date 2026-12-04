@@ -2166,7 +2166,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
 
     // keep every pointer event inside the inventory away from the game canvas
     for (const t of ['pointerdown', 'mousedown', 'wheel', 'click', 'dblclick', 'contextmenu', 'pointerup', 'mouseup', 'touchstart']) {
-      R.addEventListener(t, e => { e.stopPropagation(); if (t === 'contextmenu' || t === 'wheel') e.preventDefault(); }, { passive: false });
+      R.addEventListener(t, e => { e.stopPropagation(); if (t === 'contextmenu' || (t === 'wheel' && e.ctrlKey)) e.preventDefault(); }, { passive: false });
     }
     R.addEventListener('pointerdown', onDown);
     R.addEventListener('dblclick', e => { if (lastPtr === 'touch') return; const s = e.target.closest && e.target.closest('.s'); if (s && (wearAt(s.dataset.inv, +s.dataset.i) || placeAt(s.dataset.inv, +s.dataset.i))) { e.preventDefault(); drag = null; } }); // @@DBLWEAR
