@@ -23557,7 +23557,9 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       const ic = e.classList.contains('ic') ? e : e.querySelector('.ic'); const id = idOfURL(urlOf(ic)); if (!id) return null;
       return { key: 'cf:' + id, html: () => Tip.item(id, { foot: e.closest('.rn em, .need, .nd') ? ['Ingredient'] : ['<b>Enter</b>: craft · <b>Shift+Enter</b>: all'] }) };
     }
-    if ((e = t.closest('img, .ic')) && !t.closest('.h2 .bot, #dbg, .stg, .ofw')) {
+    // a craft tile counts as a whole: its rim and count number too, not only the icon
+    if ((e = t.closest('.gdinv .cdock .cd-t') || t.closest('img, .ic')) && !t.closest('.h2 .bot, #dbg, .stg, .ofw')) {
+      if (e.matches('.cd-t')) e = e.querySelector('.ic');
       const id = idOfURL(urlOf(e)); if (id) { stripTitle(e, document.body); return { key: 'img:' + id, html: () => Tip.item(id, {}) }; }
     }
     return null;
