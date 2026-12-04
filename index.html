@@ -3716,6 +3716,10 @@ html:not(.t2on) .h2 .hb.on~.bagb{display:grid}
 .h2 .flk.hit{animation:h2hit .5s steps(6)}
 .h2 .flk.gain{animation:h2bump2 .3s steps(3)}
 .h2 .flk.low{animation:h2low 1s steps(4) infinite}
+/* more health for good: a spark flies in, the flask swells with a golden light and settles */
+.h2 .flk.grow{animation:h2grow 1.5s cubic-bezier(.3,.7,.3,1);transform-origin:50% 62%}
+@keyframes h2grow{0%{transform:none;filter:none}9%{transform:scale(1.06,.92);filter:brightness(1.5)}24%{transform:scale(1.13,1.17);filter:brightness(1.3) drop-shadow(0 0 calc(var(--u)*5) #ffc850)}42%{transform:scale(1.03,.98)}56%{transform:scale(1.06,1.08);filter:brightness(1.12) drop-shadow(0 0 calc(var(--u)*4) #ffb040)}75%{transform:scale(1.01,1)}100%{transform:none;filter:none}}
+.h2fly{position:fixed;left:0;top:0;z-index:60;pointer-events:none;image-rendering:pixelated}
 @keyframes h2low{50%{filter:brightness(1.45)}}
 html:not(.t2on) .h2 .hearts{display:none}
 html:not(.t2on) body .h2 .dpq{top:calc(var(--u)*6/var(--z))}
@@ -3977,13 +3981,33 @@ function flaskDraw(v){
   if(!flImg) return; const {cx,cy,r,full,none}=FLASK, g=el.flk.getContext('2d'), top=Math.round(none-(none-full)*v), h=FLH-top;
   g.clearRect(0,0,FLW,FLH); g.drawImage(flImg[1],0,0); if(v<=0) return;
   g.clearRect(0,top,FLW,h); g.drawImage(flImg[0],0,top,FLW,h,0,top,FLW,h);
+  if(flSlosh>.4){ flaskSlosh(g,top); return; }
   const w=Math.sqrt(Math.max(1,r*r-(top-cy)**2));   // the surface, seen a little from above
   for(let x=Math.ceil(cx-w);x<cx+w;x++){ const e=Math.round(2*Math.sqrt(Math.max(0,1-((x+.5-cx)/w)**2)));
     for(let y=top-e;y<=top+e;y++) if(flMask[y*FLW+x]) rect(g,x,y,1,1,y===top+e?'#ff9d84':y===top-e?'#b3202a':'#e8453c'); }
 }
+// it swings from side to side: the surface is drawn column by column
+let flSlosh=0, flSwing=0;
+function flaskSlosh(g,top){
+  const {cx,r}=FLASK; g.clearRect(0,0,FLW,FLH); g.drawImage(flImg[1],0,0);
+  for(let x=0;x<FLW;x++){ const u=Math.max(-1,Math.min(1,(x+.5-cx)/r)), y0=Math.round(top+u*flSlosh*Math.sin(flSwing)+Math.sin(u*5+flSwing*1.7)*flSlosh*.22), y=Math.max(FLASK.full-4,y0);
+    g.clearRect(x,y,1,FLH-y); g.drawImage(flImg[0],x,y,1,FLH-y,x,y,1,FLH-y);
+    for(let k=-1;k<2;k++) if(flMask[(y+k)*FLW+x]) rect(g,x,y+k,1,1,k>0?'#e8453c':k?'#ff9d84':'#ffd0a0'); }
+}
+// the maximum health grew for good: a spark flies from (x,y) on the page into the flask (on touch: into the hearts)
+HUD2.growHealth=function(x,y){
+  if(!root||!document.body.animate) return; const on=el.flk.offsetParent!==null, t=on?el.flk:el.hearts, b=t.getBoundingClientRect(); if(!b.width) return;
+  const u=on?b.width/FLW*2:4, X=b.left+b.width*.5, Y=b.top+b.height*(on?.62:.5), sp=['..h..','..y..','hyhyh','..y..','..h..'];
+  for(let i=0;i<4;i++){ const c=cv(5,5), g=c.getContext('2d'); sp.forEach((q,j)=>{ for(let k=0;k<5;k++) if(q[k]!=='.'&&(i<1||q[k]==='y'||j===2&&k===2)) rect(g,k,j,1,1,q[k]==='h'?'#fff6c0':'#ffc840'); });
+    c.className='h2fly'; c.style.width=c.style.height=5*u*(1-i*.14)+'px'; c.style.opacity=0; document.body.appendChild(c); const N=12, K=[]; for(let k=0;k<=N;k++){ const v=k/N, e=v*v*(3-2*v), o=Math.sin(v*Math.PI)*-70; K.push({transform:`translate(${x+(X-x)*e-2.5*u}px,${y+(Y-y)*e+o-2.5*u}px)`,opacity:k?1-i*.22:0}); }
+    const a=c.animate(K,{duration:620,delay:330+i*38,easing:'linear'}); a.onfinish=()=>c.remove(); a.oncancel=()=>c.remove(); }
+  setTimeout(()=>{ if(!on){ el.hearts.lastChild&&el.hearts.lastChild.classList.add('gain'); return; }
+    el.flk.classList.remove('grow','gain','hit'); void el.flk.offsetWidth; el.flk.classList.add('grow'); const t0=performance.now();
+    (function step(now){ const t=(now-t0)/1500; if(t>=1){ flSlosh=0; el.flk.classList.remove('grow'); flaskDraw(flAt); return; } flSlosh=5*(1-Math.max(0,t))**2; flSwing=t*19; flaskDraw(flAt); requestAnimationFrame(step); })(t0); },930);
+};
 function flask(hp,max){
   const to=Math.max(0,Math.min(1,hp/max)), first=flAt<0; if(!first&&to===flTo&&max===flask.max) return;
-  el.flk.dataset.tip=(hp/2)+' of '+(max/2)+' hearts'; flask.max=max;
+  el.flk.dataset.tip=Math.round(hp*10)+' of '+max*10+' health'; flask.max=max;
   if(!first){ el.flk.classList.remove('hit','gain'); void el.flk.offsetWidth; if(to!==flTo) el.flk.classList.add(to<flTo?'hit':'gain'); clearTimeout(flask.t); flask.t=setTimeout(()=>el.flk.classList.remove('hit','gain'),500); }
   el.flk.classList.toggle('low',to>0&&to<=.25); flTo=to;
   if(first){ flAt=to; flaskLoad(); return; }
@@ -17608,7 +17632,7 @@ window.ITEM_ART={"adobe":["1d1418f4bcafe7a699f6c3b7945349c37769",".....000000...
     ['stick', 'Stick', 'material', 'stick', 99, null, 'stick', 'A trimmed length of wood. Handles, rungs and torches.'],
     ['cloth', 'Cloth', 'material', 'cloth', 99, null, null, 'Woven red cloth for beds and banners.'],
     ['torch', 'Torch', 'placeable', 'torch', 99, null, 'torch', 'Lights the dark. Click or right-click to place, T anywhere.'],
-    ['tonic', 'Glimmer Tonic', 'consumable', 'tonic', 20, null, 'tonic', 'Fizzy and bright. Click to drink: heals 3 hearts.'],
+    ['tonic', 'Glimmer Tonic', 'consumable', 'tonic', 20, null, 'tonic', 'Fizzy and bright. Click to drink: restores health.'],
     ['chest', 'Chest', 'placeable', 'prop', 20, 'chest', null, 'Holds twelve stacks. Place it, then press E.'],
     ['workbench', 'Workbench', 'placeable', 'prop', 20, 'workbench', null, 'Stand near it to craft furniture and building parts.'],
     ['furnace', 'Furnace', 'placeable', 'prop', 20, 'furnace', null, 'Fires clay into brick and fuses stone into glass.'],
@@ -20282,9 +20306,9 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     const I = root.Items; if (!I || !I.register || I.def('bread')) return;
     const eat = n => (G, it, inp) => { if (inp.pressed && G.heal(n)) G.consume(it, 1); };
     I.register({ id: 'bread', name: 'Fresh Bread', type: 'consumable', kind: 'tonic', stack: 20, color: '#d89a52', icon: bread, onUse: eat(1),
-      desc: 'Still warm from the village oven. Click to eat: heals 1 heart.' });
+      desc: 'Still warm from the village oven. Click to eat: restores health.' });
     I.register({ id: 'stew', name: 'Mushroom Stew', type: 'consumable', kind: 'tonic', stack: 10, color: '#b8642c', icon: stew, onUse: eat(2),
-      desc: 'Thick, hot and smells of the forest floor. Click to eat: heals 2 hearts.' });
+      desc: 'Thick, hot and smells of the forest floor. Click to eat: restores health.' });
     try { if (root.Inventory) I.installInto(root.Inventory); } catch (e) {}
   };
 
@@ -20878,7 +20902,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     if (G.rigImg) {
       const im = G.rigImg, X = G.RCX - 13 + (G.face < 0 ? 1 : 0), Y = G.RCY - 31; if (ui.pb !== im.data.buffer) { ui.pb = im.data.buffer; ui.px = new Uint32Array(ui.pb); }
       let h = G.face | 0; for (let y = 0; y < 32; y++) for (let x = 0, i = (Y + y) * im.width + X; x < 26; x++, i++) h = Math.imul(h ^ ui.px[i], 16777619) + x | 0;
-      if (h === ui.ph) return; ui.ph = h;
+      const l = lamp(); if (h === ui.ph && l === ui.pl) return; ui.ph = h; ui.pl = l;
     }
     g.clearRect(0, 0, 26, 32);
     // soft ground shadow, then the live character (always facing right)
@@ -20893,6 +20917,18 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     }
     g.save(); if (G.face < 0) { g.translate(26, 0); g.scale(-1, 1); }
     g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, 26, 32, 0, 0, 26, 32); g.restore();
+    if (lamp()) warm(g);
+  }
+  // the inventory's lantern hangs on his left: edges on that side catch its light, the far ones fall dark. His own colours, repainted
+  const lamp = () => !!(root.InvPoe && InvPoe.lantern && InvPoe.lantern() && InvPoe.on() && !document.documentElement.classList.contains('t2port'));
+  function warm(g) {
+    const im = g.getImageData(0, 0, 26, 32), d = im.data, on = new Uint8Array(26 * 32); const A = i => i >= 0 && i < on.length && d[i * 4 + 3] === 255;
+    for (let i = 0; i < on.length; i++) on[i] = A(i) && (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 200 || (A(i - 1) && A(i + 1) && A(i - 26) && A(i + 26))) ? 1 : 0;   // not his dark outline
+    for (let y = 0, i = 0; y < 32; y++) for (let x = 0; x < 26; x++, i++) {
+      if (!on[i]) continue; const k = i * 4, L = !x || !on[i - 1], R = x === 25 || !on[i + 1]; if (L === R) continue;
+      const t = L ? .42 : .22, c = L ? [255, 190, 96] : [40, 22, 44]; for (let j = 0; j < 3; j++) d[k + j] += (c[j] - d[k + j]) * t;
+    }
+    g.putImageData(im, 0, 0);
   }
 
   // ------------------------------------------------------------------ save
@@ -23502,7 +23538,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (!got) { const m = /heals? (\d+(?:\.\d+)?) hearts?/i.exec(d.desc || ''); if (m) got = +m[1] * 2; }
     return (healC[d.id] = got);
   }
-  const hearts = h => h === 1 ? ['Heals {v} a heart', 'half'] : ['Heals {v} ' + (h === 2 ? 'heart' : 'hearts'), String(h / 2)];
+  const hearts = h => ['Heals {v} health', String(Math.round(h * 10))];
 
   // recipes: what an item is used to make (materials), how many recipes a station unlocks
   let useMap = null, useN = -1;
@@ -23639,7 +23675,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     for (let s of String(desc || '').split(/(?<=[.!?])\s+/)) {
       s = s.trim(); if (!s) continue;
       const sl = words(s), sw = new Set(sl); if (said.some(w => (w.length >= 3 && w.every(x => sw.has(x))) || (sl.length >= 3 && sl.every(x => w.includes(x))))) continue;
-      if (INSTR.test(s)) { s = s.replace(/[:,;]\s*heals? \d+(?:\.\d+)? hearts?/i, '').replace(/\s+\./, '.'); if (!/[.!?]$/.test(s)) s += '.'; us.push(s); }
+      if (INSTR.test(s)) { s = s.replace(/[:,;]\s*(?:heals? \d+(?:\.\d+)? hearts?|restores health)(?! and)/i, '').replace(/\s+\./, '.'); if (!/[.!?]$/.test(s)) s += '.'; us.push(s); }
       else if (!/^heals? \d/i.test(s)) fl.push(s);
     }
     return { fl: fl.join(' '), us };
@@ -23812,7 +23848,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   }
   function hudDefaults() {
     const txt = s => { const e = document.querySelector(s); return e ? e.textContent.trim() : ''; };
-    Tip.hud('.h2 .vit .hearts', () => { const hs = document.querySelectorAll('.h2 .vit .hearts img').length; return { key: 'hp', html: Tip.text('Health', hs + ' hearts · food and tonics heal') }; });
+    Tip.hud('.h2 .vit .hearts', () => { const hs = document.querySelectorAll('.h2 .vit .hearts img').length; return { key: 'hp', html: Tip.text('Health', 'up to ' + hs * 20 + ' · food and tonics heal') }; });
     Tip.hud('.h2 .flk', e => ({ key: 'hp:' + e.dataset.tip, html: Tip.text('Health', e.dataset.tip + ' · food and tonics heal') }));
     Tip.hud('.h2 .vit .sta', () => ({ key: 'sta', html: Tip.text('Stamina', 'running and climbing use it') }));
     Tip.hud('.h2 .dpq .gl', e => ({ key: 'goal', html: Tip.text('Goal ' + txt('.h2 .dpq .gk i'), (e.querySelector('.gx') || {}).dataset ? e.querySelector('.gx').dataset.tip || 'the next step' : '') }));
@@ -25830,7 +25866,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       else if (def.icon && Array.isArray(def.icon.rows)) { const R = def.icon.rows, P = def.icon.pal || {}, w = Math.max(...R.map(r => r.length)), ox = Math.floor((16 - w) / 2), oy = Math.floor((16 - R.length) / 2);
         d.icon = g => { R.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const c = r[x]; if (c !== '.' && c !== ' ' && P[c]) g.set(x + ox, y + oy, P[c]); } }); }; }
       if (def.heal) { const n = +def.heal; d.kind = d.kind || 'tonic'; d.onUse = (G, it, inp) => { if (inp && inp.pressed && G.heal && G.heal(n)) G.consume(it, 1); };
-        if (!def.desc) d.desc = 'Click to eat: heals ' + n + (n === 1 ? ' heart.' : ' hearts.'); }
+        if (!def.desc) d.desc = 'Click to eat: restores health.'; }
       if (typeof def.onUse === 'function') d.onUse = def.onUse;
       for (const k of ['value', 'sell', 'tags']) if (def[k] != null) d[k] = def[k];
       try { I.register(d); if (window.Inventory && I.installInto) I.installInto(window.Inventory); } catch (e) { E.error('items.define ' + def.id + ': ' + (e && e.message)); return null; }
@@ -33273,9 +33309,9 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
     const eat = n => (G, it, inp) => { if (inp.pressed && G.heal(n)) G.consume(it, 1); };
     try {
       if (!I.def('village_cake')) I.register({ id: 'village_cake', name: 'Festive Cake', type: 'consumable', kind: 'tonic', stack: 10, color: '#f0a0c0', icon: cakeIcon, onUse: eat(3),
-        desc: 'A slice from a village celebration. Click to eat: heals 3 hearts.' });
+        desc: 'A slice from a village celebration. Click to eat: restores health.' });
       if (!I.def('village_pie')) I.register({ id: 'village_pie', name: 'Harvest Pie', type: 'consumable', kind: 'tonic', stack: 10, color: '#d89a52', icon: pieIcon, onUse: eat(2),
-        desc: 'Baked from the village harvest. Click to eat: heals 2 hearts.' });
+        desc: 'Baked from the village harvest. Click to eat: restores health.' });
       if (window.Inventory && I.installInto) I.installInto(window.Inventory);
     } catch (e) { E.warn('village: item registration failed: ' + (e && e.message)); }
   }
@@ -37281,9 +37317,9 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
   E.loot.define('wildlife.golden', [{ item: 'glimmer', n: [3, 6], w: 4 }, { item: 'glimmer_bar', n: 1, w: 2, minTier: 2 }, { item: 'lucky_charm', n: 1, w: 1, chance: .5 }, { item: 'springheel_boots', n: 1, w: .4, minTier: 2, chance: .4 }], { rolls: [1, 2], always: [{ item: 'glimmer', n: 2 }] });
   // real items from the wild (Events.items.define is a no-op when the item already exists; older engines skip this)
   if (E.items) {
-    E.items.define({ id: 'wildlife_honey', name: 'Wild Honey', heal: 2, color: '#f0b030', desc: 'Golden comb from a wild hive. Click to eat: heals 2 hearts.',
+    E.items.define({ id: 'wildlife_honey', name: 'Wild Honey', heal: 2, color: '#f0b030', desc: 'Golden comb from a wild hive. Click to eat: restores health.',
       icon: { rows: ['..aaaa..', '.abbbba.', 'abcbbcba', 'abbcbbba', 'abcbbcba', 'abbbcbba', '.abbbba.', '..aaaa..'], pal: { a: '#8a5a14', b: '#f0b030', c: '#ffe07a' } } });
-    E.items.define({ id: 'wildlife_fish', name: 'Fresh Fish', heal: 1, color: '#7fa4bc', desc: 'Still wriggling. Click to eat: heals 1 heart.',
+    E.items.define({ id: 'wildlife_fish', name: 'Fresh Fish', heal: 1, color: '#7fa4bc', desc: 'Still wriggling. Click to eat: restores health.',
       icon: { rows: ['...........', '.....sss..d', '..ssSSSssdd', '.sesSSSSsdd', '..ssSSSssdd', '.....sss..d'], pal: { s: '#7fa4bc', S: '#d0e4ee', d: '#3e5a70', e: '#120a06' } } });
     E.items.define({ id: 'wildlife_antler', name: 'Shed Antler', type: 'material', color: '#eadbb6', desc: 'A tine dropped by a stag. Carvers and alchemists prize it.',
       icon: { rows: ['a.....a..', '.a...a...', '.a..a..a.', '..a.a.a..', '...aaa...', '....aa...', '....aa...', '.....a...'], pal: { a: '#eadbb6' } } });
@@ -47202,7 +47238,7 @@ html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
       else if (src) setTimeout(() => { const [x, y] = centre(b.r); UM.burst(x, y + b.r.height * .3, 'dust'); tick(); }, 200);
     }
   }
-  function hop() { const c = document.querySelector('.gdinv .gp .gpv canvas'); if (!c) return; c.classList.remove('um-hop'); void c.offsetWidth; c.classList.add('um-hop'); setTimeout(() => c.classList.remove('um-hop'), 450); }
+  function hop() { const c = document.querySelector('.gdinv .gp .gpv canvas:not(.cave)'); if (!c) return; c.classList.remove('um-hop'); void c.offsetWidth; c.classList.add('um-hop'); setTimeout(() => c.classList.remove('um-hop'), 450); }
   function tick() { try { if (root.ItemFX && ItemFX.tick) ItemFX.tick(1.3); } catch (_) {} }
   let tiltT = 0, lastX = 0;
   function onDown(e) { if (!e.target.closest || !e.target.closest('.gdinv')) return; heldAtDown = !!(root.Inventory && Inventory.heldItem && Inventory.heldItem()); dragMoved = false; lastX = e.clientX; takeSnap(); requestAnimationFrame(() => { if (!heldAtDown) diff(false); else snap = null; }); }
@@ -51536,7 +51572,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
 /* ---- the column: one frame on the right edge behind gear, pack and crafting; the world stays visible on the left ---- */
 ${W}{display:block;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ips:4px}
 ${S} .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
-${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};${root.UISys.frame(0)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.45);pointer-events:auto}
+${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};${root.UISys.frame(0)};box-shadow:none;pointer-events:auto}
 ${S}.warm:not(.open) .wrap{visibility:visible;opacity:.004;transition:none}
 ${W} > .iphang{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};width:${u(HG.w)};height:${u(HG.h)};image-rendering:pixelated;pointer-events:none;z-index:1}
 ${W} > .iphang.wide{right:calc(var(--ipw) - ${u(140)});width:${u(230)};height:${u(230)}}
@@ -51565,7 +51601,9 @@ ${S} .gp .s.hand{grid-area:ha}
 ${S} .gp .s.hand.has,${S} .gp .s.pot.has{--gph:none!important}
 ${S} .gp .s.pot{grid-area:po}
 ${S} .gp .gpv{grid-area:pv;position:relative;width:100%;height:auto;border:0;overflow:visible;pointer-events:none;background:center bottom no-repeat;image-rendering:pixelated}
-${S} .gp .gpv canvas{position:absolute;left:calc(50% - 13*var(--ips));bottom:var(--ped);width:calc(26*var(--ips));height:calc(32*var(--ips))}   /* --ips: as big as he is in the world */
+${S} .gp .gpv canvas.cave{position:absolute;left:50%;bottom:0;transform:translateX(-50%)}   /* the alcove in the lantern's light */
+html.t2port body .gdinv .gpv canvas.cave{display:none}
+${S} .gp .gpv canvas:not(.cave){position:absolute;left:calc(50% - 13*var(--ips));bottom:var(--ped);width:calc(26*var(--ips));height:calc(32*var(--ips))}   /* --ips: as big as he is in the world */
 ${S} .gp .gft{display:none}   /* the worn-gear lines: the slot tooltips say the same */
 
 /* ---- pack: nine wide, the hotbar's nine under it in the same columns; sort and the bin sit in the header ---- */
@@ -51582,7 +51620,7 @@ ${S} .ipk .hrow{margin-top:${u(4)};padding:${u(3)};border-style:solid;border-wid
 ${S} .ipk .hrow > .grid{display:contents}
 
 /* ---- crafting: under the pack when a row of recipes fits there (lay() sets .ipoe-cdb), else beside the column ---- */
-${W} > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${panel};padding:${u(6)} ${u(5)} ${u(5)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.4)}
+${W} > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${panel};padding:${u(6)} ${u(5)} ${u(5)};box-shadow:none}
 ${S} .cdock .cd-g{max-height:none;flex:1 1 auto;align-content:start}
 ${W}.ipoe-cdb > .pnl.cdock{right:0;left:auto;width:var(--ipw);top:var(--ipgp);bottom:0;height:auto;${bare};
   display:grid;grid-template:"hd tb tb cn" auto "cd cd gr gr" minmax(0,1fr) / ${u(58)} minmax(0,1fr) calc(var(--cdn)*(var(--cs) + var(--u)) - ${u(18)}) ${u(18)};gap:${u(3)} ${u(4)};padding:${u(8)} ${u(13)} ${u(11)}}
@@ -51738,7 +51776,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
         const isz = 16 * q.ik / d, slot = isz + 6 * u;
         inv.style.setProperty('--isz', isz + 'px'); inv.style.setProperty('--slot', slot + 'px');
         const B = (3 * slot + 2 * u) / u, A = ALC.find(a => a.w <= B) || ALC[3], px = u * d, v = wrapEl.querySelector('.gpv'), n = Math.max(1, Math.floor((B - 9) * px / 75));   // n: device px per pixel of a stat icon
-        if (v) { v.style.backgroundImage = `var(--ui-img-cave${A.w})`; v.style.backgroundSize = `${A.w * u}px ${A.h * u}px`; }
+        IP.alc = A; if (v) { v.style.backgroundImage = `var(--ui-img-cave${A.w})`; v.style.backgroundSize = `${A.w * u}px ${A.h * u}px`; }
         const fit = Math.floor((A.h - A.ped - 3) / 26 * px) / d;   // the hero is as big as in the world, unless his alcove is too low for that
         setV('--ped', A.ped * u + 'px', wrapEl); setV('--ips', Math.min(lastS || fit, fit) + 'px', wrapEl); setV('--sti', 16 * n / d + 'px', wrapEl); setV('--stn', Math.max(n, Math.min(2, d * 2)) / d + 'px', wrapEl);
         let w = 0;
@@ -51866,7 +51904,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   // ------------------------------------------------------------------ the lantern: ivy in the column's corner and a lantern on a
   // real chain (points and rods, the heavy end is the lantern). Opening throws it forward, the mouse knocks it, a draught moves
   // it now and then. All of it, physics and drawing, runs in a worker that draws straight to the screen: redrawing a canvas on
-  // the game's own thread made every frame wait for the GPU. Messages in: init, scale, marks, open, close, knock, flip.
+  // the game's own thread made every frame wait for the GPU. Messages in: init, scale, cave, marks, open, close, knock, flip.
   // Out: ready, pos (where the lantern is, for its button).
   function lantern(HG, post) {
   const cv = (w, h) => { if (typeof document === 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -51875,7 +51913,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const X = new Float32Array(N + 1), Y = new Float32Array(N + 1), PX = new Float32Array(N + 1), PY = new Float32Array(N + 1);
   const LEN = i => i === N ? 22 : LINK, MASS = i => i === 0 ? 0 : i === N ? .12 : i === N - 1 ? .5 : 1;   // MASS: 1 / weight, 0 = fixed
   const leaves = [], LEAF = [['.##.##.', '#aa#ab#', '#aaabb#', '.#abc#.', '..#b#..', '...#...'], ['..####.', '.#aabb#', '#aabbc#', '.##bc#.', '...##..'], ['.......', '.#####.', '#aaabb#', '.#bcc#.', '..###..']];
-  let hg = null, lg = null, ug = null, marks = null, lkey = '', art = null, lit = 0, vine = 0, vineV = 0, key = '', draws = 0, ms = 0;
+  let cg = null, cave = null, hg = null, lg = null, ug = null, marks = null, lkey = '', art = null, lit = 0, vine = 0, vineV = 0, key = '', draws = 0, ms = 0;
   let on = false, dark = false, calm = false, timer = 0, gustT = 0, last = 0, acc = 0, sent = 0, still = false, litT = 0, rims = '';
   function reset() { for (let i = 0; i <= N; i++) { X[i] = PX[i] = HOOK[0]; Y[i] = PY[i] = HOOK[1] + (i < N ? i * LINK : (N - 1) * LINK + 22); } vine = vineV = 0; leaves.length = 0; }
   // a sprite turned by whole pixels (three shears), so it stays as crisp as the painting. Each angle is drawn once and kept.
@@ -51901,26 +51939,29 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const GREEN = ['#0f2d0e', '#184312', '#3b7524', '#68a72e', '#93cc2d', '#cbee45', '#f2d45c', '#ffd98a'], BROWN = ['#3a2410', '#593b16', '#905d25', '#c2863a', '#eda44a', '#ffc46c', '#ffe0a0'];
   const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), lum = c => { const [r, g, b] = rgb(c); return r * .3 + g * .59 + b * .11; };
   const IVY = c => { const [r, g, b] = rgb(c); if (r + g + b < 80) return null; const q = r > g ? BROWN : GREEN, L = lum(c); let i = 1; for (let k = 1; k < q.length; k++) if (Math.abs(lum(q[k]) - L) < Math.abs(lum(q[i]) - L)) i = k; return [-1, 0, 1, 2, 3].map(k => k ? q[Math.min(q.length - 1, i + k)] : c); };
+  // the hero's alcove: its wood turns golden, its stone warm. The cave wall behind (more blue than red) is flat and far: no edges there
+  const WOOD = ['#2a150a', '#3f2011', '#5d3019', '#7e4422', '#ac622e', '#d28440', '#ecaf5f', '#ffce86'], ROCK = ['#150f14', '#231925', '#33232c', '#4e3236', '#70463e', '#8e5c48', '#b07a56'];
+  const CAVE = c => { const [r, g, b] = rgb(c); if (r + g + b < 90) return null; const q = r > b * 1.4 ? WOOD : ROCK, L = lum(c); let i = 1; for (let k = 1; k < q.length; k++) if (Math.abs(lum(q[k]) - L) < Math.abs(lum(q[i]) - L)) i = k; return [-1, 0, 1, 2, 3].map(k => k ? q[Math.max(0, Math.min(q.length - 1, i + k))] : c); };
   const abgr = c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; };
   // a picture that can be relit: for each pixel its colours at light level -1..3 (0 = as painted); outlines stay as they are
   function relief(src, ramp) {
-    const w = src.width, h = src.height, q = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h);
+    const w = src.width, h = src.height, q = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h), lit = [0];
     for (let i = 0; i < w * h; i++) {
       if (!d[i * 4 + 3]) continue; const c = '#' + [0, 1, 2].map(k => d[i * 4 + k].toString(16).padStart(2, '0')).join('');
-      if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; }
+      if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; if (l) lit.push(rgb(c)[2] > rgb(c)[0] ? 0 : lum(c)); }
       T[i] = at[c]; base[i] = T[i] ? pal[T[i]][1] : abgr(c);
     }
     const c = cv(w, h), g = c.getContext('2d', { willReadFrequently: true }), o = g.createImageData(w, h), px = new Uint32Array(o.data.buffer); px.set(base); g.putImageData(o, 0, 0);
-    return { w, h, T, pal, base, c, g, o, px };
+    return { lum: ramp === CAVE ? lit : null, w, h, T, pal, base, c, g, o, px };
   }
   const reach = (dx, dy, s) => s / (1 + (dx * dx + dy * dy) / 3800);   // how bright it is there, 0..1
   function relight(a, lx, ly, s) {
-    const { w, h, T, pal, base, px } = a;
+    const { w, h, T, pal, base, px, lum: B } = a;   // B: carved art, where a lighter tone is a raised edge
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
       const t = T[i]; if (!t) continue;
       const dx = lx - x, dy = ly - y, b = reach(dx, dy, s); if (b < .18) { px[i] = base[i]; continue; }
       const ax = Math.abs(dx), ay = Math.abs(dy), sx = ax > ay * .4 ? Math.sign(dx) : 0, sy = ay > ax * .4 ? Math.sign(dy) : 0;
-      const u = x + sx, v = y + sy, u2 = x - sx, v2 = y - sy, lo = (p, q) => p < 0 || q < 0 || p >= w || q >= h || !T[q * w + p];
+      const u = x + sx, v = y + sy, u2 = x - sx, v2 = y - sy, lo = (p, q) => p < 0 || q < 0 || p >= w || q >= h || !T[q * w + p] || (B && B[T[q * w + p]] < B[t] - 14);
       px[i] = pal[t][1 + (lo(u, v) ? Math.min(3, Math.round(b * 3.9)) : lo(u2, v2) ? (b > .3 ? -1 : 0) : b > .7 ? 1 : 0)];
     }
     a.g.putImageData(a.o, 0, 0);
@@ -51930,6 +51971,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const lx = Math.round(X[N] / 2) * 2, ly = Math.round(Y[N] / 2) * 2, K = lg.K, z = v => Math.round(v * K);
     const kk = lx + ',' + ly + ',' + s + ',' + !!marks; if (kk === lkey || (lkey && !still && now - litT < 80)) return; lkey = kk; litT = now;   // the light moves 12 times a second
     relight(art.ivy, lx - IVX, ly, s);
+    if (cave && cave.a) { relight(cave.a, lx - cave.x, ly - cave.y, s * 1.15); cg.drawImage(cave.a.c, 0, 0); }
     ug.clearRect(0, 0, 230, 230); const F = [];
     // the beam's bevel: broken highlights, longer near the flame, and a second edge behind its groove
     for (let y = 18; y < 228; y++) {
@@ -52028,9 +52070,13 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     for (let i = 3; i <= (slow ? N - 2 : N); i++) { const R0 = i === N ? 13 : 3; if (y > Y[i] - (i === N ? 18 : 4) && y < Y[i] + (i === N ? 18 : 4) && Math.max(x, ox) > X[i] - R0 && Math.min(x, ox) < X[i] + R0) { const c = v => Math.max(-260, Math.min(260, v * .35)); push((c(vx) - (X[N] - PX[N]) / REST) * .5, c(vy) * .2); wake(); return; } }
   }
   return m => {
-    if (m.t === 'init') { [ug, lg, hg] = m.cv.map(c => c.getContext('2d', { willReadFrequently: !/Android/i.test(navigator.userAgent) /* smoothfps: not possible there, and the failure kills the page's WebGL */ })); dark = m.dark; reset(); loadArt(m.urls).then(() => { post({ t: 'ready' }); redraw(); if (on) open(); }); }
+    if (m.t === 'init') { [ug, lg, hg, cg] = m.cv.map(c => c.getContext('2d', { willReadFrequently: !/Android/i.test(navigator.userAgent) /* smoothfps: not possible there, and the failure kills the page's WebGL */ })); dark = m.dark; reset(); loadArt(m.urls).then(() => { post({ t: 'ready' }); redraw(); if (on) open(); }); }
     else if (m.t === 'open') { on = true; calm = m.calm; open(); }
     else if (m.t === 'close') { on = false; clearTimeout(timer); clearTimeout(gustT); gustT = 0; }
+    else if (m.t === 'cave') {   // the hero's alcove: which picture, and where it is
+      const c = cave = m; cg.canvas.width = m.w; cg.canvas.height = m.h;
+      fetch(m.url).then(r => r.blob()).then(b => createImageBitmap(b)).then(i => { if (c !== cave) return; const p = cv(i.width, i.height); p.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); c.a = relief(p, CAVE); redraw(); });
+    }
     else if (m.t === 'marks') { marks = m.marks; redraw(); }
     else if (m.t === 'knock') knock(m);
     else if (m.t === 'flip') { dark = m.dark; lit = calm ? 9 : .3; redraw(); if (!calm) { push(dark ? -22 : 22); wake(); } }
@@ -52038,13 +52084,14 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   };
   }
   // ---- the game's side of it
-  let LT = null, hc = null, btn = null, scaled = 0, hung = false, loading = null, dark = false, box = null, mx = 0, my = 0, mt = 0, markT = 0;
+  let LT = null, hc = null, btn = null, cc = null, caved = '', scaled = 0, hung = false, loading = null, dark = false, box = null, mx = 0, my = 0, mt = 0, markT = 0;
   try { dark = localStorage.getItem('gd_lantern') === '0'; } catch (_) {}
   IP.lantern = () => !dark;
   function prep() {   // its canvases and its worker
     if (hc) return loading;
     const w = document.querySelector('.gdinv .wrap'), mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
-    const C = [mk(0, 'wide'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h)];   // under the slots: the beam; over them: their lit rims
+    const C = [mk(0, 'wide'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h), cc = cv(96, 93)];   // under the slots: the beam; over them: their lit rims
+    w.querySelector('.gpv').prepend(cc); cc.className = 'cave';
     btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.dataset.tip = dark ? 'Light the lantern' : 'Put out the lantern'; btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
     let ready; loading = new Promise(f => { ready = f; });
     const got = m => {
@@ -52060,7 +52107,9 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   }
   function rims() {   // the lit slot rims are drawn in device pixels
     if (!LT) return; const K = Math.max(1, Math.round(U() * dprOf()));
-    if (K !== scaled) LT({ t: 'scale', K: scaled = K }); box = null; if (hung) measure(700);
+    if (K !== scaled) LT({ t: 'scale', K: scaled = K });
+    const v = wrapEl.querySelector('.gpv'), u = U(), A = IP.alc, x = Math.round(HG.in + 30 + (v.offsetLeft + v.offsetWidth / 2) / u - A.w / 2), y = Math.round(2 + (v.offsetTop + v.offsetHeight) / u - A.h), k = A.w + ',' + x + ',' + y;
+    if (k !== caved) { caved = k; cc.style.width = A.w * u + 'px'; cc.style.height = A.h * u + 'px'; LT({ t: 'cave', x, y, w: A.w, h: A.h, url: root.UISys.art['cave' + A.w] }); } box = null; if (hung) measure(700);
   }
   // where the canvas and the slots are (HUD px from its corner), once the opening animation is over
   function measure(wait) {
@@ -52514,7 +52563,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const tiles = px => { const t = px / 16; return (t >= 3 ? Math.round(t) : Math.max(.5, Math.round(t * 2) / 2)); };
   const LINE = {   // stat -> [sentence, value text, colour, priority]
     armor: v => ['{v} armour', String(v), 'def', 1],
-    hp: v => ['{v} max ' + (v === 2 ? 'heart' : 'hearts'), '+' + (v / 2), 'hp', 1],
+    hp: v => ['{v} max health', '+' + v * 10, 'hp', 1],
     move: v => ['{v} move speed', pct(v), 'move', 2], dig: v => ['{v} mining speed', pct(v), 'pow', 2],
     light: v => ['{v} tile light radius', '+' + tiles(v), 'light', 2], jump: v => ['{v} jump height', pct(v), 'move', 2],
     cold: v => ['{v} cold resist', pct(v), 'def', 2], heat: v => ['{v} heat resist', pct(v), 'def', 2],
@@ -52548,7 +52597,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   // ------------------------------------------------------------------ the stat summary in the gear panel
   const ui = { el: null, ver: -1, t: 0 };
   const ROWS = [   // icons: UISys.art.stats, same order
-    ['armor', 'Armour', 'enemies hurt you less'], ['hp', 'Health', 'extra hearts'], ['move', 'Speed', 'walk faster'], ['dig', 'Mining', 'dig faster'], ['jump', 'Jump', 'jump higher'],
+    ['armor', 'Armour', 'enemies hurt you less'], ['hp', 'Health', 'more health'], ['move', 'Speed', 'walk faster'], ['dig', 'Mining', 'dig faster'], ['jump', 'Jump', 'jump higher'],
     ['luck', 'Luck', 'chance of extra ore'], ['cold', 'Cold resistance', 'snow and cold slow you less'], ['heat', 'Heat resistance', 'heat slows you less, lava hurts less'],
     ['swim', 'Swimming', 'swim faster'], ['breath', 'Breath', 'stay under water longer'], ['light', 'Light', 'you light up more around you'], ['fall', 'Soft landing', 'falls hurt less']];
   const SHOW = [0, 1, 11, 2, 4, 3, 6, 7, 5, 8, 9, 10];   // three in a row: what protects you, how you move, the weather, the rest
@@ -52854,7 +52903,7 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
   const ST = { H: '#e6edf2', G: '#b4bdcc', g: '#969db0', d: '#707183' };
   const DEFS = {
     oak_shield: { name: 'Oak Shield', tier: 0, win: .24, guard: 1, walk: .5, dmg: 1, stun: 1.3, needs: { plank: 5, stone: 4 }, station: null, color: '#cd8434',
-      desc: 'Broad planks and a good iron boss.', fx: 'heal', does: 'Living wood: a parry heals half a heart.',
+      desc: 'Broad planks and a good iron boss.', fx: 'heal', does: 'Living wood: a parry heals 10 health.',
       c: Object.assign({ W: '#df9c4b', w: '#a76327', n: '#693816' }, ST),
       rows: ['..GGg..', '.GWnwg.', 'GWWnwng', 'GWWnwnd', 'GWHGwnd', 'gWGgwnd', 'gWWnwnd', 'gWwnwnd', '.gwnwd.', '..ddd..'] },
     spike_shield: { name: 'Assault Shield', tier: 1, win: .24, guard: 1, walk: .75, dmg: 2.2, stun: 1.2, needs: { copper_bar: 4, plank: 2 }, station: 'workbench', color: '#e16d2d',
@@ -52915,7 +52964,7 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
   for (const id in DEFS) { const D = DEFS[id];
     G.register({ id, name: D.name, slot: 'shield', gtier: D.tier, rarity: D.tier, color: D.color, desc: D.desc, thumb: () => thumb(id),
       ability: 'Right click: hold to block, raise it just before a hit to parry. ' + D.does, short: D.does,
-      rows: () => [['Blocks', D.guard / 2 + (D.guard > 2 ? ' hearts' : ' heart')], ['Parry time', D.win.toFixed(2) + ' s'], ['Stun', D.stun + ' s']],
+      rows: () => [['Blocks', D.guard * 10 + ' damage'], ['Parry time', D.win.toFixed(2) + ' s'], ['Stun', D.stun + ' s']],
       drawRig(g, A) { if (!S.pose && !S.away && !A.hide && A.view !== 'back' && !(A.crawl > .3) && !(Math.abs(A.tilt) > .7) && !G.slots[3]) draw(g.rput, D, A.back[0] - 3, A.back[1]); }, // slung on his back, unless something else is there
       drawFront(g, A) { if (S.away) return; if (S.pose && S.pose.ride) ride(g.rput, D, S.pose.slope); else if (S.pose) draw(g.rput, D, S.pose.x + 1, -S.pose.up, S.pose.flash); else if (A.view === 'back' && !A.hide && !G.slots[3]) draw(g.rput, D, 0, A.back[1] + 1); } }); }
   function recipes() { const C = root.Crafting; if (C && C.RECIPES) for (const id in DEFS) if (!C.RECIPES.some(r => r.id === id)) { const D = DEFS[id]; C.RECIPES.push({ id, name: D.name, needs: Object.assign({}, D.needs), gives: { item: id, count: 1 }, station: D.station, cat: 'tool' }); } }
@@ -60862,7 +60911,7 @@ function tlItems(){ if(typeof Items==='undefined'||!Items.KINDS||Items.def('axe_
     desc:'Hold to chop. Fells a tree in a few swings and splits fallen logs into wood.',icon:g=>tlAxeIcon(g,t)}));
   for(const b of TL_BIOS) Items.register({id:'sapling_'+b,name:TL_SAPNAME[b],type:'placeable',kind:'sapling',stack:99,color:TL_SPR[b][1],
     desc:'Plant on grass or dirt under open sky. Grows into a tree in about two days.',icon:tlSapIcon(b),onUse(G,st,inp){ if(inp.pressed) tlPlant(st); }});
-  Items.register({id:'apple',name:'Apple',type:'consumable',kind:'food',stack:99,color:'#e8483c',desc:'Crisp and sweet. Click to eat: heals 1 heart.',icon:tlFruitIcon('apple'),
+  Items.register({id:'apple',name:'Apple',type:'consumable',kind:'food',stack:99,color:'#e8483c',desc:'Crisp and sweet. Click to eat: restores health.',icon:tlFruitIcon('apple'),
     onUse(G,st,inp){ if(inp.pressed&&G.heal(1)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch:1.3}); } }});
   Items.register({id:'acorn',name:'Acorn',type:'material',kind:'nut',stack:99,color:'#c08a44',desc:'From oaks. Two apples and two acorns brew an Orchard tonic.',icon:tlFruitIcon('acorn')});
   Items.register({id:'pinecone',name:'Pinecone',type:'material',kind:'nut',stack:99,color:'#a06a3a',desc:'Resinous and dry. With a stick it makes three torches.',icon:tlFruitIcon('pinecone')});
@@ -66479,8 +66528,8 @@ function bstRemSettle(q){ if(BST_SETTLED.has(q)) return; BST_SETTLED.add(q); con
 function bstRemainsTick(){ const px=player.x+player.w/2, fy=player.y+player.h; for(const q of BST.remains) bstRemSettle(q);
   for(const q of BST.remains){ if(q.taken||Math.abs(q.x-px)>9||Math.abs(q.y-fy)>14) continue; q.taken=true; const d=Bestiary.DEFS[q.k], R0=Bestiary.REMAINS[q.k];
     const first=!BST.hearts[q.k], it=d&&(first||!d.once)?d.reward:null; if(it&&typeof itDrop==='function'&&Items.def(it)){ const left=Inventory.add(it,1); if(left) itDrop({id:it,n:1},q.x,q.y-6); }
-    if(first){ BST.hearts[q.k]=true; player.hpMax+=2; player.hp=player.hpMax; }
-    if(typeof HUD2!=='undefined') HUD2.say((R0?R0.name:'Trophy')+(first?' · +1 heart, for good':''),it&&Items.iconURL?Items.iconURL(it):undefined);
+    if(first){ BST.hearts[q.k]=true; hpGrow(2); }
+    if(typeof HUD2!=='undefined') HUD2.say((R0?R0.name:'Trophy')+(first?' · you grow stronger':''),it&&Items.iconURL?Items.iconURL(it):undefined);
     try{ snd('chime',.7,q.x,q.y-6,{pitch:1.2}); }catch(_){} if(typeof VFX!=='undefined') VFX.emit('sparkle',q.x,q.y-6,{power:3}); } }
 function bstDrawRemains(g,pass){ if(pass!==0) return; for(const q of BST.remains){ if(q.x<camX-30||q.x>camX+VW+30||q.y<camY-30||q.y>camY+VH+30) continue; const sp=Bestiary.remainsSprite(q.k,q.taken); if(!sp) continue; g.globalAlpha=q.taken?.7:1; g.drawImage(sp.n,q.x-sp.ax,q.y-sp.ay); g.globalAlpha=1; } }
 function bstGlowRemains(ctx,Sd,halo){ for(const q of BST.remains){ if(q.x>=camX-60&&q.x<=camX+VW+60&&q.y>=camY-60&&q.y<=camY+VH+60&&Bestiary.drawRemainsArt&&Bestiary.drawRemainsArt(ctx,Sd,q.k,q.x,q.y,q.taken)){ ctx.globalCompositeOperation='lighter'; continue; } if(q.taken||q.x<camX-30||q.x>camX+VW+30||q.y<camY-30||q.y>camY+VH+30) continue; ctx.globalAlpha=.55+.2*Math.sin(time*2.5); ctx.drawImage(halo,(q.x-14)*Sd,(q.y-22)*Sd,28*Sd,24*Sd); } }
@@ -66668,7 +66717,7 @@ for(const [id,name,k,t,liq,desc,needs] of [
   const A=window.ITEM_ART; if(A&&A.tonic) A[id]=[A.tonic[0].slice(0,42)+liq.join(''),A.tonic[1]];
   Items.register({id,name,type:'consumable',kind:'tonic',stack:20,rarity:1,color:'#'+liq[1],heal:1,brew:[k,t,'#'+liq[0]],desc,onUse(G,it,inp){ if(inp.pressed){ ptBrew(Items.def(id)); G.consume(it,1); } }});
   if(window.Crafting&&Crafting.RECIPES) Crafting.RECIPES.push({id,name,needs,gives:{item:id,count:1},station:null,cat:'mat'}); }
-Items.DEFS.tonic.desc='Fizzy and bright. Click to drink: heals 1.5 hearts.';
+Items.DEFS.tonic.desc='Fizzy and bright. Click to drink: restores health.';
 function ptBrew(d){ const [k,t,c]=d.brew; PT[k]=t; PT.col=c; player.hp=Math.min(player.hpMax,player.hp+d.heal); itSparkle(player.x+player.w/2,player.y+8,18,[c,'#ffffff'],40); }
 { const g0=gearMod; gearMod=function(k){ return g0(k)*(k==='move'&&PT.swift>0?1.35:1); };
   const d0=GearLook.dmg; GearLook.dmg=function(n,k){ if(k==='hit'&&n>0&&PT.stone>0){ PT.stone=0; Mobs.puff(player.x+3,player.y+10,16,['#cfc6ee','#8d7fc0','#ffffff'],{sp:80,g:160,life:.5}); cbSnd('dig_stone',.8,player.x+3,player.y+8,{pitch:.8}); return 0; } return d0.apply(this,arguments); }; }
@@ -71251,8 +71300,8 @@ function onrReward(g,quiet){ const ic=Onramp.icon(g.icon);
   for(const [id,n] of g.reward||[]) if(onrGive(id,n)&&!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.say('+'+n+' '+Items.name(id),Items.iconURL(id)),900);
   if(quiet) return; if(typeof HUD2!=='undefined') HUD2.say(g.text+' ✓',ic);
   try{ Depth.chime('goal'); if(ONR.side) Depth.ui.flash('goal'); }catch(e){} }
-function onrAll(quiet){ if(ONR.all) return; ONR.all=1; player.hpMax+=2; player.hp=Math.min(player.hpMax,player.hp+2);
-  if(!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.say('Explorer! +1 heart',Onramp.icon('#star')),1800); }
+function onrAll(quiet){ if(ONR.all) return; ONR.all=1; if(quiet){ player.hpMax+=2; player.hp=Math.min(player.hpMax,player.hp+2); } else setTimeout(()=>hpGrow(2),1800);
+  if(!quiet&&typeof HUD2!=='undefined') setTimeout(()=>HUD2.say('Explorer!',Onramp.icon('#star')),1800); }
 // every 0.5 s: Explore goals, creatures seen
 function onrTick(){ if(!onrOK()||!dpB||paused) return; if(typeof SaveSys!=='undefined'&&'ready' in SaveSys&&!SaveSys.ready) return;
   const quiet=ONR.retro; let n=0, d=0;
@@ -74789,7 +74838,7 @@ addEventListener('pointerup',e=>{ if(e.button!==0||!PL.on||!PL.grab||!PL.grab.dr
 addEventListener('pointercancel',()=>{ if(PL.on&&PL.grab&&PL.grab.drag) plEnd(); },true);
 addEventListener('pointerdown',e=>{ if(PL.on&&e.button===2&&e.target===cv&&!paused){ e.preventDefault(); e.stopImmediatePropagation(); itPlay('ui_click',{vol:.4,pitch:.8}); plEnd(); } },true);
 addEventListener('keydown',e=>{ if(PL.on&&e.code==='Escape'&&!paused){ e.preventDefault(); e.stopImmediatePropagation(); plEnd(); } },true);
-if(typeof Inventory!=='undefined') Inventory.onEat=i=>{ const s=Inventory.get(i), n=s&&Inventory.count(s.id), id=s&&s.id; if(!s) return; Items.use(G,s,{pressed:true,held:true,dt:0}); if(Inventory.count(id)===n){ HUD2.showLabel(Items.name({id}),'Not hurt','#c8b89a'); itPlay('ui_click',{vol:.4,pitch:.7}); } };
+if(typeof Inventory!=='undefined') Inventory.onEat=i=>{ const s=Inventory.get(i), n=s&&Inventory.count(s.id), id=s&&s.id; if(!s) return; Items.use(G,s,{pressed:true,held:true,dt:0}); if(Inventory.count(id)===n&&EAT.t<0){ HUD2.showLabel(Items.name({id}),'Not hurt','#c8b89a'); itPlay('ui_click',{vol:.4,pitch:.7}); } };
 if(typeof Inventory!=='undefined') Inventory.onPlace=(i,how)=>plStart(i,how==='hand'?null:{drag:how==='drag'?1:null});
 window.__placing=()=>({on:PL.on,id:PL.id,n:PL.n,i:PL.i,grab:PL.grab,fall:!!PL.fall});
 window.__placingHero=()=>[(player.x+player.w/2-camX)*S,(player.y+player.h/2-camY)*S];
@@ -74887,14 +74936,14 @@ const NAT_FRUIT_SAY={apple:'Pick apple',acorn:'Gather acorn',pinecone:'Pick pine
 // ---------------------------------------------------------------- items + recipes
 function natItems(){ if(typeof Items==='undefined'||!Items.register||Items.def('berries')) return;
   const eat=(n,pitch)=>function(G,st,inp){ if(inp.pressed&&G.heal(n)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch:pitch||1.2}); } };
-  Items.register({id:'berries',name:'Wild berries',type:'consumable',kind:'food',stack:99,color:'#e0364c',desc:'Sweet and a little tart, off a wild bush. Click to eat: heals 1 heart. Three cook into two jars of jam.',onUse:eat(1,1.35)});
-  Items.register({id:'mushroom',name:'Wild mushroom',type:'consumable',kind:'food',stack:99,color:'#c87a44',desc:'A brown forest cap. Click to eat: heals 1 heart. With a herb it cooks into stew.',onUse:eat(1,.95)});
+  Items.register({id:'berries',name:'Wild berries',type:'consumable',kind:'food',stack:99,color:'#e0364c',desc:'Sweet and a little tart, off a wild bush. Click to eat: restores health. Three cook into two jars of jam.',onUse:eat(1,1.35)});
+  Items.register({id:'mushroom',name:'Wild mushroom',type:'consumable',kind:'food',stack:99,color:'#c87a44',desc:'A brown forest cap. Click to eat: restores health. With a herb it cooks into stew.',onUse:eat(1,.95)});
   Items.register({id:'glowcap',name:'Glowcap',type:'material',kind:'herb',stack:99,color:'#5ee6d8',desc:'A softly glowing cap. Not for eating: it brightens tonics and torches.'});
   Items.register({id:'wildflower',name:'Wildflower',type:'material',kind:'plant',stack:99,color:'#ffd24a',desc:'A fresh-picked bloom. Two make a flower pot at the workbench.'});
   Items.register({id:'herb',name:'Wild herbs',type:'material',kind:'herb',stack:99,color:'#5cb040',desc:'Fragrant fern tips. Three brew a Glimmer Tonic; one flavours a stew.'});
   Items.register({id:'fibre',name:'Plant fibre',type:'material',kind:'plant',stack:99,color:'#dcc060',desc:'Tough stalks for twisting. Three make a rope; five weave cloth at the workbench.'});
-  Items.register({id:'baked_apple',name:'Baked apple',type:'consumable',kind:'food',stack:20,color:'#c86a2a',desc:'Soft, hot and sticky with its own syrup. Click to eat: heals 2 hearts.',onUse:eat(2,1.1)});
-  Items.register({id:'jam',name:'Berry jam',type:'consumable',kind:'food',stack:20,color:'#b02848',desc:'A little jar of wild-berry jam. Click to eat: heals 2 hearts.',onUse:eat(2,1.25)});
+  Items.register({id:'baked_apple',name:'Baked apple',type:'consumable',kind:'food',stack:20,color:'#c86a2a',desc:'Soft, hot and sticky with its own syrup. Click to eat: restores health.',onUse:eat(2,1.1)});
+  Items.register({id:'jam',name:'Berry jam',type:'consumable',kind:'food',stack:20,color:'#b02848',desc:'A little jar of wild-berry jam. Click to eat: restores health.',onUse:eat(2,1.25)});
   if(typeof IconArt!=='undefined'&&IconArt.add){ const A=(id,fn)=>{ try{ IconArt.add(id,fn); }catch(_){} };
     A('berries',G=>{ G.ramp('berry',['#5a0c1e','#a81e30','#e8424a','#ffb0a8']); G.seg(8,2,8,5,1,'wood'); G.ell(10.6,3,2.4,1.2,'leaf');
       for(const [x,y,r] of [[5.4,8.6,2.6],[10.4,8.4,2.6],[7.8,12,2.7],[8,6.6,2.2]]) G.disc(x,y,r,'berry'); G.px(5,7,'#ffffff'); G.px(10,7,'berry:3'); G.px(7,11,'berry:3'); });
@@ -75122,13 +75171,13 @@ const rtOf=tr=>tr&&tr.style&&RT[tr.style.rt]||null, rtNight=()=>daylight01()<.42
 function rtStyle(k){ const s=JSON.parse(JSON.stringify(RT[k].st)); s.rt=k; return s; }
 // ---- items
 const RT_SAY={moon:()=>[{t:'Shine for {v}',v:'3 minutes',c:'light'}],ember:()=>[{t:'Your hits burn for {v}',v:'a minute',c:'dmg'}],sun:()=>[{t:'Run a third faster for {v}',v:'45 seconds',c:'move'}],
-  star:()=>(RTF.hearts<3?[{t:'{v}, for good',v:'One more heart',c:'hp'}]:[]).concat({t:'Heals you {v}',v:'fully',c:'hp'})};
+  star:()=>(RTF.hearts<3?[{t:'{v} max health, for good',v:'+20',c:'hp'}]:[]).concat({t:'Heals you {v}',v:'fully',c:'hp'})};
 for(const [k,name,heal,desc,fx] of [
-  ['honey','Honeyfruit',3,'Warm and heavy with honey. Click to eat: heals 1.5 hearts.',null],
-  ['moon','Moonpear',2,'Cool as night air. Click to eat: heals 1 heart and you shine for 3 minutes.',()=>{ RTF.shine=180; }],
-  ['ember','Emberfruit',2,'It crackles in your hand. Click to eat: heals 1 heart and your hits burn for a minute.',()=>{ PT.burn=60; PT.col='#ffa040'; }],
-  ['sun','Sundate',2,'Sweet, and it makes your feet itch. Click to eat: heals 1 heart and you run a third faster for 45 seconds.',()=>{ PT.swift=45; PT.col='#ffc850'; }],
-  ['star','Starfruit',0,'It beats like a heart. Click to eat: one more heart, for good. After the third it heals you fully.',()=>{ if(RTF.hearts<3){ RTF.hearts++; player.hpMax+=2; } player.hp=player.hpMax; hitstop=Math.max(hitstop,.08); }]]){
+  ['honey','Honeyfruit',3,'Warm and heavy with honey. Click to eat: restores health.',null],
+  ['moon','Moonpear',2,'Cool as night air. Click to eat: restores health and you shine for 3 minutes.',()=>{ RTF.shine=180; }],
+  ['ember','Emberfruit',2,'It crackles in your hand. Click to eat: restores health and your hits burn for a minute.',()=>{ PT.burn=60; PT.col='#ffa040'; }],
+  ['sun','Sundate',2,'Sweet, and it makes your feet itch. Click to eat: restores health and you run a third faster for 45 seconds.',()=>{ PT.swift=45; PT.col='#ffc850'; }],
+  ['star','Starfruit',0,'It beats like a heart. Click to eat: 20 more health, for good. After the third it only heals you fully.',()=>{ if(RTF.hearts<3){ RTF.hearts++; hpGrow(2); } player.hp=player.hpMax; }]]){
   const R=RT[k], id=R.fruit; Items.register({id,name,type:'consumable',kind:'food',stack:20,rarity:R.r,color:R.sap?R.sap[1]:'#ffd24a',desc,heal,lines:()=>RT_SAY[k]?RT_SAY[k]():[],   // heal: without it tooltips find out by calling onUse, which would eat it
     onUse(G,st,inp){ if(!inp.pressed) return; if(fx){ if(heal) player.hp=Math.min(player.hpMax,player.hp+heal); fx(); } else if(!G.heal(heal)) return; G.consume(st,1);
       snd('bubble',.5,player.x+3,player.y+6,{pitch:1.1}); if(k==='star') snd('chime',.8,player.x+3,player.y+6,{pitch:.8}); itSparkle(player.x+3,player.y+9,k==='star'?40:16,[R.sap?R.sap[1]:'#ffd24a','#ffffff'],k==='star'?70:40); }});
@@ -75315,6 +75364,48 @@ function fdScare(tr){ if(typeof Critters==='undefined'||!tr.box) return; const b
         tlFruitEach(tr,(k,x,y)=>{ const dx=p.x-p._fx, dy=p.y-p._fy, u=clamp(((x-p._fx)*dx+(y-p._fy)*dy)/(dx*dx+dy*dy||1),0,1); if(!h&&Math.hypot(p._fx+dx*u-x,p._fy+dy*u-y)<5) h=[k,x,y]; });
         if(h){ fdDrop(tr,h[0],h[1],h[2],Math.sign(p.vx)*14); fdSway(tr,Math.sign(p.vx)||1,6); } } } }; }
 // @@FRUITDROP end
+// @@EAT begin
+// Eating and drinking you can see, and what happens when the maximum health grows for good (docs/items.md "Food").
+// He brings it to his mouth at once, takes three bites (a drink: three gulps), and the effect comes with the last one.
+// Runs after the fruit drop code (tools/patch_health.py).
+var EAT={t:-1,st:null,id:null,n:0,len:.8,force:0,drink:0,big:0,art:null,c:'#ffd24a'};
+// what it looks like in his hand: the fruit's own picture, a little bottle, or a chunk in the item's colour
+function eatArt(id,d,drink){ if(id in RCH_ART) return rchArt(id); const c=typeof d.color==='string'&&/^#[0-9a-f]{6}$/i.test(d.color)?d.color:'#c88a4a', m=k=>'#'+[1,3,5].map(i=>clamp(Math.round(parseInt(c.substr(i,2),16)*k+(k>1?40:0)),0,255).toString(16).padStart(2,'0')).join('');
+  return drink?[['.c.','.g.','glg','gll','gll'],{c:'#b07a44',g:'#d8ecf4',l:c}]:[['.hh.','hccd','ccdd','.dd.'],{h:m(1.15),c,d:m(.62)}]; }
+const eatTimes=()=>EAT.big?[.34,.62,.9]:[.24,.42,.6];
+function eatStart(st,d){ const E=EAT; E.t=0; E.n=0; E.st=st; E.id=st.id; E.drink=/tonic|potion|jam|stew/i.test(d.name)&&!/fruit/i.test(d.name)?1:0; E.big=d.id==='starfruit'&&RTF.hearts<3?1:0; E.len=E.big?1.15:.8; E.art=eatArt(st.id,d,E.drink); E.c=d.color||'#ffd24a'; if(E.big&&Inventory.isOpen&&Inventory.isOpen()) Inventory.toggle(); }   // this one you want to see
+// the moment it is down: the item does what it always did
+function eatDone(){ const E=EAT; let st=E.st; if(!st||st.id!==E.id||!(st.n>0)) st=null; if(!st) for(let i=0;i<Inventory.HOT+Inventory.PACK&&!st;i++){ const s=Inventory.get(i); if(s&&s.id===E.id) st=s; }
+  if(!st||CB.dead) return; E.force=1; try{ Items.use(G,st,{pressed:true,held:true,dt:0}); } finally{ E.force=0; } }
+{ const u0=Items.use; Items.use=function(g,st,inp){ const d=!EAT.force&&inp&&inp.pressed&&g===G&&Items.def(st);
+    if(!d||d.type!=='consumable'||!d.onUse||!/food|tonic|potion/.test(d.kind||'')) return u0.apply(Items,arguments);
+    if(EAT.t>=0) return; if(player.hp>=player.hpMax&&!d.brew&&!(d.lines&&d.lines(st).length)) return u0.apply(Items,arguments);   // full: nothing to eat it for
+    eatStart(st,d); };
+  const r0=updateRig; updateRig=function(dt){ const E=EAT; if(E.t>=0){ E.t+=dt; const T=eatTimes(), x=player.x+3+player.face*6, y=player.y+player.h-12; if(CB.dead) E.t=-1;
+      else if(E.n<3&&E.t>=T[E.n]){ E.n++; if(E.drink) snd('bubble',.4,x,y,{pitch:1+E.n*.12}); else { snd('dig_dirt',.22,x,y,{pitch:1.9+E.n*.1}); snd('tick',.3,x,y,{pitch:.8});
+            for(let k=0;k<4;k++) parts.push({x,y,vx:player.face*(6+Math.random()*22)+(Math.random()-.5)*14,vy:-12-Math.random()*26,life:.45,max:.5,c:E.c,glow:!!E.big,bounce:true}); }
+          if(E.n===3) eatDone(); }
+      if(E.t>=E.len) E.t=-1; }
+    return r0.apply(this,arguments); };
+  // the hand: up to the mouth, a small push with every bite, then down again
+  const p0=rchPose; rchPose=function(){ const E=EAT; if(E.t<0||TRV.mode) return p0(); const T=eatTimes(); let b=0; for(const t of T) b=Math.max(b,1-Math.abs(E.t-t)/.07); const up=Math.min(1,E.t/.12), dn=clamp((E.len-E.t)/.15,0,1); return {k:Math.min(up,dn),x:8.5-Math.max(0,b)*2.5,up:9+up*3.4}; };
+  const l0=lootDraw; lootDraw=function(Sd){ const v=l0.apply(this,arguments); eatDraw(Sd); hpgDraw(Sd); return v; }; }
+function eatDraw(Sd){ const E=EAT; if(E.t<0||E.n>=3||TRV.mode) return; const P=rchPose(), A=E.art, w=Math.max(...A[0].map(r=>r.length)), f=player.face, X=Math.round(player.x+3+f*(P.x+1)-w/2), Y=Math.round(player.y+player.h-P.up-A[0].length*.7), cut=E.drink?0:E.n*w/3;   // bitten off on the side of his mouth
+  ctx.globalAlpha=1; A[0].forEach((r,y)=>{ for(let x=0;x<r.length;x++){ const c=A[1][r[x]]; if(!c||x<cut-((y&1)?.5:0)) continue; ctx.fillStyle=c; ctx.fillRect((X+(f>0?x:w-1-x))*Sd,(Y+y)*Sd,Sd,Sd); } }); }
+
+// ---- more health for good: a warm light fills him, a spark flies to the flask, and the flask swells (HUD2.growHealth)
+var HPG={t:-1,n:0,m:[],o:{}};
+function hpGrow(n){ const p=player; p.hpMax+=n; p.hp=p.hpMax; const x=p.x+3, y=p.y+10; HPG.t=0; HPG.n=n; HPG.m=[]; for(let i=0;i<16;i++){ const a=i/16*6.283+Math.random()*.3, r=20+Math.random()*12; HPG.m.push({a,r,s:.45+Math.random()*.35,d:Math.random()*.25}); }
+  hitstop=Math.max(hitstop,.07); snd('thud',.35,x,y,{pitch:.75}); snd('chime',.7,x,y,{pitch:.75}); TL.q.push({t:.28,fn:()=>snd('thud',.28,player.x,player.y,{pitch:.85})});   // a heartbeat
+  if(HUD2.growHealth){ const b=cv.getBoundingClientRect(), k=b.width/VW; HUD2.growHealth(b.left+(x-camX)*k,b.top+(y-camY)*k); }
+  TL.q.push({t:.95,fn:()=>HUD2.say('+'+n*10+' max health',null)}); }
+function hpgDraw(Sd){ const H=HPG; if(H.t<0) return; H.t+=lastDt||0; const t=H.t; if(t>1.5){ H.t=-1; return; } const cx=player.x+3, cy=player.y+player.h*.5, px=(x,y,c,a)=>{ if(a<=0) return; ctx.globalAlpha=Math.min(1,a); ctx.fillStyle=c; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,Sd,Sd); };
+  for(const m of H.m){ const u=(t-m.d)/m.s; if(u<0||u>1) continue; const r=m.r*(1-u*u), a=m.a+u*1.6; px(cx+Math.cos(a)*r,cy+Math.sin(a)*r,u>.6?'#fff6c0':'#ffd24a',.4+u); }   // light gathers in him
+  const v=(t-.5)/.55; if(v>0&&v<1){ const r=7+v*20; for(let i=0;i<40;i++){ const a=i/40*6.283; px(cx+Math.cos(a)*r,cy+Math.sin(a)*r*.9,v<.4?'#fff6c0':'#ffb060',(1-v)*.75); } }   // and goes out once as a soft ring
+  ctx.globalAlpha=1; }
+{ const c0=campLights; campLights=function(L){ c0(L); const t=HPG.t, E=EAT, k=t>=0?Math.max(0,Math.sin(Math.min(1,t/1.5)*3.1416)):E.t>=0&&E.big?.18*E.n+.1:0; if(k>0){ const o=HPG.o; o.x=Math.round(player.x+3); o.y=Math.round(player.y+10); o.r=2.2*k; o.g=1.5*k; o.b=.7*k; o.radius=58; L.push(o); } }; }
+window.__hpGrow=n=>hpGrow(n||2);
+// @@EAT end
 // @@SHIELDS-GLUE begin
 // Shields: block and parry (docs/combat.md "Shields"). Runs in the game script between the @@SHIELDS-GLUE markers
 // (tools/patch_shields.py), after fastfeel and reach. Items and art: tools/shields.js.
@@ -75514,8 +75605,8 @@ const wlBug=e=>e.type==='butterfly'||e.type==='firefly'||e.type==='moth';
 function wlItems(){ if(typeof Items==='undefined'||!Items.register||Items.def('raw_meat')) return;
   const eat=(n,pitch)=>function(G,st,inp){ if(inp.pressed&&G.heal(n)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch}); } };
   const R=d=>Items.register(d);
-  R({id:'raw_meat',name:'Raw meat',type:'consumable',kind:'food',stack:99,color:'#c0322e',desc:'Click to eat: heals 1 heart. Far better roasted over a campfire.',onUse:eat(1,.9)});
-  R({id:'roast_meat',name:'Roast meat',type:'consumable',kind:'food',stack:20,color:'#c8661a',desc:'Crisp outside, juicy inside. Click to eat: heals 3 hearts.',onUse:eat(3,1)});
+  R({id:'raw_meat',name:'Raw meat',type:'consumable',kind:'food',stack:99,color:'#c0322e',desc:'Click to eat: restores health. Far better roasted over a campfire.',onUse:eat(1,.9)});
+  R({id:'roast_meat',name:'Roast meat',type:'consumable',kind:'food',stack:20,color:'#c8661a',desc:'Crisp outside, juicy inside. Click to eat: restores health.',onUse:eat(3,1)});
   R({id:'feather',name:'Feather',type:'material',kind:'loot',stack:99,color:'#b87838',desc:'Light and soft. Four of them fill a bedroll.'});
   R({id:'soft_fur',name:'Soft fur',type:'material',kind:'loot',stack:99,color:'#c89868',desc:'Warm fur. Two pieces make a scrap of cloth.'});
   const live=(id,name,kind,color)=>R({id,name,type:'consumable',kind:'critter',stack:20,color,desc:'Caught alive. Click to let it go.',onUse(G,st,inp){ if(inp.pressed&&wlRelease(kind)) G.consume(st,1); }});
@@ -81607,7 +81698,7 @@ function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], first=!B
   hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),2000);
   for(let k=0;k<26+r*8;k++){ const a=Math.random()*6.28, v=20+Math.random()*80; parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-30,life:.5+Math.random()*.6,max:1.1,c:Items.RARITY[r].col,glow:true}); }
   if(first){ setTimeout(()=>HUD2.say(BONE_KINDS[e.k].name),2000); setTimeout(()=>HUD2.say(BONE_KINDS[e.k].story),4100);   // an answer to what you did: the only text of the hunt
-    if(!BN.all&&Object.keys(BH_K).every(k=>BN.got[k])){ BN.all=1; player.hpMax+=2; player.hp=player.hpMax; setTimeout(()=>{ HUD2.say('Every spirit is free · +1 heart',Items.iconURL('bone_flute')); snd('gl_sting',.8,player.x,player.y); },6600); } } }
+    if(!BN.all&&Object.keys(BH_K).every(k=>BN.got[k])){ BN.all=1; setTimeout(()=>{ hpGrow(2); HUD2.say('Every spirit is free',Items.iconURL('bone_flute')); snd('gl_sting',.8,player.x,player.y); },6600); } } }
 
 // ---------------------------------------------------------------- the flute: warm or cold, never where
 function bhFlute(){ if(BH.cd>0) return; BH.cd=1.8; const px=player.x+player.w/2, py=player.y+6; let d=1e9, b=null; for(const e of BN.list) if(!e.got){ const q=Math.hypot(e.x-px,e.y-py); if(q<d){ d=q; b=e; } }
