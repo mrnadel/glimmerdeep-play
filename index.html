@@ -42294,6 +42294,102 @@ SPEC.runesprite={ W:20, H:20, OX:6, OY:6, out:'#0a1a20', acc:'#8af0ff',
   pose(a,i){ const R=[[[1,-3],[5,1],[1,5],[-3,1]],[[3,-2],[4,3],[-1,4],[-2,-1]]][i%2], px=R.map(([x,y])=>[x,y,'*']); px.push([1,1,'+'],[2,1,'*'],[1,2,'*']);
     return {parts:[['core',0,0,{}]],px,ax:1,ay:2}; } };
 
+// ================================================================ THE THREE DEEP BOSSES (docs/bestiary.md "Bosses")
+// Big shapes are made here, not typed: oval(w,h,letter) is a filled ellipse. Their brains ask for sleep, idle, walk, wind, atk,
+// roll (a charge), stun and death (bossPose in bestiary.js).
+const oval=(w,h,c)=>{ const r=[]; for(let y=0;y<h;y++){ let t=''; for(let x=0;x<w;x++){ const dx=(x+.5-w/2)/(w/2), dy=(y+.5-h/2)/(h/2); t+=dx*dx+dy*dy<=1.02?c:'.'; } r.push(t); } return r; };
+const BOSS_ANIMS={ sleep:{n:1,fps:1}, idle:{n:6,fps:5,loop:true}, walk:{n:6,fps:7,loop:true}, wind:{n:6,fps:8}, atk:{n:5,fps:11}, roll:{n:8,fps:16,loop:true}, stun:{n:2,fps:4,loop:true}, death:{n:8,fps:7} };
+
+// GEODEBACK, the Crystal Hollows: a hermit crab whose shell is a broken geode. The shell is seven boulders around a ring with a gap
+// where the crystals show, so it can turn: to charge, the crab pulls in and rolls.
+SPEC.geode={ W:100, H:90, OX:26, OY:34, out:'#1a1020', line:'#2c2234', acc:'#d09aff',
+  ramps:{ S:['#4a465a','#6c687e','#9390a6','#c6c4d6'], T:['#241c30','#302640','#3c3050','#4a3c60'], C:['#4a1c8a','#7a34c8','#b068f0','#ecc4ff'], A:['#4a3038','#6c4a50','#92696c','#b88e8a'], D:['#8a6a58','#b89478','#dcc2a0','#f6e8ca'] },
+  facet:'C', flat:'S', glowK:{C:3}, pal:{ '*':'#ffb0e0', '+':'#ffffff', s:'#6c4a50', k:'#1a1020', c:'#7a34c8' }, emis:'*+', emisHi:'+',
+  parts:{ disk:oval(31,29,'T'), b0:oval(17,15,'S'), b1:oval(15,14,'S'), b2:oval(14,14,'S'),
+    cry:[ '........CC.......', '.......CCCC......', '..CC...CCCC......', '.CCCC..CCCC..CC..', '.CCCC.CCCCC.CCCC.', '.CCCCCCCCCC.CCCC.', '..CCCCCCCCCCCCCC.', '..CCCCCCCCCCCCC..', '...CCCCCCCCCCCC..', '....CCCCCCCCCC...', '.....CCCCCCCC....' ],
+    body:oval(14,11,'A'), arm:oval(8,7,'A'),
+    up:[ '...AAAAA....', '.AAAAAAADD..', 'AAAAAAAADDDD', 'AAAAAAA..DDD', '.AAAA......D' ], lo:[ '.AAAA......D', 'AAAAAAA..DDD', 'AAAAAAAADDDD', '.AAAAAAAADD.', '...AAAAA....' ],
+    leg:[ '.AAAA', 'AAAAA', 'AAAA.', 'DAAD.' ] },
+  anims:BOSS_ANIMS,
+  pose(a,i){ let cx=17, cy=17, ang=0, hide=0, up=[0,0,2], lo=[0,0,0], ey=0, bx=0, legs=[0,0,0], eye='*', sq=0; const P=[], px=[];
+    if(a==='sleep'){ hide=1; cy=20; }
+    else if(a==='idle'){ cy+=pick([0,0,0,1,1,0],i); up[2]=pick([2,2,3,3,2,2],i); ey=pick([0,0,0,0,1,1],i); }
+    else if(a==='walk'){ cy+=pick([0,-1,-1,0,-1,0],i); ang=pick([0,.05,.1,.1,.05,0],i); legs=[pick([0,1,2,1,0,-1],i),pick([2,1,0,-1,0,1],i),pick([0,-1,0,1,2,1],i)]; bx=pick([0,1,1,0,0,0],i); }
+    else if(a==='wind'){ const k=atEnd([1,3,5,6,6,6],i); ang=-k*.06; cy+=k>2?-1:0; cx-=k>>2; up=[-k*1.2,-k*2.3,4]; lo=[-k*1.1,-k*2.2,0]; eye='+'; bx=i>3&&i%2?1:0; ey=-1; }
+    else if(a==='atk'){ ang=.1; cx+=atEnd([2,2,1,1,0],i); up=[atEnd([4,5,4,2,1],i),atEnd([2,4,4,3,1],i),0]; lo=[atEnd([4,5,4,2,1],i),atEnd([0,2,2,1,0],i),0]; eye='+'; ey=1; }
+    else if(a==='roll'){ hide=2; cy=20; ang=i/8*Math.PI*2; }
+    else if(a==='stun'){ up=[1,3,5]; lo=[2,4,1]; ey=i?2:1; eye='k'; cy+=1; }
+    else if(a==='death'){ const k=i; ang=-k*.05; cy+=[0,-2,0,1,2,3,3,3][k]; up=[-k>>1,k,5]; lo=[-k>>1,k+1,1]; ey=Math.min(5,k); eye='k'; hide=k>5?3:0; }
+    const R=Math.round, at=(n,w,h,x,y,o)=>P.push([n,R(x-w/2),R(y-h/2),o||{}]);
+    if(!hide||hide===3){ for(let l=0;l<3;l++) P.push(['leg',5+l*8+legs[l],32,{sh:l===1?1:0}]); }
+    if(!hide){ P.push(['body',25+bx,20+(cy>18?1:0),{}]); P.push(['arm',33+bx+R(up[0]*.5),18+R(up[1]*.5),{sh:1}]); P.push(['up',36+bx+R(up[0]),16+R(up[1])-up[2]+2,{sh:1}]); }
+    at('disk',31,29,cx,cy);
+    const B=[[345,'b2',14,14],[290,'b1',15,14],[238,'b0',17,15],[184,'b1',15,14],[132,'b0',17,15]];
+    for(const [d,n,w,h] of B){ const t=d*Math.PI/180-ang; at(n,w,h,cx+Math.cos(t)*8.5,cy-Math.sin(t)*8,{line:1}); }
+    const g0=1.12-ang, gs=Math.sin(g0), gc=Math.cos(g0); at('cry',17,11,cx+gc*9,cy-gs*10,{fy:gs<-.3,fx:gc<-.1,line:1});
+    if(!hide){ P.push(['arm',32+bx+R(lo[0]*.5),23+R(lo[1]*.5),{line:'front'}]); P.push(['up',37+bx+R(lo[0]),21+R(lo[1])-(up[2]>>1),{line:'front'}]); P.push(['lo',37+bx+R(lo[0]),26+R(lo[1])+(up[2]>>1),{line:'front'}]);
+      for(const [x,h] of [[31,0],[35,1]]){ const X=x+bx, Y=12+ey+h; for(let y=Y+2;y<21;y++) px.push([X,y,'s']); for(const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]) px.push([X+dx,Y+dy,eye]); if(eye!=='k') px.push([X,Y,'+']); } }
+    return {parts:P,px,ax:18,ay:35,sq,sqAt:20}; } };
+
+// OLD KILN, the Ember Depths: a furnace toad. Its throat is the fire: it swells before every attack.
+SPEC.kiln={ W:104, H:84, OX:28, OY:34, out:'#180e10', line:'#24161a', acc:'#ffa040',
+  ramps:{ A:['#3a262c','#584046','#7a5c5e','#a08280'], B:['#3c3844','#5c5866','#85818f','#b4b0bc'], F:['#c8460e','#f07a1c','#ffac34','#ffe27a'], D:['#8a6a54','#b8967a','#dcc4a2','#f4e6ca'] },
+  flat:'B', glowK:{F:1}, pal:{ '*':'#ffb03a', '+':'#fff0b0', o:'#f07a1c', k:'#180e10', m:'#4a1208' }, emis:'*+o', emisHi:'+',
+  parts:{ body:oval(34,21,'A'), hip:oval(15,14,'A'), sh:oval(12,13,'A'), t0:oval(13,9,'F'), t1:oval(16,12,'F'), t2:oval(19,15,'F'),
+    head:[ '.....AAAAAA..........', '...AAAAAAAAAAA.......', '..AAAAAAAAAAAAAAAA...', '.AAAAAAAAAAAAAAAAAAA.', 'AAAAAAAAAAAAAAAAAAAAA', 'AAAAAAAAAAAAAAAAAAAAA', '.AAAAAAAAAAAAAAAAAAA.' ], jaw:[ 'AAAAAAAAAAAAAAAAA', '.AAAAAAAAAAAAAAA.', '...AAAAAAAAAA....' ],
+    ch:[ 'BBBBBBBB', 'BBBBBBBB', '.BBBBBB.', '.BBBBBB.', '.BBBBBB.', 'BBBBBBBB', 'BBBBBBBB' ], chS:[ 'BBBBBB', 'BBBBBB', '.BBBB.', '.BBBB.', 'BBBBBB' ], foot:[ '.AAAAAAAA.', 'AAAAAAAAAA', 'DDADDADDA.' ] },
+  anims:BOSS_ANIMS,
+  pose(a,i){ let by=0, bx=0, hy=0, hx=0, th=1, jaw=0, eye='*', ff=0, bf=0, fy=0, sq=0, dw=0, fire='*'; const P=[], px=[];
+    if(a==='sleep'){ by=2; hy=3; th=0; eye='k'; fire='k'; }
+    else if(a==='idle'){ th=pick([0,0,1,1,1,0],i); hy=pick([0,0,-1,-1,0,0],i); }
+    else if(a==='walk'){ by=pick([0,-1,-2,-1,0,0],i); hy=pick([0,0,-1,-1,0,1],i); ff=pick([0,1,3,2,0,-1],i); bf=pick([1,0,-1,0,2,2],i); fy=pick([0,1,1,0,0,0],i); th=pick([0,1,1,1,0,0],i); }
+    else if(a==='wind'){ th=atEnd([1,1,2,2,2,2],i); by=atEnd([1,2,3,3,3,3],i); bx=-atEnd([0,1,2,2,2,2],i); hy=-atEnd([0,1,2,3,3,3],i); hx=-atEnd([0,1,2,2,2,2],i); eye='+'; if(i>3&&i%2) hx++; }
+    else if(a==='atk'){ th=0; jaw=atEnd([5,6,4,2,0],i); by=atEnd([-5,-1,1,1,0],i); hy=atEnd([-1,2,2,1,0],i); bx=hx=0; dw=atEnd([2,2,0,0,0],i); fy=i?0:3; eye='+'; sq=atEnd([0,-2,-1,0,0],i); }
+    else if(a==='roll'){ th=0; jaw=5; by=pick([-2,-5,-7,-7,-5,-2,0,1],i); hy=-1; dw=pick([1,2,3,3,2,1,0,-1],i); ff=pick([2,4,5,5,4,2,0,0],i); bf=-ff; fy=Math.max(0,-by-1); eye='+'; }
+    else if(a==='stun'){ hy=4; th=0; eye='k'; jaw=2; hx=i; }
+    else if(a==='death'){ const k=i; by=[-3,-1,1,2,3,4,4,4][k]; hy=[-3,0,3,5,6,6,6,6][k]; th=k<3?2-k:0; eye='k'; jaw=k<4?3:1; fire=k<5?'*':'k'; }
+    P.push(['foot',24+ff,33-fy,{sh:1}]);
+    for(const [n,x,y,w] of [['chS',4,7,6],['ch',11,2,8],['chS',20,8,6]]){ P.push([n,x+bx,y+by+1,{line:'front'}]); for(let q=1;q<w-1;q++) px.push([x+bx+q,y+by+1,fire==='k'?'k':q%3?'o':'*']); }
+    P.push(['body',1+bx,12+by,{}]);
+    if(th||!jaw) P.push(['t'+th,[29,28,27][th]+bx+hx,[21,20,18][th]+by+hy,{line:'front'}]);
+    if(jaw){ P.push(['jaw',21+bx+hx,17+by+hy+jaw,{line:'front'}]); for(let y=0;y<jaw;y++) for(let x=0;x<15;x++) px.push([23+bx+hx+x,17+by+hy+y,y&&x>3&&x<13?(y>jaw-3?'+':'*'):'m']); }
+    P.push(['head',20+bx+hx,10+by+hy,{line:'front'}]);
+    P.push(['hip',1+bx-(bf>>1),20+Math.min(2,Math.max(-5,by)),{line:'front'}]); P.push(['foot',2+bf,33-fy,{line:'front'}]);
+    P.push(['sh',18+bx+(ff>>1),21+Math.min(1,Math.max(-5,by)),{line:'front'}]); P.push(['foot',19+ff,33-fy,{line:'front'}]);
+    for(const [x,y] of [[12,14],[13,15],[12,16],[13,17],[14,17],[15,18],[14,19],[10,16],[5,26],[6,25],[7,25],[6,27]]) px.push([x+bx,y+Math.max(-5,by),fire==='k'?'k':'o']);
+    const X=32+bx+hx, Y=12+by+hy; for(const [x,y] of [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]]) px.push([X+x,Y+y,eye==='k'?(y?'k':'m'):x===1&&!y?'+':eye]); for(let x=-1;x<4;x++) px.push([X+x,Y-1,'k']); px.push([X+6,Y+2,'k']);
+    return {parts:P,px,ax:18,ay:35,sq,sqAt:24,dw,dwAt:16}; } };
+
+// THE LAST OWL, the Ancient Ruins: a stone guardian with slab wings and one great eye that burns a line through the dark.
+SPEC.owl={ W:96, H:96, OX:28, OY:38, out:'#16121e', line:'#252030', acc:'#7ae8ff',
+  ramps:{ A:['#3c374c','#5a5570','#847e9a','#b6b0c8'], W:['#4c4760','#6c6682','#9690aa','#cac6d8'], G:['#8a5a22','#c08a34','#e8bc50','#ffe8a0'], M:['#3c5a22','#5c8430','#8cb040','#bcd860'], D:['#8c88a0','#b4b0c4','#d8d6e2','#f6f4fa'] },
+  flat:'W', glowK:{}, pal:{ '*':'#58d8f4', '+':'#e8fdff', k:'#16121e', g:'#e8bc50', d:'#4c4760' }, emis:'*+', emisHi:'+',
+  parts:{ body:oval(27,25,'A'), head:oval(25,18,'A'), brow:[ 'WWWWWWWWWWWWWW..', '.WWWWWWWWWWWWWWW', '....WWWWWWWWWWWW' ], ear:[ 'G......', 'GG.....', 'GWW....', '.GWWW..', '.GWWWWW', '..WWWWW', '...WWWW' ],
+    u1:[ '..WWWW.', '.WWWWWG', '.WWWWWG', '.WWWWWG', 'WWWWWWG', 'WWWWWG.', 'WWWWWG.', 'WWWWWG.', 'WWWWWG.', 'WWWWG..', '.WWWG..', '.WWW...' ],
+    beak:[ 'DDDD.', 'DDDDD', '..DDD', '...D.' ], w1:[ '...WWWWWWWWWWW..', '.WWWWWWWWWWWWWW.', 'WWWWWWWWWWWWWWWW', 'WWWWWWWWWWWWWWWW', '.WWWWWWWWWWWWWW.', '..GGGGGGGGGGG...' ], w2:[ '..WWWWWWWWWWWW', 'WWWWWWWWWWWWWW', 'WWWWWWWWWWWWW.', 'WWWWWWWWWWWW..', '.GGGGGGGGG....' ], w3:[ '.WWWWWWWWWW', 'WWWWWWWWWWW', 'WWWWWWWWWW.', 'WWWWWWWW...', 'GGGGGG.....' ],
+    moss:[ '.MMMMM.', 'MMMMMMM', 'M.MM..M' ], foot:[ '.AAAAAA.', 'AAAAAAAA', 'DDADDADD' ], band:[ 'GGGGGGGGGG', '.GGGGGGGG.' ] },
+  anims:BOSS_ANIMS,
+  pose(a,i){ let by=0, hx=0, hy=0, up=0, eye=2, ff=0, bf=0, f1=0, f2=0, lean=0, sq=0, fall=0; const P=[], px=[], R=Math.round;
+    if(a==='sleep'){ hy=3; eye=0; }
+    else if(a==='idle'){ by=pick([0,0,0,1,1,0],i); hy=pick([0,0,0,0,1,0],i); eye=i===4?1:2; }
+    else if(a==='walk'){ by=pick([0,-1,-2,-1,0,0],i); lean=pick([-1,-1,0,1,1,0],i); ff=pick([0,2,3,1,0,-1],i); f1=pick([0,2,1,0,0,0],i); bf=pick([1,0,-1,0,2,3],i); f2=pick([0,0,0,0,2,1],i); up=pick([0,1,2,1,0,0],i); }
+    else if(a==='wind'){ up=atEnd([2,5,7,8,8,8],i); by=-atEnd([0,1,1,1,1,1],i); hx=-atEnd([0,1,2,2,2,2],i); hy=-atEnd([0,1,1,1,1,1],i); eye=3; if(i>3&&i%2) hx++; }
+    else if(a==='atk'){ up=atEnd([-2,-3,-3,-1,0],i); lean=atEnd([4,4,3,2,0],i); by=atEnd([0,2,1,1,0],i); hx=atEnd([2,2,2,1,0],i); hy=atEnd([2,3,2,1,0],i); eye=3; sq=i===1?-1:0; }
+    else if(a==='roll'){ up=pick([6,3,0,-2,-2,0,3,6],i); by=pick([-1,-2,-3,-2,-1,0,0,0],i); lean=4; hx=2; eye=3; }
+    else if(a==='stun'){ hy=3; hx=i?1:-1; eye=1; up=-2; }
+    else if(a==='death'){ fall=i; by=[0,-1,1,3,5,6,6,6][i]; hy=[0,-2,2,5,8,10,10,10][i]; hx=[0,-2,0,3,6,8,8,8][i]; up=-Math.min(4,i); eye=i<2?1:0; }
+    const bx=lean;
+    P.push(['foot',18+ff,32-f1,{sh:1}]);
+    P.push(['body',5+bx,10+by,{}]); P.push(['band',21+bx,20+by,{}]);
+    P.push(['ear',29+bx+hx,-7+by+hy,{sh:1,fx:1}]); P.push(['head',8+bx+hx,-2+by+hy,{line:'front'}]); P.push(['ear',7+bx+hx,-7+by+hy,{line:'front'}]);
+    P.push(['beak',31+bx+hx,6+by+hy,{line:'front'}]); P.push(['brow',18+bx+hx,-1+by+hy,{line:'front'}]);
+    P.push(['foot',9+bf,32-f2,{line:'front'}]);
+    if(up>=5){ const t=up-5; for(const [x,y] of [[-4,5],[0,1],[5,-2]]) P.push(['u1',x+bx,y+by+4-t,{line:1}]); P.push(['w3',5+bx,14+by,{line:1}]); }   // raised: three slabs stand up from the shoulder
+    else { const d=up<0?-up:0, u=Math.max(0,up); P.push(['w3',2+bx,23+by+d-u*2+(fall>3?2:0),{line:1}]); P.push(['w2',1+bx,18+by+d-u+(fall>2?1:0),{line:1}]); P.push(['w1',1+bx,12+by+d-u,{line:1}]); P.push(['moss',3+bx,11+by+d-u,{}]); }
+    const X=24+bx+hx, Y=2+by+hy;   // the eye: shut, half, open, blazing
+    for(let y=0;y<5;y++) for(let x=0;x<5;x++){ if((x===0||x===4)&&(y===0||y===4)) continue; px.push([X+x,Y+y,eye===0||(eye===1&&y<3)?'k':x===0||y===0||x===4||y===4?(eye===3?'*':'k'):eye===3||(x===1&&y===1)?'+':'*']); }
+    return {parts:P,px,ax:18,ay:34,sq,sqAt:20}; } };
+
 // ================================================================ API
 function anim(kind,name){ const S=SPEC[kind]; return S&&S.anims[name]||null; }
 function sheet(sc,kinds){ sc=sc||4; kinds=kinds||Object.keys(SPEC); const rows=[];
@@ -42505,6 +42601,7 @@ const STY={
   wraith:{acc:'#b8f4ff',hue:245,emis:['#c8f4ff','#ffffff',P.wraith[3]]}, serpent:{acc:'#ff5a40',hue:32,emis:['#ff6040',P.bone[3],'#fffaf0']},
   wyrm:{acc:'#ffcf5a',hue:30,emis:['#ffcf5a','#ff8a30']}, colossus:{acc:'#ff8ad8',hue:268,emis:['#ffffff','#fff0ff','#ffe8ff']},
   delver:{acc:'#7ad8ff',hue:120,emis:[]}, fernling:{acc:'#ffb060',hue:25,emis:[]}, glimmerlynx:{acc:'#8ad8ff',hue:265,emis:[]}, emberlynx:{acc:'#ffa040',hue:14,emis:[]}, wardlynx:{acc:'#ffe27a',hue:205,emis:[]},
+  geode:{acc:'#d09aff',hue:268,emis:[]}, kiln:{acc:'#ffa040',hue:10,emis:[]}, owl:{acc:'#7ae8ff',hue:250,emis:[]},
   behemoth:{acc:'#ff9a30',hue:8,emis:['#ff9a30','#ffd060','#fff0a0']}, titan:{acc:'#ffe27a',hue:44,emis:['#ffe27a',P.gold[3]]},
 };
 const hx=h=>{ const n=parseInt(h.slice(1),16); return [n>>16&255,n>>8&255,n&255]; };
@@ -42597,6 +42694,12 @@ const DEFS={
   // retired procedural bosses: kept for debug (Debug > Creatures > Bestiary > Old bosses), never spawned in arenas
   wyrm:{retired:1,name:'The Cavern Wyrm',L:[1,1],sz:'huge',boss:1,hp:45,dmg:2,spd:70,mass:30,w:14,h:12,move:'wyrm',segs:11,aggro:999,tele:.9,weak:{pick:1.3,blast:1.2},drops:[['copper_bar',4,1],['iron_ore',6,1]],xp:60,ph:[.5,.2],sfx:'bst_burrow',pal:P.wyrm,
     title:'Tunneler of the Stone Caverns',reward:'wyrm_scale',desc:'Tunnels through rock and bursts out in great arcs. Dust and rumbling show where it will rise.'},
+  geode:{name:'Geodeback',L:[2,2],sz:'huge',boss:1,c2:'geode',hp:75,dmg:2,spd:15,mass:40,w:32,h:28,move:'colossus',aggro:999,tele:1,reach:28,weak:{pick:1.6,sling:.7,blast:.6},drops:[['glimmer',12,1],['iron_bar',3,1],['crystal_heart',1,1]],xp:90,ph:[.6,.25],sfx:'bst_crack',pal:P.cry,
+    title:'Hermit of the Crystal Hollows',reward:'relic_staff',once:1,desc:'Snaps its claws down, shakes shards loose, then pulls into its shell and rolls at you. A wall stops it cold.'},
+  kiln:{name:'Old Kiln',L:[3,3],sz:'huge',boss:1,c2:'kiln',hp:110,dmg:2,spd:18,mass:50,w:36,h:26,move:'behemoth',aggro:999,tele:1,weak:{spear:1.4,sling:1.2,fire:0,blast:.5},drops:[['ancient_ore',6,1],['glimmer_bar',2,1],['magma_heart',1,1]],xp:120,ph:[.6,.3],sfx:'bst_growl',pal:P.rockM,
+    title:'Toad of the Ember Depths',reward:'relic_amulet',once:1,desc:'Its throat swells before every attack. It leaps and leaves fire, raises geysers and spits magma slimes.'},
+  owl:{name:'The Last Owl',L:[4,4],sz:'huge',boss:1,c2:'owl',hp:150,dmg:2,spd:14,mass:60,w:26,h:38,move:'titan',aggro:999,tele:1,reach:30,weak:{pick:1.6,sling:.7},drops:[['ancient_bar',3,1],['glimmer',10,1],['titan_core',1,1]],xp:160,ph:[.6,.3],sfx:'bst_stomp',pal:P.ruin,
+    title:'Watcher of the Ancient Ruins',reward:'relic_crown',once:1,desc:'Beats the floor with its wings, burns a line with its eye, then calls wraiths.'},
   colossus:{retired:1,name:'The Crystal Colossus',L:[2,2],sz:'huge',boss:1,hp:75,dmg:2,spd:13,mass:40,w:22,h:40,move:'colossus',aggro:999,tele:1,reach:28,weak:{pick:2,sling:.6,blast:0},reflect:1,drops:[['glimmer',12,1],['iron_bar',3,1]],xp:90,ph:[.6,.25],sfx:'bst_crack',pal:P.cry,
     title:'Heart of the Hollows',reward:'crystal_heart',desc:'Slams the ground, fires shard volleys, and finally charges. Reflects staff blasts.'},
   behemoth:{retired:1,name:'The Magma Behemoth',L:[3,3],sz:'huge',boss:1,hp:110,dmg:2,spd:18,mass:50,w:38,h:24,move:'behemoth',aggro:999,tele:1,weak:{spear:1.4,sling:1.2,fire:0,blast:0},drops:[['ancient_ore',6,1],['glimmer_bar',2,1]],xp:120,ph:[.6,.3],sfx:'bst_growl',pal:P.rockM,
@@ -42604,7 +42707,7 @@ const DEFS={
   titan:{retired:1,name:'The Ruin Titan',L:[4,4],sz:'huge',boss:1,hp:150,dmg:2,spd:14,mass:60,w:22,h:48,move:'titan',aggro:999,tele:1,reach:30,weak:{pick:2,sling:.5},drops:[['ancient_bar',3,1],['glimmer',10,1]],xp:160,ph:[.6,.3],sfx:'bst_growl',pal:P.ruin,
     title:'Last Warden of the Ruins',reward:'titan_core',desc:'Smashes with shockwaves, sweeps an eye beam, then calls wraiths.'},
 };
-const BOSS_OF=[null,'delver',null,null,null];   // Hollows, Ember and Ruins: no boss yet
+const BOSS_OF=[null,'delver','geode','kiln','owl'];
 for(const k in DEFS) DEFS[k].id=k;
 
 // ---------------------------------------------------------------- common mob logic
@@ -43196,7 +43299,14 @@ const C2=()=>window.Creatures2&&window.Creatures2.has?window.Creatures2:null;
 const c2A=(m,n)=>{ const C=C2(); return C&&C.anim(m.def.c2,n); };
 // fernling: the sprout brain asks for 'attack' 0-1 (crouch) and 2-7 (bite)
 const C2MAP={ fernling:{ attack:i=>i<2?['wind',i?3:1]:['atk',[0,1,2,2,3,3][i-2]] } };
-function c2Pose(m){ const d=m.def, s=m.state, b=m.brain, A=n=>c2A(m,n), age=m._sa||0, run=(n)=>{ const a=A(n); return a?Math.min(a.n-1,Math.floor(age*a.fps)):0; };
+// a boss with a plain brain: the frame follows what it is doing (m.sub) and for how long
+function bossPose(m){ const A=n=>c2A(m,n), sub=m.sub||'idle'; if(m._bs!==sub){ m._bs=sub; m._bt=T; } const age=T-m._bt, loop=n=>[n,Math.floor((T*A(n).fps)%A(n).n)];
+  if(m.state==='sleep') return ['sleep',0]; if(m.state==='intro') return m.it>1.5?['sleep',0]:['wind',Math.min(5,Math.floor((1.5-m.it)*7))];
+  if(/^wind/.test(sub)) return ['wind',Math.min(A('wind').n-1,Math.floor(windK(m)*A('wind').n))];
+  if(sub==='roar'||sub==='summon') return ['wind',4+(Math.floor(T*12)%2)]; if(sub==='charge') return loop('roll'); if(sub==='stun') return loop('stun');
+  if(sub==='beam') return ['atk',1]; if(sub==='rec'&&age<.45) return ['atk',Math.min(4,Math.floor(age*11))];
+  return loop(Math.abs(m.vx)>3?'walk':'idle'); }
+function c2Pose(m){ if(m.boss&&!m.def.c2a) return bossPose(m); const d=m.def, s=m.state, b=m.brain, A=n=>c2A(m,n), age=m._sa||0, run=(n)=>{ const a=A(n); return a?Math.min(a.n-1,Math.floor(age*a.fps)):0; };
   if(d.c2a&&m.an){ if(m.an==='hurt'&&s==='hurt') return ['hurt',run('hurt')]; const nm=m.an==='hurt'?(m.afix!=null?'attack':'idle'):m.an, mp=C2MAP[d.c2]&&C2MAP[d.c2][nm]; const i=m.an==='hurt'&&m.afix==null?Math.floor((T+m.id*.37)*A('idle').fps)%A('idle').n:frameOf(m); if(m.an==='hurt'&&!mp) return [A(nm)?nm:'idle',i]; return mp?mp(i):[A(m.an)?m.an:'idle',i]; }
   if(d.c2a) return ['idle',Math.floor((T+m.id*.37)*(A('idle').fps))%A('idle').n];
   if(b==='wall'){ if(s==='hurt') return ['hurt',run('hurt')]; if(s==='hidden') return m.open<.05?['shut',0]:['open',Math.min(3,Math.floor(m.open*4))]; if(s==='emerge') return ['open',Math.min(3,Math.floor(m.open*4))];
@@ -43421,7 +43531,7 @@ Mobs.skins.miner=(pose,v)=>K.sprite('Xminer|'+pose+'|'+(v|0),()=>{ const base=K.
   return out; });
 
 // ---------------------------------------------------------------- remains (bosses leave something that stays)
-const REMAINS={ delver:{name:"Delver's claw",glow:'#7ad8ff'}, wyrm:{name:'Wyrm skull',glow:'#ffcf5a'}, colossus:{name:'Crystal heart',glow:'#ff9ad8'}, behemoth:{name:'Cooling magma heart',glow:'#ff9a30'}, titan:{name:'Titan crown',glow:'#ffe27a'} };
+const REMAINS={ delver:{name:"Delver's claw",glow:'#7ad8ff'}, geode:{name:'Empty geode',glow:'#d09aff'}, kiln:{name:'Cold furnace',glow:'#ffa040'}, owl:{name:'Fallen watcher',glow:'#7ae8ff'}, wyrm:{name:'Wyrm skull',glow:'#ffcf5a'}, colossus:{name:'Crystal heart',glow:'#ff9ad8'}, behemoth:{name:'Cooling magma heart',glow:'#ff9a30'}, titan:{name:'Titan crown',glow:'#ffe27a'} };
 function drawRemainsArt(ctx,Sd,kind,x,y,taken){ const D0=DEFS[kind]; if(!D0||!D0.art) return false; const an=animOf(D0.art,'death'); if(!an) return true;
   const d=drawHi(ctx,Sd,D0.art,'death',Math.max(0,an.frames.length-4),x,y,false,{tint:lightTint(x,y-8),alpha:taken?.8:1}); if(artFx(D0.art)&&!taken){ ctx.globalCompositeOperation='lighter'; glowHi(ctx,Sd,d,.55+.2*Math.sin(T*2.5)); } else emissiveHi(ctx,d); ctx.globalCompositeOperation='lighter'; return true; }
 function remainsSprite(kind,taken){ const D0=DEFS[kind]; if(D0&&D0.art) return null;
@@ -65668,7 +65778,7 @@ function bstRemSettle(q){ if(BST_SETTLED.has(q)) return; BST_SETTLED.add(q); con
   k=0; while(k<240&&fy<H-2&&!solid(x,fy)){ fy++; k++; } if(solid(x,fy)) q.y=fy; }
 function bstRemainsTick(){ const px=player.x+player.w/2, fy=player.y+player.h; for(const q of BST.remains) bstRemSettle(q);
   for(const q of BST.remains){ if(q.taken||Math.abs(q.x-px)>9||Math.abs(q.y-fy)>14) continue; q.taken=true; const d=Bestiary.DEFS[q.k], R0=Bestiary.REMAINS[q.k];
-    const it=d&&d.reward, first=!BST.hearts[q.k]; if(it&&typeof itDrop==='function'&&Items.def(it)){ const left=Inventory.add(it,1); if(left) itDrop({id:it,n:1},q.x,q.y-6); }
+    const first=!BST.hearts[q.k], it=d&&(first||!d.once)?d.reward:null; if(it&&typeof itDrop==='function'&&Items.def(it)){ const left=Inventory.add(it,1); if(left) itDrop({id:it,n:1},q.x,q.y-6); }
     if(first){ BST.hearts[q.k]=true; player.hpMax+=2; player.hp=player.hpMax; }
     if(typeof HUD2!=='undefined') HUD2.say((R0?R0.name:'Trophy')+(first?' · +1 heart, for good':''),it&&Items.iconURL?Items.iconURL(it):undefined);
     try{ snd('chime',.7,q.x,q.y-6,{pitch:1.2}); }catch(_){} if(typeof VFX!=='undefined') VFX.emit('sparkle',q.x,q.y-6,{power:3}); } }
@@ -65917,6 +66027,8 @@ Mobs.hooks.tick.push(wbTick);
 { const r0=ldRoll; ldRoll=function(c,R,Lo){ const out=r0(c,R,Lo), q=R||Math.random, t=clamp(c.tier|0,0,4), L=Lo!=null?Lo:ldBandOf(c);
     for(const s of out) if(s.id==='tonic'&&q()<.35) s.id=PT.BREWS[(q()*PT.BREWS.length)|0];
     if(q()<[0,.08,.25,.4,.6][t]&&out.length<12){ const w=wbMake(L,q,t>=3); if(w) out.push(w); } return out; }; }
+// every boss leaves a weapon with a bonus
+for(const id in Bestiary.DEFS) if(Bestiary.DEFS[id].boss){ const X=Mobs.ext[id], k0=X.kill; X.kill=function(m){ const r=k0.apply(this,arguments); const w=wbMake(m.L,null,true); if(w) itDrop(w,elCx(m),m.y+4); return r; }; }
 window.__bonus=k=>{ const it=Items.make('sword_iron',{lvl:1,aff:k}); Inventory.addStack(it); return it; };
 // Squads (docs/bestiary.md "Squads"): deep monsters that fight together. A guard holds a stone shield in front of a thrower.
 // The shield stops every blow from the front, except while its bearer winds up, attacks or is stunned: roll behind it, parry it, or jump over.
