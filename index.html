@@ -3958,10 +3958,10 @@ const RUIN_PALETTE = [
 // Creatures are drawn facing left, in px, y up from the ground (negative), then mirrored at random.
 const BONE_KINDS = {
   whale:    { name: 'Skywhale',  s: [.6, 1.1], size: 3, story: 'It fell out of the sky. Nobody remembers when.' },
-  longneck: { name: 'Longneck',  s: [.55, 1], size: 3, story: 'It died on its feet, looking out over the trees.' },
-  wyrm:     { name: 'Wyrm',      s: [.5, 1.1], size: 3, story: 'It was diving back into the ground when it died.' },
-  giant:    { name: 'Giant',     s: [.95, 1.35], size: 2, story: 'One hand still reaches for the sword.' },
-  tusker:   { name: 'Tusker',    s: [.6, 1.15], size: 2, story: 'A herd walked here once. The calf never left her.' },
+  longneck: { name: 'Longneck',  s: [.55, 1], size: 3, story: 'It lay down here and never got up.' },
+  wyrm:     { name: 'Wyrm',      s: [.5, 1.1], size: 3, story: 'It almost made it back into the ground.' },
+  giant:    { name: 'Giant',     s: [.6, 1.1], size: 3, story: 'The sword was just out of reach.' },
+  tusker:   { name: 'Tusker',    s: [.6, 1.15], size: 2, story: 'The herd walked on without her.' },
   shellback:{ name: 'Shellback', s: [.85, 1.2], size: 2, story: 'Somebody used the shell as a house for a while.' },
   gate:     { name: "Hunters' gate", s: [.85, 1.2], size: 2, story: 'The hunters hung up a skull for every tusker they killed.' },
   skull:    { name: 'Horned skull', s: [.5, 1.4], size: 1, story: 'The rest of it lies somewhere below.' },
@@ -3985,14 +3985,16 @@ function generateBones(spec, rnd) {
   const keys = Object.keys(BONE_KINDS), kind = BONE_KINDS[spec.kind] ? spec.kind : keys[(rnd() * keys.length) | 0], K = BONE_KINDS[kind];
   const s = spec.s || R(K.s[0], K.s[1]), decay = spec.decay == null ? R(.1, .7) : spec.decay, moss = spec.moss == null ? .5 : spec.moss;
   const look = BONE_LOOK[spec.look] ? spec.look : 'forest', flip = spec.flip == null ? CH(.5) : spec.flip;
-  const W = 340, H = 190, N = W * H, OX = 50, OY = H - 1;                // y = 0 is the ground row, kept empty
+  const W = 420, H = 190, N = W * H, OX = 110, OY = H - 1;                // y = 0 is the ground row, kept empty
   const F = new Int16Array(N), M = new Uint8Array(N), B = new Int16Array(N);   // near bones (id, material), far bones (id)
   // materials: 1 bone to stand on, 2 bone, 3 wood, 4 bronze, 5 egg, 6 hole, 7 cloth, 8 thin stick or rope, 10 dark line on a bone
-  let id = 0; const seed = (rnd() * 2147483647) | 0;
+  let id = 0, GY = OY, TL = null;   // TL [x, y, angle]: tilts shapes around a point
+  const tl = p => { if (!TL) return p; const x = p[0] - TL[0], y = p[1] - TL[1], c = Math.cos(TL[2]), n = Math.sin(TL[2]); return [TL[0] + x * c - y * n, TL[1] + x * n + y * c]; };
+  const seed = (rnd() * 2147483647) | 0;
   const hh = (x, y) => { let v = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + seed) | 0; v = Math.imul(v ^ (v >>> 13), 1274126177); v ^= v >>> 16; return (v >>> 0) / 4294967296; };
   const put = (x, y, m, i) => { if (x < 0 || y < 0 || x >= W || y >= OY) return; const k = y * W + x;
     if (m === 0) { B[k] = i; return; } if (m === 6 || m === 10) { if (F[k]) M[k] = m; return; } F[k] = i; M[k] = m; };
-  const disc = (cx, cy, r, m, i) => { const X = OX + cx * s, Y = OY + cy * s; r = Math.max(.9, r * s);
+  const disc = (cx, cy, r, m, i) => { const X = OX + cx * s, Y = GY + cy * s; r = Math.max(.9, r * s);
     for (let y = Math.floor(Y - r); y <= Y + r; y++) for (let x = Math.floor(X - r); x <= X + r; x++) if ((x + .5 - X) ** 2 + (y + .5 - Y) ** 2 <= r * r) put(x, y, m, i); };
   const path = P => { const out = []; for (let k = 0; k < P.length - 1; k++) { const a = P[Math.max(0, k - 1)], b = P[k], c = P[k + 1], d = P[Math.min(P.length - 1, k + 2)], n = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) * 2));
     for (let j = 0; j < n; j++) { const t = j / n, f = q => .5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t); out.push([f(0), f(1)]); } }
@@ -4007,86 +4009,83 @@ function generateBones(spec, rnd) {
       if (d >= r * 1.9 + 1.2) { d = 0; i = ++id; c++; if (o.nub !== 0) { const a = q[Math.max(0, k - 2)], b = q[Math.min(q.length - 1, k + 2)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1]) / l, ny = -(b[0] - a[0]) / l, h = r * (o.nub || 1.5);
           disc(q[k][0] + nx * h, q[k][1] + ny * h, r * .5, m, i); disc(q[k][0] + nx * h * .6, q[k][1] + ny * h * .6, r * .6, m, i); } L.push([q[k][0], q[k][1], t]); }
       disc(q[k][0], q[k][1], r, m, i); } return L; };
-  const ell = (cx, cy, rx, ry, m, a) => { const i = ++id, X = OX + cx * s, Y = OY + cy * s, c = Math.cos(a || 0), n = Math.sin(a || 0); rx *= s; ry *= s; const e = Math.max(rx, ry) + 1;
+  const ell = (cx, cy, rx, ry, m, a) => { if (TL) { [cx, cy] = tl([cx, cy]); a = (a || 0) + TL[2]; } const i = ++id, X = OX + cx * s, Y = GY + cy * s, c = Math.cos(a || 0), n = Math.sin(a || 0); rx *= s; ry *= s; const e = Math.max(rx, ry) + 1;
     for (let y = Math.floor(Y - e); y <= Y + e; y++) for (let x = Math.floor(X - e); x <= X + e; x++) { const u = x + .5 - X, v = y + .5 - Y, p = (u * c + v * n) / rx, q = (v * c - u * n) / ry; if (p * p + q * q <= 1) put(x, y, m, i); } return i; };
-  const poly = (P, m, same) => { const i = same || ++id, Q = P.map(p => [OX + p[0] * s, OY + p[1] * s]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of Q) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const poly = (P, m, same) => { const i = same || ++id, Q = P.map(tl).map(p => [OX + p[0] * s, GY + p[1] * s]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of Q) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) { let c = false; for (let k = 0, j = Q.length - 1; k < Q.length; j = k++) { const a = Q[k], b = Q[j]; if ((a[1] > y + .5) !== (b[1] > y + .5) && x + .5 < (b[0] - a[0]) * (y + .5 - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } if (c) put(x, y, m, i); } return i; };
   const tooth = (x, y, d, l, m) => poly([[x - 1.5, y], [x + 1.5, y], [x - .3, y + d * l]], m || 2);
   const leg = (x, y, m, o) => { o = o || {}; const kx = x + (o.k || 2), ky = y * .5; tube([[x, y], [kx, ky]], o.r || 3, (o.r || 3) * .85, m, { end: 1 }); tube([[kx, ky], [x, -2]], (o.r || 3) * .8, (o.r || 3) * .8, m, { end: 1 }); poly([[x - 5, 0], [x - 4, -4], [x + 4, -4], [x + 4, 0]], m); };
   const spear = (x, y, a, l) => { const c = Math.cos(a), n = Math.sin(a); tube([[x, y], [x + c * l, y + n * l]], .9, .9, 8); disc(x + c * l * .7, y + n * l * .7, 1.4, 7, ++id); };
-  const crack = P => { for (const q of path(P)) put(Math.floor(OX + q[0] * s), Math.floor(OY + q[1] * s), 10, 0); };
+  const crack = P => { for (const q of path(P.map(tl))) put(Math.floor(OX + q[0] * s), Math.floor(GY + q[1] * s), 10, 0); };
   const gone = k => CH(decay * (k || .3)), snap = () => CH(decay * .45) ? R(.35, .7) : 1;
+  // a leg bone lying on the ground
+  const loose = (x, l, r, up) => tube([[x, -r], [x + l, -r - (up || 0)]], r, r * .85, 2, { end: 1 });
   const slots = [], slot = (kind, x, y) => slots.push({ kind, x: OX + x * s, y: OY + y * s });
 
   const SK = {
-    whale() {
-      const back = [[46, -44], [78, -62], [118, -54], [156, -28], [194, -3]], n = RI(7, 9), q = path(back), at = t => q[Math.round(t * (q.length - 1))];
-      for (let k = 0; k < n; k++) { const p = at(.07 + k * .64 / n), f = 1 - k / n * .3; if (!gone()) tube([[p[0] + 6, p[1]], [p[0] + 15 * f, p[1] * .55], [p[0] + 10 * f, 0]], 2.2, 1.6, 0, { cut: snap() }); }
-      const ribs = []; for (let k = 0; k < n; k++) { const p = at(.04 + k * .64 / n), f = 1 - k / n * .35; if (!gone(.22)) ribs.push([p, f]); }
-      for (const [p, f] of ribs) tube([[p[0], p[1]], [p[0] + 11 * f, p[1] * .62], [p[0] + 7 * f, p[1] * .25], [p[0] + 1, 0]], 3.1 * f + .3, 2, 2, { cut: snap() });
+    whale() { // on its belly: the ribs stand in the ground and carry the spine, the head has sunk onto the jaw
+      const back = [[50, -26], [78, -50], [118, -48], [156, -26], [194, -3]], n = RI(7, 9), q = path(back), at = t => q[Math.round(t * (q.length - 1))];
+      for (let k = 0; k < n; k++) { const p = at(.1 + k * .62 / n), f = 1 - k / n * .3; if (!gone()) tube([[p[0] + 6, p[1]], [p[0] + 15 * f, p[1] * .55], [p[0] + 10 * f, 0]], 2.2, 1.6, 0, { cut: snap() }); }
+      for (let k = 0; k < n; k++) { const p = at(.07 + k * .62 / n), f = 1 - k / n * .35; if (!gone(.22)) tube([[p[0], p[1]], [p[0] + 11 * f, p[1] * .62], [p[0] + 7 * f, p[1] * .25], [p[0] + 1, 0]], 3.1 * f + .3, 2, 2, { cut: snap() }); }
       spine(back, 4.4, 1.7, 1, { nub: 1.6 });
-      tube([[50, -18], [24, -7], [-8, -3], [-32, -5]], 4, 2.4, 2); for (let x = -28; x < 26; x += 7) if (!gone()) tooth(x, -6 + (x < 0 ? 0 : -x * .12), -1, 5);
-      const sk = poly([[54, -52], [60, -40], [56, -24], [42, -20], [22, -22], [-10, -20], [-18, -24], [-10, -29], [14, -38], [34, -54], [46, -57]], 1); ell(43, -39, 12, 15, 1, .2); poly([[54, -52], [56, -24], [42, -20], [-10, -20], [-18, -24], [14, -38], [36, -54]], 1, sk);
-      ell(39, -37, 5.5, 4.5, 6, .3); ell(2, -28, 4, 1.4, 6, -.35); crack([[50, -30], [40, -27], [26, -27], [12, -25]]); crack([[44, -54], [41, -49], [44, -46]]); for (let x = -8; x < 34; x += 7) if (!gone()) tooth(x, -21, 1, 5);
+      tube([[46, -4], [16, -2], [-14, -2], [-40, -4]], 3.8, 2.2, 2); for (let x = -36; x < 8; x += 7) if (!gone()) tooth(x, -4, -1, 5);
+      GY = OY + 16 * s; const P = [[54, -52], [60, -40], [56, -24], [42, -20], [22, -21], [-10, -19], [-18, -22], [-10, -28], [14, -38], [34, -54], [46, -57]], sk = poly(P, 1); ell(43, -39, 12, 15, 1, .2); poly(P, 1, sk);
+      ell(39, -37, 5.5, 4.5, 6, .3); ell(2, -27, 4, 1.4, 6, -.35); crack([[50, -30], [40, -27], [26, -27], [12, -25]]); crack([[44, -54], [41, -49], [44, -46]]); GY = OY;
     },
-    longneck() {
-      const y = -42; leg(88, y, 0, { r: 3 }); leg(134, y + 2, 0, { r: 3 });
-      const body = [[78, -50], [98, -57], [122, -54], [142, -46]], q = path(body);
-      const nr = RI(6, 8), rb = []; for (let k = 0; k < nr; k++) if (!gone(.2)) rb.push(q[Math.round((.1 + k * .75 / nr) * (q.length - 1))]);
-      for (const p of rb) tube([[p[0], p[1]], [p[0] + 7, p[1] + 15], [p[0] - 2, p[1] + 30]], 2.2, 1.4, 2, { cut: snap() });
-      spine([[142, -46], [164, -30], [190, -10], [214, -3]], 3.8, 1.3, 1, { nub: 1.4 });
-      spine(body, 4.2, 4, 1, { nub: 1.8 });
-      const sway = R(-8, 10); spine([[78, -50], [60, -64], [44 + sway * .5, -90], [28 + sway, -112]], 4, 2.3, 1, { nub: 1.3 });
-      ell(84, -42, 4, 9, 2, -.3); ell(138, -42, 7, 5, 2, .5); leg(80, y + 2, 2, { r: 3.4 }); leg(140, y + 4, 2, { r: 3.4, k: -2 });
-      const hx = 26 + sway, hy = -117; tube([[hx + 2, hy + 4], [hx - 14, hy + 7]], 1.8, 1.3, 2); const i = poly([[hx + 8, hy - 3], [hx + 7, hy + 3], [hx - 16, hy + 4], [hx - 17, hy], [hx - 6, hy - 7], [hx + 3, hy - 8]], 1); ell(hx, hy - 2, 2.4, 2.1, 6);
+
+    longneck() { // on its back: spine in the soil, ribs standing up out of it, the neck along the ground
+      const n = RI(8, 10), rib = (x, f, m, r0) => tube([[x, 1], [x - 7 * f, -16 * f], [x - 3 * f, -34 * f], [x + 10 * f, -44 * f]], r0, 1.2, m, { cut: snap() });
+      for (let k = 0; k < n; k++) if (!gone()) rib(93 + k * 62 / n, .5 + .5 * Math.sin((k + .8) / n * 2.8), 0, 2);
+      loose(146, 26, 3, 9); spine([[78, -2], [100, -4], [130, -4], [158, -2]], 4.2, 3.8, 1, { nub: 0 });
+      for (let k = 0; k < n; k++) if (!gone(.22)) rib(86 + k * 62 / n, .5 + .5 * Math.sin((k + .8) / n * 2.8), 2, 2.7);
+      spine([[160, -2], [176, -5], [190, 1]], 3.2, 2.2, 1, { nub: 1.2 }); spine([[197, 0], [208, -3], [222, -1]], 2, .9, 1, { nub: 1.1 });
+      const b = R(8, 14); spine([[78, -3], [60, -b], [42, -3], [33, 2]], 3.8, 3.2, 1, { nub: 1.2 }); spine([[24, 1], [8, -4], [-6, -4]], 3, 2.4, 1, { nub: 1.2 });
+      tube([[-8, -2], [-30, -2]], 2, 1.4, 2); poly([[-6, -15], [-4, -8], [-7, -3], [-34, -2], [-37, -5], [-33, -9], [-20, -13], [-14, -17]], 1); ell(-15, -10, 2.8, 2.4, 6); ell(-31, -6, 1.5, .9, 6); crack([[-10, -6], [-20, -5], [-29, -4]]);
+      loose(168, 20, 2.6, 0); if (CH(.6)) loose(54, 22, 2.8, 0);
     },
-    wyrm() {
-      const n = RI(2, 3); let x = 52, w = R(50, 58), hgt = R(36, 44), r = 5;
-      for (let k = 0; k < n; k++) { if (k) spine([[x, 1], [x + w * .18, -hgt * .72], [x + w * .5, -hgt], [x + w * .82, -hgt * .72], [x + w, 1]], r, r * .85, 1, { nub: 1.7 });
-        else { for (let j = 0; j < 4; j++) if (!gone()) { const a = x + w * (.24 + j * .16); tube([[a, -hgt * .85], [a + 4, -hgt * .5], [a - 1, -hgt * .22]], 1.8, 1.2, 0, { cut: snap() }); } spine([[x, 1], [x + w * .18, -hgt * .72], [x + w * .5, -hgt], [x + w * .82, -hgt * .72], [x + w, 1]], r, r * .85, 1, { nub: 1.7 }); }
-        x += w + R(5, 12); w *= .74; hgt *= .62; r *= .78; }
-      spine([[x, 1], [x + 8, -6], [x + 22, -7]], r, .9, 1, { nub: 1.2 });
-      spine([[40, 1], [45, -18], [38, -34], [24, -42]], 5, 4, 1, { nub: 1.6 });
-      tube([[22, -54], [38, -68], [56, -68], [66, -62]], 3, .9, 0); tube([[17, -52], [28, -70], [46, -78], [60, -76]], 3.4, .9, 2);
-      tube([[26, -38], [8, -27], [-12, -24]], 2.8, 1.8, 2); for (let k = 0; k < 4; k++) tooth(-9 + k * 6, -27 - k * 2.2, -1, 4);
-      poly([[32, -52], [33, -42], [24, -37], [6, -36], [-14, -33], [-19, -37], [-15, -42], [4, -48], [14, -56], [26, -57]], 1); ell(15, -47, 4.2, 3.2, 6, -.4); ell(-12, -39, 1.6, 1.2, 6); crack([[26, -43], [16, -41], [4, -41]]); for (let k = 0; k < 4; k++) tooth(-12 + k * 6, -35 - k * .5, 1, k === 0 ? 6 : 4);
+
+    wyrm() { // half in the ground: its ribs hold the first loop up, the head has dropped on its chin
+      const n = RI(2, 3); let x = 54, w = R(54, 62), hgt = R(27, 33), r = 5; const loop = () => [[x, 1], [x + w * .18, -hgt * .72], [x + w * .5, -hgt], [x + w * .82, -hgt * .72], [x + w, 1]];
+      for (let k = 0; k < n; k++) { if (!k) for (const m of [0, 2]) for (let j = 0; j < 5; j++) if (!gone()) { const a = x + w * (.22 + j * .13) + (m ? 0 : 5); tube([[a, -hgt * .85], [a + 6, -hgt * .45], [a + 1, 0]], 2, 1.3, m, { cut: snap() }); }
+        spine(loop(), r, r * .85, 1, { nub: 1.7 }); x += w + R(5, 12); w *= .74; hgt *= .62; r *= .78; }
+      spine([[x, 1], [x + 8, -4], [x + 22, -3]], r, .9, 1, { nub: 1.2 });
+      spine([[26, -9], [36, -13], [45, -8], [50, 1]], 4.2, 4.8, 1, { nub: 1.5 }); tube([[28, -3], [6, -2], [-22, -2]], 2.8, 1.7, 2); for (let k = 0; k < 4; k++) tooth(-19 + k * 6, -3, -1, 4);
+      GY = OY + 31 * s; tube([[22, -54], [38, -68], [56, -68], [66, -62]], 3, .9, 0); tube([[17, -52], [28, -70], [46, -78], [60, -76]], 3.4, .9, 2);
+      poly([[32, -52], [33, -42], [24, -37], [6, -36], [-14, -33], [-19, -37], [-15, -42], [4, -48], [14, -56], [26, -57]], 1); ell(15, -47, 4.2, 3.2, 6, -.4); ell(-12, -39, 1.6, 1.2, 6); crack([[26, -43], [16, -41], [4, -41]]); GY = OY;
     },
-    tusker(dx, f) {
-      const s0 = f || 1, o = dx || 0, X = x => o + x * s0, P = a => a.map(p => [X(p[0]), p[1] * s0]);
-      const lg = (x, y, m) => { tube(P([[x, y], [x + 1, y * .48]]), 3.6 * s0, 3 * s0, m, { end: 1 }); tube(P([[x + 1, y * .48], [x, -3]]), 2.9 * s0, 3 * s0, m, { end: 1 }); poly(P([[x - 5, 0], [x - 4, -5], [x + 4, -5], [x + 5, 0]]), m); };
-      lg(46, -34, 0); lg(78, -32, 0); tube(P([[20, -32], [8, -22], [-4, -26], [-8, -38]]), 2.4 * s0, .9, 0);
-      const body = path(P([[36, -50], [50, -56], [68, -52], [84, -42]])), n = 6;
-      const rb = []; for (let k = 0; k < n; k++) if (!gone(.2)) rb.push(body[Math.round((.16 + k * .72 / n) * (body.length - 1))]);
-      for (const p of rb) tube([[p[0], p[1]], [p[0] + 6 * s0, p[1] + 13 * s0], [p[0] - 3 * s0, p[1] + 28 * s0]], 2.1 * s0, 1.4 * s0, 2, { cut: snap() });
-      tube(P([[85, -42], [92, -32], [92, -20]]), 2 * s0, .9, 2); spine(P([[36, -50], [50, -56], [68, -52], [84, -42]]), 4 * s0, 3.4 * s0, 1, { nub: 1.8 });
-      ell(X(41), -40 * s0, 4.5 * s0, 10 * s0, 2, -.25); ell(X(82), -38 * s0, 6 * s0, 5 * s0, 2, .4); lg(38, -32, 2); lg(86, -32, 2);
-      const i = ell(X(25), -49 * s0, 12.5 * s0, 13 * s0, 1); poly(P([[14, -48], [34, -40], [26, -26], [16, -27], [13, -36]]), 1, i);
-      ell(X(20), -46 * s0, 4 * s0, 3.4 * s0, 6, -.4); ell(X(17), -35 * s0, 1.8 * s0, 3 * s0, 6);
-      crack(P([[32, -44], [27, -38], [22, -38]])); tube(P([[21, -29], [10, -14], [-8, -13], [-17, -26], [-14, -40]]), 3.2 * s0, 1 * s0, 2);
-      if (!f && CH(.6)) SK.tusker(R(104, 112), R(.42, .52));
+
+    tusker(dx, f) { // fallen on its side: the ribs caved in around the spine, legs stretched out, the tusks still curl up
+      const z = f || 1, o = dx || 0, P = a => a.map(p => [o + p[0] * z, p[1] * z]), T = (a, r0, r1, m, e) => tube(P(a), r0 * z, r1 * z, m, e);
+      T([[16, -8], [2, -8], [-8, -18], [-6, -30]], 2.4, .9, 0); const back = [[34, -12], [48, -27], [68, -29], [88, -17], [100, -2]], q = path(P(back)), n = 7;
+      for (const m of [0, 2]) for (let k = 0; k < n; k++) { if (gone(.22)) continue; const p = q[Math.round((.1 + k * .66 / n) * (q.length - 1))], d = m ? 0 : 5 * z; tube([[p[0] + d, p[1]], [p[0] + 10 * z + d, p[1] * .55], [p[0] + 4 * z + d, 0]], 2.2 * z, 1.4 * z, m, { cut: snap() }); }
+      spine(P(back), 4 * z, 2.6 * z, 1, { nub: 1.7 });
+      T([[84, -3], [104, -3]], 3, 2.6, 2, { end: 1 }); T([[108, -3], [124, -2]], 2.6, 2.4, 2, { end: 1 }); T([[36, -3], [55, -3]], 3, 2.6, 2, { end: 1 }); ell(o + 40 * z, -10 * z, 8 * z, 4 * z, 2, -.7);
+      const i = ell(o + 23 * z, -13 * z, 13 * z, 13 * z, 1); poly(P([[12, -18], [26, -4], [20, 0], [4, 0], [2, -6], [8, -10]]), 1, i);
+      ell(o + 18 * z, -15 * z, 3.8 * z, 3.4 * z, 6, -.4); ell(o + 8 * z, -6 * z, 2.6 * z, 1.8 * z, 6); crack(P([[30, -21], [26, -17], [29, -13]]));
+      T([[10, -4], [-6, -3], [-20, -9], [-23, -24], [-16, -34]], 3.2, 1, 2);
+      if (!f && CH(.6)) SK.tusker(R(146, 152), R(.42, .52));
     },
-    giant() {
-      const back = path([[62, -26], [84, -34], [112, -24], [140, -2]]); const n = 7, rb = [];
+
+    giant() { // face down the slope of its own grave: one arm stretched out along the ground, the sword just out of reach
+      const back = path([[66, -20], [86, -32], [112, -24], [140, -2]]), n = 7, rb = [];
       for (let k = 0; k < n; k++) { const p = back[Math.round((.08 + k * .78 / n) * (back.length - 1))]; tube([[p[0] + 5, p[1]], [p[0] + 12, p[1] * .5], [p[0] + 7, 0]], 2, 1.6, 0, { cut: snap() }); if (!gone(.2)) rb.push(p); }
       for (const p of rb) tube([[p[0], p[1]], [p[0] + 9, p[1] * .55], [p[0] + 3, 0]], 2.8, 2, 2, { cut: snap() });
-      spine([[58, -22], [84, -34], [112, -24], [140, -2]], 3.8, 2.6, 1, { nub: 1.4 });
-      // the greatsword, planted between the ribs
-      const bx = 98, tx = 112, ty = -62; poly([[bx - 4.5, 0], [bx + 4.5, 0], [tx + 4, ty], [tx - 4, ty + 1]], 4); tube([[tx - 11, ty - 1], [tx + 12, ty + 3]], 2.2, 2.2, 4); tube([[tx, ty], [tx + 4, ty - 15]], 1.8, 1.8, 3); disc(tx + 4.5, ty - 17, 3, 4, ++id);
-      // the arm coming out of the ground
-      tube([[-4, 0], [-14, -30]], 3, 2.6, 2, { end: 1 }); tube([[-11, 0], [-20, -28]], 2.2, 2.2, 0, { end: 1 }); ell(-17, -35, 6, 5, 1, .2);
-      for (let k = 0; k < 4; k++) { const a = -23 + k * 4.6, h = [13, 16, 15, 11][k]; tube([[a + 2, -38], [a - 1, -38 - h * .6]], 1.7, 1.5, 2, { end: 1 }); tube([[a - 1, -38 - h * .6], [a - 6, -38 - h]], 1.5, 1.1, 2); } tube([[-11, -35], [-3, -39], [-3, -46]], 1.7, 1.2, 2);
-      // the skull, up to the jaw in the ground
-      const i = ell(34, -30, 18, 17, 1); poly([[16, -28], [52, -28], [50, -17], [45, -13], [44, 0], [23, 0], [22, -13], [17, -17]], 1, i);
+      spine([[57, 0], [66, -20], [86, -32], [112, -24], [140, -2]], 3.8, 2.6, 1, { nub: 1.4 });
+      const bx = -62, tx = -72, ty = -58; poly([[bx - 4.5, 0], [bx + 4.5, 0], [tx + 4, ty + 1], [tx - 4, ty]], 4); tube([[tx - 12, ty + 2], [tx + 11, ty - 2]], 2.2, 2.2, 4); tube([[tx, ty], [tx - 3, ty - 15]], 1.8, 1.8, 3); disc(tx - 3.5, ty - 17, 3, 4, ++id);
+      tube([[18, -6], [-14, -5]], 2, 2, 0, { end: 1 }); tube([[16, -3], [-15, -3]], 2.8, 2.4, 2, { end: 1 }); ell(-21, -4, 5, 4, 2);
+      for (let k = 0; k < 4; k++) { const a = -24 - k * 1.5, l = [10, 14, 17, 19][k], h = 11 - k * 2.6; tube([[a, -4], [a - l * .5, -h]], 1.7, 1.5, k ? 2 : 0, { end: 1 }); tube([[a - l * .5, -h], [a - l, -1]], 1.5, 1.1, k ? 2 : 0); }
+      GY = OY + 5 * s; TL = [34, -22, -.5]; const i = ell(34, -30, 18, 17, 1); poly([[16, -28], [52, -28], [50, -17], [45, -13], [44, 0], [23, 0], [22, -13], [17, -17]], 1, i);
       poly([[19, -26], [31, -23], [31, -18], [27, -15], [20, -18]], 6); poly([[49, -26], [37, -23], [37, -18], [41, -15], [48, -18]], 6); poly([[34, -17], [37, -11], [34, -12], [31, -11]], 6);
-      for (let x = 25; x < 44; x += 3.6) crack([[x, -7], [x, -1]]); crack([[23, -4], [44, -4]]); crack([[40, -46], [38, -41], [42, -38], [40, -34]]);
+      crack([[40, -46], [38, -41], [42, -38], [40, -34]]); for (let x = 26; x < 43; x += 4) crack([[x, -7], [x, -1]]); crack([[23, -4], [44, -4]]); GY = OY; TL = null;
     },
+
     shellback() {
       tube([[30, 0], [40, -30], [66, -42], [92, -32], [104, 0]], 2.4, 2.4, 0); for (let k = 0; k < 4; k++) tube([[48 + k * 13, -36], [49 + k * 13, -2]], 1.5, 1.2, 0, { cut: snap() });
       // the dome: plates side by side, open underneath
       const n = 9, a0 = Math.PI * .99, a1 = Math.PI * .01, cx = 67, rx = 44, ry = 49;
       for (let k = 0; k < n; k++) { if (k > 2 && k < n - 1 && CH(decay * .12)) continue; const b0 = a0 + (a1 - a0) * k / n, b1 = a0 + (a1 - a0) * (k + 1) / n, P = []; for (const [b, g] of [[b0, 1], [(b0 + b1) / 2, 1.07], [b1, 1], [b1, .78], [(b0 + b1) / 2, .78], [b0, .78]]) P.push([cx + Math.cos(b) * rx * g, -Math.sin(b) * ry * g]);
         const lift = k === 0 ? 22 : 0; if (lift) for (const p of P) if (p[1] > -lift) p[1] = -lift; poly(P, 1); }
-      spine([[34, -24], [20, -20], [8, -11]], 3.4, 2.8, 2, { nub: 0 }); poly([[10, -18], [13, -8], [11, 0], [-12, 0], [-17, -5], [-9, -14], [0, -18]], 1); ell(0, -11, 2.8, 2.4, 6); crack([[-15, -4], [-4, -4], [8, -6]]);
+      spine([[38, -6], [22, -4], [8, -4]], 3.4, 2.8, 2, { nub: 0 }); poly([[10, -18], [13, -8], [11, 0], [-12, 0], [-17, -5], [-9, -14], [0, -18]], 1); ell(0, -11, 2.8, 2.4, 6); crack([[-15, -4], [-4, -4], [8, -6]]);
       slot('chest', 84, 0); slot('lantern', 62, -41);
     },
     gate() {
@@ -23854,7 +23853,6 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (this.engaged || this.ended) return; this.engaged = true;
     E.memory.note(this.def.id, true); if (this.variant) E.memory.note(this.def.id + '/' + this.variant, true);
     E.journal.add(this, 'seen'); E.emit('eventEngaged', { ev: this, id: this.def.id });
-    if (toast !== false && this.def.journal && E.ui) E.ui.toast(typeof toast === 'string' ? toast : this.title());
   };
   /** spawn an actor that belongs to this run (despawned when it ends unless opts.keep) */
   RP.spawn = function (type, opts) {
@@ -24879,7 +24877,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   }
   function interact(a) {
     if (!a) return false; if (a.data.again) { a.say(a.data.again, { name: a.data.againName, sec: 6 }); return true; }   // read before: the same words again
-    E.emit('actorInteract', { actor: a, type: a.type, ev: a.ev });
+    E.touchT = E.clock; E.emit('actorInteract', { actor: a, type: a.type, ev: a.ev });
     if (a.comp && E.companions) { E.companions._interact(a); return true; }
     if (a.ev && !a.ev.ended) { a.ev.engage(); if (a.ev.hook('interact')) { a.ev.call('interact', a); return true; } }
     if (a.def.onInteract) { safe(a.type + '.onInteract', a.def.onInteract, a.def, a, a.ev); return true; }
@@ -25108,7 +25106,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // =====================================================================================================
   // Toasts, map pins
   // =====================================================================================================
-  ui.toast = function (text, icon) { if (E._replaying) return;   // big text over the actor it is about, else over the player
+  ui.toast = function (text, icon) { if (E._replaying || !(Math.abs(E.clock - E.touchT) < 1.5 || /^\+ ?\d/.test(text))) return;   // only an answer to E, or a gain: the rest is for the player to notice
+      // big text over the actor it is about, else over the player
     const a = (E._ctx || []).find(q => q && q.rig && q.uid != null && isFinite(q.x) && nearPl(q, 110));
     if (window.HUD2 && HUD2.say) try { HUD2.say(text, icon, a ? { x: a.x, y: headY(a) } : null); } catch (_) {} };
   const pins = new Map();   // run uid -> {id, spec}
@@ -35701,14 +35700,14 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
             if (d.chopT <= 0) { d.chopT = 1.3; ev.cue('sound', { name: 'dig_wood', vol: .5, x: a.x, y: a.y }); }
             while (d.acc >= 1) { d.acc -= 1; d.his++; ev.say(a, 'chop', { vars: { n: d.his } }); ev.cue('sound', { name: 'crash', vol: .35, pitch: 1.2, x: a.x, y: a.y }); }
           }
-          if (left < 30 && !d.t30) { d.t30 = 1; toast(ev.text('time30')); } if (left < 10 && !d.t10) { d.t10 = 1; toast(ev.text('time10')); }
+          if (left < 30 && !d.t30) { d.t30 = 1; HUD2.say(ev.text('time30')); } if (left < 10 && !d.t10) { d.t10 = 1; HUD2.say(ev.text('time10')); }
           if (left <= 0) ev.go('result');
         },
       },
       result: {
         enter(ev) {
           const d = ev.data, a = ev.actor('w'); if (a) { a.do('idle', { face: 'player' }); a.pose = 'idle'; }
-          toast('You ' + d.mine + ' - ' + d.his + ' ' + (ev.p.cast.name || 'woodcutter'), 'wood');
+          HUD2.say('You ' + d.mine + ' - ' + d.his + ' ' + (ev.p.cast.name || 'woodcutter'), 'wood');
           if (d.mine > d.his) { if (a) ev.say(a, 'youWin'); ev.reward({ loot: 'biomes.woodPrize', mult: ev.variant === 'rematch' ? 1.5 : 1 }); ev.fact('biomes.woodcutter.beaten', ev.p.cast, { days: 10 }); E.facts.inc('biomes.woodcutter.wins', 1); }
           else if (d.mine === d.his) { if (a) ev.say(a, 'tie'); ev.reward({ item: 'stew', n: 1 }); }
           else { if (a) ev.say(a, 'heWins'); ev.reward({ item: 'bread', n: 1 }); E.facts.inc('biomes.woodcutter.losses', 1); if (ev.variant === 'rematch') E.facts.del('biomes.woodcutter.beaten'); }
@@ -41183,10 +41182,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const T = `0 var(--u,2px) 0 ${out},var(--u,2px) 0 0 ${out},calc(var(--u,2px)*-1) 0 0 ${out},0 calc(var(--u,2px)*-1) 0 ${out}`;
     const s = document.createElement('style'); s.id = 'speech-style';
     s.textContent = `
-#speech{position:fixed;left:0;top:0;width:0;height:0;z-index:6;pointer-events:none}
+#speech{position:fixed;left:0;top:0;width:0;height:0;z-index:2;pointer-events:none}
 #speech .spk{position:fixed;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;pointer-events:none;will-change:transform;opacity:0}
 #speech .spk.talk{pointer-events:auto;cursor:pointer}
-.spk-cap{position:fixed;left:50%;bottom:calc(var(--u,2px)*60);transform:translateX(-50%);z-index:6;pointer-events:none;max-width:min(60vw,calc(var(--fs,16px)*28));
+.spk-cap{position:fixed;left:50%;bottom:calc(var(--u,2px)*60);transform:translateX(-50%);z-index:2;pointer-events:none;max-width:min(60vw,calc(var(--fs,16px)*28));
   text-align:center;font-family:'Silkscreen','Courier New',monospace;-webkit-font-smoothing:none;font-size:var(--fs,16px);line-height:1.3;color:${text};text-shadow:${T};
   opacity:0;transition:opacity 1.2s ease}
 .spk-cap.on{opacity:.9}
@@ -57249,8 +57248,7 @@ function dpMilestone(g,n){
   Depth.chime('goal'); Depth.ui.flash('goal');
   const px=player.x+player.w/2, py=player.y+player.h/2;
   for(let k=0;k<26;k++){ const a=k/26*Math.PI*2; parts.push({x:px+Math.cos(a)*4,y:py+Math.sin(a)*6,vx:Math.cos(a)*50,vy:Math.sin(a)*50-25,life:.6+Math.random()*.4,max:1,c:k%3?'#ffd47e':'#fff4d0',glow:true}); } }
-function dpEnter(L){ const Ly=Depth.LAYERS[L]; if(typeof HUD2!=='undefined') HUD2.say('Entered the '+Ly.name+'!',Items.iconURL(['pickaxe_worn','stone','glimmer','ancient_ore','ancient_bar'][L]));
-  Depth.chime('layer'); Depth.ui.flash('depth'); dpChk=0; }
+function dpEnter(L){ Depth.chime('layer'); Depth.ui.flash('depth'); dpChk=0; }
 // ---- per frame: tool tier, player layer, ambient light, audio mood, tracker (DOM only on change), goals every 0.4 s
 function depthFrame(dt){ if(!DP_ON||!dpB) return;
   if(typeof hcurId!=='undefined'&&hcurId!==dpSel){ dpSel=hcurId; const d=hcurId?Items.def(hcurId):null; if(d&&Items.KINDS[d.kind]){ dpKind=d.kind; const t=d.tier|0; if(t!==dpTier){ dpTier=t; dpApplyTier(); } } }
@@ -57557,7 +57555,7 @@ function vlUpdateOne(v,dt){
   if(!v.rec.furn&&v.home&&v.og) vlFurnish(v);
   const px=player.x+player.w/2, py=player.y+player.h, cx=v.x+3, near=Math.abs(px-cx)<40&&Math.abs(py-(v.y+VL_H))<26;
   v.waveCd=Math.max(0,v.waveCd-dt); v.waveT=Math.max(0,v.waveT-dt); v.hopJoy=Math.max(0,v.hopJoy-dt); v.anim+=dt;
-  if(v.leaving){ v.leaveT+=dt; if(v.leaveT>4.2){ v.alpha-=dt*1.6; if(v.alpha<=0&&!v.gone){ v.gone=true; for(let k=0;k<10;k++) dustAt(v.x+3+(Math.random()-.5)*6,v.y+VL_H-4-Math.random()*12,packc([150,130,110]),1); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(v.rec.name+' left the ruined house'); } } }
+  if(v.leaving){ v.leaveT+=dt; if(v.leaveT>4.2){ v.alpha-=dt*1.6; if(v.alpha<=0&&!v.gone){ v.gone=true; for(let k=0;k<10;k++) dustAt(v.x+3+(Math.random()-.5)*6,v.y+VL_H-4-Math.random()*12,packc([150,130,110]),1); } } }
   // a scripted hop along a checked arc
   if(v.hop){ const H2=v.hop; H2.t+=dt; const t=Math.min(1,H2.t/H2.T), c=2*H2.pk-(H2.a.y+H2.b.y)/2;
     v.x=H2.a.x+(H2.b.x-H2.a.x)*t-3; v.y=(1-t)*(1-t)*H2.a.y+2*t*(1-t)*c+t*t*H2.b.y-VL_H; v.face=Math.sign(H2.b.x-H2.a.x)||v.face; v.og=false;
@@ -57786,7 +57784,6 @@ function vlSpawnHere(){ if(!vlOK()) return null; const px=player.x+player.w/2+pl
   else { const rec=Villagers.record((Math.random()*2147483647)|0,null,vlUsed()); rec.anchor={x:Math.round(px),y:Math.round(player.y)}; rec.day=VL.day; v=vlMake(rec,null); VL.list.push(v); }
   v.x=clamp(px-3,1,W-VL_W-1); v.y=player.y+player.h-VL_H; for(let k=0;k<30&&!vlFree(v.x,v.y);k++) v.y-=1; v.placed=true; v.st='idle'; v.stT=.6; v.waveT=1.2;
   for(let k=0;k<8;k++) dustAt(v.x+3+(Math.random()-.5)*8,v.y+VL_H-2,packc([200,190,170]),1);
-  if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(v.rec.name+' the '+(Villagers.PROFS[v.rec.prof]||{}).name+(home?' moved in':' arrived'));
   return v; }
 window.__villagers=()=>VL.list.map(v=>({name:v.rec.name,prof:v.rec.prof,trait:v.rec.trait,home:v.rec.home,guest:v.rec.guest||0,st:v.st,x:Math.round(v.x),y:Math.round(v.y),og:v.og,active:vlActive(v),placed:v.placed,look:v.rec.look,stock:v.rec.stock.slice(),seat:v.seat&&v.seat.name,leaving:!!v.leaving}));
 window.__vlStats=()=>({...VL.stats,hist:undefined,avg:+(VL.stats.hist.reduce((a,b)=>a+b,0)/Math.max(1,VL.stats.hist.length)).toFixed(3),p95:+(VL.stats.hist.slice().sort((a,b)=>a-b)[Math.floor(VL.stats.hist.length*.95)]||0).toFixed(3),fmax:+Math.max(0,...VL.stats.hist).toFixed(3),flog:VL.flog,frozen:VL.frozen,day:VL.day,props:VL.props.length,navs:VL.navs.size,events:VL.events.length});
@@ -59173,7 +59170,7 @@ function r3dVlBake(v,key,force){
 // rnd() and the rest of the world are untouched. Campfires / log benches / bedrolls are PROPS stamped into the mask
 // (pass-through, saved with the world); their records (lit state, fuel) live in CAMP and go through SaveSys part 'camp'.
 const CAMP={spots:[],fires:[],seats:[],disc:{},sit:null,sitA:0,sitAge:0,armed:false,holdT:0,rest:null,cy:0,cx:0,hud:0,mood:0,
-  buff:0,cold:0,flies:[],shoot:[],chk:0,emitT:0,winC:new Map(),noTorch:false,warmMsg:false,denyT:0,hintT:0,title:null,gen:0,ms:0,stats:{}};
+  buff:0,cold:0,flies:[],shoot:[],chk:0,emitT:0,winC:new Map(),noTorch:false,denyT:0,hintT:0,title:null,gen:0,ms:0,stats:{}};
 const CAMP_PROPS={campfire:1,log_bench:1,bedroll:1};
 function campRng(seed){ let a=seed|0; return ()=>{ a=(a+0x6D2B79F5)|0; let t=Math.imul(a^(a>>>15),1|a); t=(t+Math.imul(t^(t>>>7),61|t))^t; return ((t^(t>>>14))>>>0)/4294967296; }; }
 const campSS=(a,b,v)=>{ const t=clamp((v-a)/(b-a),0,1); return t*t*(3-2*t); };
@@ -59556,7 +59553,7 @@ function campRigTorch(){ const S=CAMP.sit; if(!S||CAMP.sitA<.5) return; if(campL
 // ---- resting until dawn ----
 function campRestStart(){ const f=campNearFire(70,true); const rem=((.255-tod)+1)%1;
   CAMP.rest={t:0,dur:6+rem*14,rate:rem/(6+rem*14),fire:f,fuel0:f?f.fuel:0,tod0:tod};
-  if(typeof HUD2!=='undefined') HUD2.say('You settle in for the night…'); snd('rustle',.3,campPX(),campPY(),{pitch:.75}); }
+  snd('rustle',.3,campPX(),campPY(),{pitch:.75}); }
 function campRestTick(dt){ const r=CAMP.rest; r.t+=dt/r.dur;
   tod=(tod+r.rate*dt)%1; mobSpawnT=Math.max(mobSpawnT,6);
   if(r.fire){ r.fire.fuel=Math.max(0,r.fuel0*(1-r.t)); }
@@ -59565,7 +59562,7 @@ function campRestTick(dt){ const r=CAMP.rest; r.t+=dt/r.dur;
 function campRestEnd(done){ const r=CAMP.rest; if(!r) return; CAMP.rest=null;
   if(done){ if(r.fire){ r.fire.lit=2; r.fire.fuel=0; r.fire.ember=150; }
     CAMP.buff=300; try{ itemsApply(true); }catch(e){} campBuffChip();
-    if(typeof HUD2!=='undefined') HUD2.say('Dawn. You feel well rested'); snd('chime',.55,campPX(),campPY()-10); } }
+    snd('chime',.55,campPX(),campPY()-10); } }
 const campDigK=()=>CAMP.buff>0?1.1:1;
 function campRegenK(){ let k=1; const f=campNearFire(70,true); if(f) k=2; if(CAMP.cold>.6&&!f) k=.5; return k; }
 
@@ -59585,9 +59582,8 @@ function campUpdate(dt){
   CAMP.mood+=((ritual?1:0)-CAMP.mood)*Math.min(1,dt*.5);
   // snow: the cold creeps in at night outdoors; a lit fire warms you
   { const px=campPX(), snow=biomeAt(clamp(Math.round(px),0,W-1))==='snow', under=campPY()>(surf0?surf0[clamp(Math.round(px),0,W-1)]:surf[clamp(Math.round(px),0,W-1)])+20, warm=campNearFire(64,true);
-    if(warm) { if(CAMP.cold>.35&&!CAMP.warmMsg){ CAMP.warmMsg=true; HUD2.say('The fire warms you'); } CAMP.cold=Math.max(0,CAMP.cold-dt/5); }
+    if(warm) { CAMP.cold=Math.max(0,CAMP.cold-dt/5); }
     else if(snow&&!under&&campNight()>.5) CAMP.cold=Math.min(1,CAMP.cold+dt/80); else CAMP.cold=Math.max(0,CAMP.cold-dt/20);
-    if(CAMP.cold<.1) CAMP.warmMsg=false;
     if(CAMP.cold>.4&&!warm&&Math.random()<dt*.5&&typeof VFX!=='undefined') VFX.emit('smoke',px+player.face*3,player.y+7,{color:'#dfe8f2',dir:[player.face,-.4]}); }
   campEmit(dt); campFliesTick(dt); campShootTick(dt);
 }
@@ -59616,7 +59612,7 @@ function campShootTick(dt){ const L=CAMP.shoot; for(let i=L.length-1;i>=0;i--){ 
   if(Math.random()<dt*rate&&L.length<2){ const dir=Math.random()<.5?1:-1; L.push({x:VW*(.15+Math.random()*.7),y:VH*(.04+Math.random()*.22),vx:dir*(110+Math.random()*80),vy:35+Math.random()*30,life:.55+Math.random()*.35,max:.9}); } }
 // discovery: the first visit of a spot shows its name and marks it on the map
 function campDiscover(){ const px=campPX(), py=campPY();
-  for(const s of CAMP.spots){ if(CAMP.disc[s.id]) continue; if(Math.abs(px-s.x)<s.hw+8&&Math.abs(py-s.y)<26){ CAMP.disc[s.id]=1; campTitle(s.name,s.kind); snd('chime',.45,px,py-10);
+  for(const s of CAMP.spots){ if(CAMP.disc[s.id]) continue; if(Math.abs(px-s.x)<s.hw+8&&Math.abs(py-s.y)<26){ CAMP.disc[s.id]=1; snd('chime',.45,px,py-10);
     if(window.MapIcons&&MapIcons.add) try{ MapIcons.add({id:'camp:'+s.id,x:s.x,y:s.y,kind:'camp',label:s.name}); }catch(e){} } } }
 
 // ---- lights (Lighting2 light list) ----
@@ -59795,7 +59791,7 @@ function campMap(){ if(window.MapIcons&&MapIcons.add) return; if(typeof mapG==='
 // ---- DOM: HUD fade, the buff chip, the discovery title, the rest hint ----
 let campCSS=false, campH2=null, campHudOp=-1, campChip=null, campTitleEl=null, campHintEl=null;
 function campDom(){ if(campCSS) return; campCSS=true; const st=document.createElement('style');
-  st.textContent=`.cpTitle{position:fixed;left:0;right:0;top:20%;text-align:center;pointer-events:none;z-index:4;font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;opacity:0;transition:opacity 1.1s ease;text-shadow:0 2px 0 rgba(20,12,16,.75),0 0 18px rgba(255,190,120,.35)}
+  st.textContent=`.cpTitle{position:fixed;left:0;right:0;top:20%;text-align:center;pointer-events:none;z-index:2;font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;opacity:0;transition:opacity 1.1s ease;text-shadow:0 2px 0 rgba(20,12,16,.75),0 0 18px rgba(255,190,120,.35)}
 .cpTitle.on{opacity:1} .cpTitle small{display:block;font-size:11px;letter-spacing:4px;color:#e8c890;opacity:.85;margin-bottom:6px} .cpTitle b{font-weight:normal;font-size:26px;letter-spacing:2px}
 .cpHint{position:fixed;left:0;right:0;top:0;text-align:center;pointer-events:none;z-index:4;font-family:'Silkscreen','Courier New',monospace;font-size:11px;color:#f6ecd8;opacity:0;transition:opacity .8s;text-shadow:0 2px 0 #1e1426,2px 0 0 #1e1426,-2px 0 0 #1e1426,0 -2px 0 #1e1426}
 .cpHint.on{opacity:1} .h2 .cpBuf{display:flex;align-items:center;gap:calc(var(--u)*2);margin-top:calc(var(--u)*2);padding:calc(var(--u)*1) calc(var(--u)*3);font-size:calc(var(--u)*6)} .h2 .cpBuf canvas{width:calc(var(--u)*8);height:calc(var(--u)*8);image-rendering:pixelated}`;
@@ -64546,8 +64542,7 @@ function lfCol(x,y,da,t,b,tx){ const k=LFZK[x]||1, P=LF_PAL[k]||LF_PAL[1]; if(LF
 // ---- per frame: debug row, discovery toast ----
 function lfFrame(dt){ if(!LF.dbg) lfDbg(); if(!LF.list.length) return; LF.toastT+=dt; if(LF.toastT<.3) return; LF.toastT=0;
   const px=player.x+3, py=player.y+player.h;
-  for(const r of LF.list){ if(!r.name||LF.disc[r.id]||px<r.x0||px>r.x1||Math.abs(py-r.top)>240) continue; LF.disc[r.id]=1;
-    if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(r.name); break; } }
+  for(const r of LF.list){ if(!r.name||LF.disc[r.id]||px<r.x0||px>r.x1||Math.abs(py-r.top)>240) continue; LF.disc[r.id]=1; break; } }
 function lfNearest(kind){ const px=player.x; let best=null; for(const r of LF.list){ if(kind&&r.kind!==kind) continue; if(!best||Math.abs(r.cx-px)<Math.abs(best.cx-px)) best=r; } return best; }
 function lfTp(kind){ const r=lfNearest(kind); if(!r){ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('No '+(LF_KINDS[kind]?LF_KINDS[kind].label.toLowerCase():kind)+' in this world'); return null; }
   const x=clamp(Math.round(r.vx!=null?r.vx:r.x0-10),2,W-8); let y=0; while(y<H-2&&!solid(x+3,y)) y++;
@@ -65147,7 +65142,6 @@ function chGuardWake(s){ if(CH.guard[s.id]) return; CH.guard[s.id]=1; let ok=fal
     for(let k=0;k<n*3&&made<n;k++){ const x=Math.round(rm.x0+6+Math.random()*(rm.x1-rm.x0-12)), y=rm.y1+1; if(Math.abs(x-(player.x+3))<24) continue;
       try{ const m=Mobs.spawn(k&1?'capling':'slime',x,y,{force:true,appear:true}); if(m){ const L=s.L|0; m.dpL=L; m.hp=Math.round((m.hp||3)*((Depth.LAYERS[L]||{}).mobHp||1)*1.5); made++; } }catch(_){} }
     ok=made>0; }
-  if(typeof HUD2!=='undefined') try{ HUD2.say(ok?'Something guards this vault...':'The vault is quiet.'); }catch(_){}
   snd('thud',.6,s.cx,s.cy,{pitch:.5}); }
 { const _ei=evInteract; evInteract=function(){ try{ const k=chKeyDoor(); if(k){ chOpenDoor(k,'key'); return true; } const n=chNearRune(); if(n){ chRuneTouch(n.s,n.ru); return true; } }catch(e){ console.error('chests rune',e); } return _ei(); }; }
 { const _ep=evPrompt; evPrompt=function(){ const p=_ep(); if(p) return p; try{ if(chKeyDoor()) return Keys.label('interact')+" Use the founder's key"; const n=chNearRune(); if(n) return Keys.label('interact')+' Touch the rune'; }catch(_){} return null; }; }
@@ -65158,11 +65152,9 @@ function chTip(c,near){ const t=c.tier|0, nm=String(c.id).startsWith('deepruin')
 // ---------------------------------------------------------------- per frame: seen sites (map), guards, idle sparkle, fx
 function chUpdate(dt){ if(!mask) return; const t0=performance.now();
   CH.scanT-=dt; if(CH.scanT<=0){ CH.scanT=.25; const px=player.x+player.w/2, py=player.y+player.h;
-    for(const s of CH.sites){ if(s.told&&Math.abs(px-s.cx)+Math.abs(py-s.cy)>700) s.told=0;   // come back and it tells you again
-      if(!CH.seen[s.id]&&s.cx>camX+8&&s.cx<camX+VW-8&&s.cy>camY+8&&s.cy<camY+VH-8){ CH.seen[s.id]=1; chMapIcon(s);
-        if(s.tier>=4&&typeof HUD2!=='undefined') try{ HUD2.say('You glimpse a '+s.name.toLowerCase()+'...'); }catch(_){} }
-      if(s.guard==='guard'&&!CH.guard[s.id]){ const c=chRec(s.chest); if(c&&!c.lt&&Math.abs(px-s.cx)<110&&Math.abs(py-s.cy)<50) chGuardWake(s); }
-      if(s.door&&!CH.solved[s.id]&&!s.told&&Math.abs(px-(s.door.x0+s.door.x1)/2)<70&&Math.abs(py-s.door.y1)<30){ s.told=1; if(typeof HUD2!=='undefined') try{ HUD2.say('A sealed door. Three runes wait in the dust.'); }catch(_){} } }
+    for(const s of CH.sites){
+      if(!CH.seen[s.id]&&s.cx>camX+8&&s.cx<camX+VW-8&&s.cy>camY+8&&s.cy<camY+VH-8){ CH.seen[s.id]=1; chMapIcon(s); }
+      if(s.guard==='guard'&&!CH.guard[s.id]){ const c=chRec(s.chest); if(c&&!c.lt&&Math.abs(px-s.cx)<110&&Math.abs(py-s.cy)<50) chGuardWake(s); } }
     if(time>CH.dbgT){ CH.dbgT=time+1; chDebug(); } }
   // idle sparkle on unopened rare+ chests near the view
   for(const c of chests){ const t=c.tier|0; if(t<2||c.lt) continue; if(c.x<camX-20||c.x>camX+VW+20||c.y<camY-20||c.y>camY+VH+20) continue;
@@ -68071,7 +68063,6 @@ function efFrame0(dt){ if(EF.needPath){ EF.needPath=false; for(const f of EF.fal
       for(let k=(frameEF=(frameEF+1)|0)&1;k<g.flies.length;k+=2){ const p=g.flies[k], d2=dt*2; p.vx+=(Math.sin(time*.7+p.p*3)*6-p.vx)*d2; p.vy+=(Math.cos(time*.53+p.p*2)*4-p.vy)*d2; let nx=p.x+p.vx*d2, ny=p.y+p.vy*d2; if(solid(nx|0,ny|0)||efWater(nx|0,ny|0)){ p.vx=-p.vx; p.vy=-p.vy; nx=p.x; ny=p.y; } p.x=nx; p.y=ny; } }
     // discovery: the title card, a music sting and the map icon
     if(!g.disc&&px+3>g.cx-g.rx*.85&&px+3<g.cx+g.rx*.85&&py>g.cy-g.ry&&py<g.lvl+4){ g.disc=true; efIcon();
-      try{ if(typeof campTitle==='function') campTitle(g.name,'grotto'); else if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(g.name); }catch(e){}
       try{ if(typeof Audio2!=='undefined'&&Audio2.play) Audio2.play('grotto_sting',{vol:.75}); }catch(e){} } }
   for(let i=EF.mist.length-1;i>=0;i--){ const m=EF.mist[i]; m.life+=dt; if(m.life>=m.max){ EF.mist[i]=EF.mist[EF.mist.length-1]; EF.mist.pop(); continue; } m.x+=m.vx*dt; m.y+=m.vy*dt; m.vx*=1-dt*.3; }
   // the player in a fall: a little slower, pushed down a touch, wet sparkles that linger
@@ -70982,7 +70973,7 @@ function cmpPrompt(){ if(!CMP.on||!CMP.ready||CMP.cine) return null; const K=typ
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())) return K+(cmpDelivered()>=5&&!CMP.launched?' Launch the ship':CMP_PARTS.some(cmpReady)?' Hand over parts':' Look at the ship');
   return null; }
 function cmpInteract(){ if(!CMP.on||!CMP.ready||CMP.cine) return false;
-  if(cmpRudderNear()){ CMP.got.rudder=1; CMP.obj=null; cmpSnd('pickup',{vol:.8}); cmpSnd('crystal',{vol:.5,pitch:.9}); cmpToast('The old rudder · bring it to Wren','~rudder'); cmpSay(null,'Got it!'); return true; }
+  if(cmpRudderNear()){ CMP.got.rudder=1; CMP.obj=null; cmpSnd('pickup',{vol:.8}); cmpSnd('crystal',{vol:.5,pitch:.9}); cmpToast('The old rudder · bring it to Wren','~rudder'); return true; }
   if(cmpDbgBuild()){ for(const p of CMP_PARTS){ CMP.parts[p]=1; CMP.got[p]=1; } CMP.flags.wren=1; CMP.obj=null; cmpToast('Debug: ship finished · 5/5','~ship'); cmpSlot(); cmpLaunch(); return true; }
   if(CMP.launched&&!CMP.anim&&cmpNearShip()&&!cmpVlNear()){ cmpHelm(); return true; }
   if(cmpNearShip()&&(cmpShipAct()||!cmpVlNear())){ if(cmpDelivered()>=5&&!CMP.launched){ cmpLaunch(); return true; }
@@ -71086,7 +71077,7 @@ async function cmpArrive(){ const L=CMP.L; if(!L||(L.ch!==2&&L.ch!==5)) return; 
     const dur=Math.max(4,(L.shipX-x0)/60); Object.assign(CMP.anim,{t:0,dur,x1:L.shipX}); await Campaign.fade(false,1000);
     await cmpWait(Math.max(0,dur-1)*1000+300);
     CMP.ride=0; CMP.anim=null; CMP.camLock=false; CMP.cam=null; player.x=L.pier0+6; player.y=L.deck-player.h-1; player.vx=player.vy=0; player.face=1; updateCamera(0,true);
-    cmpSay(null,CMP.ch===5?'Glass, white stone and blossom... and every light is dark. Who built all this?':'Mossfall... it smells of rain and moss.'); try{ if(typeof SaveSys!=='undefined'&&SaveSys.auto) SaveSys.save('manual'); }catch(e){}
+    try{ if(typeof SaveSys!=='undefined'&&SaveSys.auto) SaveSys.save('manual'); }catch(e){}
   }catch(e){ console.warn('[campaign] arrive',e); }
   finally{ CMP.cine=false; CMP.ride=0; CMP.camLock=false; CMP.cam=null; Campaign.cine(false); } }
 
@@ -74577,7 +74568,7 @@ if(typeof Weather2!=='undefined') Weather2.noAccum=()=>BIO.on;   // snow piles u
 function bioFrame(dt){ if(typeof Biomes==='undefined') return; if(!BIO.dbg) bioDbg(); if(typeof dsFrame==='function') dsFrame(dt); if(BIO.on&&dt>0){ bioFeet(dt); bioAccum(dt); iceFloat(dt); } snaFrame(dt); if(typeof jgFrame==='function') jgFrame(dt); bidFrame(dt);
   const cx=clamp(Math.round(camX+VW/2),0,W-1), px=clamp(Math.round(player.x+player.w/2),0,W-1);
   const id=BIO.on?Biomes.at(px):'forest'; BIO.cur=id;
-  if(id!==BIO.shown){ if(BIO.shown===null) BIO.shown=id; else if(id===BIO.cand){ BIO.toastT+=dt; if(BIO.toastT>.7){ BIO.shown=id; if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.say(Biomes.NAME[id]); } } else { BIO.cand=id; BIO.toastT=0; } } else BIO.cand=null;
+  if(id!==BIO.shown){ if(BIO.shown===null) BIO.shown=id; else if(id===BIO.cand){ BIO.toastT+=dt; if(BIO.toastT>.7){ BIO.shown=id; } } else { BIO.cand=id; BIO.toastT=0; } } else BIO.cand=null;
   const W4=Biomes.weights(cx,BIO.wt), key=BIO.on?W4.map(v=>Math.round(v*8)).join(','):'off';
   if(key===BIO.mixKey) return; BIO.mixKey=key; const on=BIO.on;
   if(typeof Fluids!=='undefined'&&Fluids.tint) Fluids.tint(on?W4[1]:0);
@@ -79329,7 +79320,7 @@ function bnPlace(){ const r=bnRng((WSEED|0)^0x60BE5), SX=W/VW, Q=[], at=[], busy
   for(const [size,per] of [[3,.75],[2,.4],[1,.7]]){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===size), bag=[]; for(let j=Math.max(1,Math.round(SX*per*TG.ruinCount));j>0;j--){ if(!bag.length) bag.push(...ks); Q.push(bag.splice((r()*bag.length)|0,1)[0]); } }
   const nBig=Math.max(1,Math.round(SX*.25*TG.ruinCount)); let big=0, ruin=0; for(const kind of Q){ const sz=BONE_KINDS[kind].size; if(sz===3&&big>=nBig) continue; if(sz<3&&!ruin){ ruin=1; placeOneRuin(); const t=trees[trees.length-1]; if(t&&t.ruin) mark(t.bb[0]-8,t.bb[1]+8); }   /* a stone ruin gets its spot before the smaller skeletons */ const home=BN_HOME[kind], size=BONE_KINDS[kind].size, K0=BONE_KINDS[kind].s; let best=null;
     for(let t=0;t<400;t++){ const x=(30+r()*(W-60))|0, b=bnBio(x), w=(size===3?225:size===2?120:74)*[1,.85,.7,.58,.5][(t/80)|0]|0, a=x-(w>>1); if(b==='futuristic'||(home&&!home.includes(b))||a<20||a+w>W-20) continue;
-      let lo=1e9, hi=-1, ok=true; for(let q=a;q<a+w;q+=4){ if(busy[q]){ ok=false; break; } const s=surf[q]; if(s<lo) lo=s; if(s>hi) hi=s; } if(!ok||hi-lo>(size===3?w*.17:size===2?22:8)) continue;
+      let lo=1e9, hi=-1, ok=true; for(let q=a;q<a+w;q+=4){ if(busy[q]){ ok=false; break; } const s=surf[q]; if(s<lo) lo=s; if(s>hi) hi=s; } if(!ok||hi-lo>(size===3?w*.16:size===2?12:8)) continue;
       let near=1e9; for(const p of at) near=Math.min(near,Math.abs(p-x)); const sc=(hi-lo)*2+((t/80)|0)*(size===3?45:20)+Math.max(0,1-near/(VW*1.2))*70; if(!best||sc<best.sc) best={x,w,sc}; }
     if(!best) continue; let q=bnMake(kind,best.x,r); for(let t=0;t<5&&q.w>best.w;t++) q=bnMake(kind,best.x,r,Math.max(K0[0]*.85,q.s*.95*best.w/q.w)); if(q.w>best.w+30) continue;
     const z=bnStamp(q,best.x-(q.w>>1)); mark(z.x0-10,z.x1+10); at.push(best.x); n++; if(size===3) big++; }
@@ -79359,7 +79350,7 @@ if(typeof itemsDug==='function'){ const _id=itemsDug; itemsDug=function(n,x0,y0,
 // ---------------------------------------------------------------- finding one: its name, what happened, a place in the Journal
 function bnFrame(dt){ BN.t+=dt; if(BN.t<.4) return; BN.t=0; const px=player.x+player.w/2, py=player.y+player.h;
   for(const t of trees){ if(!t.ruin||!t.bb||px<t.bb[0]||px>t.bb[1]||py<t.bb[2]-20||py>t.bb[3]+12) continue; const k=bnKind(t), K=k&&BONE_KINDS[k]; if(!K||BN.disc[t.bb[0]]) continue;
-    BN.disc[t.bb[0]]=k; HUD2.say(K.name); setTimeout(()=>HUD2.say(K.story),1900); break; } }
+    BN.disc[t.bb[0]]=k; break; } }
 if(typeof lfFrame==='function'){ const _lf=lfFrame; lfFrame=function(dt){ _lf(dt); bnFrame(dt); }; }
 if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); for(const k of new Set(Object.values(BN.disc))) if(BONE_KINDS[k]) d.places.push({name:BONE_KINDS[k].name,icon:Onramp.icon('bone')?'bone':'#star'}); return d; }; }
 if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{disc:{}},save:()=>({disc:BN.disc}),load:d=>{ BN.disc=d&&d.disc||{}; },reset:()=>{ BN.disc={}; }});
