@@ -49231,6 +49231,8 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   const hintKey = p => DB + (p ? '.' + keyOf(p) : '') + '.save.hint';
   const hadSave = p => !!lsGet(hintKey(p));
 
+  if (ssGet('gd_new_world')) { ssSet('gd_new_world', null); if (!PROFILE) window.__startNew = true; }   // the game's start-up makes it, the old one is kept as the previous world
+
   const C = { profile: PROFILE, story: !!PROFILE, DB, host: null, ready: false, hadSave: hadSave(PROFILE) };
   C.slots = () => { try { return JSON.parse(lsGet(SK) || '{}') || {}; } catch (e) { return {}; } };
   C.setSlot = (p, meta) => { if (meta && p && p === C.gone) return; const s = C.slots(); if (meta) s[p] = Object.assign(s[p] || {}, meta); else delete s[p]; lsSet(SK, JSON.stringify(s)); };
@@ -49264,6 +49266,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     const dead = !!C.gone; if (o.fresh && p === C.gone) C.gone = null;   // the open story was deleted: nothing to save; a new story may reuse its slot
     try { if (C.host && C.host.save && !dead) await Promise.race([C.host.save(), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
     if (o.fresh && p) { await C.wipe(p); ssSet('gd_cmp_intro', '1'); C.setSlot(p, { ch: 1, parts: 0, at: Date.now(), name: C.CHAPTERS[0].name, done: 0, seed: 1 + ((Math.random() * 2147483000) | 0) }); }   // @@HEARTHISLE every new story draws its own island seed
+    if (o.fresh && !p) ssSet('gd_new_world', '1');   // from a story: the page that opens next starts a new open world (below)
     lsSet(PK, p || null);
     if (C.host && C.host.noAutosave) C.host.noAutosave();   // the unload save goes to the old profile; nothing newer to write
     if (C.menu.fadeOut) await C.menu.fadeOut(true);   // the title scene fades to black before the reload
