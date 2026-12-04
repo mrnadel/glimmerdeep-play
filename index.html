@@ -4293,6 +4293,175 @@ function generateBones(spec, rnd) {
   const mix = (a, f) => '#' + [1, 3, 5].map(q => Math.round(parseInt(a.slice(q, q + 2), 16) * f).toString(16).padStart(2, '0')).join(''); pal[6] = mix(L[1], .42); pal[7] = mix(L[1], .66); pal[8] = mix(L[1], .86);
   return { w, h, s, type: 'bones:' + kind, roles, colors, palette: pal, eye: eye && [Math.round(flip ? x1 - eye[0] : eye[0] - x0), Math.round(eye[1] - y0)], slots: slots.map(q => ({ kind: q.kind, x: Math.round(flip ? x1 - q.x : q.x - x0), y: Math.round(q.y - y0) })) };
 }
+// beasts.js: the animals the old bones belong to, alive (docs/bones.md "Living animals"). Pure: no game access.
+// beastArt(kind, pose, phase 0..1, dir, scale) -> {w, h, ax, ay (the point on the ground), eye:[x, y], px: Uint32Array RGBA}
+// Drawn from jointed shapes, facing left, ground at y = 0, up is negative. Shaded after mirroring, so the light always comes from the top left.
+const BEAST_INFO = { // speed, run: px/s, cyc, rcyc: px covered per loop of the walk and the run, poses: frames per loop
+  stag:     { name: 'Great stag', speed: 15, run: 92, cyc: 23, rcyc: 62, w: 38, h: 52, poses: { idle: 8, walk: 12, run: 10, graze: 8 } },
+  skull:    { name: 'Great ram', speed: 13, run: 74, cyc: 19, rcyc: 44, w: 36, h: 32, poses: { idle: 8, walk: 12, run: 8, graze: 8, butt: 8 } },
+  nest:     { name: 'Wyrmling', speed: 16, run: 64, cyc: 11, rcyc: 20, w: 28, h: 22, poses: { idle: 8, walk: 8, run: 8 } },
+  tusker:   { name: 'Tusker', speed: 10, run: 40, cyc: 32, rcyc: 42, w: 78, h: 54, poses: { idle: 8, walk: 16, run: 12, graze: 8 } },
+  shellback:{ name: 'Shellback', speed: 6, run: 6, cyc: 23, rcyc: 23, w: 78, h: 62, poses: { idle: 8, walk: 16 } },
+  longneck: { name: 'Longneck', speed: 9, run: 9, cyc: 42, rcyc: 42, w: 150, h: 112, poses: { idle: 8, walk: 16 } },
+  whale:    { name: 'Skywhale', speed: 11, run: 11, w: 170, h: 100, fly: 1, poses: { fly: 16 } },
+  giant:    { name: 'Giant', speed: 11, run: 11, cyc: 61, rcyc: 61, w: 70, h: 124, poses: { walk: 16 } },
+  wyrm:     { name: 'Wyrm', speed: 34, run: 34, w: 190, h: 90, fly: 1, poses: { fly: 16 } },
+};
+const beastArt = (() => {
+  const W = 440, H = 300, OX = 220, OY = 230, N = W * H, G = new Uint8Array(N), M = new Uint8Array(N), TAU = Math.PI * 2;
+  const hx = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }, rgba = (c, f) => { f = f == null ? 1 : f; return (255 << 24 | Math.round(c[2] * f) << 16 | Math.round(c[1] * f) << 8 | Math.round(c[0] * f)) >>> 0; };
+  // four flat tones each, dark to light. o: the outline. Small letters and F are the far side
+  const R = {
+    stag: { o: '#2a1218', A: ['#7c3d22', '#a3572b', '#bf6f35', '#d88f4a'], F: ['#4a2220', '#5e2d24', '#6c3628', '#6c3628'], C: ['#c9a47a', '#e6c99a', '#f6e4bd', '#fff4d8'], H: ['#a07c50', '#d4b27a', '#f0d8a0', '#fff0c4'], h: ['#7c5c40', '#a0805a', '#b89868', '#b89868'], K: ['#3a1c1c', '#4a2622', '#4a2622', '#5c3228'] },
+    skull: { o: '#24121a', A: ['#5a2e26', '#7a4030', '#96543a', '#b06c48'], F: ['#371c20', '#472526', '#522c2a', '#522c2a'], C: ['#bd9c78', '#dcc098', '#f0dcb4', '#fff0d0'], H: ['#9c7a56', '#c8a678', '#e6cc9c', '#f8e6c0'], h: ['#6c5242', '#8c6e54', '#a08060', '#a08060'], K: ['#2c181c', '#3a2022', '#3a2022', '#4a2a28'] },
+    nest: { o: '#14262c', A: ['#26606a', '#3a8284', '#56a29a', '#7cc2b0'], F: ['#1c444e', '#24545c', '#2a6068', '#2a6068'], C: ['#c0a884', '#e2cea2', '#f6e8c2', '#fff6dc'], W: ['#4c7a34', '#76a440', '#a4c856', '#cce07c'], H: ['#8a4428', '#b4623a', '#d08050', '#e09c68'], w: ['#34582e', '#4a7234', '#5c863c', '#5c863c'], h: ['#6a3424', '#84462c', '#94543a', '#94543a'] },
+    tusker: { o: '#26121a', A: ['#6a3424', '#8c482c', '#a85c34', '#c47a40'], F: ['#40202a', '#50282a', '#5e302c', '#5e302c'], L: ['#9c5a30', '#b87038', '#d08c48', '#e6aa60'], T: ['#b89c80', '#e0ccae', '#f6ead0', '#fffaec'], t: ['#8c7466', '#a89078', '#bca48a', '#bca48a'], K: ['#d8c0a0', '#f0dcc0', '#f0dcc0', '#f0dcc0'] },
+    shellback: { o: '#1e1822', A: ['#5c7030', '#84963c', '#a8b650', '#c8d06c'], F: ['#36482a', '#44582e', '#506432', '#506432'], C: ['#b0905c', '#d4b47c', '#ecd09a', '#f6e0b0'], S: ['#4a3e58', '#645470', '#7e6c88', '#9c8aa0'], f: ['#3c3248', '#3c3248', '#3c3248', '#3c3248'], R: ['#7c6a84', '#9a869c', '#b4a0b0', '#c8b6c0'], V: ['#3e6a2e', '#5c9034', '#86b63e', '#b2d452'], B: ['#54301f', '#744428', '#905834', '#a86c40'], K: ['#d8c0a0', '#f0dcc0', '#f0dcc0', '#f0dcc0'] },
+    longneck: { o: '#1a2420', A: ['#4a6438', '#678444', '#88a254', '#acc06c'], F: ['#30462e', '#3a5232', '#446038', '#446038'], C: ['#b09a68', '#d2be84', '#ead8a0', '#f6e8b8'], V: ['#3e7232', '#62983a', '#8cbc44', '#b8d85c'], K: ['#d0c0a0', '#e8d8b8', '#e8d8b8', '#e8d8b8'] },
+    whale: { o: '#1e2040', A: ['#48568c', '#6476ac', '#849aca', '#acc0e4'], F: ['#3a4674', '#46548a', '#526298', '#526298'], C: ['#a8a4b0', '#d0cac8', '#ece4d8', '#fbf6ea'], f: ['#b4aeb6', '#b4aeb6', '#b4aeb6', '#b4aeb6'], W: ['#8c9cc6', '#b4c2de', '#dce2ea', '#f8f8f0'], w: ['#54648e', '#6878a0', '#7c8cb0', '#7c8cb0'] },
+    giant: { o: '#1e1a24', A: ['#524a5a', '#6e6474', '#8c828e', '#aca2a8'], F: ['#383242', '#443d4e', '#4e4658', '#4e4658'], V: ['#3e6430', '#5a8636', '#80a83e', '#a8c654'], C: ['#5c3a2a', '#7c5034', '#966640', '#aa7c50'], S: ['#7a4a22', '#a86c2e', '#d0943e', '#eec068'], Y: ['#f09a38', '#ffc458', '#ffe490', '#fffbd8'] },
+    wyrm: { o: '#10242c', A: ['#1f5a68', '#327c84', '#4c9e9a', '#74c0ae'], C: ['#b89c7c', '#dcc69a', '#f2e2ba', '#fff4d6'], W: ['#4c7a34', '#76a440', '#a4c856', '#cce07c'], w: ['#34582e', '#4a7234', '#5c863c', '#5c863c'], H: ['#8a4428', '#b4623a', '#d08050', '#e09c68'], h: ['#6a3424', '#84462c', '#94543a', '#94543a'] },
+  };
+  let s = 1, d = 1, LET = '', LN = [], VH = [], eye = null, dots = [], bx = null;
+  const put = (x, y, g, m, clip) => { if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return; const k = y * W + x; if (clip && G[k] !== g) return; G[k] = g; M[k] = m; if (x < bx[0]) bx[0] = x; if (x > bx[2]) bx[2] = x; if (y < bx[1]) bx[1] = y; if (y > bx[3]) bx[3] = y; };
+  // a group is one lump of the body. line: a dark seam where it lies over another one. v: 1 shaded from above, 0 from the side
+  const grp = (line, v) => { LN.push(line ? 1 : 0); VH.push(v == null ? .75 : v); return LN.length - 1; };
+  const mat = c => LET.indexOf(c), X = x => OX + d * x * s, Y = y => OY + y * s;
+  const disc = (x, y, r, g, m, clip) => { x = X(x); y = Y(y); r = Math.max(.75, r * s); for (let b = Math.floor(y - r); b <= y + r; b++) for (let a = Math.floor(x - r); a <= x + r; a++) if ((a + .5 - x) ** 2 + (b + .5 - y) ** 2 <= r * r) put(a, b, g, m, clip); };
+  // a curve through points [x, y, radius]
+  const path = P => { const out = []; for (let k = 0; k < P.length - 1; k++) { const a = P[Math.max(0, k - 1)], b = P[k], c = P[k + 1], e = P[Math.min(P.length - 1, k + 2)], n = Math.max(2, Math.ceil(Math.hypot(c[0] - b[0], c[1] - b[1]) * s * 1.2));
+    for (let j = 0; j < n; j++) { const t = j / n, f = q => .5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - e[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + e[q]) * t * t * t); out.push([f(0), f(1), f(2)]); } } out.push(P[P.length - 1]); return out; };
+  const tube = (P, g, c, clip) => { const m = mat(c), q = path(P); for (const p of q) disc(p[0], p[1], p[2], g, m, clip); return q; };
+  const ell = (cx, cy, rx, ry, a, g, c, clip) => { const m = mat(c), x0 = X(cx), y0 = Y(cy), co = Math.cos((a || 0) * d), si = Math.sin((a || 0) * d); rx *= s; ry *= s; const e = Math.max(rx, ry) + 1;
+    for (let y = Math.floor(y0 - e); y <= y0 + e; y++) for (let x = Math.floor(x0 - e); x <= x0 + e; x++) { const u = x + .5 - x0, v = y + .5 - y0, p = (u * co + v * si) / rx, q = (v * co - u * si) / ry; if (p * p + q * q <= 1) put(x, y, g, m, clip); } };
+  const poly = (P, g, c, clip) => { const m = mat(c), Q = P.map(p => [X(p[0]), Y(p[1])]); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of Q) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) { let i = false; for (let k = 0, j = Q.length - 1; k < Q.length; j = k++) { const a = Q[k], b = Q[j]; if ((a[1] > y + .5) !== (b[1] > y + .5) && x + .5 < (b[0] - a[0]) * (y + .5 - a[1]) / (b[1] - a[1]) + a[0]) i = !i; } if (i) put(x, y, g, m, clip); } };
+  const dot = (x, y, c, w, h) => dots.push([x, y, c, w || 1, h || 1]);
+  const eyeAt = (x, y, big) => { eye = [x, y]; dot(x, y, 'o', big ? 2 : 1, big ? 3 : 2); if (big) dot(x, y, '#ffffff'); };
+  // a planted foot slides back with the ground, then swings forward
+  const gait = (p, o, st, li) => { const u = ((p + o) % 1 + 1) % 1; if (u < .62) return [st * (2 * u / .62 - 1), 0]; const v = (u - .62) / .38, e = v * v * (3 - 2 * v); return [st * (1 - 2 * e), -li * Math.sin(v * Math.PI)]; };
+  const leap = (p, o, st, li) => { const u = (p + o) * TAU; return [-st * Math.cos(u), -Math.max(0, Math.sin(u)) * li]; };
+  // a thin leg from the hip to the foot, bent by b at the knee, with a hoof
+  const leg = (hipx, hipy, fx, fy, r0, r1, b, g, c, hoof) => { const kx = (hipx + fx) / 2 + b, ky = hipy + (fy - hipy) * .52; tube([[hipx, hipy, r0], [kx, ky, (r0 + r1) / 2], [fx, fy - r1, r1]], g, c); const w = r1 + .4; poly([[fx - w - .4, fy], [fx - w, fy - 2], [fx + w, fy - 2], [fx + w, fy]], g, hoof); };
+  // a pillar of a leg with toes
+  const pillar = (x, hy, f, r0, r1, n, g, c) => { const fx = x + f[0], w = r1 + .7, far = c === 'F'; tube([[x, hy, r0], [x + f[0] * .5 + (x > 0 ? 1 : -.5), hy * .52 + f[1] * .4, (r0 + r1) / 2], [fx, f[1] - r1, r1]], g, c); poly([[fx - w, f[1]], [fx - w + .4, f[1] - r1], [fx + w - .6, f[1] - r1], [fx + w - .4, f[1]]], g, c);
+    if (!far) for (let k = 0; k < n; k++) { const z = r1 * .62; poly([[fx - w + k * z, f[1]], [fx - w + k * z, f[1] - z * .7], [fx - w + k * z + z * .7, f[1] - z * .7], [fx - w + k * z + z * .7, f[1]]], g, 'K'); } };
+  const sin = (p, o) => Math.sin((p + (o || 0)) * TAU);
+  // a wing of long feathers, the longest first
+  const wing = (x, y, a, len, n, w, g, c, fan) => { for (let k = n - 1; k >= 0; k--) { const t = k / (n - 1), u = a + fan * t, L = len * (1 - t * .5); tube([[x, y, w * .7], [x + Math.cos(u - .16) * L * .55, y + Math.sin(u - .16) * L * .55, w], [x + Math.cos(u) * L, y + Math.sin(u) * L, w * .45]], g, c); } };
+  const fringe = (x0, x1, n, y, l, g, c, sw) => { const z = (x1 - x0) / n; for (let k = 0; k < n; k++) { const x = x0 + k * z; poly([[x - z * .2, y], [x + z * 1.2, y], [x + z * .5 + (sw || 0), y + l - (k % 3) * l * .22]], g, c); } };
+
+  const K = {
+    stag(a, p) { const run = a === 'run', wk = a === 'walk', gr = a === 'graze', by = run ? -3 - 2.5 * sin(p, .1) : wk ? -.5 + .5 * sin(p * 2) : 0, tl = run ? .16 * sin(p, .35) : 0, br = a === 'idle' && sin(p) > .3 ? .4 : 0;
+      const L4 = (x, o, g, c, hd) => { const f = run ? leap(p, o, 11, 8) : wk ? gait(p, o, 7, 4) : [0, 0]; leg(x, -16 + by + x * tl, x + f[0], f[1] + (run ? Math.min(0, by + 3) : 0), hd ? 3 : 2.6, 1.15, hd ? 2 : -1, g, c, 'K'); };
+      const far = grp(0, .2); L4(-6, run ? .08 : .5, far, 'F'); L4(11, run ? .52 : .25, far, 'F', 1);
+      tube([[14, -22 + by, 2.4], [17, -22 + by + (run ? -2 : 1), 2.2], [18, -19 + by + (run ? -4 : 0), 1.2]], grp(0, .6), 'C');
+      const X0 = gr ? -21 : run ? -20 : -15, Y0 = (gr ? -6 + sin(p) * .6 : run ? -32 : -36 + (a === 'idle' ? Math.round(sin(p, .2) * .6) : 0)) + by;
+      const ant = (g, c, o) => { if (gr) { tube([[X0 + 4, Y0 - 2, 1], [X0 - 2 + o, Y0 - 9, 1], [X0 - 10 + o, Y0 - 12, .9], [X0 - 15 + o, Y0 - 8, .7]], g, c); tube([[X0 - 1 + o, Y0 - 9, .8], [X0 + 1 + o, Y0 - 15, .7]], g, c); tube([[X0 - 6 + o, Y0 - 11, .8], [X0 - 6 + o, Y0 - 17, .7]], g, c); return; }
+        const x = X0 + 2, y = Y0 - 3; tube([[x, y, 1.1], [x + 2 + o, y - 5, 1.1], [x + 10 + o * 2.2, y - 9, 1], [x + 13 + o * 2.6, y - 17, .7]], g, c); tube([[x + 1 + o, y - 4, .9], [x - 5 + o, y - 7, .9], [x - 7 + o, y - 12, .7]], g, c); tube([[x + 5 + o * 1.4, y - 7, .9], [x + 4 + o * 1.4, y - 15, .7]], g, c); tube([[x + 9 + o * 2, y - 9, .9], [x + 16 + o * 2, y - 10, .7]], g, c); tube([[x - 3 + o, y - 6, .8], [x - 1 + o, y - 11, .7]], g, c); };
+      ant(grp(0, .5), 'h', -3.5); const B = grp(1, .8); tube([[-9, -21 + by - br - 9 * tl, 6.4 + br], [0, -20.5 + by, 5.4], [10, -21 + by + 9 * tl, 5.8]], B, 'A');
+      tube(gr ? [[-11, -20 + by, 4.4], [-16, -14 + by, 3.4], [X0 + 3, Y0, 2.6]] : [[-10, -22 + by, 5], [-13, -29 + by, 3.8], [X0 + 1, Y0, 2.8]], B, 'A');
+      tube(gr ? [[-13, -14 + by, 3.2], [-16, -11 + by, 2.4]] : [[-13.5, -28 + by, 2.6], [-15, -22 + by, 3.6], [-13.5, -15 + by, 1.8]], B, 'C');
+      ell(1, -15.5 + by, 7, 1.6, 0, B, 'C', 1); for (const [x, y] of [[1, -24], [4, -23], [7, -24.5], [10, -23], [4, -25.6]]) disc(x, y + by, .8, B, mat('C'), 1);
+      const N1 = grp(0, .2); L4(-9, 0, N1, 'A'); L4(8, run ? .44 : .75, N1, 'A', 1);
+      const Hd = grp(1, .8); tube([[X0 + 1, Y0 - .5, 3.4], [X0 - 3, Y0 + .6, 2.6], [X0 - 7, Y0 + 1.6, 1.9]], Hd, 'A'); tube([[X0 - 5, Y0 + 2.4, 1.4], [X0 - 7.4, Y0 + 2, 1.6]], Hd, 'C', 1); tube([[X0 + 3, Y0 - 2, 1.3], [X0 + 7, Y0 - 3.5 + (a === 'idle' && p > .6 && p < .8 ? 1.5 : 0), .9]], Hd, 'A');
+      ant(grp(0, .5), 'H', 0); dot(X0 - 8.6, Y0 + .6, 'o'); eyeAt(X0 - 2, Y0 - 1.4); },
+
+    skull(a, p) { const run = a === 'run', wk = a === 'walk', gr = a === 'graze', bt = a === 'butt', by = run ? -1.5 - 1.5 * sin(p) : wk ? -.4 + .4 * sin(p * 2) : 0, le = bt ? [1, 3, 4, 4, -4, -6, -4, -1][Math.min(7, p * 8 | 0)] : 0;
+      const L4 = (x, o, g, c) => { const f = run ? leap(p, o, 8, 5) : wk ? gait(p, o, 6, 3) : [0, 0]; leg(x + le * .6, -11 + by, x + f[0], f[1], 3, 1.6, x > 0 ? 1 : 0, g, c, 'K'); };
+      const far = grp(0, .2); L4(-5, run ? .08 : .5, far, 'F'); L4(11, run ? .5 : .25, far, 'F');
+      tube([[14 + le, -17 + by, 2], [16 + le, -15 + by, 1.6], [16 + le, -12 + by, 1]], grp(0, .6), 'C'); tube([[-7 + le, -16 + by, 7], [2 + le, -15.5 + by, 6], [9 + le, -15.5 + by, 6]], grp(1, .8), 'A');
+      const N1 = grp(0, .2); L4(-8, 0, N1, 'A'); L4(8, run ? .42 : .75, N1, 'A');
+      const X0 = (gr ? -18 : -15) + le * 1.3, Y0 = (gr ? -6 + sin(p) * .5 : bt || run ? -16 : -22 + (a === 'idle' ? Math.round(sin(p) * .6) : 0)) + by, C = grp(1, .8);
+      tube([[X0 + 4, Y0 + 3, 4.4], [-11 + le, -14 + by, 5.6], [-9 + le, -9.5 + by, 3.4]], C, 'C'); fringe(-15 + le, -4 + le, 4, -9 + by, 4, C, 'C');
+      tube([[X0 + 2, Y0 - 4, 2], [X0, Y0 - 8, 2.2], [X0 + 5, Y0 - 9.5, 2]], grp(1, .6), 'h');
+      const Hd = grp(1, .8); tube([[X0 + 1, Y0, 3.8], [X0 - 3, Y0 + 1.2, 3], [X0 - 6, Y0 + 2.6, 2.2]], Hd, 'A'); tube([[X0 - 5, Y0 + 3.6, 1.5], [X0 - 7, Y0 + 3, 1.7]], Hd, 'C', 1);
+      const P = []; for (let k = 0; k <= 12; k++) { const t = k / 12, u = -2.5 + t * 6.4, r = 7.4 * (1 - t * .68); P.push([X0 + 6 + Math.cos(u) * r, Y0 + .2 + Math.sin(u) * r, 2.7 * (1 - t * .6)]); } tube(P, grp(1, .6), 'H').forEach((v, k) => { if (k % 7 === 3) dot(v[0], v[1], '#b8966a'); }); dot(X0 - 8, Y0 + 1.8, 'o'); eyeAt(X0 - 2.4, Y0 - 1); },
+
+    nest(a, p) { const run = a === 'run', mv = run || a === 'walk', by = run ? -1 - 1.5 * Math.abs(sin(p)) : mv ? -.5 * Math.abs(sin(p)) : 0, L4 = (x, o, g, c) => { const f = mv ? gait(p, o, run ? 5 : 3.4, run ? 4 : 2.4) : [0, 0]; tube([[x, -6 + by, 2], [x + f[0] * .5, -3 + f[1] * .5, 1.8], [x + f[0], f[1] - 1.4, 1.5]], g, c); disc(x + f[0] - 1.6, f[1] - 1, 1, g, mat(c === 'F' ? 'F' : 'C')); };
+      const far = grp(0, .3); L4(-3, .5, far, 'F'); L4(7, 0, far, 'F'); const wa = -1.15 + (run ? .5 * sin(p * 2) : .1 * sin(p)); wing(1, -12 + by, wa - .25, 10, 4, 1.4, grp(1, .6), 'w', .9);
+      const tw = sin(p, .2) * 1.6; wing(14, -8 + by + tw, -1.25 + tw * .05, 6.5, 4, 1.3, grp(1, .7), 'W', 1.6); const B = grp(1, .8); tube([[-4, -8.5 + by, 4.4], [4, -8 + by, 4.2], [9, -6.5 + by, 2.6], [14, -7 + by + tw, 1.3]], B, 'A'); tube([[-6, -11 + by, 2.4], [-7, -7 + by, 2.4], [0, -4.6 + by, 1.4]], B, 'C', 1);
+      const N1 = grp(0, .3); L4(-5, 0, N1, 'A'); L4(5, .5, N1, 'A'); wing(2, -11 + by, wa, 11, 4, 1.5, grp(1, .6), 'W', 1);
+      const X0 = -8, Y0 = -17 + by + (a === 'idle' ? Math.round(sin(p) * .7) : 0); tube([[X0 + 1, Y0 - 3, 1], [X0 + 2, Y0 - 7, .9], [X0 + 4, Y0 - 10, .7]], grp(0, .6), 'h');
+      const Mn = grp(0, .7); tube([[X0 + 3, Y0 - 2, 3], [X0 + 5, Y0 + 2, 2.6], [X0 + 4, Y0 + 6, 1.4]], Mn, 'C'); disc(X0 + 8, Y0 + 2, 1.2, Mn, mat('C')); disc(X0 + 7, Y0 + 5, 1, Mn, mat('C'));
+      const Hd = grp(1, .8); tube([[X0 + 1, Y0 - .6, 4.2], [X0 - 3, Y0 + 1, 3.2], [X0 - 6, Y0 + 1.8, 2.2]], Hd, 'C'); ell(X0 - .4, Y0 - .3, 3.6, 2.6, .1, Hd, 'A', 1); tube([[X0 + 2.4, Y0 - 3, 1.1], [X0 + 5, Y0 - 6, 1], [X0 + 8, Y0 - 9, .7]], grp(0, .6), 'H'); dot(X0 - 7.6, Y0 + .6, 'o'); eyeAt(X0 - 1.4, Y0 - 1.4, 1); },
+
+    tusker(a, p) { const run = a === 'run', wk = a === 'walk' || run, gr = a === 'graze', by = wk ? -.8 + .8 * sin(p * 2) : a === 'idle' && sin(p) > 0 ? -.5 : 0, L4 = (x, o, g, c) => pillar(x, -20 + by, wk ? gait(p, o, run ? 13 : 10, run ? 7 : 4) : [0, 0], 6, 4.4, 2, g, c);
+      const far = grp(0, .2); L4(-8, .5, far, 'F'); L4(23, .25, far, 'F'); const sw = sin(p, .3) * 1.6; tube([[33, -32 + by, 2], [36, -25 + by, 1.6], [35 + sw, -17 + by, 1.8]], grp(0, .2), 'A');
+      const N1 = grp(0, .2); L4(-13, 0, N1, 'A'); L4(19, .75, N1, 'A');
+      const B = grp(1, .85); tube([[-10, -33 + by, 12], [4, -33 + by, 13.5], [18, -29 + by, 12.5], [27, -26 + by, 9]], B, 'A'); tube([[-8, -45 + by, 2.5], [6, -46 + by, 3], [18, -41 + by, 2.8], [29, -34 + by, 2]], B, 'L', 1);
+      fringe(-18, 32, 10, -22 + by, 9, B, 'A', sin(p, .2)); for (const [x, y] of [[0, -30], [9, -27], [15, -33], [21, -24], [-4, -24]]) tube([[x, y + by, .8], [x + .6, y + 4 + by, .7]], B, 'F', 1);
+      const X0 = -21, Y0 = -36 + by + (gr ? 4 : 0) + (a === 'idle' ? Math.round(sin(p, .15) * .7) : 0), tr = sin(p, .1) * 2.4; tube([[X0 - 2, Y0 + 11, 1.8], [X0 - 10, Y0 + 17, 1.8], [X0 - 18, Y0 + 11, 1.4], [X0 - 17, Y0 + 2, .9]], grp(0, .6), 't');
+      tube(gr ? [[X0 - 5, Y0 + 5, 4.6], [X0 - 9, Y0 + 15, 3], [X0 - 8, Y0 + 24, 2.2], [X0 - 4, Y0 + 28 - 3 * Math.abs(sin(p / 2)), 1.8]] : [[X0 - 5, Y0 + 5, 4.6], [X0 - 9, Y0 + 15, 3.1], [X0 - 9 + tr * .5, Y0 + 24, 2.4], [X0 - 13 + tr, Y0 + 29, 1.9]], grp(1, .3), 'A');
+      const Hd = grp(1, .85); ell(X0, Y0, 11, 12, .15, Hd, 'A'); ell(X0 + 1, Y0 - 11, 8.5, 5, .1, Hd, 'L'); for (let k = 0; k < 5; k++) poly([[X0 - 9 + k * 3.6, Y0 - 9], [X0 - 5 + k * 3.6, Y0 - 9], [X0 - 8 + k * 3.6, Y0 - 4.5 - (k & 1) * 1.6]], Hd, 'L', 1);
+      const ef = a === 'idle' ? sin(p) * .8 : sin(p * 2) * .6; tube([[X0 + 7, Y0 - 3, 3.8], [X0 + 10 + ef, Y0 + 3, 4.4], [X0 + 8 + ef, Y0 + 9, 2.6]], grp(1, .7), 'L');
+      tube([[X0 - 2, Y0 + 8, 2.6], [X0 - 9, Y0 + 17, 2.5], [X0 - 20, Y0 + 15, 2], [X0 - 24, Y0 + 5, 1.5], [X0 - 19, Y0 - 1, .9]], grp(1, .7), 'T'); eyeAt(X0 - 4.6, Y0 + .4); },
+
+    shellback(a, p) { const wk = a === 'walk', by = wk ? -.5 + .5 * sin(p * 2) : 0, L4 = (x, o, g, c) => pillar(x, -13 + by, wk ? gait(p, o, 7, 3) : [0, 0], 5.4, 4.6, 3, g, c), up = P => P.map(q => [q[0], q[1] + by]);
+      const far = grp(0, .2); L4(-12, .5, far, 'F'); L4(26, .25, far, 'F'); tube([[32, -13 + by, 3], [38, -9 + by, 1.6], [41, -8 + by, .8]], grp(0, .6), 'A');
+      const tx = 14, ty = -40 + by, sw = sin(p) * .5, Tk = grp(0, .2); tube([[tx - 2, ty + 4, 2.4], [tx - 1, ty - 5, 1.8], [tx + 1 + sw, ty - 13, 1.4]], Tk, 'B'); tube([[tx - 1, ty - 3, 1], [tx + 8, ty - 8, .9]], Tk, 'B');
+      ell(tx + 11 + sw, ty - 9, 6, 3.4, 0, grp(1, .9), 'V'); const L2 = grp(1, .9); ell(tx - 5 + sw, ty - 14, 7, 4, 0, L2, 'V'); ell(tx + 3 + sw, ty - 18, 9, 5, 0, L2, 'V'); ell(tx + 8 + sw, ty - 14, 5, 3.4, 0, L2, 'V');
+      const X0 = -33, Y0 = -24 + by + (a === 'idle' ? Math.round(sin(p) * .8) : 0), Nk = grp(0, .5); tube([[-18, -15 + by, 6.4], [-27, -17 + by, 4.8], [X0 + 1, Y0, 4.2]], Nk, 'A'); tube([[-20, -10 + by, 3], [-28, -13 + by, 2.4], [X0 + 1, Y0 + 3.4, 1.6]], Nk, 'C', 1);
+      const N1 = grp(1, .3); L4(-16, 0, N1, 'A'); L4(23, .75, N1, 'A');
+      const S = grp(1, .9); poly(up([[-24, -13], [-22, -20], [-14, -31], [-2, -38], [10, -40], [22, -36], [32, -26], [37, -14], [34, -11], [-20, -10]]), S, 'S');
+      for (const [x, y, r] of [[-9, -22, 6], [7, -25, 7], [22, -22, 6]]) for (let k = 0; k < 6; k++) { const c = k / 6 * TAU + .5, e = (k + 1) / 6 * TAU + .5; tube([[x + Math.cos(c) * r, y + by + Math.sin(c) * r * .85, .5], [x + Math.cos(e) * r, y + by + Math.sin(e) * r * .85, .5]], S, 'f', 1); }
+      tube([[-25, -13 + by, 2.6], [-8, -11 + by, 3], [16, -10.5 + by, 3], [38, -12.5 + by, 2.2]], grp(1, .9), 'R');
+      const V = grp(0, .9); poly(up([[-17, -28], [-10, -35], [0, -40], [12, -42], [24, -37], [31, -29], [28, -25], [25, -30], [22, -26], [18, -33], [12, -34], [9, -27], [6, -33], [-2, -33], [-5, -27], [-9, -31], [-13, -26]]), V, 'V'); for (const x of [-8, -3, 24, 28]) tube([[x, -36 + by + Math.abs(x - 6) * .35, .9], [x + sw, -41 + by + Math.abs(x - 6) * .35, .6]], V, 'V');
+      const Hd = grp(1, .85); tube([[X0 + 1, Y0 - 1, 4.6], [X0 - 4, Y0, 4], [X0 - 8, Y0 + 1, 3]], Hd, 'A'); tube([[X0 - 2, Y0 + 3.4, 1.2], [X0 - 9, Y0 + 3, 1.4]], Hd, 'C', 1); dot(X0 - 9.4, Y0 - .4, 'o'); eyeAt(X0 - 2.6, Y0 - 2.4, 1); },
+
+    longneck(a, p) { const wk = a === 'walk', by = wk ? -1 + sin(p * 2) : 0, L4 = (x, o, g, c) => pillar(x, -38 + by, wk ? gait(p, o, 13, 6) : [0, 0], 9.5, 6, 3, g, c), tw = sin(p, .3) * 4, nw = sin(p, .1) * 2.4;
+      const far = grp(0, .2); L4(-11, .5, far, 'F'); L4(28, .25, far, 'F'); const X0 = -49 + nw, Y0 = -101 + by + Math.abs(nw) * .3, B = grp(1, .85); tube([[24, -44 + by, 14], [40, -36 + by, 9], [60, -24 + by + tw * .4, 5.5], [84, -15 + by + tw, 1.6]], B, 'A'); tube([[-10, -46 + by, 15], [8, -46 + by, 18], [26, -45 + by, 15]], B, 'A');
+      tube([[-12, -50 + by, 14], [-26, -62 + by, 9.4], [-34 + nw * .4, -80 + by, 7], [X0 + 7, Y0 + 1, 5.4]], B, 'A'); tube([[-20, -42 + by, 8], [-34, -58 + by, 5], [-40 + nw * .4, -78 + by, 4], [X0 + 2, Y0 + 8, 3]], B, 'C', 1); tube([[-12, -32 + by, 4], [10, -29 + by, 4], [28, -32 + by, 4]], B, 'C', 1); tube([[44, -27 + by, 2.4], [62, -18 + by + tw * .4, 2.4], [80, -13 + by + tw, 1]], B, 'C', 1);
+      const N1 = grp(0, .2); L4(-17, 0, N1, 'A'); L4(23, .75, N1, 'A');
+      for (const [x, y, z, r] of [[-6, -62, 11, .2], [12, -64, 12, .35], [29, -57, 10, .55], [43, -46, 7, .7]]) { const g = grp(1, .7), c = Math.cos(r), q = Math.sin(r); poly([[x - z * c, y - z * q + 4 + by], [x - z * .3, y - z * .62 + by], [x + z * .6, y - z * .34 + by], [x + z * c, y + z * q + by], [x + z * .2, y + z * .5 + by], [x - z * .6, y + z * .45 + by]], g, 'V'); tube([[x - z * .7 * c, y - z * .5 * q + 3 + by, .6], [x + z * .7 * c, y + z * .7 * q + by, .6]], g, 'F', 1); }
+      const Hd = grp(0, .85); tube([[X0 + 6, Y0 - 1, 6], [X0 - 2, Y0, 5.4], [X0 - 9, Y0 + 2, 4]], Hd, 'A'); tube([[X0 + 3, Y0 + 5, 1.8], [X0 - 10, Y0 + 5, 2]], Hd, 'C', 1); dot(X0 - 11, Y0, 'o'); eyeAt(X0 - 1, Y0 - 2, 1); },
+
+    whale(a, p) { const u = k => Math.sin((p - k) * TAU), t1 = u(.18) * 4, t2 = u(.32) * 9, fl = u(.05), by = -46 + u(0) * 2, far = grp(1, .5); wing(-14, by - 12, -1.35 - fl * .5, 36, 5, 3, far, 'w', .9); tube([[-26, by + 12, 5], [-18, by + 24 - fl * 3, 4.4], [-8, by + 30 - fl * 5, 2]], far, 'F');
+      const tx = 84, ty = by - 18 + t2; tube([[tx - 3, ty + 2, 3], [tx + 6, ty - 8, 4.4], [tx + 14, ty - 14 - t2 * .3, 1.8]], grp(1, .6), 'F'); const B = grp(1, .9);
+      tube([[-64, by - 1, 12], [-46, by, 19], [-20, by + 1, 22], [8, by - 1 + t1 * .2, 18], [36, by - 5 + t1 * .6, 11], [60, by - 10 + t1, 6.4], [tx, ty, 3.2]], B, 'A');
+      tube([[-74, by + 9, 5], [-50, by + 14, 10], [-22, by + 19, 10], [8, by + 15, 5], [30, by + 6 + t1 * .5, 2]], B, 'C', 1); for (let k = 0; k < 4; k++) tube([[-70 + k * 2, by + 7 + k * 3.6, .5], [-44, by + 10 + k * 4, .5], [-22, by + 10 + k * 4.2, .5]], B, 'f', 1);
+      for (const [x, y, r] of [[6, 4, 4.4], [17, 2, 3], [26, -1, 2]]) disc(x, by + y + t1 * .3, r, B, mat('W'), 1); for (const [x, y] of [[-34, -14], [-24, -17], [-10, -15], [-40, -10], [20, -12], [32, -11]]) disc(x, by + y, 1.1, B, mat('W'), 1);
+      tube([[tx - 3, ty, 3.2], [tx + 8, ty - 3, 5], [tx + 19, ty - 9 + t2 * .3, 2]], grp(1, .7), 'A'); tube([[-30, by + 12, 5.6], [-21, by + 25 + fl * 4, 5.6], [-9, by + 33 + fl * 7, 2.4]], grp(1, .7), 'A');
+      const Wg = grp(1, .5), w2 = -1.2 + fl * .5; wing(-10, by - 12, w2, 44, 6, 3.6, Wg, 'W', 1.05); tube([[-13, by - 8, 4.6], [-11 + Math.cos(w2 - .1) * 20, by - 12 + Math.sin(w2 - .1) * 20, 3.4], [-11 + Math.cos(w2 - .05) * 38, by - 12 + Math.sin(w2 - .05) * 38, 1.4]], Wg, 'A');
+      eyeAt(-50, by + 1, 1); for (let k = 0; k < 18; k++) dot(-74 + k, by + 5 + k * .12, 'o'); },
+
+    giant(a, p) { const f1 = gait(p, 0, 19, 9), f2 = gait(p, .5, 19, 9), by = 2 * sin(p * 2, .1), sw = sin(p, .05), Lg = (f, x, g, c) => { tube([[x, -50 + by, 9], [x + f[0] * .42 - 4 + f[1] * .5, -27 + f[1] * .4, 7.4], [f[0], f[1] - 7, 6.4]], g, c); poly([[f[0] - 13, f[1]], [f[0] - 12, f[1] - 5], [f[0] - 4, f[1] - 9], [f[0] + 7, f[1] - 8], [f[0] + 7.5, f[1]]], g, c); };
+      const far = grp(0, .2); Lg(f2, 2, far, 'F'); tube([[-4, -88 + by, 6], [-8 - sw * 9, -66 + by, 5.4], [-15 - sw * 13, -48 + by, 5]], far, 'F');
+      const Sw = grp(1, .3); tube([[24, -112 + by, 1.5], [15, -88 + by, 1.8]], Sw, 'C'); tube([[10, -92 + by, 1.6], [22, -86 + by, 1.6]], Sw, 'S'); tube([[16, -88 + by, 3], [24, -44 + by, 2.2]], Sw, 'S');
+      const N1 = grp(1, .2); Lg(f1, 1, N1, 'A'); tube([[f1[0] - 3, f1[1] - 13, 4], [f1[0] + 3, f1[1] - 12, 4]], N1, 'V', 1);
+      const B = grp(1, .7); tube([[2, -52 + by, 12], [5, -68 + by, 14], [2, -86 + by, 15.5]], B, 'A'); tube([[-11, -95 + by, 2.4], [16, -58 + by, 2]], B, 'C', 1);
+      const Sk = grp(1, .8); ell(0, -50 + by, 13.5, 6, 0, Sk, 'C'); fringe(-13, 14, 6, -48 + by, 13, Sk, 'C', sw * 1.6);
+      const X0 = -13, Y0 = -103 + by, Hd = grp(1, .8); tube([[X0 + 4, Y0 - 1, 10], [X0 + 1, Y0 + 5, 8.6]], Hd, 'A'); tube([[X0 - 8, Y0 + 2, 2.6], [X0 - 10, Y0 + 5, 2.4]], Hd, 'A'); tube([[X0 - 8, Y0 - 2, 1], [X0 - 1, Y0 - 3, 1.2]], Hd, 'V', 1);
+      tube([[X0 + 4, Y0 + 11, 6], [X0 - 4, Y0 + 13, 5.6], [X0 - 5 + sw, Y0 + 22, 3.8], [X0 - 4 + sw * 2, Y0 + 30, 1.6]], grp(1, .7), 'V'); const Hr = grp(1, .8); tube([[X0 - 3, Y0 - 10, 2.6], [X0 + 6, Y0 - 10, 4], [X0 + 13, Y0 - 3, 4], [X0 + 14, Y0 + 6, 2.6]], Hr, 'V'); tube([[X0 + 5, Y0 - 13, .9], [X0 + 5 + sw, Y0 - 19, .9]], Hr, 'V'); ell(X0 + 2 + sw, Y0 - 20, 3, 1.5, .4, Hr, 'V'); ell(X0 + 8 + sw, Y0 - 21, 3, 1.5, -.4, Hr, 'V');
+      const Am = grp(1, .3), ex = 6 + sw * 8, x1 = -6 + sw * 15, y1 = -46 + by; tube([[7, -84 + by, 7], [ex + 2, -66 + by, 6.4], [x1, y1, 6]], Am, 'A'); tube([[x1 - 2, y1 + 5, 4.6], [x1 + 2, y1 + 6, 4]], Am, 'A');
+      const Sh = grp(1, .8); ell(8, -90 + by, 11, 8, .3, Sh, 'V'); fringe(-1, 18, 4, -86 + by, 8, Sh, 'V');
+      const Ln = grp(1, .6); tube([[x1, y1 + 9, .8], [x1, y1 + 14, .8]], Ln, 'S'); ell(x1, y1 + 19, 4.6, 5.4, 0, Ln, 'Y'); tube([[x1 - 4, y1 + 14, 1], [x1 + 4, y1 + 14, 1]], Ln, 'S'); tube([[x1 - 3.4, y1 + 25, 1], [x1 + 3.4, y1 + 25, 1]], Ln, 'S'); dot(X0 - 6, Y0 + .6, '#ffe08a', 2, 2); eye = [X0 - 5, Y0 + 1]; },
+
+    wyrm(a, p) { const L = 150, n = 16, y = t => -42 + Math.sin((t * 1.55 - p) * TAU) * (4 + 13 * t), P = []; for (let k = 0; k <= n; k++) { const t = k / n; P.push([-46 + t * L, y(t), (t < .08 ? 6 + t * 12 : 7.4 * (1 - t * .78)) + .6]); }
+      const fl = sin(p * 2), wr = P[4]; wing(wr[0] + 2, wr[1] - 3, -1.5 - fl * .5, 38, 6, 2.8, grp(1, .5), 'w', 1.15); const e = P[n]; wing(e[0] - 3, e[1], -.75 + (y(1) - y(.9)) * .06, 19, 6, 2.2, grp(1, .6), 'W', 1.5);
+      const Fn = grp(0, .5); for (let k = 2; k < n - 1; k++) { const v = P[k]; poly([[v[0] - 3, v[1] - v[2] + 2], [v[0] + 3, v[1] - v[2] + 2], [v[0] + 5.4, v[1] - v[2] - 5 * (1 - k / n * .5)]], Fn, 'W'); }
+      const B = grp(0, .9); for (const v of tube(P, B, 'A')) disc(v[0], v[1] + v[2] * .95, v[2] * .7, B, mat('C'), 1);   // pale belly
+      for (const [k, o] of [[4, 0], [10, .5]]) { const v = P[k], z = sin(p, o) * 2, g = grp(1, .4); tube([[v[0], v[1] + v[2] * .6, 2.2], [v[0] + 6, v[1] + v[2] + 5, 1.7], [v[0] + 11 + z, v[1] + v[2] + 4, 1.4]], g, 'A'); tube([[v[0] + 11 + z, v[1] + v[2] + 4, .9], [v[0] + 14 + z, v[1] + v[2] + 6, .7]], g, 'C'); }
+      wing(wr[0], wr[1] - 3, -1.3 + fl * .55, 46, 7, 3.2, grp(1, .5), 'W', 1.15);
+      const X0 = -54, Y0 = P[0][1] - 4; tube([[X0 + 2, Y0 - 5, 1.7], [X0 + 9, Y0 - 13, 1.5], [X0 + 19, Y0 - 16, .8]], grp(0, .6), 'h');
+      const Mn = grp(1, .7); for (let k = 0; k < 7; k++) { const u = -.7 + k * .36, z = 15 + (k & 1) * 4 + sin(p, k * .12) * 1.5; tube([[X0 + 3, Y0 + 1, 4.6], [X0 + 3 + Math.cos(u) * z * .6, Y0 + 1 + Math.sin(u) * z * .6, 3.2], [X0 + 3 + Math.cos(u) * z, Y0 + 1 + Math.sin(u) * z, 1]], Mn, 'C'); }
+      const Hd = grp(1, .85); tube([[X0 + 2, Y0 - 1, 6.4], [X0 - 6, Y0 + 1, 4.8], [X0 - 15, Y0 + 3, 3.4]], Hd, 'A'); tube([[X0 + 1, Y0 + 5, 2], [X0 - 8, Y0 + 6, 2], [X0 - 16, Y0 + 5.4, 1.8]], Hd, 'C', 1); tube([[X0 - 15, Y0 + 6, .6], [X0 - 18, Y0 + 10, .6], [X0 - 12, Y0 + 14 + fl, .6]], grp(0, .5), 'C');
+      tube([[X0 + 1, Y0 - 5, 2.1], [X0 + 7, Y0 - 14, 1.8], [X0 + 17, Y0 - 20, 1]], grp(1, .6), 'H'); dot(X0 - 17, Y0 + 1, 'o'); eyeAt(X0 - 4, Y0 - 2, 1); },
+  };
+
+  return (kind, pose, p, dir, scale) => { const C = R[kind]; if (!C) return null; s = scale || 1; d = dir > 0 ? -1 : 1; LET = '.' + Object.keys(C).filter(k => k !== 'o').join(''); LN = [0]; VH = [1]; eye = null; dots = []; bx = [W, H, 0, 0]; K[kind](pose, p);
+    const x0 = bx[0] - 1, y0 = bx[1] - 1, w = bx[2] - bx[0] + 3, h = bx[3] - bx[1] + 3, px = new Uint32Array(w * h), out = rgba(hx(C.o)), ram = [null], seam = [0]; for (const c of LET.slice(1)) { ram.push(C[c].map(v => rgba(hx(v)))); seam.push(/[a-zF]/.test(c) ? out : rgba(hx(C[c][0]), .62)); }
+    // how far a pixel is from the edges of its group gives its tone: flat bands, light from the top left
+    const up = new Uint8Array(w * h), lf = new Uint8Array(w * h), dn = new Uint8Array(w * h), rt = new Uint8Array(w * h), I = (x, y) => (y + y0) * W + x + x0;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const k = I(x, y), g = G[k], j = y * w + x; if (g) { if (G[k - W] === g) up[j] = Math.min(254, up[j - w] + 1); if (G[k - 1] === g) lf[j] = Math.min(254, lf[j - 1] + 1); } }
+    for (let y = h - 2; y > 0; y--) for (let x = w - 2; x > 0; x--) { const k = I(x, y), g = G[k], j = y * w + x; if (g) { if (G[k + W] === g) dn[j] = Math.min(254, dn[j + w] + 1); if (G[k + 1] === g) rt[j] = Math.min(254, rt[j + 1] + 1); } }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = I(x, y), g = G[k], j = y * w + x, a = G[k - 1], b = G[k + 1], c = G[k - W], e = G[k + W]; if (!g) { if (a || b || c || e) px[j] = out; continue; }
+      if (a > g && LN[a] || b > g && LN[b] || c > g && LN[c] || e > g && LN[e]) { px[j] = seam[M[k]]; continue; }
+      const t = up[j] / (up[j] + dn[j] + 1) * VH[g] + lf[j] / (lf[j] + rt[j] + 1) * (1 - VH[g]), thin = up[j] + dn[j] < 2 || lf[j] + rt[j] < 2; px[j] = ram[M[k]][thin ? 2 : t < .16 ? 3 : t < .52 ? 2 : t < .8 ? 1 : 0]; }
+    for (const [x, y, c, ww, hh] of dots) { const A = Math.max(1, Math.round(ww * s)), B = Math.max(1, Math.round(hh * s)), X1 = Math.floor(X(x)) - x0 - (d < 0 ? A - 1 : 0), Y1 = Math.floor(Y(y)) - y0, v = c === 'o' ? out : rgba(hx(c)); for (let b = 0; b < B; b++) for (let a = 0; a < A; a++) { const j = (Y1 + b) * w + X1 + a; if (X1 + a > 0 && X1 + a < w && px[j]) px[j] = v; } }
+    for (let y = y0; y < y0 + h; y++) G.fill(0, y * W + x0, y * W + x0 + w);
+    return { w, h, ax: OX - x0, ay: OY - y0, eye: eye ? [Math.round(X(eye[0])) - x0, Math.round(Y(eye[1])) - y0] : [w >> 1, h >> 1], px }; };
+})();
 // @@SKELETONS end
 function generateRuin(spec, rnd) {
   spec = spec || {}; rnd = rnd || Math.random;
@@ -48507,7 +48676,7 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
     } else if (J.tab === 'bones') {
       const B = d.bones || [], dark = 'style="filter:brightness(.18) saturate(0)"';
       J.cnt.textContent = B.filter(b => b.n).length + '/' + B.length + ' free';
-      h += '<div class="tray">' + B.map(b => `<div class="row"><img class="ic" src="${icon(b.part)}" alt="" ${b.n ? '' : dark}><span class="t" style="color:${b.col}">${b.n ? esc(b.name) : esc(b.rar)}</span><span class="rw"><img src="${icon(b.charm)}" alt="" title="${b.n ? esc(b.what) : '?'}" ${b.n ? '' : dark}></span></div>`).join('') + '</div>';
+      h += '<div class="tray">' + B.map(b => `<div class="row"><img class="ic" src="${icon(b.part)}" alt="" ${b.n ? '' : dark}><span class="t" style="color:${b.col}">${b.n ? esc(b.name) : esc(b.rar)}</span><span class="rw">${b.pic ? `<img src="${b.pic}" alt="" title="Seen alive" style="width:auto;height:30px">` : ''}<img src="${icon(b.charm)}" alt="" title="${b.n ? esc(b.what) : '?'}" ${b.n ? '' : dark}></span></div>`).join('') + '</div>';
     } else if (J.tab === 'events' && evPg()) {
       const pg = evPg(); let L = []; try { L = (pg.items() || []).filter(q => q[0] !== 'back'); } catch (e) { }
       J.cnt.textContent = '';
@@ -80137,12 +80306,6 @@ const BH_TS={stag:.5,skull:.5,nest:.65,tusker:.46,shellback:.42,longneck:.3,whal
     FU_K[K.tid]={k:K.tid,base:K.tid,item:K.tid,name:BONE_KINDS[k].name+' trophy',place:'floor',mat:'wood',hits:3,plat:false,recipe:{[K.pid]:1,bone:12,plank:4},desc:'A small skeleton on a stand. Look at it again at night.'};
     const A=window.ITEM_ART&&ITEM_ART[K.pid]; if(A&&A[0].length/6<40){ const n=A[0].length/6, R=[]; for(let y=0;y<16;y++) R.push(y<13?A[1].slice((y+1)*16,(y+2)*16):y===13?'.'+I[0].repeat(14)+'.':y===14?'.'+I[0]+I[n].repeat(12)+I[0]+'.':'.'+I[0].repeat(14)+'.'); ITEM_ART[K.tid]=[A[0]+'a8703e',R.join('')]; } }
   if(typeof fuRegisterItems==='function') fuRegisterItems(); for(const k in BH_K){ const d=Items.def(BH_K[k].tid); if(d) d.rarity=BH_K[k].r; } })();
-// the see-through animal, its brightness taken from the bones
-function bhGhost(k,s,flip,mount,seed){ const key=mount?k+flip:''; if(key&&BH.spr.has(key)) return BH.spr.get(key); const q=generateBones({kind:k,s,mount,moss:0,decay:0,flip},bnRng(seed)), c=document.createElement('canvas'), g=c.getContext('2d'), col=bhCol(BH_K[k].r); c.width=q.w; c.height=q.h;
-  const L=q.palette.map(p=>{ const v=hex(p); return (v[0]*.3+v[1]*.59+v[2]*.11)/255; });
-  for(let y=0;y<q.h;y++) for(let x=0;x<q.w;x++){ const ch=q.colors[y][x]; if(ch==='.'||q.roles[y][x]==='F'||q.roles[y][x]==='Z') continue; const l=L[RUIN_KEYS.indexOf(ch)]; g.fillStyle='rgba('+col.map(v=>Math.round(v+(255-v)*Math.max(0,l-.35))).join()+','+(l<.2?.22:.34+l*.5).toFixed(2)+')'; g.fillRect(x,y,1,1); }
-  const G2={c,eye:q.eye||[q.w>>1,q.h>>1],col}; if(key) BH.spr.set(key,G2); return G2; }
-
 // ---------------------------------------------------------------- hit the lights: one game for every skeleton, on the surface and in the rock
 // Its bones can't be broken while the spirit is still in them. The first hit anywhere sends a light running to the skull, and a light opens there.
 // Aim the pickaxe at it: a note, a crack of light, and the next one opens. After the last one the spirit is free and the bones are ordinary bones.
@@ -80177,7 +80340,7 @@ function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], first=!B
   const drop=(id,n,vx)=>{ itDrop({id,n},e.x,e.y,{}); const p=pickups[pickups.length-1]; if(p&&p.st.id===id){ p.delay=p.t+1.1; p.vy=-120; p.vx=vx; } };
   drop(whole&&K.pid2||K.pid,e.c?2:1,player.face*-18); if(whole) for(let k=0;k<36;k++){ const a=k/36*6.28; parts.push({x:e.x+Math.cos(a)*9,y:e.y+Math.sin(a)*9,vx:Math.cos(a)*70,vy:Math.sin(a)*70,life:.7,max:.7,c:'#ffe08a',glow:true}); } if(e.c&&Items.def('perfect_crystal')) drop('perfect_crystal',1,player.face*24);
   drop('bone',4+BONE_KINDS[e.k].size*4,player.face*-30);
-  const q=bhGhost(e.k,Math.min(.9,Math.max(.5,e.s)),player.face>0,0,e.x*31+e.y); BH.ghosts.push({c:q.c,x:e.x-q.eye[0],y:e.y-q.eye[1],t:0,d:player.face>0?1:-1,col:q.col});
+  const gs=BS_GS[e.k]||1, gd=player.face>0?1:-1, q=bsGhost(e.k,0,gd,gs); BH.ghosts.push({k:e.k,s:gs,x:e.x-q.eye[0]+q.ax,y:e.y-q.eye[1]+q.ay,t:0,d:gd,col:bhCol(r)}); if(BS_K[e.k]) BN.owe=(BN.owe||[]).filter(k=>k!==e.k).concat(e.k);   // a living one answers
   hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),700);
   for(let k=0;k<26+r*8;k++){ const a=Math.random()*6.28, v=20+Math.random()*80; parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-30,life:.5+Math.random()*.6,max:1.1,c:Items.RARITY[r].col,glow:true}); }
   if(first){ HUD2.say(BONE_KINDS[e.k].name); setTimeout(()=>HUD2.say(BONE_KINDS[e.k].story),2100);   // an answer to what you did: the only text of the hunt
@@ -80202,7 +80365,9 @@ function bhTick(dt){ BH.cd=Math.max(0,BH.cd-dt); if(BH.notes.length){ for(const 
 if(typeof lfFrame==='function'){ const _lf=lfFrame; lfFrame=function(dt){ _lf(dt); bhTick(dt); }; }
 
 const BH_ORE=['140,236,255','255,160,90','226,236,250','255,216,96'];
-function bhDraw(){ if(!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&BH.troph.length)&&!BH.ghosts.length&&!BH.ore.length) return; const Sd=S*dpr, [CX,CY]=itCam(), q=(x,y,w,h,c,a)=>{ ctx.globalAlpha=a; ctx.fillStyle='rgb('+c+')'; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,w*Sd,h*Sd); };
+const bhGhostAt=g=>{ const m=Math.max(0,g.t-1); return [g.x+g.d*m*m*9,g.y-Math.min(1,g.t)*3-m*m*6.5]; };
+const BH_TG={whale:.26,longneck:.3,giant:.3,wyrm:.28,tusker:.45,shellback:.45};
+function bhDraw(){ if(!BS.falls.length&&!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&BH.troph.length)&&!BH.ghosts.length&&!BH.ore.length) return; const Sd=S*dpr, [CX,CY]=itCam(), q=(x,y,w,h,c,a)=>{ ctx.globalAlpha=a; ctx.fillStyle='rgb('+c+')'; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,w*Sd,h*Sd); };
   ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false;
   for(let i=0;i<BH.ore.length;i+=3){ const x=BH.ore[i], y=BH.ore[i+1], v=Math.sin(time*2.2+x*.31+y*.17); if(v>.1) q(x,y,v>.75?2:1,v>.75?2:1,BH_ORE[BH.ore[i+2]],.25+v*.5); }
   const px=player.x+3, py=player.y+10; for(const e of BH.near||[]){ const r=BH_K[e.k].r, d=Math.hypot(e.x-px,e.y-py), a=e.open||BH.on.wyrm>1?clamp(1.6-d/60,0,1):clamp(1.5-d/24,0,1); if(a<=0) continue;   // the eye opens as you come near; one shut in rock only right beside you
@@ -80215,14 +80380,14 @@ function bhDraw(){ if(!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&
   for(const e of BH.hold) if(e.sp&&!e.got){ const [x,y]=e.sp, c=bhRgb(bhCol(BH_K[e.k].r)), t=time-(e.spT||0), R=Math.max(4,Math.round(13-t*34)), b=.75+.25*Math.sin(time*9), g=(X,Y,w,h,k,o)=>q(x+X,y+Y,w,h,k,o);   // the light to hit: a ring closes in on it
     g(-3,-2,7,5,c,.4*b); g(-2,-3,5,7,c,.4*b); g(-2,-1,5,3,'255,246,208',b); g(-1,-2,3,5,'255,246,208',b); g(0,0,1,1,'255,255,255',1); for(const [X,Y,w,h] of [[-R,-R,3,1],[-R,-R,1,3],[R-2,-R,3,1],[R,-R,1,3],[-R,R,3,1],[-R,R-2,1,3],[R-2,R,3,1],[R,R-2,1,3]]) g(X,Y,w,h,'255,255,255',.9); }
   for(const n of BH.notes){ if(n.t<0) continue; const a=Math.min(1,(1.7-n.t)/.6)*(n.on?1:.55), x=n.x+(n.i-1.5)*9+Math.sin(n.t*4+n.i)*2, y=n.y-9-n.t*13; q(x,y,3,2,n.c,a); q(x+2,y-5,1,5,n.c,a); q(x+3,y-5,2,1,n.c,a); q(x+4,y-4,1,2,n.c,a); if(n.on){ q(x,y,1,1,'255,255,255',a); const k=(time*9+n.i|0)%4; q(x+[-2,6,5,-1][k],y+[-3,-6,2,3][k],1,1,'255,255,255',a); } }
-  const night=clamp((Math.abs(tod-.5)-.26)/.04,0,1); if(BH.troph&&night>0) for(const o of BH.troph){ const k=Object.keys(BH_K).find(k=>BH_K[k].tid===o.k), u=time*.3+o.x, dx=Math.cos(u), g=bhGhost(k,BH_TS[k],dx>0,1,77), x=o.x+o.w/2+Math.sin(u)*30-g.c.width/2, y=o.y-24-g.c.height/2+Math.sin(u*2.3)*7; ctx.globalAlpha=night*.8*Math.min(1,Math.abs(dx)*4);
-    for(let i=0;i<g.c.width;i+=2) ctx.drawImage(g.c,i,0,2,g.c.height,Math.round(x+i)*Sd,Math.round(y+Math.sin(i*.12-time*2.4)*1.6)*Sd,2*Sd,g.c.height*Sd); }
-  // a spirit swims up and away, its body rolling like a fish
-  for(const g of BH.ghosts){ const t=g.t, a=Math.min(1,t/.7)*clamp((5.2-t)/2.2,0,1), x=g.x+g.d*t*t*5.5, y=g.y-t*5-t*t*3.2; ctx.globalAlpha=a; for(let i=0;i<g.c.width;i+=2){ const s=Math.round(Math.sin(i*.07-g.d*t*3.2)*Math.min(5,t*3)); ctx.drawImage(g.c,i,0,2,g.c.height,Math.round(x+i)*Sd,Math.round(y+s)*Sd,2*Sd,g.c.height*Sd); } }
+  const night=clamp((Math.abs(tod-.5)-.26)/.04,0,1); if(BH.troph&&night>0) for(const o of BH.troph){ const k=Object.keys(BH_K).find(k=>BH_K[k].tid===o.k), u=time*.3+o.x, dx=Math.cos(u), g=bsGhost(k,time*6,dx>0?1:-1,BH_TG[k]||.7), x=o.x+o.w/2+Math.sin(u)*30-g.w/2, y=o.y-24-g.h/2+Math.sin(u*2.3)*7; ctx.globalAlpha=night*.8*Math.min(1,Math.abs(dx)*4); ctx.drawImage(g.c,0,0,g.w,g.h,Math.round(x)*Sd,Math.round(y)*Sd,g.w*Sd,g.h*Sd); }
+  // a spirit steps out of its bones, looks around, then runs (or flies) up into the sky
+  for(const g of BH.ghosts){ const t=g.t, a=Math.min(1,t/.7)*clamp((5.2-t)/1.8,0,1), m=Math.max(0,t-1), f=bsGhost(g.k,m*(g.s<.8?9:13),g.d,g.s), [X,Y]=bhGhostAt(g), y=Math.round(Y-f.ay); ctx.globalAlpha=a*.92; if(t<.9){ const h=Math.ceil(f.h*Math.min(1,t/.8)); ctx.drawImage(f.c,0,f.h-h,f.w,h,Math.round(X-f.ax)*Sd,(y+f.h-h)*Sd,f.w*Sd,h*Sd); } else ctx.drawImage(f.c,0,0,f.w,f.h,Math.round(X-f.ax)*Sd,y*Sd,f.w*Sd,f.h*Sd); }
+  bsGlow(q);
   ctx.globalAlpha=1; ctx.restore(); }
 { const _id=itemsDraw; itemsDraw=function(){ _id(); bhDraw(); }; }
 if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); const put=(x,y,c,k,R)=>L.push({x:Math.round(x),y:Math.round(y),r:c[0]/255*k,g:c[1]/255*k,b:c[2]/255*k,radius:R});
-  for(const g of BH.ghosts) put(g.x+g.c.width/2+g.d*g.t*g.t*5.5,g.y+g.c.height/2-g.t*5-g.t*g.t*3.2,g.col,1.2*clamp((5.2-g.t)/2,0,1),90); for(const e of BH.hold) if(e.sp&&!e.got) put(e.sp[0],e.sp[1],bhCol(BH_K[e.k].r).map(v=>v*.5+128),.9,44);   // it lights the skull, so you see what you hit
+  for(const g of BH.ghosts) { const [X,Y]=bhGhostAt(g); put(X,Y-18,g.col,1.2*clamp((5.2-g.t)/2,0,1),100); } for(const e of BH.hold) if(e.sp&&!e.got) put(e.sp[0],e.sp[1],bhCol(BH_K[e.k].r).map(v=>v*.5+128),.9,44);   // it lights the skull, so you see what you hit
   if(BH.troph) for(const o of BH.troph) put(o.x+o.w/2+Math.sin(time*.3+o.x)*30,o.y-24,bhCol(BH_K[Object.keys(BH_K).find(k=>BH_K[k].tid===o.k)].r),.55,46); }; }
 
 // ---------------------------------------------------------------- charm powers that answer to the game
@@ -80232,9 +80397,9 @@ if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L)
 { const _d=cbDie; cbDie=function(){ const day=Math.floor(typeof Events!=='undefined'&&Events.days||0); if(!CB.dead&&BH.on.nest&&BH.day!==day){ BH.day=day; player.hp=BH.on.nest>1?player.hpMax:4; CB.inv=Math.max(CB.inv||0,2.2); shake=Math.max(shake,4); snd('cr_shatter',.7,player.x,player.y,{pitch:1.2}); for(let k=0;k<30;k++){ const a=k/30*6.28; parts.push({x:player.x+3,y:player.y+10,vx:Math.cos(a)*90,vy:Math.sin(a)*90,life:.6,max:.6,c:'#8ee8d0',glow:true}); } return; } return _d(); }; }
 
 // ---------------------------------------------------------------- Journal (Bones tab) and save
-if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1]}; }); return d; }; }
-if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,bx:e.bx,slip:e.slip,hp:e.hp,p:e.p,got:e.got|0})),got:BN.got,tip2:BN.tip2|0,all:BN.all|0,day:BH.day}),
-  load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BN.tip2=d.tip2|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
+if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1],pic:typeof bsPic==='function'?bsPic(k):''}; }); return d; }; }
+if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,bx:e.bx,slip:e.slip,hp:e.hp,p:e.p,got:e.got|0})),got:BN.got,tip2:BN.tip2|0,all:BN.all|0,day:BH.day,seen:BN.seen||{},owe:BN.owe||[]}),
+  load:d=>{ d=d||{}; BN.seen=d.seen||{}; BN.owe=d.owe||[]; BS.list=[]; BS.far=null; BS.falls=[]; BN.got=d.got||{}; BN.all=d.all|0; BN.tip2=d.tip2|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.seen={}; BN.owe=[]; BS.list=[]; BS.far=null; BS.falls=[]; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
 // ---------------------------------------------------------------- Debug > Features > Bones
 // one buried in plain stone at the camera, with a lit room at its head
 function bhDebug(k,x,y){ const r=Math.random, size=BONE_KINDS[k].size; let q=null, e=null;
@@ -80249,6 +80414,106 @@ if(typeof dfRegister==='function'){ const _d=dfRegister; dfRegister=function(){ 
   for(const k in BH_K){ const K=BH_K[k], R=Items.RARITY[K.r].name; dfAdd({id:'skull:'+k,name:R+' skull in rock: '+BONE_KINDS[k].name,grp:'Bones',tags:'rare skull skeleton fossil bone dig light',find:n=>dfNearest(BN.list.filter(e=>e.k===k&&!e.got&&mask[e.y*W+e.x]===BN_FOS),n,e=>({x:e.x,y:e.y})),here:(x,y)=>bhDebug(k,x,y),go:()=>{ const a=BH.at; BH.at=null; if(a){ teleport(a.x,a.y); player.face=1; } return a; },newWhy:()=>'in every new world'}); }
   for(const F of mine){ const k=F.id.slice(11); F.name='On the surface: '+BONE_KINDS[k].name; F.grp='Bones'; F.tags='skeleton bones skull surface '+k; D.list.push(F); } }; }
 window.__bones=()=>({list:BN.list,got:BN.got,on:BH.on});
+// ---------- Living animals (tools/beasts_game.js, docs/bones.md "Living animals") ----------
+// The animals the bones belong to. Common ones live on the land (one herd at a time, near the player). The colossi pass behind the hills or over
+// the sky now and then. Free an animal's spirit and a living one comes by soon after, and more often from then on.
+const BS_K={   // w: how often, home: biomes (none: anywhere), far: passes behind the land, back: the part of its back you can stand on [x0, x1, y]
+  stag:{w:10,home:'forest autumn snow',n:[1,2],hp:5}, skull:{w:8,home:'snow desert autumn forest',n:[1,3],hp:5}, nest:{w:3,home:'desert swamp jungle forest',n:[1,1]},
+  tusker:{w:3,home:'snow autumn forest',n:[1,1],calf:1,back:[-8,27,-45]}, shellback:{w:2,home:'swamp jungle desert forest',n:[1,1],back:[-16,28,-40]},
+  longneck:{w:1.1,far:1,home:'forest autumn jungle swamp'}, whale:{w:.8,far:1}, giant:{w:.7,far:1,when:()=>daylight01()<.6}, wyrm:{w:.35,far:1,when:()=>daylight01()<.4||weather.rain>.3} };
+const bsMk=(w,h)=>{ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; };
+const BS={list:[],fr:new Map(),wait:40,far:null,falls:[],warm:[],t:0,gh:new Map(),pic:{}};
+
+// ---------------------------------------------------------------- frames, drawn on first use and kept
+function bsFrame(k,a,i,d,s){ const key=k+a+i+(d>0?'R':'L')+s; let f=BS.fr.get(key); if(f) return f; const n=BEAST_INFO[k].poses[a], q=beastArt(k,a,i/n,d,s), c=bsMk(q.w,q.h), g=c.getContext('2d');
+  g.putImageData(new ImageData(new Uint8ClampedArray(q.px.buffer),q.w,q.h),0,0); f={c,ax:q.ax,ay:q.ay,eye:q.eye,w:q.w,h:q.h}; BS.fr.set(key,f); return f; }
+// its spirit: see-through, in the colour of its rarity
+function bsGhost(k,i,d,s){ const P=BEAST_INFO[k].poses, a=P.fly?'fly':P.run?'run':'walk', n=P[a]; i=((i|0)%n+n)%n; const key=k+i+(d>0?'R':'L')+s; let f=BS.gh.get(key); if(f) return f; const q=beastArt(k,a,i/n,d,s), c=bsMk(q.w,q.h), g=c.getContext('2d'), id=g.createImageData(q.w,q.h), D=id.data, col=bhCol(BH_K[k].r);
+  for(let j=0;j<q.px.length;j++){ const v=q.px[j]; if(!v) continue; const l=((v&255)*.3+(v>>8&255)*.59+(v>>16&255)*.11)/255, o=j*4; for(let z=0;z<3;z++) D[o+z]=col[z]+(255-col[z])*Math.max(0,l-.3)*1.1; D[o+3]=l<.16?90:110+l*125; }
+  g.putImageData(id,0,0); f={c,ax:q.ax,ay:q.ay,eye:q.eye,w:q.w,h:q.h,n,fps:a==='run'?13:9}; BS.gh.set(key,f); return f; }
+const BS_FS={longneck:.74,giant:.7,whale:.76,wyrm:.8};   // they are far away
+const BS_GS={whale:.7,longneck:.7,giant:.7,wyrm:.75,tusker:.85,shellback:.85};
+// the Journal's picture of one you have seen alive
+function bsPic(k){ if(!(BN.seen&&BN.seen[k])) return ''; if(BS.pic[k]) return BS.pic[k]; const a=BEAST_INFO[k].fly?'fly':BEAST_INFO[k].poses.idle?'idle':'walk', q=beastArt(k,a,.1,-1,Math.min(1,26/BEAST_INFO[k].h,34/BEAST_INFO[k].w)), c=bsMk(q.w*3,q.h*3), t=bsMk(q.w,q.h), g=c.getContext('2d');
+  t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(q.px.buffer),q.w,q.h),0,0); g.imageSmoothingEnabled=false; g.drawImage(t,0,0,c.width,c.height); return BS.pic[k]=c.toDataURL(); }
+
+// ---------------------------------------------------------------- on the land
+const bsWet=(x,y)=>{ const h=typeof Events!=='undefined'&&Events._host; return !!(h&&h.water&&h.water(x,y)); };
+function bsGround(x,y,up,dn){ x=Math.round(x); if(x<4||x>W-5) return null; let g=Math.round(y-up); if(solid(x,g)) return null; while(g<y+dn&&!solid(x,g)) g++; return g>=y+dn?null:g; }
+function bsPut(b){ const z=b.w*.26, u=9+z*.3, A=bsGround(b.x-z,b.y,u,u+3), C=bsGround(b.x+z,b.y,u,u+3); if(A==null||C==null) return false; b.gy=Math.round(Math.max(A,C)*.6+Math.min(A,C)*.4); return true; }
+function bsMake(k,x,y,s){ const I=BEAST_INFO[k]; return {k,x,y,gy:y,s:s||1,w:I.w*(s||1),h:I.h*(s||1),d:Math.random()<.5?-1:1,a:'idle',p:Math.random(),t:1+Math.random()*3,home:x,hp:BS_K[k].hp||0,st:'',age:0,calm:0,fl:0}; }
+function bsSite(k,near){ const I=BEAST_INFO[k], px=player.x, z=I.w*.4; for(let t=0;t<40;t++){ const x=Math.round(px+(Math.random()<.5?-1:1)*(near?40+Math.random()*80:VW/2+I.w*.5+10+Math.random()*110)); if(x<I.w+10||x>W-I.w-10) continue; const y=surf[x]; let lo=y, hi=y, ok=!bsWet(x,y-3);
+    for(let o=-z;o<=z&&ok;o+=4){ const g=surf[Math.round(x+o)]; lo=Math.min(lo,g); hi=Math.max(hi,g); if(solid(Math.round(x+o),g-12)||solid(Math.round(x+o),Math.round(g-I.h*.7))) ok=false; } if(ok&&hi-lo<(near?18:8+z*.3)&&Math.abs(y-player.y)<90&&!trees.some(q=>q.bb&&q.alive!==false&&x+z>q.bb[0]&&x-z<q.bb[1]&&y>q.bb[2]&&y<q.bb[3]+20)) return [x,y]; } return null; }
+function bsSpawn(k,near){ const K=BS_K[k]; if(K.far){ const I=BEAST_INFO[k], d=Math.random()<.5?-1:1; BS.far={k,d,u:near?VW*.45:0,cx:camX,cy:camY,p:0,next:near?3:9,n:0,y:I.fly?VH*(.27+Math.random()*.09):0,t:0}; BS.warm=[]; for(let i=0;i<I.poses[I.fly?'fly':'walk'];i++) BS.warm.push([k,I.fly?'fly':'walk',i,d,BS_FS[k]]); return true; }
+  const at=bsSite(k,near); if(!at) return false; let go=0; for(const d of [-1,1]){ const c=bsMake(k,at[0],at[1]); c.d=d; for(let i=0;i<40&&bsMove(c,1,1);i++){ c.y=c.gy; go=Math.max(go,i); } } if(go<26) return false;   // it has to be able to walk about there
+  const n=K.n[0]+Math.round(Math.random()*(K.n[1]-K.n[0])); for(let i=0;i<n;i++){ const b=bsMake(k,at[0]+i*BEAST_INFO[k].w*.8,at[1]); if(!i||bsPut(b)) BS.list.push(b); } if(K.calf){ const b=bsMake(k,at[0]+50,at[1],.5); b.mum=BS.list[BS.list.length-1]; if(bsPut(b)) BS.list.push(b); } return true; }
+function bsSee(k){ BN.seen=BN.seen||{}; BN.seen[k]=(BN.seen[k]|0)+1; }
+
+// which one comes next
+function bsPick(){ const bio=bnBio(player.x); if(BN.owe&&BN.owe.length) return BN.owe[0]; let sum=0; const L=[]; for(const k in BS_K){ const K=BS_K[k]; if(K.home&&!K.home.includes(bio)||K.when&&!K.when()) continue; const w=K.w*(BN.got[k]?K.w<4?3:1.5:1); L.push([k,w]); sum+=w; }
+  let r=Math.random()*sum; for(const [k,w] of L) if((r-=w)<0) return k; return null; }
+function bsMove(b,v,dt){ const nx=b.x+b.d*v*dt, g=b.gy, I=BEAST_INFO[b.k]; const q={x:nx,y:g,w:b.w}; if(nx<30||nx>W-30||solid(Math.round(nx+b.d*b.w*.42),Math.round(g-Math.max(10,b.h*.4)))||bsWet(nx+b.d*b.w*.3,g-3)||!bsPut(q)) return false;
+  b.x=nx; b.gy=q.gy; b.p=(b.p+v*dt/((b.a==='run'?I.rcyc:I.cyc)*b.s))%1; return true; }
+function bsFlee(b,from,t){ b.st='flee'; b.t=t||6; b.d=b.x<from?-1:1; b.turn=0; }
+function bsStep(b,dt){ const I=BEAST_INFO[b.k], px=player.x+player.w/2, py=player.y+player.h, dx=px-b.x, ad=Math.abs(dx), near=Math.abs(py-b.gy)<50, quiet=player.crouch?2.6:1, sp=Math.abs(player.vx||0); b.age+=dt; b.t-=dt; b.fl=Math.max(0,b.fl-dt); let v=0;
+  if(b.y!==b.gy){ const e=b.gy-b.y; b.y+=Math.abs(e)<.6?e:e*Math.min(1,dt*9); }
+  if(b.st==='flee'){ b.a='run'; if(!bsMove(b,I.run*(b.s<1?.9:1),dt)){ if(b.turn++<2) b.d=-b.d; else { b.st=''; b.a='idle'; } } if(b.t<0){ b.st=''; b.home=b.x; b.t=1; } return; }
+  if(b.mum){ const m=b.mum, e=m.x-m.d*38-b.x; if(m.st==='flee') return bsFlee(b,m.x-m.d*99,m.t); if(Math.abs(e)>16||b.go){ b.go=Math.abs(e)>5; b.d=e>0?1:-1; b.a=Math.abs(e)>50?'run':'walk'; if(!bsMove(b,b.a==='run'?32:13,dt)) b.a='idle'; } else { b.a=m.a==='graze'?'graze':'idle'; b.d=m.d; } }
+  else if(b.k==='stag'&&near&&b.age>1){ // lifts its head, then bolts. Come close slowly and it lets you: it leaves an old antler
+    if(ad*quiet*.8<46||sp>60&&ad<96&&quiet===1&&ad>10&&Math.sign(player.vx)===-Math.sign(dx)){ if(quiet===1&&b.calm<2.5) return bsFlee(b,px,7); }
+    if(ad<30&&quiet>1){ b.calm+=dt; b.a='idle'; b.d=dx>0?1:-1; if(b.calm>2.5&&!b.gift){ b.gift=1; itDrop({id:'part_stag',n:1},b.x+b.d*14,b.y-30,{}); snd('gl_hoot',.6,b.x,b.y,{pitch:1.3}); for(let i=0;i<14;i++) parts.push({x:b.x+b.d*14+(Math.random()-.5)*10,y:b.y-34,vx:(Math.random()-.5)*30,vy:-Math.random()*40,life:.9,max:.9,c:'#ffe7a0',glow:true}); } return; }
+    if(ad<92){ b.a='idle'; b.d=dx>0?1:-1; b.t=Math.max(b.t,.6); return; } }
+  else if(b.k==='skull'&&near&&(b.st||ad<44&&quiet===1&&b.t<.5&&b.calm<=0)){ // its meadow: it lowers its horns, then sends you flying
+    if(!b.st){ b.st='wind'; b.t=.75; b.d=dx>0?1:-1; b.p=0; snd('bst_growl',.4,b.x,b.y,{pitch:1.3}); }
+    if(b.st==='wind'){ b.a='butt'; b.p=Math.min(.48,b.p+dt*.7); if(Math.random()<.2) parts.push({x:b.x-b.d*6,y:b.y,vx:-b.d*40*Math.random(),vy:-30*Math.random(),life:.4,max:.4,c:'#8a7a5a'}); if(b.t<0){ b.st='go'; b.t=1; } return; }
+    b.a='run'; const ok=bsMove(b,125,dt); if(ad<19&&Math.abs(py-b.y)<24){ b.st=''; b.calm=9; b.t=2; b.a='butt'; b.p=.55; player.vx=b.d*190; player.vy=-185; player.onGround=false; hitstop=Math.max(hitstop,.07); shake=Math.max(shake,3); snd('ff_bash',.8,b.x,b.y); for(let i=0;i<10;i++) parts.push({x:b.x+b.d*18,y:b.y-12,vx:b.d*80*Math.random(),vy:-60*Math.random(),life:.35,max:.35,c:'#fff3d0',glow:true}); } else if(b.t<0||!ok){ b.st=''; b.calm=5; b.t=1; } return; }
+  else if(b.k==='nest'&&near&&ad<130){ // follows you while you look away, sits still when you turn around
+    if(ad<22&&sp>50) return bsFlee(b,px,1.6); const seen=player.face===(dx>0?-1:1); b.d=dx>0?1:-1; if(seen||ad<27){ b.a='idle'; if(ad<34) b.calm+=dt; if(b.calm>6&&!b.gift){ b.gift=1; itDrop({id:'glimmer',n:3},b.x,b.y-8,{}); snd('cr_ting',.5,b.x,b.y,{pitch:1.5}); } return; }
+    b.a=ad>70?'run':'walk'; if(!bsMove(b,ad>70?I.run:22,dt)) b.a='idle'; return; }
+  b.calm=b.k==='skull'?Math.max(0,b.calm-dt):b.calm; if(b.mum) return;
+  if(b.a==='walk'){ if(!bsMove(b,I.speed,dt)){ b.d=-b.d; b.a='idle'; b.t=1; } } if(b.t<0){ const far=Math.abs(b.x-b.home)>70, r=Math.random(); if(b.a!=='walk'&&(r<.55||far)){ b.a='walk'; b.t=3+Math.random()*5; b.d=far?(b.home>b.x?1:-1):r<.2?-b.d:b.d; } else { b.a=I.poses.graze&&r<.75?'graze':'idle'; b.t=2.5+Math.random()*5; } } }
+// standing on the big ones
+function bsRide(b){ const K=BS_K[b.k].back; if(!K||b.s<1) return; const m=b.d>0?-1:1, a=K[0]*m, c=K[1]*m, px=player.x+player.w/2, top=b.y+K[2], f=player.y+player.h, x=px-b.x; if(x<Math.min(a,c)||x>Math.max(a,c)||player.vy<-5||f<top-3||f>top+(b.on?9:7+Math.max(0,player.vy)/60)||keys.KeyS||keys.ArrowDown){ b.on=0; return; }
+  player.y=top-player.h; player.vy=0; player.onGround=true; player.coyote=.1; if(b.on&&b.lx!=null){ const nx=player.x+b.x-b.lx; if(boxFree(nx,player.y,player.w,player.h)) player.x=nx; } else snd('rustle',.4,px,f); b.on=1; }
+{ const _m=movePlayer; movePlayer=function(dt){ _m(dt); for(const b of BS.list) if(b.w>60) bsRide(b); }; }
+
+// ---------------------------------------------------------------- weapons
+function bsHit(b,dmg,dir){ if(b.fl>.2) return; b.fl=.3; const x=b.x, y=b.y-b.h*.45; snd('cb_hit',.6,x,y,{pitch:b.w>60?.7:1}); hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.2); for(let i=0;i<7;i++) parts.push({x:x-dir*b.w*.3,y,vx:-dir*60*Math.random(),vy:-60*Math.random(),life:.4,max:.4,c:'#c89868'});
+  if(b.hp){ b.hp-=Math.max(1,dmg||1); if(b.hp<=0){ b.dead=1; itDrop({id:'raw_meat',n:2},x,y); itDrop({id:'soft_fur',n:2},x,y); itDrop({id:'bone',n:3},x,y); const g=bsGhost(b.k,0,dir,1); BH.ghosts.push({k:b.k,s:1,x:b.x,y:b.y,t:.3,d:dir,col:bhCol(BH_K[b.k].r)}); snd('bst_wail',.4,x,y,{pitch:1.2}); return; } }
+  else if(b.w>50) snd('bst_wail',.6,x,y,{pitch:.6}); for(const o of BS.list) if(o.k===b.k&&Math.abs(o.x-b.x)<130) bsFlee(o,x-dir*20,b.w>60?5:8); }
+const bsIn=(b,x,y,r)=>Math.abs(x-b.x)<b.w*.4+r&&y>b.y-b.h*.8-r&&y<b.y+r;
+{ const _s=cbSweep; cbSweep=function(a0,a1,r0,r1,f){ _s(a0,a1,r0,r1,f); const sh=rig.sh, k=CB.atk; if(!sh||!k||!BS.list.length) return; for(const b of BS.list) for(let i=0;i<=4&&!b.dead;i++){ const a=a0+(a1-a0)*i/4; if(bsIn(b,sh.x+f*Math.sin(a)*r1,sh.y+Math.cos(a)*r1,3)||bsIn(b,sh.x+f*Math.sin(a)*r1*.5,sh.y+Math.cos(a)*r1*.5,2)){ bsHit(b,k.s&&k.s.dmg,f); break; } } }; }
+
+// ---------------------------------------------------------------- the colossi, and the lights that fall from them
+function bsFarXY(F){ const I=BEAST_INFO[F.k], par=I.fly?.12:.5, x=F.d>0?-I.w*.6+F.u-(camX-F.cx)*par:VW+I.w*.6-F.u-(camX-F.cx)*par; let y; if(I.fly) y=F.y+36+Math.sin(F.t*.5)*5-(camY-F.cy)*par; else { const wx=clamp(Math.round(camX+x),60,W-61); let s=0; for(let o=-60;o<=60;o+=15) s+=surf[wx+o]; const g=s/9+9; F.gy=F.gy==null?g:F.gy+(g-F.gy)*.02; y=F.gy-camY; } return [x,y]; }
+function bsFarTick(dt){ const F=BS.far, I=BEAST_INFO[F.k]; F.t+=dt; F.u+=I.speed*dt; F.p=(F.p+(I.fly?dt/(F.k==='wyrm'?1.5:4.6):I.speed*dt/I.cyc))%1; const [x,y]=bsFarXY(F), in1=x>0&&x<VW&&player.y<surf[clamp(Math.round(player.x),0,W-1)]+20;
+  if(in1&&!F.seen){ F.seen=1; bsSee(F.k); if(BN.owe) BN.owe=BN.owe.filter(q=>q!==F.k); snd('bst_wail',.9,player.x,player.y,{pitch:{whale:.42,longneck:.55,giant:.36,wyrm:.8}[F.k]}); }
+  if(!I.fly){ const h=F.p*2|0; if(h!==F.h){ F.h=h; if(in1){ shake=Math.max(shake,1); snd('thud',.35,player.x,player.y,{pitch:.6}); } } }
+  F.next-=dt; if(in1&&F.next<0&&F.n<3+(BN.got[F.k]?2:0)){ F.next=5+Math.random()*4; F.n++; const big=F.k==='wyrm'&&F.n===2||F.k==='whale'&&F.n===3; BS.falls.push({x:clamp(camX+x+(Math.random()-.5)*60,12,W-12),y:camY+Math.max(8,y-(I.fly?20:70)),t:Math.random()*6,id:big&&Items.def('perfect_crystal')?'perfect_crystal':'glimmer',n:big?1:3+BH_K[F.k].r,c:bhCol(BH_K[F.k].r)}); }
+  if(x<-I.w*.8-40||x>VW+I.w*.8+40){ if(F.u>VW*.5) BS.far=null; } }
+function bsFalls(dt){ for(const f of BS.falls){ f.t+=dt; f.y+=20*dt; f.x=clamp(f.x+Math.cos(f.t*1.7)*14*dt,6,W-7); if(Math.random()<dt*14) parts.push({x:f.x,y:f.y-1,vx:(Math.random()-.5)*8,vy:-8,life:.8,max:.8,c:'rgb('+bhRgb(f.c)+')',glow:true,g:0}); const px=player.x+3, py=player.y+9, got=Math.hypot(px-f.x,py-f.y)<13;
+    if(got||solid(Math.round(f.x),Math.round(f.y)+2)||f.y>H-20){ f.dead=1; itDrop({id:f.id,n:f.n+(got?2:0)},f.x,f.y-3,{}); snd('cr_ting',.6,f.x,f.y,{pitch:got?1.6:1.2}); for(let i=0;i<16;i++){ const a=Math.random()*6.28; parts.push({x:f.x,y:f.y,vx:Math.cos(a)*50,vy:Math.sin(a)*50-20,life:.6,max:.6,c:'rgb('+bhRgb(f.c)+')',glow:true}); } } } if(BS.falls.some(f=>f.dead)) BS.falls=BS.falls.filter(f=>!f.dead); }   // catch it in the air: a bit more
+
+function bsTick(dt){ if(BS.warm.length) bsFrame(...BS.warm.pop()); if(BS.far&&!BS.warm.length) bsFarTick(dt); if(BS.falls.length) bsFalls(dt);
+  for(const b of BS.list){ b.lx=b.x; const ly=b.y; if(Math.abs(b.x-player.x)<VW*1.6) bsStep(b,dt); if(b.on) player.y+=b.y-ly; if(!b.seen&&Math.abs(b.x-player.x)<VW*.4&&Math.abs(b.y-player.y)<70){ b.seen=1; if(!b.mum) bsSee(b.k); if(BN.owe) BN.owe=BN.owe.filter(q=>q!==b.k); } if(Math.abs(b.x-player.x)>(b.age>90?VW*.5+b.w:VW*1.5+60)||b.dead) b.out=1; else if(b.age>90&&!b.go2&&!b.on){ b.go2=1; b.home=b.x+(b.x<player.x?-900:900); } }   // after a while the herd moves on
+  if(BS.list.some(b=>b.out)){ BS.list=BS.list.filter(b=>!b.out);  }
+  BS.t-=dt; if(BS.t>0) return; BS.t=1; const up=player.y<surf[clamp(Math.round(player.x),0,W-1)]+12; if(!up||BS.far) return; BS.wait-=1; if(BN.owe&&BN.owe.length) BS.wait=Math.min(BS.wait,14); if(BS.wait>0) return;
+  const k=bsPick(); if(k&&(BS_K[k].far||!BS.list.length)&&bsSpawn(k)) BS.wait=50+Math.random()*70; else BS.wait=5; }
+if(typeof lfFrame==='function'){ const _lf=lfFrame; lfFrame=function(dt){ _lf(dt); bsTick(dt); }; }
+
+// ---------------------------------------------------------------- drawing: herds in the lit world, colossi behind it in the colour of the air
+function bsDraw(){ for(const b of BS.list){ const P=BEAST_INFO[b.k].poses, a=P[b.a]?b.a:'idle', n=P[a]; if(a==='idle'||a==='graze') b.p=(time*(a==='graze'?.55:.35)+b.home*.1)%1; if(b.x<camX-b.w-20||b.x>camX+VW+b.w+20||b.y<camY-20||b.y-b.h>camY+VH+20) continue;
+    const f=bsFrame(b.k,a,Math.min(n-1,b.p*n|0),b.d,b.s); nctx.drawImage(f.c,Math.round(b.x)-f.ax,Math.round(b.y)+1-f.ay); if(b.fl>.18){ nctx.globalAlpha=.5; nctx.globalCompositeOperation='lighter'; nctx.drawImage(f.c,Math.round(b.x)-f.ax,Math.round(b.y)+1-f.ay); nctx.globalCompositeOperation='source-over'; nctx.globalAlpha=1; } } }
+{ const _e=evDraw; evDraw=function(){ if(BS.list.length) bsDraw(); _e(); }; }
+function bsDrawFar(Sd,ox,oy){ const F=BS.far; if(!F||BS.warm.length) return; const I=BEAST_INFO[F.k], a=I.fly?'fly':'walk', n=I.poses[a], f=bsFrame(F.k,a,Math.min(n-1,F.p*n|0),F.d,BS_FS[F.k]), [x,y]=bsFarXY(F), X=Math.round(x)-f.ax, Y=Math.round(y)-f.ay; if(X>VW||X+f.w<0||Y>VH||Y+f.h<0) return;
+  const c=BS.tc=BS.tc||bsMk(200,140), key=F.k+F.d+(F.p*n|0)+(daylight01()*12|0)+(weather.rain*4|0); if(c.key!==key){ c.key=key; if(c.width<f.w||c.height<f.h){ c.width=Math.max(c.width,f.w); c.height=Math.max(c.height,f.h); } const g=c.getContext('2d'), day=daylight01(), b=pal&&pal.bot||[160,190,200], t=pal&&pal.top||b, m=b.map((v,i)=>Math.round(v*.55+t[i]*.45)); g.clearRect(0,0,c.width,c.height); g.globalCompositeOperation='source-over'; g.drawImage(f.c,0,0); g.globalCompositeOperation='source-atop'; g.fillStyle='rgba('+m.join()+','+(.34+(1-day)*.3).toFixed(2)+')'; g.fillRect(0,0,f.w,f.h);
+    if(!I.fly){ g.globalCompositeOperation='destination-out'; for(let i=0;i<26;i++){ g.fillStyle='rgba(0,0,0,'+(i/26).toFixed(2)+')'; g.fillRect(0,f.h-26+i,f.w,1); } } g.globalCompositeOperation='source-over'; }   // the feet fade into the mist
+  ctx.save(); ctx.setTransform(1,0,0,1,ox,oy); ctx.imageSmoothingEnabled=false; ctx.globalAlpha=1; ctx.drawImage(c,0,0,f.w,f.h,X*Sd,Y*Sd,f.w*Sd,f.h*Sd); ctx.restore(); }
+{ const _c=clSky; clSky=function(Sd,ox,oy,CX,CY){ if(BS.far) bsDrawFar(Sd,ox,oy); _c(Sd,ox,oy,CX,CY); }; }
+function bsGlow(q){ for(const f of BS.falls){ const c=bhRgb(f.c), b=.7+.3*Math.sin(f.t*6); q(f.x-2,f.y-1,5,3,c,.5*b); q(f.x-1,f.y-2,3,5,c,.5*b); q(f.x-1,f.y-1,3,3,'255,250,225',b); q(f.x-4,f.y,9,1,c,.35*b); q(f.x,f.y-4,1,9,c,.35*b); } }
+if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); for(const f of BS.falls) L.push({x:Math.round(f.x),y:Math.round(f.y),r:f.c[0]/255,g:f.c[1]/255,b:f.c[2]/255,radius:56}); }; }
+if(typeof dfRegister==='function'){ const _d=dfRegister; dfRegister=function(){ _d(); for(const k in BS_K) dfAdd({id:'beast:'+k,name:'Living '+BEAST_INFO[k].name,grp:'Bones',tags:'animal creature alive beast '+k,find:()=>null,here:()=>{ BS.list=[]; BS.far=null; if(player.y>surf[clamp(Math.round(player.x),0,W-1)]+12) return 'go up to the surface first'; BS.wait=60; return bsSpawn(k,1)?{x:player.x,y:player.y}:'no flat ground near here'; },go:()=>({x:player.x,y:player.y}),newWhy:()=>'lives in every world'}); }; }
+window.__beasts=()=>({list:BS.list.map(b=>[b.k,b.x|0,b.y|0,b.a,b.st]),far:BS.far,falls:BS.falls.length,wait:BS.wait|0,seen:BN.seen,owe:BN.owe});
 // @@BONES end
 // @@SNOWCRAG-ART begin
 // generated by tools/draw_snowprops.py - do not edit by hand
