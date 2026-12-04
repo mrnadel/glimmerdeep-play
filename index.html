@@ -52371,7 +52371,7 @@ const TG={caveSize:1,houseCount:-1,ruinCount:1,ruinDecay:-1,mobMax:6,ruins:true,
 // defaults for 'Reset all settings': TG as defined above (8x3), plus keys other modules add while the script loads
 const TG_DEF=Object.assign(JSON.parse(JSON.stringify(TG)),{worldW:8,worldH:3});
 queueMicrotask(()=>{ try{ for(const k in TG) if(!(k in TG_DEF)&&typeof TG[k]!=='function') TG_DEF[k]=JSON.parse(JSON.stringify(TG[k])); }catch(_){} });
-function resetAllSettings(){ try{ for(const k in TG_DEF) if(k!=='seed') TG[k]=JSON.parse(JSON.stringify(TG_DEF[k])); TG.seed=0; TG.lock=false;
+function resetAllSettings(){ tgClear(); try{ for(const k in TG_DEF) if(k!=='seed') TG[k]=JSON.parse(JSON.stringify(TG_DEF[k])); TG.seed=0; TG.lock=false;
     for(const k of ['glimmerdeep.world','gd_zoom','gd_mapreveal','gd_mapfog','gd_onlybiome','gd_force']) localStorage.removeItem(k); }catch(_){}
   try{ dfForceOff(); if(DBGF) DBGF.sel=null; dfBadge(); }catch(_){} /* @@DBGFEAT Reset all settings forgets the forced features */
   if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('All settings reset · generating a fresh world');
@@ -55775,7 +55775,7 @@ function dbgInit(){
   #dbg button{font:inherit;font-size:10px;color:var(--text);background:#1d1834;border:1px solid var(--line);padding:3px 7px;cursor:pointer} #dbg button:hover{border-color:#8a7cc8} #dbg button.on{background:#4a3a8a;border-color:#b28cff}
   #dbg .cb{display:flex;gap:6px;align-items:center;color:var(--muted);cursor:pointer} #dbg .cb input{accent-color:#b28cff;margin:0} #dbg button.big{font-size:12px;padding:6px 10px;background:#3a5a2a;border-color:#7fd46a} #dbg button.big:hover{background:#4a7a36} #dbg .sl{display:grid;grid-template-columns:78px 1fr 34px;gap:6px;align-items:center;color:var(--muted)} #dbg .sl input{width:100%;accent-color:#b28cff} #dbg .sl b{color:var(--text);font-weight:400;text-align:right} #dbg .k{color:var(--muted)} #dbg .k b{color:var(--text);font-weight:400} #dbg pre{margin:0;font:inherit;color:#9fe0c0;white-space:pre-wrap}`;
   document.head.appendChild(st);
-  const liveBox=d.querySelector('#tgLive'); let liveBusy=false, livePending=false;
+  tgDbg(d); const liveBox=d.querySelector('#tgLive'); let liveBusy=false, livePending=false;
   // rebuild at most once per frame while dragging; the layout keeps its seed so only the slider's effect changes
   const liveRebuild=()=>{ if(liveBusy){ livePending=true; return; } liveBusy=true; requestAnimationFrame(()=>{ TG.liveNow=true; regen(); TG.liveNow=false; liveBusy=false; if(livePending){ livePending=false; liveRebuild(); } }); };
   const SL={tgHeight:'height',tgRough:'rough',tgLevel:'level',tgDirt:'dirt',tgCaves:'caves',tgTrees:'trees',tgCaveSize:'caveSize',tgHouses:'houseCount',tgRuins:'ruinCount',tgDecay:'ruinDecay'};
@@ -55803,7 +55803,7 @@ function dbgInit(){
     b.blur(); syncDbg(); });
   d.addEventListener('pointerdown',e=>e.stopPropagation());
 }
-function syncDbg(){ const d=document.getElementById('dbg'); if(!d) return; d.hidden=!DBG.open;
+function syncDbg(){ const d=document.getElementById('dbg'); if(!d) return; d.hidden=!DBG.open; tgSync();
   for(const b of d.querySelectorAll('button.t')){ const a=b.dataset.a; b.classList.toggle('on',a==='fast'?DBG.fast:a==='fly'?DBG.fly:a==='bright'?DBG.bright:a==='bigcaves'?TG.bigCaves:a==='houses'?TG.houses:a==='ruins'?TG.ruins:a==='lock'?TG.lock:DBG.infTorch); }
   for(const b of d.querySelectorAll('button[data-sh]')) b.classList.toggle('on',b.dataset.sh===TG.shape); }
 const dbgChord=e=>DBG.open&&e.altKey&&/^Key[BLXGP]$/.test(e.code);   // debug tools at the cursor: Alt + key, so they never take a game key
@@ -76807,10 +76807,10 @@ function drawMap_0(){
 }
 
 // ---- world size (debug panel, URL ?w=&h=, remembered in localStorage) ----
-function setWorldSize(w,h){ TG.worldW=clamp(Math.round(w),1,48); TG.worldH=clamp(Math.round(h),1,6);
+function setWorldSize(w,h){ TG.worldW=clamp(Math.round(w),1,48); TG.worldH=clamp(Math.round(h),1,6); TGR.size=[TG.worldW,TG.worldH];
   try{ localStorage.setItem('glimmerdeep.world',JSON.stringify({w:TG.worldW,h:TG.worldH})); }catch(_){}
   setup(); syncWorldUI(); }
-function syncWorldUI(){ const d=document.getElementById('dbg'); if(!d) return; const a=d.querySelector('#tgWW'), b=d.querySelector('#tgWH');
+function syncWorldUI(){ const d=document.getElementById('dbg'); if(!d) return; tgSync(); const a=d.querySelector('#tgWW'), b=d.querySelector('#tgWH');
   if(a){ a.value=TG.worldW; a.nextElementSibling.textContent=TG.worldW; } if(b){ b.value=TG.worldH; b.nextElementSibling.textContent=TG.worldH; }
   const t=d.querySelector('#tgGen'); if(t) t.textContent=`generate ${WSTAT.genMs.toFixed(0)} ms · ready ${WSTAT.regenMs.toFixed(0)} ms · ${W}x${H} px`;
   for(const b2 of d.querySelectorAll('button[data-ws]')) b2.classList.toggle('on',b2.dataset.ws===TG.worldW+'x'+TG.worldH); }
@@ -76831,6 +76831,50 @@ window.__world=()=>({fmax:WSTAT.fmax,parts:WSTAT.parts,readyParts:WSTAT.ready,W,
 window.__tp=window.__tp||((x,y)=>teleport(x,y)); window.__teleport=(x,y)=>teleport(x,y);
 window.__setWorld=(w,h)=>setWorldSize(w,h);
 
+// @@TGRANDOM begin
+// ---- world settings are random unless the player set them (Debug > World; docs/world.md "Random settings")
+// Every new world rolls each setting below inside a playable range. Moving a slider or picking a button keeps that value
+// for all new worlds (localStorage gd_tgpin) until its value is clicked, or "All random". Loads, locked seeds ("Same seed",
+// ?seed=, __regenSeed) and story islands never roll. Automated pages keep the defaults (?tgrand=1 turns rolling on).
+// key: [default, min, max, step, element]; a list instead of min = pick one; min === max = the generator rolls it itself
+const TGR={on:!window.__AUTOMATED||/[?&]tgrand=1/.test(location.search),pin:{},size:null,
+  R:{shape:['hills',['hills','flat','mountains','cliffs','valley','plateaus']],height:[1,.6,1.4,.05,'tgHeight'],rough:[1,.5,1.8,.1,'tgRough'],level:[.48,.43,.53,.01,'tgLevel'],
+    dirt:[1,.6,1.6,.05,'tgDirt'],caves:[1,.5,2,.25,'tgCaves'],trees:[4,2,6,1,'tgTrees'],caveSize:[1,.75,1.25,.05,'tgCaveSize'],houseCount:[-1,-1,-1,1,'tgHouses'],ruinCount:[1,1,2,1,'tgRuins'],
+    ruinDecay:[-1,-1,-1,1,'tgDecay'],biomeBlend:[1,.6,1.6,.05,'tgBioBlend'],lfFreq:[1,.6,1.5,.1,'lfFreq'],cvDensity:[1,.75,1.3,.05,'cvDen'],cvCavern:[1,.8,1.3,.05,'cvCav'],cvTunnel:[1,.85,1.3,.05,'cvTun']}};
+(function(){ for(const k in TGR.R) TG_DEF[k]=TGR.R[k][0];
+  try{ const q=new URLSearchParams(location.search), p=JSON.parse(localStorage.getItem('gd_tgpin')||'{}'); for(const k in p) if(TGR.R[k]&&typeof p[k]===typeof TGR.R[k][0]) TGR.pin[k]=p[k];
+    if(localStorage.getItem('glimmerdeep.world')||q.has('w')||q.has('h')) TGR.size=[TG.worldW,TG.worldH];
+    if(localStorage.getItem('glimmerdeep.lf')||q.has('lf')) TGR.pin.lfFreq=TG.lfFreq; }catch(_){} })();
+function tgSave(){ try{ const p=Object.assign({},TGR.pin); delete p.lfFreq; localStorage.setItem('gd_tgpin',JSON.stringify(p)); }catch(_){} }   // lfFreq has its own key
+function tgOne(k){ const r=TGR.R[k]; if(k in TGR.pin) return TGR.pin[k]; if(!TGR.on) return r[0]; if(Array.isArray(r[1])) return r[1][Math.random()*r[1].length|0];
+  return +(r[1]+Math.round(Math.random()*(r[2]-r[1])/r[3])*r[3]).toFixed(3); }
+function tgApply(k){ TG[k]=tgOne(k); if(k==='houseCount') TG.houses=TG[k]!==0; if(k==='ruinCount') TG.ruins=TG[k]>0; }
+// size: a whole new world (setup); without it only the ground is rebuilt and the world keeps its size
+function tgRoll(size){ if(!TGR.on||(window.SaveSys&&(SaveSys.dims||SaveSys.loading))) return;
+  if(typeof cmpOn==='function'&&cmpOn()){ if(size) for(const k in TGR.R) TG[k]=TGR.R[k][0]; return; }   // story islands are designed
+  if((TG.lock||TG.liveNow)&&TG.seed) return;
+  for(const k in TGR.R) tgApply(k);
+  if(size){ const s=TGR.size||[8+(Math.random()*3|0),3+(Math.random()*2|0)]; TG.worldW=s[0]; TG.worldH=s[1]; } }
+function tgClear(){ TGR.pin={}; TGR.size=null; try{ for(const k of ['gd_tgpin','glimmerdeep.lf','glimmerdeep.world']) localStorage.removeItem(k); }catch(_){} }
+function tgKeyOf(t){ const el=t.closest&&t.closest('.sl,.dx-sl'); if(!el) return ''; const i=el.querySelector('input'), id=(i&&i.id)||el.dataset.dbgId; for(const k in TGR.R) if(TGR.R[k][4]===id) return k; return ''; }
+function tgSync(){ const d=document.getElementById('dbg'); if(!d||d.hidden) return;
+  for(const el of d.querySelectorAll('.sl,.dx-sl')){ const k=tgKeyOf(el); if(!k) continue; const rnd=TGR.on&&!(k in TGR.pin), i=el.querySelector('input'); el.classList.toggle('tgr',rnd);
+    if(document.activeElement!==i) i.value=TG[k]; el.lastElementChild.textContent=TG[k]<0?'rnd':String(+(+TG[k]).toFixed(2)); el.title=rnd?'Random in every new world (now '+(TG[k]<0?'mixed':TG[k])+'). Drag to set it.':'Set by you. Click the value to make it random again.'; }
+  for(const b of d.querySelectorAll('button[data-tgr]')) b.classList.toggle('on',b.dataset.tgr==='shape'?!('shape' in TGR.pin):b.dataset.tgr==='size'?!TGR.size:!TGR.size&&!Object.keys(TGR.pin).length); }
+function tgDbg(d){
+  const add=(sel,k,t)=>{ const r=d.querySelector(sel); if(r) r.parentElement.insertAdjacentHTML('beforeend',`<button data-tgr="${k}">${t}</button>`); };
+  add('button[data-sh]','shape','Random'); add('button[data-ws]','size','Random'); add('button[data-a=regen]','all','All random');
+  const st=document.createElement('style'); st.textContent="#dbg .tgr b{font-size:0!important}#dbg .tgr b::after{content:'rnd';font-size:var(--fs,10px)}#dbg .sl b,#dbg .dx-sl b{cursor:pointer}"; document.head.appendChild(st);
+  d.addEventListener('input',e=>{ const k=tgKeyOf(e.target); if(!k) return; TGR.pin[k]=+e.target.value; if(k==='houseCount'&&TGR.pin[k]<0||k==='ruinDecay'&&TGR.pin[k]<0) delete TGR.pin[k]; tgSave(); tgSync(); });
+  d.addEventListener('click',e=>{ const b=e.target.closest('button');   // capture: before the panel's own handler rebuilds
+    if(b){ const q=b.dataset.tgr; if(b.dataset.sh){ TGR.pin.shape=b.dataset.sh; tgSave(); }
+      if(b.dataset.a==='refresh'||b.dataset.a==='regen') tgRoll();
+      if(q){ e.stopPropagation(); if(q==='shape'){ delete TGR.pin.shape; tgSave(); tgApply('shape'); regen(); } else { if(q==='all') tgClear(); else { TGR.size=null; try{ localStorage.removeItem('glimmerdeep.world'); }catch(_){} } setup(); } b.blur(); syncDbg(); }
+      return; }
+    const k=e.target.tagName==='B'&&tgKeyOf(e.target); if(!k) return; e.preventDefault(); if(!(k in TGR.pin)) return;
+    delete TGR.pin[k]; tgSave(); if(k==='lfFreq') try{ localStorage.removeItem('glimmerdeep.lf'); }catch(_){}
+    tgApply(k); TG.keepPlayer=true; try{ regen(); } finally { TG.keepPlayer=false; } },true); }
+// @@TGRANDOM end
 // ---------- setup ----------
 // @@RENV-008 snap: integer device px per art px. z = zoom level; returns S (CSS px per art px) and the backing dpr
 function vbScale(z){ const dR=window.devicePixelRatio||1, d=Math.min(2,dR,window.Settings&&Settings.dprCap?Settings.dprCap():2);
@@ -76842,7 +76886,7 @@ function regen(){ const t0=performance.now(), px=player.x; if(portV()){ VW=GVW; 
   if(TG.liveNow||TG.keepPlayer){ player.x=clamp(px,0,W-player.w); let y=0; while(y<H-1&&boxFree(player.x,y+1,player.w,player.h)) y++; player.y=y; player.vy=0; }
   worldReady(); WSTAT.regenMs=performance.now()-t0; syncWorldUI(); }
 function setup(){
-  const t0=performance.now(); if(typeof cmpTG==='function') cmpTG(); /* @@CAMPAIGN story island parameters */ tod=.30; /* @@ONRAMP a new world starts in the morning (a save restores its own time) */
+  const t0=performance.now(); tgRoll(1); if(typeof cmpTG==='function') cmpTG(); /* @@CAMPAIGN story island parameters */ tod=.30; /* @@ONRAMP a new world starts in the morning (a save restores its own time) */
   dpr=Math.min(2,window.devicePixelRatio||1,window.Settings&&Settings.dprCap?Settings.dprCap():2);
   const prt=portV(), iw0=innerWidth||document.documentElement.clientWidth||1280, ih0=innerHeight||document.documentElement.clientHeight||720, iw=prt?ih0:iw0, ih=prt?iw0:ih0; /*@@PORTRAIT worlds are always made in landscape*/
   const zAuto=(window.Touch2&&Touch2.on)?Touch2.autoZoom():5; /* @@TOUCH-Z */ let zO=0; try{ const q=new URLSearchParams(location.search).get('zoom'); zO=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){}
