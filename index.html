@@ -831,7 +831,7 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   const WORD='GLIMMERDEEP', GAP=2, GH=9, EX=2;
   function logo(){ let w=-GAP; for(const ch of WORD) w+=GL[ch][0].length+GAP; const m=[]; for(let y=0;y<GH;y++) m.push(new Uint8Array(w)); let x0=0, iX=0;
     for(const ch of WORD){ const g=GL[ch]; if(ch==='I') iX=x0; for(let y=0;y<GH;y++) for(let x=0;x<g[y].length;x++) if(g[y][x]==='#') m[y][x0+x]=1; x0+=g[0].length+GAP; }
-    const pad=3, top=7, c=mk(w+pad*2,top+GH+EX+3), g=c.getContext('2d'), at=(x,y)=>y>=0&&y<GH&&x>=0&&x<w&&m[y][x], sol=(x,y)=>{ for(let e=0;e<=EX;e++) if(at(x,y-e)) return e?2:1; return 0; };
+    const pad=3, top=7, c=mk(w+pad*2,top+GH+EX+3), g=c.getContext('2d',{willReadFrequently:true}), at=(x,y)=>y>=0&&y<GH&&x>=0&&x<w&&m[y][x], sol=(x,y)=>{ for(let e=0;e<=EX;e++) if(at(x,y-e)) return e?2:1; return 0; };
     const FILL=['#fff6d6','#ffe9a8','#ffd47e','#ffd47e','#f6be5c','#eeae4c','#e09a3e','#cc8434','#b8742e'], px=(x,y,k)=>{ g.fillStyle=k; g.fillRect(pad+x,top+y,1,1); };
     for(let y=-1;y<=GH+EX;y++) for(let x=-1;x<=w;x++){ const k=sol(x,y); if(k===2) px(x,y,at(x,y-1)?'#7a4220':'#3a1e12'); else if(k) px(x,y,(!at(x,y-1)||!at(x-1,y))&&y<5?'#fffbe8':FILL[y]); else if(sol(x+1,y)||sol(x-1,y)||sol(x,y+1)||sol(x,y-1)) px(x,y,'#1a1012'); }
     return {c,m,w,h:GH,pad,top,iX}; }
@@ -851,8 +851,9 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
 (function(){ try{ const P=GDPix, z=P.size(), W=z.W, H=z.H, A=z.s/z.dpr, L=document.getElementById('gdLoad'), S=L.firstElementChild; L.style.setProperty('--a',A+'px');
   const rnd=(s=>()=>{ s=(s*1103515245+12345)&0x7fffffff; return s/0x7fffffff; })(0x51f3), fit=(c,w,h)=>{ c.style.width=w*A+'px'; c.style.height=h*A+'px'; return c; };
   const hex=k=>{ const n=parseInt(k.slice(1),16); return [n>>16&255,n>>8&255,n&255]; };
+  // (cpu: plain memory canvases, a little cheaper at start than GPU ones; the whole scene takes ~45 ms once at 1920x1080)
   // materials: 3 the far wall, 2, 1, 4 rows of rock coming nearer, 5 near rock, 6 its edge
-  const COL=['#110d1c','#171226','#1e1832','#261f3e','#130f20','#0b0812','#2c2140'].map(hex), N=W*H, mat=new Uint8Array(N), cv=P.mk(W,H), g=cv.getContext('2d'), im=g.createImageData(W,H), lc=P.mk(W,H), lg=lc.getContext('2d'), lm=lg.createImageData(W,H);
+  const COL=['#110d1c','#171226','#1e1832','#261f3e','#130f20','#0b0812','#2c2140'].map(hex), N=W*H, mat=new Uint8Array(N), cv=P.mk(W,H), cpu={willReadFrequently:true}, g=cv.getContext('2d',cpu), im=g.createImageData(W,H), lc=P.mk(W,H), lg=lc.getContext('2d',cpu), lm=lg.createImageData(W,H);
   const n1=(x,a,b,c)=>Math.sin(x*.031+a)*.5+Math.sin(x*.083+b)*.3+Math.sin(x*.21+c)*.2, fl=new Int16Array(W), cl=new Int16Array(W), f2=new Int16Array(W), c2=new Int16Array(W);
   for(let x=0;x<W;x++){ const e=Math.abs(x/W-.5)*2, q=e*e*e; fl[x]=Math.round(H*(.83-.05*q)+n1(x>>1<<1,1,2,3)*4); cl[x]=Math.round(H*(.05+.12*q)+n1(x>>1<<1,4,1,5)*5); f2[x]=Math.round(H*(.74-.2*q)+n1(x,7,3,1)*7); c2[x]=Math.round(H*(.1+.2*q)+n1(x,2,8,4)*8); }
   const spike=(a,n,len,sg)=>{ for(let i=0;i<n;i++){ const x0=Math.floor(rnd()*W), h=len*(.4+rnd()*.6), w=2+Math.floor(h/5); for(let d=-w;d<=w;d++){ const x=x0+d; if(x>=0&&x<W) a[x]+=sg*Math.round(h*Math.pow(1-Math.abs(d)/(w+1),1.6)); } } };
@@ -862,25 +863,26 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   const [u1,d1]=row(.15,.69,.3,9,2.3), [u2,d2]=row(.2,.63,.42,10,5.1);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++) mat[y*W+x]=y>=fl[x]||y<=cl[x]?5:y>=f2[x]||y<=c2[x]?4:y>=d1[x]||y<=u1[x]?1:y>=d2[x]||y<=u2[x]?2:3;
   for(let y=1;y<H-1;y++) for(let x=0;x<W;x++){ const i=y*W+x; if(mat[i]===5&&(mat[i-W]<5||mat[i+W]<5||(x&&mat[i-1]<5)||(x<W-1&&mat[i+1]<5))) mat[i]=6; }
-  for(let i=0,o=0;i<N;i++,o+=4){ const k=COL[mat[i]]; im.data[o]=k[0]; im.data[o+1]=k[1]; im.data[o+2]=k[2]; im.data[o+3]=255; }
+  const C32=new Uint32Array(COL.map(k=>(255<<24|k[2]<<16|k[1]<<8|k[0])>>>0)), p32=new Uint32Array(im.data.buffer); for(let i=0;i<N;i++) p32[i]=C32[mat[i]];
   // crystal clusters along the floor: dull in the picture below, glowing in the lit one, with two flat rings of light
-  const HUE=[['#d6fcff','#7fd4c8','#2f7f86'],['#fff0b4','#e8b250','#9c6428'],['#ffe0ee','#d98ab8','#7a3f70']].map(a=>a.map(hex)), DIM=['#352b52','#2a2142','#1f1833'].map(hex);
+  const HUE=[['#d6fcff','#7fd4c8','#2f7f86'],['#fff0b4','#e8b250','#9c6428'],['#ffe0ee','#d98ab8','#7a3f70']].map(a=>a.map(hex)), l32=new Uint32Array(lm.data.buffer), ring=new Uint8Array(N), DIM=['#352b52','#2a2142','#1f1833'].map(hex);
   const put=(d,x,y,k)=>{ if(x<0||y<0||x>=W||y>=H) return; const o=(y*W+x)*4; d[o]=k[0]; d[o+1]=k[1]; d[o+2]=k[2]; d[o+3]=255; }, sh=[];
   for(let x=12+Math.round(rnd()*8),i=0;x<W-8;x+=24+Math.round(rnd()*20),i++){ const c=HUE[i%5===2?1:i%5===4?2:0], n=2+Math.floor(rnd()*3), R=9+n*3, cy=fl[x]-4;
-    for(let y=-R;y<=R;y++) for(let q=-R;q<=R;q++){ const X=x+q, Y=cy+y, d=q*q+y*y; if(d>R*R+R*.7||X<0||Y<0||X>=W||Y>=H) continue; const b=COL[mat[Y*W+X]], o=(Y*W+X)*4, t=(d<R*R*.3?.26:.12)*(mat[Y*W+X]===5?.5:mat[Y*W+X]===6?1.9:1);
-      if(lm.data[o+3]&&lm.data[o]+lm.data[o+1]+lm.data[o+2]>b[0]+b[1]+b[2]+t*400) continue; put(lm.data,X,Y,[0,1,2].map(j=>Math.round(b[j]+(c[1][j]-b[j])*t))); }
+    // the two rings of light on each material, worked out once; where two lights meet the brighter one wins
+    const T=[0,1].map(r=>COL.map((b,m)=>{ const t=(r?.12:.26)*(m===5?.5:m===6?1.9:1), k=b.map((v,j)=>Math.round(v+(c[1][j]-v)*t)); return (255<<24|k[2]<<16|k[1]<<8|k[0])>>>0; })), R2=R*R+R*.7, Ri=R*R*.3;
+    for(let y=-R;y<=R;y++){ const Y=cy+y; if(Y<0||Y>=H) continue; for(let q=-R;q<=R;q++){ const X=x+q, d=q*q+y*y; if(d>R2||X<0||X>=W) continue; const i=Y*W+X, r=d<Ri?0:1; if(ring[i]&&ring[i]<=r+1) continue; ring[i]=r+1; l32[i]=T[r][mat[i]]; } }
     for(let k=0;k<n;k++) sh.push([x+Math.round((k-(n-1)/2)*5),k===(n>>1)?11+Math.round(rnd()*7):5+Math.round(rnd()*5),k===(n>>1)?5:3,Math.sign(k-(n-1)/2),c]); }
   for(const [x,h,w,ln,c] of sh){ const by=fl[Math.max(0,Math.min(W-1,x))]+2; for(let r=0;r<h;r++){ const t=h-1-r, ww=Math.min(w,1+t*2), x0=x-(ww>>1)+Math.round(ln*r/4); for(let q=0;q<ww;q++){ const j=w>3?(q<2?0:q<ww-1?1:2):Math.min(2,q); put(im.data,x0+q,by-r,DIM[j]); put(lm.data,x0+q,by-r,c[j]); } } }
   g.putImageData(im,0,0); lg.putImageData(lm,0,0); L.insertBefore(fit(cv,W,H),S);
   const el=(c,p)=>{ const e=document.createElement('div'); e.className=c; p.appendChild(e); return e; }, rev=el('gl-rev',L), lit=el('gl-lit',rev); fit(rev,W,H); lit.appendChild(fit(lc,W,H)); L.insertBefore(rev,S);
   // the glowbug, two wing frames
   const BUG=[['...ww......','...www.....','....wwoo...','.lyYYoddoe.','lyWWYodddo.','.lyYYoooo..'],['...........','...........','.wwwwwoo...','.lyYYoddoe.','lyWWYodddo.','.lyYYoooo..']], BC={w:'#c8d8e8',o:'#1a1012',d:'#6a4a34',e:'#e8b250',l:'#c98e36',y:'#ffd47e',Y:'#ffe9a8',W:'#fffbe8'};
-  const R=15, BW=2*R+1, bc=P.mk(BW*2,BW), bg=bc.getContext('2d'); BUG.forEach((f,i)=>{ for(const [r,k] of [[R,'rgba(255,212,126,.13)'],[8,'rgba(255,212,126,.2)']]) { bg.fillStyle=k; for(let y=-r;y<=r;y++){ const w=Math.floor(Math.sqrt(r*r-y*y+r*.6)); bg.fillRect(i*BW+R-Math.min(w,r),R+y,2*Math.min(w,r)+1,1); } }
+  const R=15, BW=2*R+1, bc=P.mk(BW*2,BW), bg=bc.getContext('2d',cpu); BUG.forEach((f,i)=>{ for(const [r,k] of [[R,'rgba(255,212,126,.13)'],[8,'rgba(255,212,126,.2)']]) { bg.fillStyle=k; for(let y=-r;y<=r;y++){ const w=Math.floor(Math.sqrt(r*r-y*y+r*.6)); bg.fillRect(i*BW+R-Math.min(w,r),R+y,2*Math.min(w,r)+1,1); } }
     f.forEach((row,y)=>[...row].forEach((ch,x)=>{ if(BC[ch]){ bg.fillStyle=BC[ch]; bg.fillRect(i*BW+R-3+x,R-4+y,1,1); } })); });
   const bug=el('gl-bug',L), flap=el('gl-flap',el('gl-bob',bug)); fit(flap,BW,BW); flap.appendChild(fit(bc,BW*2,BW)); bc.style.position='static'; bug.style.top=Math.round(H*.755-R)*A+'px'; L.insertBefore(bug,S);
   // the title
   const lo=P.logo(), k=lo.c.width*2<=W-8?2:1, lx=Math.round((W-lo.c.width*k)/2), ly=Math.round(H*.3)-Math.round(lo.c.height*k/2), lo2=fit(lo.c,lo.c.width*k,lo.c.height*k); lo2.style.left=lx*A+'px'; lo2.style.top=ly*A+'px'; L.insertBefore(lo2,S);
-  const st=P.mk(5,5), sg=st.getContext('2d'); sg.fillStyle='#ffe9a8'; sg.fillRect(2,0,1,5); sg.fillRect(0,2,5,1); sg.fillRect(1,1,3,3); sg.fillStyle='#fffbe8'; sg.fillRect(2,2,1,1); st.className='gl-star'; fit(st,5*k,5*k); st.style.left=(lx+(lo.pad+lo.iX-1)*k)*A+'px'; st.style.top=(ly+k)*A+'px'; L.insertBefore(st,S);
+  const st=P.mk(5,5), sg=st.getContext('2d',cpu); sg.fillStyle='#ffe9a8'; sg.fillRect(2,0,1,5); sg.fillRect(0,2,5,1); sg.fillRect(1,1,3,3); sg.fillStyle='#fffbe8'; sg.fillRect(2,2,1,1); st.className='gl-star'; fit(st,5*k,5*k); st.style.left=(lx+(lo.pad+lo.iX-1)*k)*A+'px'; st.style.top=(ly+k)*A+'px'; L.insertBefore(st,S);
   S.style.width=(z.dw-z.dw%2)/z.dpr+'px'; S.style.top=Math.round(H*.915)*A+'px';
   // GDL.bar: light the cave up to p (0..1) over ms, one art pixel at a time
   let at=0; const mv=(e,x,t)=>{ e.style.transition=t; e.style.transform='translateX('+x*A+'px)'; };
