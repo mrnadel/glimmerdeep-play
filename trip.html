@@ -10036,7 +10036,7 @@ function sky2Render(out,w,h,P,tod,time,rain,groundLine){
     const ca=c.rain?sstep(.15,.8,rain)*.88:1;
     if(ca<.02){ c._on=false; if(SKEY[o]!==-1e9){ SKEY[o]=-1e9; same=false; c._chg=true; } continue; }
     c._on=true;
-    const cw=c.w, ch=c.h, per=W+cw+20, ox=Math.floor(((c.x0+time*c.sp)%per+per)%per)-cw-10, oy=c.y;
+    const cw=c.w, ch=c.h, per=W+cw+20, ox=Math.floor(((c.x0+(window.Wind?Wind.drift:time)*c.sp)%per+per)%per)-cw-10, oy=c.y;
     const skyC=mixTo(SKY3,top,bot,Math.pow(cl01((oy+ch*.6)/horizon),1.25)), fog0=(1-c.z)*.38*(c.rain?.4:1)*(1-rain*.5), fog=fog0+(1-fog0)*nk*(c.rain?.15:.4), dark=c.rain?.74:1; /*skyclouds: and sink toward the sky*/
     if(!c._tc){ c._tc=[[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]; c._tones=new Uint32Array(6); }
     const tc=c._tc, tones=c._tones;
@@ -10262,7 +10262,7 @@ window.sky2ShootActive=t=>{ const PER=6.5, slot=Math.floor(t/PER); if(h2(slot,77
 //   Foliage.init(W,H)
 //   Foliage.rebuild(isSolid, surfaceTop, materialAt, rnd)   full placement (world load / regen)
 //   Foliage.invalidate(x0,y0,x1,y1)                         terrain changed in rect: drop dead plants, regrow new spots
-//   Foliage.update(dt, wind, pushers)                        wind: -1..1 (sign = direction), pushers: [{x,y,w,h,vx,vy?}]
+//   Foliage.update(dt, wind, pushers)                        wind: the Wind module (tools/wind.js), pushers: [{x,y,w,h,vx,vy?}]
 //   Foliage.draw(target)                                     target = nctx (art-res 2D context) OR a Uint32Array(W*H)
 //                                                            (time arg accepted and ignored; motion lives in update)
 //   Foliage.impulse(x,y,r,strength)                          optional: blast / swing shoves plants away from (x,y)
@@ -10636,7 +10636,7 @@ function scan0(x0,y0,x1,y1,grow){
 }
 
 // ---------- API ----------
-F.init=function(w,h){ FPJ=null; /*perf7*/ W=w; H=h; N=W*H; sol=new Uint8Array(N); sky=new Uint8Array(N).fill(255); topSol=new Int16Array(W); topC=new Int16Array(W).fill(-1); colDone=new Uint8Array(W); windCol=new Float32Array(W);
+F.init=function(w,h){ FPJ=null; /*perf7*/ W=w; H=h; N=W*H; sol=new Uint8Array(N); sky=new Uint8Array(N).fill(255); topSol=new Int16Array(W); topC=new Int16Array(W).fill(-1); colDone=new Uint8Array(W); windCol=new Float32Array((W>>2)+2);
   cv=document.createElement('canvas'); cv.width=1; cv.height=1; cx=cv.getContext('2d'); buf=new Uint32Array(1); lay=new Uint8Array(1); VWf=VHf=1;
   layers=[[],[],[],[],[],[]]; keyMap.clear(); parts.length=0; gusts=[];
   NS=Math.ceil(H/SH); cX0=new Int16Array(NS).fill(W); cX1=new Int16Array(NS).fill(-1); pX0=new Int16Array(NS).fill(W); pX1=new Int16Array(NS).fill(-1); };
@@ -10706,15 +10706,10 @@ let healL=0, healI=0;
 function heal(n){ if(!isSolidFn) return; for(let k=0;k<n;k++){ if(healL>=layers.length){ healL=0; healI=0; } const arr=layers[healL]; if(healI>=arr.length){ healL++; healI=0; continue; }
   const p=arr[healI], x=p.x, y=p.y; if(x>=0&&y>=0&&x<W&&y<H){ sol[y*W+x]=isSolidFn(x,y)?1:0; tcI(x,y); const yy=p.hang?y+1:y-1; if(yy>=0&&yy<H){ sol[yy*W+x]=isSolidFn(x,yy)?1:0; tcI(x,yy); } if(p.kind==='drape'&&x+p.s>=0&&x+p.s<W){ sol[y*W+x+p.s]=isSolidFn(x+p.s,y)?1:0; tcI(x+p.s,y); } }
   if(!valid(p)){ keyMap.delete(p.key); burst(p,2); arr.splice(healI,1); } else healI++; } }
-function fuWind(base,und,dir){
-  for(let x=Math.max(0,VX0-VWf),xe=Math.min(W,VX0+2*VWf);x<xe;x++){ let w=base+Math.sin(simT*.85-x*.03*dir)*und;
-    for(let gi=0;gi<gusts.length;gi++){ const g=gusts[gi]; const d=(x-g.x)/g.wd; if(d>-1&&d<1){ const q=1-d*d; w+=(g.sp>0?1:-1)*g.a*q*q; } } /*perftop: index loop, no iterator per column*/
-    windCol[x]=w; }
-}
 function fuPlants(dt,aw,dir,P,np,flut,UX0,UX1){
   for(let l=0;l<layers.length;l++){ const arr=layers[l];
     for(let i=lo(arr,UX0-40);i<arr.length;i++){ const p=arr[i], K=p.K, T=p.T, px=p.dx; if(px>UX1+40) break; if(K.rig&&p.g>=1) continue;
-      const wc=windCol[px<0?0:px>=W?W-1:px];
+      const cx0=px<0?0:px>=W?W-1:px, roof=topC[cx0], wc=windCol[cx0>>2]*(roof>=0&&p.dy>roof+30?.15:1);
       let tg=wc*p.flex+Math.sin(simT*p.fr+p.seed*6.283+px*.15)*p.flex*flut;
       let press=false, touching=false;
       for(let j=0;j<np;j++){ const q=P[j], qc=q.x+q.w*.5, dx=px+.5-qc, R=q.w*.5+T.hw+4.5, ax=dx<0?-dx:dx; if(ax>=R) continue;
@@ -10736,18 +10731,11 @@ function fuPlants(dt,aw,dir,P,np,flut,UX0,UX1){
 }
 F.update=function(dt,wind,pushers){
   if(!(dt>0)) return; heal(60); dt=Math.min(dt,.05); simT+=dt; const t0=performance.now();
-  wind=clamp(+wind||0,-1.5,1.5); windNow+=(wind-windNow)*Math.min(1,dt*.8);
-  const aw=Math.abs(windNow), dir=windNow>=0?1:-1;
-  // travelling gusts
-  gustT-=dt; if(gustT<=0){ gustT=(2.2+Math.random()*4)/(.45+aw);
-    gusts.push({x:dir>0?VX0-90:VX0+VWf+90,sp:dir*(50+aw*55+Math.random()*30),wd:28+Math.random()*55,a:(.55+Math.random()*.8)*(.35+aw)}); }
-  for(let i=gusts.length-1;i>=0;i--){ const g=gusts[i]; g.x+=g.sp*dt; if(g.x<VX0-160||g.x>VX0+VWf+160) gusts.splice(i,1); }
-  const base=windNow*.55, und=.22*(.35+aw);
-  fuWind(base,und,dir); /*perftop: hot loops in small functions (exact code motion)*/
+  windCol=wind.cells; const aw=Math.min(1.5,Math.abs(wind.v)), dir=wind.dir;   // wind: the Wind module
   const P=pushers||[], np=P.length, flut=.16*(.45+aw);   // biomeid_2: K.rig kinds skip the spring once grown
   resort(); fuPlants(dt,aw,dir,P,np,flut,VX0-64,VX0+VWf+64);
   for(let i=parts.length-1;i>=0;i--){ const q=parts[i]; q.life-=dt; if(q.life<=0){ parts.splice(i,1); continue; }
-    q.ph+=dt*4; const wc=windCol[clamp(q.x|0,0,W-1)]; q.vx+=(wc*22-q.vx)*dt*1.2; q.vy+=(22-q.vy)*dt*1.5; q.x+=(q.vx+Math.sin(q.ph)*8)*dt; q.y+=q.vy*dt;
+    q.ph+=dt*4; const wc=windCol[clamp(q.x|0,0,W-1)>>2]; q.vx+=(wc*22-q.vx)*dt*1.2; q.vy+=(22-q.vy)*dt*1.5; q.x+=(q.vx+Math.sin(q.ph)*8)*dt; q.y+=q.vy*dt;
     if(S(q.x|0,q.y|0)){ q.y-=1; q.vy=0; q.vx*=.5; q.life=Math.min(q.life,.4); } }
   lastMs=performance.now()-t0;
 };
@@ -12406,6 +12394,59 @@ root.FluidsLOD=F;
 // @@WATERLOD end
 </script>
 <script>
+// @@WINDMOD begin
+// Wind: the one wind of the world, and what the sky does next (docs/weather.md). Own <script> block, global `Wind`.
+// No world access: the game (tools/wind_game.js) says what it wants and where the view is, everything else only reads.
+//   Wind.next(w,dt,days)            runs the weather cycle on the saved object w; true when a new spell began
+//   Wind.begin(w,kind)              starts a spell now
+//   Wind.want(w)                    the wind w asks for, signed
+//   Wind.update(dt,want,x0,vw,W)    once a frame: eases the wind and fills the field around the view
+//   Wind.at(x)                      wind at a world column: + blows right, .4 a breeze, 1 windy, 2 and more a wild storm
+(function(G){
+'use strict';
+// One row per spell. often: its share of ordinary weather; rain and wind it brings; sec: how long; then: what always follows it
+const KINDS={
+  still:{often:1,rain:0,wind:.08,sec:[40,80]},
+  fair:{often:5,rain:0,wind:.4,sec:[70,150]},
+  windy:{often:2,rain:0,wind:1,sec:[50,90]},
+  shower:{often:2,rain:.5,wind:.55,sec:[40,70]},
+  rain:{often:2,rain:1,wind:.8,sec:[50,100]},
+  hush:{rain:0,wind:.02,sec:[26,38],then:'wild'},
+  wild:{rain:1,wind:2,storm:1,sec:[90,130],then:'after'},
+  after:{rain:0,wind:.1,fog:.4,sec:[50,80]}};
+const FIRST=[1.5,2.5], AGAIN=[4,6];   // game days until the first wild storm, and between two
+const R=Math.random, roll=r=>r[0]+R()*(r[1]-r[0]);
+const S={KINDS,v:0,dir:1,drift:0,gust:0,cells:new Float32Array(1)};   // gust: counts the strong gusts, so others can answer one
+let t=0, gustT=1, gusts=[], a0=0, a1=-1;
+
+function begin(w,kind){ const K=KINDS[kind]; w.kind=kind; w.target=K.rain; w.storm=!!K.storm; w.timer=roll(K.sec);
+  if(K.storm) w.wildIn=roll(AGAIN);
+  if(!w.dir||K.wind<.5&&R()<.4) w.dir=w.dir===1?-1:1; }   // the wind turns only while it is weak
+function next(w,dt,days){ if(!(w.wildIn>-1e3)) w.wildIn=roll(FIRST); w.wildIn-=days; w.timer-=dt; if(w.timer>0) return false;
+  const K=KINDS[w.kind]; let k=K&&K.then; if(!k&&w.wildIn<=0) k='hush';
+  if(!k){ let n=0; for(const q in KINDS) n+=KINDS[q].often||0; n*=R(); for(const q in KINDS) if((n-=KINDS[q].often||0)<0){ k=q; break; } }
+  begin(w,k||'fair'); return true; }
+// the spell, unless someone else (debug, an event, the story) has set the rain or the storm by hand
+function spell(w){ const K=KINDS[w.kind]; return K&&K.rain===w.target&&!!K.storm===!!w.storm?K:null; }
+function want(w){ const K=spell(w); return (w.dir||1)*(K?K.wind:w.storm?KINDS.wild.wind:.4+.4*w.target); }
+
+function update(dt,to,x0,vw,W){ t+=dt; S.v+=(to-S.v)*Math.min(1,dt*.4); const a=Math.abs(S.v), d=S.dir=S.v<0?-1:1; S.drift+=dt*Math.max(-3,Math.min(3,S.v*2));
+  // gusts cross the land; each is seen in the trees, then in the grass, then felt
+  if((gustT-=dt)<=0){ gustT=(2.2+R()*4)/(.45+a); if(gusts.length<10){ const q=(.5+R()*.5)*(.35+a*.7); if(q>.55) S.gust++;
+      gusts.push({x:d>0?x0-120:x0+vw+120,v:d*(50+a*70+R()*30),w:(28+R()*55)*(1+a*.6),a:q*d}); } }
+  const n=(W>>2)+2; if(S.cells.length!==n) S.cells=new Float32Array(n);
+  const c=S.cells, m=vw>>1; a0=Math.max(0,x0-m>>2); a1=Math.min(n-1,x0+vw+m>>2);
+  const base=S.v*.75, und=.22*(.35+a), ph=t*(.85+a*.4);
+  for(let i=a0;i<=a1;i++) c[i]=base+Math.sin(ph-i*.12*d)*und;
+  for(let k=gusts.length-1;k>=0;k--){ const g=gusts[k]; g.x+=g.v*dt; if(g.x<x0-vw-400||g.x>x0+2*vw+400){ gusts.splice(k,1); continue; }
+    for(let i=Math.max(a0,Math.ceil((g.x-g.w)/4)),e=Math.min(a1,Math.floor((g.x+g.w)/4));i<=e;i++){ const u=(i*4-g.x)/g.w, q=1-u*u; c[i]+=g.a*q*q; } } }
+function at(x){ const i=x>>2; return i>=a0&&i<=a1?S.cells[i]:S.v*.75; }
+Object.assign(S,{next,begin,spell,want,update,at});
+G.Wind=S;
+})(typeof window!=='undefined'?window:globalThis);
+// @@WINDMOD end
+</script>
+<script>
 // Weather2 — foreground weather for Glimmerdeep: parallax rain, splashes, drips, puddles, snow + accumulation,
 // ground fog, rain haze/curtains, storm lightning with delayed thunder. Plain script, global `Weather2`.
 //   Weather2.init(W,H)
@@ -12481,7 +12522,7 @@ function init(w,h){
   openC=document.createElement('canvas'); openC.width=FW; openC.height=FH; openX=openC.getContext('2d');
   if(!texA){ texA=tileTex(11,6,3,3); texB=tileTex(77,4,2,2); }
   for(const L of LAYERS) initLayer(L);
-  FMAX=Math.ceil(W*.9); fx=new Float32Array(FMAX); fy=new Float32Array(FMAX); fv=new Float32Array(FMAX); fp=new Float32Array(FMAX); fs=new Uint8Array(FMAX);
+  FMAX=Math.ceil(W*2.4); fx=new Float32Array(FMAX); fy=new Float32Array(FMAX); fv=new Float32Array(FMAX); fp=new Float32Array(FMAX); fs=new Uint8Array(FMAX);
   for(let i=0;i<FMAX;i++) respawnFlake(i,true);
   sn=rn=dn=0; pulses=[]; bolt=null; thunderQ=[];
 }
@@ -12492,7 +12533,7 @@ function set(o,instant){
   if(o.ambient){ const a=o.ambient; amb[0]=a[0]|0; amb[1]=a[1]|0; amb[2]=a[2]|0; } /*perfweather: in place (amb is private)*/
   if(instant){ for(const k in T) C[k]=T[k]; wet=Math.max(wet,C.rain); gust=C.wind; slope=clamp(gust*.55,-.6,.6);
     for(const L of LAYERS){ L.n=Math.round(L.max*Math.pow(C.rain,.85)); for(let i=0;i<L.n;i++){ L.x[i]=spawnX(slope); L.y[i]=-10+R()*(H+10); } }
-    fn=Math.round(FMAX*C.snow); for(let i=0;i<fn;i++){ fx[i]=spawnX(gust*1.6); fy[i]=R()*H; } }
+    fn=Math.round(W*.9*C.snow); for(let i=0;i<fn;i++){ fx[i]=spawnX(gust*1.6); fy[i]=R()*H; } }
 }
 
 // ---------- terrain scanning (incremental, a slice per frame) ----------
@@ -12615,9 +12656,9 @@ function splash(x,y,pw){ if(API.isWater&&API.isWater(x,y+1)){ if(API.onWater) AP
   for(let k=0;k<n;k++) addSpl(x+(R()-.5),y,(R()-.5)*52+slope*26,-(24+R()*48)*Math.sqrt(pw),.15+R()*.15,0);
   if(R()<.6){ addSpl(x-1,y,0,0,.06,1); addSpl(x+1,y,0,0,.06,1); }
 }
-function lightning(dist){
-  const d=dist!=null?clamp(dist,0,1):R()*.85, x0=R()*W;
-  let hx=clamp(Math.round(x0+(R()-.5)*90),2,W-3); const hy=haveV?topV[hx]:H;
+function lightning(dist,at){   // at: the column it hits
+  const d=dist!=null?clamp(dist,0,1):R()*.85, x0=at!=null?at+(R()-.5)*60:R()*W;
+  let hx=clamp(Math.round(at!=null?at:x0+(R()-.5)*90),2,W-3); const hy=haveV?topV[hx]:H;
   pulses.push({t:time,a:1-d*.6},{t:time+.07+R()*.05,a:(.4+R()*.4)*(1-d*.6)}); if(R()<.5) pulses.push({t:time+.22+R()*.15,a:(.3+R()*.3)*(1-d*.6)});
   if(d<.55&&hy<H){ // visible bolt down to where it hits open ground
     const pts=[]; let x=x0, y=-2; const tx=hx;
@@ -12643,7 +12684,7 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   isSolidF=isSolid; isCoverF=isCover||null; surfF=typeof surfaceY==='function'?surfaceY:null;
   blk=fast&&fast.blk?fast.blk:isCover?((x,y)=>isSolid(x,y)||isCover(x,y)):isSolid; blkFirst=fast&&fast.blk&&fast.first?fast.first:null; solFirst=fast&&fast.sfirst?fast.sfirst:null; /*perf7*/ slFirst=fast&&fast.blk&&fast.slope?fast.slope:null; blkRun=fast&&fast.blk&&fast.run?fast.run:null; /*perfweather: slope scan, drip run*/ // fast: the caller's isSolid||isCover in one call (+ first blocking y)
   epoch(isSolid,isCover,fast); /*perfhaze*/
-  ease('rain',.25,dt); ease('snow',.25,dt); ease('fog',.12,dt); ease('wind',.5,dt); ease('storm',.3,dt); /*perfweather: no closure per frame*/
+  ease('rain',.25,dt); ease('snow',.25,dt); ease('fog',.12,dt); ease('wind',3,dt); ease('storm',.3,dt); /*perfweather: no closure per frame*/
   gust=C.wind+(n1(time*.23)*.6+n1(time*.9+7.3)*.28)*(.12+.28*Math.abs(C.wind)+.4*C.storm);
   slope=clamp(gust*.55,-.62,.62);
   wet=clamp(wet+(C.rain>wet?(C.rain-wet)*dt*.09:-dt*.006),0,1);
@@ -12689,7 +12730,7 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   }
   for(let i=0;i<rn;i++){ rt[i]+=dt; if(rt[i]>.45){ rn--; rx[i]=rx[rn]; ry[i]=ry[rn]; rt[i]=rt[rn]; i--; } }
   // snow
-  const fwant=Math.round(FMAX*C.snow*API.density); while(fn<fwant){ respawnFlake(fn,false); fn++; } if(fn>fwant) fn=fwant;
+  const fwant=Math.min(FMAX,Math.round(W*.9*C.snow*API.density*(1+Math.abs(gust)*1.6*H/W)));   // wind spreads them wider while(fn<fwant){ respawnFlake(fn,false); fn++; } if(fn>fwant) fn=fwant;
   const fl=Math.min(0,-gust*1.6*H)-30, fh=W+Math.max(0,-gust*1.6*H)+30;
   for(let i=0;i<fn;i++){
     let x=fx[i]+(gust*fv[i]*1.6+Math.sin(time*1.4+fp[i])*7)*dt, y=fy[i]+fv[i]*dt;
@@ -12821,7 +12862,7 @@ function drawOverlay(ctx,Sd,cw,ch){
 
 function state(){ return {rain:C.rain,snow:C.snow,fog:C.fog,wind:gust,storm:C.storm,flash,wet}; }
 const API={isWater:null,onWater:null,shift,density:1,init,set,update,drawWorld,drawOverlay,state,onThunder:null,cost,
-  _debug:()=>({FB,FBimg,cam:[CX,CY],blit:(c,Sd,cw,ch)=>fogBlit(c,fogC,Sd,cw,ch,FBimg),fog32,FW,FH,openF,openH,fogG,topSol,LAYERS,topV,topS,mapSlope,slope,sn,dn,rn,fn,drops:LAYERS.map(L=>L.n)}), strike:d=>lightning(d)};
+  _debug:()=>({FB,FBimg,cam:[CX,CY],blit:(c,Sd,cw,ch)=>fogBlit(c,fogC,Sd,cw,ch,FBimg),fog32,FW,FH,openF,openH,fogG,topSol,LAYERS,topV,topS,mapSlope,slope,sn,dn,rn,fn,drops:LAYERS.map(L=>L.n)}), strike:(d,x)=>lightning(d,x)};
 G.Weather2=API;
 })(typeof window!=='undefined'?window:globalThis);
 
@@ -14046,8 +14087,8 @@ function createEngine(ctx, seed, opt) {
   };
 
   // ---------------- state
-  const ST = { day: 1, underground: 0, rain: 0, night: 0, inHouse: 0, danger: 0, fire: 0, camp: 0 }, TG = Object.assign({}, ST);
-  const TAUS = { day: 3, underground: 1.4, rain: 3, night: 3, inHouse: .5, danger: 1, fire: .4, camp: 2.5 };
+  const ST = { day: 1, underground: 0, rain: 0, night: 0, inHouse: 0, danger: 0, fire: 0, camp: 0, wind: .2, windx: .5, hush: 0 }, TG = Object.assign({}, ST);
+  const TAUS = { day: 3, underground: 1.4, rain: 3, night: 3, inHouse: .5, danger: 1, fire: .4, camp: 2.5, wind: .5, windx: 2, hush: 2 };
   let nightSet = false;
   E.setState = function (o, snap) { if (!o) return; if ('boss' in o) { E.boss = o.boss; E.bossPh = o.bossPh || 1; } if (typeof o.biome === 'string') E.biome = o.biome; for (const k in o) if (k in TG && o[k] != null) { TG[k] = clamp(+o[k] || 0, 0, 1); if (k === 'night') nightSet = true; } if (!nightSet) TG.night = 1 - TG.day; if (snap) Object.assign(ST, TG); };
 
@@ -14150,16 +14191,15 @@ function createEngine(ctx, seed, opt) {
   }
 
   // ---------------- ambience director
-  const NX = { gust: 0, bird: .8, owl: 6, drip: .4, peb: 5, eave: .5, air: 0 };
-  let gust = .6;
+  const NX = { bird: .8, owl: 6, drip: .4, peb: 5, eave: .5, air: 0 };
   function ambTick(n, dt) {
     const u = ST.underground, sur = 1 - u, h = ST.inHouse, r = ST.rain, dy = clamp(ST.day, 0, 1), nt = ST.night, fi = ST.fire, LA = .4;
     const out = sur; // outdoor layers fade underground; muffle filter handles inside/caves
-    while (NX.gust < n + LA) { gust = clamp(.25 + R() * .9, 0, 1); NX.gust += rr(2.5, 8); }
+    const gust = (.2 + ST.wind) * (1 - ST.hush);
     const wl = out * (.55 + .4 * nt + .2 * r) * .95;
-    set(L.windG.gain, wl * (.5 + .7 * gust), 1.6); set(L.windBP.frequency, 300 + 520 * gust, 2); set(L.windPan.pan, (gust - .6) * .8, 3);
+    set(L.windG.gain, wl * (.4 + 1.1 * gust) * (1 - .8 * ST.hush), .6); set(L.windBP.frequency, 300 + 520 * gust, 2); set(L.windPan.pan, (.5 - ST.windx) * .8, 3);
     set(L.whistleG.gain, wl * .12 * gust * gust * (1 - r * .5), 2); set(L.whistleBP.frequency, 1100 + 600 * gust, 2.5);
-    set(L.rustG.gain, out * (.08 + .13 * gust * gust) * (1 - .5 * r) * (.4 + .6 * dy), 1); set(L.rustPan.pan, (.5 - gust) * .6, 2);
+    set(L.rustG.gain, out * (.08 + .13 * gust * gust) * (1 - .5 * r) * (.4 + .6 * dy), 1); set(L.rustPan.pan, (ST.windx - .5) * .6, 2);
     set(L.hissG.gain, out * r * .3, 1); set(L.patG.gain, out * r * (1 - h) * .5, 1); set(L.bodyG.gain, out * r * r * .4, 1);
     set(L.roofG.gain, sur * r * h * .7, .4);
     set(L.crickG.gain, out * clamp((nt - .25) / .5, 0, 1) * (1 - r * .8) * .42 * (1 + .45 * (ST.camp || 0)), 2);
@@ -14176,7 +14216,7 @@ function createEngine(ctx, seed, opt) {
     set(musicOut.gain, mg * (1 - .22 * (ST.camp || 0)), 1.5);
     set(ambOut.gain, opt.ambLevel || 1, .5);
     // critters
-    const birdAct = Math.pow(dy, 1.5) * out * (1 - r * .9) * (1 - ST.danger * .7);
+    const birdAct = Math.pow(dy, 1.5) * out * (1 - ST.hush) * clamp(1.6 - ST.wind * 1.6, 0, 1) * (1 - r * .9) * (1 - ST.danger * .7);
     while (NX.bird < n + LA) { const t = Math.max(NX.bird, n); NX.bird += rr(1.6, 6.5);
       if (R() < birdAct) { const dusk = dy < .6, sp = dusk ? (chance(.6) ? 'dove' : 'robin') : pick(['robin', 'robin', 'chickadee', 'finch', 'warbler']), pan = rr(-.9, .9), dist = R();
         critter(sp, t, (sp === 'dove' ? .6 : .36) * (1 - h * .3), pan, dist, outdoor, .5);
@@ -21363,7 +21403,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
         // the game already eased vx toward ax*sp (air rate 6/s) this frame: undo that so the wing owns the horizontal speed
         const a = Math.min(.9, dt * 6); if (wasOn) p.vx = (p.vx - G.ax * G.sp * a) / (1 - a);
         if (G.ax) GLD.dir = G.ax;
-        const tv = GLD.dir * S.carry * (G.ax ? 1.45 : 1);   // cruise in the heading; pushing on speeds it up
+        const tv = GLD.dir * S.carry * (G.ax ? 1.45 : 1) + (G.wind ? G.wind() * 22 : 0);   // cruise in the heading; pushing on speeds it up
         p.vx += (tv - p.vx) * Math.min(1, dt * 1.5 * e);     // slow: turning around is a gentle arc
         // hot air below (fire, lit campfires, lava), sampled 10x a second
         GLD.heatT -= dt; if (GLD.heatT <= 0) { GLD.heatT = .1; GLD.heat = G.heat ? G.heat(p.x + p.w / 2, p.y + p.h) : 0; }
@@ -56002,7 +56042,7 @@ function deckUp(p){ const f=Math.floor(p.y+p.h-.001)+1, a=Math.floor(p.x), b=Mat
 function movePlayer(dt){
   hfCrouchStep(dt);
   const p=player, wasG=p.onGround, deck=wasG&&p.vy>=0&&!Keys.is('down')&&onDeck(p);
-  let dx=p.vx*dt*sloDx(); const sx=Math.sign(dx);
+  let dx=p.vx*dt*sloDx()*wndWalk(); const sx=Math.sign(dx);
   while(Math.abs(dx)>1e-6){ const s=Math.abs(dx)>1?sx:dx;
     if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===88||mask[r*W+x]===39||mask[r*W+x]===58||mask[r*W+x]===BP_ROOF||mask[r*W+x]===BP_STONE)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } if(deck) deckUp(p); }
     else { let ok=false; for(let up=1;up<=4;up++) if(boxFree(p.x+s,p.y-up,p.w,p.h)){ p.x+=s; p.y-=up; p.hfVy=Math.min(6,(p.hfVy||0)+up); ok=true; break; }
@@ -56247,7 +56287,7 @@ const W2FAST={ key:new Float64Array(5),
     return yEnd>y0?yEnd:y0; } };
 const W2SOL=(x,y)=>{ x+=camX; y+=camY; if(x<0||x>=W||y>=H) return true; if(y<0) return false; const m=mask[y*W+x]; if(!m&&(W2FL.on&&x===(x|0)&&y===(y|0)?w2Wet(x,y):wlWet(x,y))) return true; /*perfweather*/ if(!m&&y>surf[x]+8&&bg[y*W+x]) return true; return m!==0&&!PASS[m]; };
 function updateAmb(dt){
-  const wind=6+Math.sin(time*.13)*5;
+  const wind=Wind.at(camX+VW/2)*14;
   for(const q of petals){ q.p+=dt*q.s; q.x+=(wind*q.s+Math.sin(q.p*1.7)*6)*dt; q.y+=(Math.sin(q.p)*5+2.2)*dt*q.s;
     if(q.x>camX+VW*1.25||q.x<camX-VW*.25||q.y>camY+VH*1.1||q.y<camY-VH*.8){ q.x=camX+Math.random()*VW; q.y=camY-VH*.4+Math.random()*VH*1.1; } /* @@VIS-001 camera jumped: scatter, not one column */
     else if(q.x>camX+VW+4){ q.x=camX-4-Math.random()*6; q.y=camY+Math.random()*VH*.5; } else if(q.x<camX-10){ q.x=camX+VW+3+Math.random()*6; q.y=camY+Math.random()*VH*.5; }
@@ -56256,10 +56296,9 @@ function updateAmb(dt){
     if(m.x<camX) m.x+=VW; if(m.x>=camX+VW) m.x-=VW; if(m.y<camY+VH*.3) m.y+=VH*.7; else if(m.y>camY+VH) m.y-=VH*.7; if(m.y<camY+VH*.3||m.y>camY+VH||m.x<camX-VW||m.x>camX+2*VW){ m.x=camX+Math.random()*VW; m.y=camY+VH*(.3+Math.random()*.7); } } /* @@VIS-002 */
   shrooms=shrooms.filter(s=>!mask[s.y*W+s.x]&&mask[(s.y+1)*W+s.x]);
   gflowers=gflowers.filter(f=>!mask[f.y*W+f.x]&&mask[(f.y+1)*W+f.x]);
-  for(const t of torches) if(t.x>camX-40&&t.x<camX+VW+40&&t.y>camY-40&&t.y<camY+VH+40&&Math.random()<dt*1.4) parts.push({x:t.x+(Math.random()-.5)*2,y:t.y-7,vx:(Math.random()-.5)*6,vy:-10-Math.random()*12,life:.9+Math.random()*.8,max:1.7,c:Math.random()<.5?'#ffb040':'#ff7a2a',glow:true});
+  for(const t of torches) if(t.x>camX-40&&t.x<camX+VW+40&&t.y>camY-40&&t.y<camY+VH+40&&Math.random()<dt*1.4) parts.push({x:t.x+(Math.random()-.5)*2,y:t.y-7,vx:(Math.random()-.5)*6+wndAir(t.x,t.y-6)*16,vy:-10-Math.random()*12,life:.9+Math.random()*.8,max:1.7,c:Math.random()<.5?'#ffb040':'#ff7a2a',glow:true});
   torches=torches.filter(t=>t.prop||!t.slamp||lampAlive(t)); torUpdate(dt); /* @@TORCHES */ updateChests();
-  if(typeof Weather2!=='undefined'){ const w=weather; w.timer-=dt; if(w.timer<=0){ w.target=w.target>.5?0:1; w.timer=w.target?50+Math.random()*50:60+Math.random()*70; }
-    const bw=bioWeather(w.target); if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; } Weather2.set(evWeather({rain:bw.rain, snow:bw.snow, storm:w.storm&&bw.rain>.3?1:0, wind:-.45-(typeof DS!=='undefined'?DS.storm*1.6:0), fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+(+window.__forceFog||0), ambient:mixc(pal.bot,pal.far,.5)}));
+  if(typeof Weather2!=='undefined'){ const w=weather; wndFrame(dt);
     w2Snap(); w2Key(); /*perfhaze*/ try{ Weather2.update(dt,W2SOL,W2SURF,W2COV,W2FAST); } finally{ W2FL.on=0; W2FL.w=null; W2FL.L=null; } /* perfweather: W2SOL = the isSolid closure this passed (water/lava stop weather (patch_water_6), @@VIS-003 walled cave air is roofed), W2SURF / W2COV the surface and leaf ones */ const st=Weather2.state(); w.rain=st.rain; w.flash=st.flash; }
   else updateRain(dt);
   updateAudio(dt);
@@ -56366,7 +56405,7 @@ function updateAudio(dt){ if(typeof Audio2!=='undefined'){
   if(typeof Fire2!=='undefined'&&Fire2.count()>0) for(const l of Fire2.lights()){ const d=Math.hypot(l.x-px,l.y-feet); if(d<60) fire=Math.max(fire,1-d/60); }
   const inHouse=trees.some(t=>t.bb&&!t.ruin&&px>t.bb[0]&&px<t.bb[1]&&feet>t.bb[2]&&feet<=t.bb[3])?1:0;
   let danger=0; if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ const d=Math.hypot((m.x||0)-px,(m.y||0)-feet); if(d<90) danger=Math.max(danger,1-d/90); }
-  Audio2.setState({day:daylight01(),underground:under,rain:weather.rain,inHouse,fire:Math.max(fire,campFireLvl(px,feet)),danger,biome:BIO.cur,camp:CAMP.mood}); return; }
+  Audio2.setState({day:daylight01(),underground:under,rain:weather.rain,inHouse,fire:Math.max(fire,campFireLvl(px,feet)),danger,biome:BIO.cur,camp:CAMP.mood,wind:Math.abs(Wind.at(px))/2.4,windx:.5+Wind.dir/2,hush:WND.hush}); return; }
   if(!AU) return; const A=AU, t=ac.currentTime;
   const depth=clamp(((player.y+player.h)-(surf0?surf0[clamp(Math.round(player.x),0,W-1)]:0))/40,0,1);
   A.under+=(depth-A.under)*Math.min(1,dt*.8); A.day=daylight01(); A.night=1-A.day;
@@ -56559,7 +56598,8 @@ function drawRain(){
   nctx.globalAlpha=1;
 }
 function applyWeather(P){
-  const r=weather.rain;
+  const r=Math.max(weather.rain,WND.gloom), hu=WND.hush*.45;   // before a wild storm the light turns sallow
+  if(hu>.01){ for(const k of ['top','bot','far','cl','cm']) P[k]=mixc(P[k],[142,138,92],hu); P.light=[P.light[0]*(1-hu*.22),P.light[1]*(1-hu*.18),P.light[2]*(1-hu*.6)]; }
   if(r>.01){ for(const k of ['top','bot','far','near','forest']) P[k]=mixc(P[k],k==='top'?[52,58,74]:mixc(P[k],[92,100,116],.55),r*.65);
     P.cl=mixc(P.cl,[150,156,172],r*.75); P.cm=mixc(P.cm,[118,124,140],r*.75); P.cs=mixc(P.cs,[86,92,108],r*.75);
     P.light=P.light.map(v=>v*(1-.38*r)); P.star*=1-r; }
@@ -57379,7 +57419,7 @@ function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ lcPut(l
 function drawLeaves(back){ if(!treeOwn) return; lcBegin(); LC.k=back?0:8; LC.q.length=0; try{ drawLeaves_0(back); } finally { if(LC.on) lcFlush(); LC.on=false; } }
 function drawLeaves_0(back){
   if(!treeOwn) return;
-  const wind=1+(typeof weather!=='undefined'?weather.rain*.8:0);
+  const bent=WND.bent.size>0;   // a tree about to fall strains
   for(const tr of trees){ if(!tr.alive||tr.bb||!tr.box||!treeNear(tr)) continue; const b=tr.box, bh=b[3]-b[1]+1; if(bh<=0) continue;
     let e=treeLeafC.get(tr); if(!e){ e={dirty:true,comps:[]}; treeLeafC.set(tr,e); }
     const lfHold=e.hot>3&&Math.abs(time-e.tb)<.1; /* smoothfps: a crown that changes frame after frame (fire, blasts) is redrawn ~10 times a second */
@@ -57396,8 +57436,8 @@ function drawLeaves_0(back){
     if(back) snaTree(tr,e);
     for(const cp of e.comps){ if(cp.back!==!!back) continue;
       let dx=0, dy=0;
-      if(cp.amp){ const g=Math.max(0,Math.sin(time*.45-cp.x*.02)); const v=Math.sin(time*cp.sp+cp.ph)*.75+g*g*.9;
-        dx=Math.round(v*cp.amp*wind); dy=cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0; }
+      if(cp.amp){ const w=Wind.at(cp.x), v=Math.sin(time*cp.sp+cp.ph)*(.75+Math.abs(w)*.3)+w*1.5+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0);
+        dx=clamp(Math.round(v*cp.amp),-5,5); dy=cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0; }
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
       cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
   }
@@ -59081,7 +59121,7 @@ function gearBridge(dt){
       // glider: a rig pixel without an outline (risers), the traversal state, free fall room under the feet, hot air below
       rraw:(x,y,c,L)=>{ const X=rigF>0?RCX+x:RCX-x-1, Y=RCY+y; if(X<0||Y<0||X>=RIGW||Y>=RIGH) return; const i=Y*RIGW+X; L=L||1; if(rig32[i]&&rigL[i]>L) return; rig32[i]=packc(c); rigL[i]=L; },
       trv:()=>typeof TRV!=='undefined'&&TRV?(TRV.mode||(TRV.swim>.35?'swim':null)):null,
-      below:n=>gearBelow(n), heat:(x,y)=>gearHeat(x,y),
+      below:n=>gearBelow(n), heat:(x,y)=>Math.max(gearHeat(x,y),wndLift(x,y)), wind:()=>WND.air,
       lamp:()=>{ if(typeof Outfit==='undefined') return null; const f=Outfit.frame(rig.frame); if(!f||!f.lamp) return null; const t=hfPoseT(); return GEARG.toWorld(f.lamp[0]+Math.round(2*t),f.lamp[1]+Math.round(10*t)); } }; }
   const G=GEARG; G.p=player; G.time=time; G.face=player.face; G.fly=!!(typeof DBG!=='undefined'&&DBG.fly); G.k=GVH/270; if(dt!=null) G.dt=dt;
   return G; }
@@ -61432,7 +61472,7 @@ function tlGrow(sp,stage){ if(!sp.stage&&sp.nat) tlRot(sp.x,sp.y);
   tr.alive=true; tr.mat=true; tr.felled=0; const hw=Math.round(tr.h*.75)+12; tr.eb=[tr.x-hw,tr.y-tr.h-14,tr.x+hw,tr.y+6]; if(typeof treeMaxHalf!=='undefined'&&hw>treeMaxHalf) treeMaxHalf=hw;
   // settle window: the few loose pixels (<=40) are trimmed silently, exactly as for a generated tree
   tr.matT=time; tr.settled=false; tr._ckM=null; checkTreeOwned(tr); if(!tr.alive){ sp.why='shape'; TL.stat.fail++; return false; }
-  treeLeafC.delete(tr); sp.tid=tr.id; sp.stage=stage; sp.seed=tr.seed; sp.why=null; TL.stat.grow++;
+  treeLeafC.delete(tr); sp.tid=tr.id; if(!sp.nat) tr.mine=1; sp.stage=stage; sp.seed=tr.seed; sp.why=null; TL.stat.grow++;
   if(tlNear(tr.x,tr.y,40)){ snd('rustle',.5,tr.x,tr.y-h*.6,{pitch:1.2}); const b=tr.box; if(b) for(let k=0;k<10;k++) parts.push({x:b[0]+Math.random()*(b[2]-b[0]),y:b[1]+Math.random()*(b[3]-b[1])*.6,vx:(Math.random()-.5)*16,vy:-Math.random()*10,life:1+Math.random(),max:2,c:'#c8f0a0',glow:true}); }
   return true; }
 function tlUproot(sp,give){ sp.dead=1; if(give) tlDrop('sapling_'+(TL_BIOS.includes(sp.bio)?sp.bio:'forest'),1,sp.x,sp.y-4); snd('rustle',.5,sp.x,sp.y,{pitch:1.3}); for(let k=0;k<5;k++) parts.push({x:sp.x+.5,y:sp.y-2,vx:(Math.random()-.5)*40,vy:-20-Math.random()*30,life:.8,max:1,c:(TL_SPR[sp.bio]||TL_SPR.forest)[1],leaf:true,glow:false}); }
@@ -76388,7 +76428,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   const wasG=p.onGround, preVy=p.vy;
   useWand(dt); if(DBG.fly){ p.vx=ax*110; p.vy=((keys.KeyS?1:0)-(keys.KeyW||keys.Space?1:0))*110; p.x=clamp(p.x+p.vx*dt,0,W-p.w); p.y=clamp(p.y+p.vy*dt,0,H-p.h); p.onGround=false; } else if(!trvMove(dt)) movePlayer(dt); const cuS=!wasG&&p.onGround?cuLand(preVy):0; /* @@CUSHION */ mvfAfter(dt,wasG,preVy*(1-.3*cuS)); if(!wasG&&p.onGround&&preVy>120){ rig.landT=.12; polLand(preVy); if(typeof Audio2!=='undefined') Audio2.play('land',{vol:1-.7*cuS}); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:clamp(preVy/250,.5,1.6)}); }
   if(typeof Audio2!=='undefined'&&p.onGround&&Math.abs(p.vx)>20){ p.strideT=(p.strideT||0)-dt; if(p.strideT<=0){ p.strideT=Math.abs(p.vx)>60?.24:.32; const fm=mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]; mvfStep(fm,p); } }
-  if(typeof VFX!=='undefined'&&p.onGround&&Math.abs(p.vx)>60){ p.stepT=(p.stepT||0)-dt; if(p.stepT<=0){ const fast=Math.abs(p.vx)>75; p.stepT=fast?.15:.22; jcStep(p,fast); } } updateMobs(dt); if(typeof Foliage!=='undefined'&&foliageReady){ Foliage.update(dt,(6+Math.sin(time*.13)*5)/10*(1+weather.rain*.6),[p,...projs.map(q=>({x:q.x-2,y:q.y-2,w:4,h:4,vx:q.vx||0}))]); if(!wasG&&p.onGround&&preVy>120) Foliage.impulse(p.x+p.w/2,p.y+p.h,10,1.2); } if(typeof Critters!=='undefined'){ critCtx.day=daylight01(); Critters.update(dt,critCtx,{x:p.x,y:p.y,w:p.w,h:p.h,vx:p.vx,light:true,quiet:!!p.crouch}); } updateRig(dt); dbgFrame(dt);
+  if(typeof VFX!=='undefined'&&p.onGround&&Math.abs(p.vx)>60){ p.stepT=(p.stepT||0)-dt; if(p.stepT<=0){ const fast=Math.abs(p.vx)>75; p.stepT=fast?.15:.22; jcStep(p,fast); } } updateMobs(dt); if(typeof Foliage!=='undefined'&&foliageReady){ Foliage.update(dt,Wind,[p,...projs.map(q=>({x:q.x-2,y:q.y-2,w:4,h:4,vx:q.vx||0}))]); if(!wasG&&p.onGround&&preVy>120) Foliage.impulse(p.x+p.w/2,p.y+p.h,10,1.2); } if(typeof Critters!=='undefined'){ critCtx.day=daylight01(); Critters.update(dt,critCtx,{x:p.x,y:p.y,w:p.w,h:p.h,vx:p.vx,light:true,quiet:!!p.crouch}); } updateRig(dt); dbgFrame(dt);
   polTick(dt); p.anim+=Math.abs(p.vx)*dt*.16;
   for(const pr of projs){ pr.life-=dt; pr.vy+=110*dt; const n=Math.ceil(Math.hypot(pr.vx,pr.vy)*dt)||1;
     for(let k=0;k<n&&pr.life>0;k++){ pr.x+=pr.vx*dt/n; pr.y+=pr.vy*dt/n; if(solid(pr.x|0,pr.y|0)||(mask[(pr.y|0)*W+(pr.x|0)]===TRUNK||mask[(pr.y|0)*W+(pr.x|0)]===BRANCH)||pr.x<0||pr.x>=W){ explode(pr.x,pr.y,pr.rk); pr.life=0; } }
@@ -76733,7 +76773,7 @@ function render(){
   if(!CAMP.noTorch) drawFlame(h.x,h.y,Sd,1); gearDrawGlow(Sd,glow); trvGlow(Sd); mvfGlow(Sd); vlDrawOver(Sd); campOver(Sd); evOver(Sd);
   if(wand>0) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
   for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
-  botRock(Sd); /*bottomroom*/ bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width-CSM.sx,cv.height-CSM.sy); if(BD2.on){ VT(); csUn(ctx); bd2Fg(ctx,Sd); } if(typeof dsStorm==='function') dsStorm(ctx,Sd); if(typeof jgOverlay==='function') jgOverlay(ctx,Sd);
+  botRock(Sd); /*bottomroom*/ bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width-CSM.sx,cv.height-CSM.sy); if(BD2.on){ VT(); csUn(ctx); bd2Fg(ctx,Sd); } dsStorm(ctx,Sd,DS.storm,DS_SAND); dsStorm(ctx,Sd,WND.gloom,DS_SNOW); if(typeof jgOverlay==='function') jgOverlay(ctx,Sd);
   hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); drawVignette(); campVig(Sd); csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } if(ITM){ VT(); itemsDraw(); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
   if(typeof HUD2==='undefined') drawPrompt(Sd);
   // reticle
@@ -77411,7 +77451,7 @@ const TWC=(()=>{ const fr=[]; for(let a=0;a<4;a++){ const c=document.createEleme
   for(let k=0;k<26;k++){ const t=k*2.4+a*Math.PI/8, r=1.5+((k*7)%4); const x=5.5+Math.cos(t)*r, y=5.5+Math.sin(t)*r*.92; g.fillStyle=cols[(k+a)%4]; g.fillRect(x|0,y|0,1,1); }
   for(let k=0;k<10;k++){ const t=k*.63+a*.4; g.fillStyle=cols[k%2]; g.fillRect((5.5+Math.cos(t)*4.6)|0,(5.5+Math.sin(t)*4.4)|0,1,1); }
   fr.push(c); } return fr; })();
-function dsTumble(dt){ const L=DS.tw, wind=-1, s=DS.storm;
+function dsTumble(dt){ const L=DS.tw, wind=Wind.dir, s=DS.storm;
   DS.twT-=dt; if(DS.w>.55&&DS.twT<=0&&L.length<2+Math.round(s*4)){ DS.twT=4+Math.random()*9*(1-s*.7);
     const x=wind<0?camX+VW+12:camX-12, xi=clamp(Math.round(x),0,W-1); if(surf[xi]>camY&&surf[xi]<camY+VH) L.push({x,y:surf[xi]-6,vx:wind*(16+Math.random()*16)*(1+s*1.6),vy:0,a:0,t:0}); }
   for(let k=L.length-1;k>=0;k--){ const t=L[k]; t.t+=dt; t.vy=Math.min(t.vy+320*dt,220); t.x+=t.vx*dt; t.y+=t.vy*dt; t.a+=t.vx*dt/4.5;
@@ -77421,15 +77461,12 @@ function dsTumble(dt){ const L=DS.tw, wind=-1, s=DS.storm;
     if(t.x<camX-40||t.x>camX+VW+40||t.t>45||t.y>H) L.splice(k,1); } }
 function dsDrawWorld(g){ for(const t of DS.tw){ const f=((Math.floor(t.a*2)%4)+4)%4; g.drawImage(TWC[f],Math.round(t.x-5.5),Math.round(t.y-5.5)); } }
 // sandstorm: rare, only while you are in the desert; a horizontal dusty haze over the view, streaks, stronger wind
-const DSSTREAK=(()=>{ const c=document.createElement('canvas'); c.width=512; c.height=256; const g=c.getContext('2d'); let s=12345; const r=()=>(s=(s*16807)%2147483647)/2147483647;
-  for(let k=0;k<700;k++){ const y=(r()*256)|0, x=(r()*512)|0, L=6+((r()*34)|0), a=.12+r()*.35; g.fillStyle='rgba('+(236-((r()*30)|0))+','+(206-((r()*30)|0))+','+(150-((r()*30)|0))+','+a+')'; g.fillRect(x,y,L,1); if(x+L>512) g.fillRect(x-512,y,L,1); }
-  return c; })();
-function dsStormTick(dt){ const inD=DS.w>.5, auto=DS.dbgStorm===undefined;
-  if(auto){ if(inD){ DS.stormNext-=dt; if(DS.stormNext<=0&&!DS.stormOn){ DS.stormOn=true; DS.stormDur=22+Math.random()*22; } }
-    if(DS.stormOn){ DS.stormDur-=dt; if(DS.stormDur<=0){ DS.stormOn=false; DS.stormNext=180+Math.random()*240; } } }
-  const tgt=(DS.dbgStorm===true||(auto&&DS.stormOn))?1:0;
+const dsStreak=(R,G,B)=>{ const c=document.createElement('canvas'); c.width=512; c.height=256; const g=c.getContext('2d'); let s=12345; const r=()=>(s=(s*16807)%2147483647)/2147483647;
+  for(let k=0;k<700;k++){ const y=(r()*256)|0, x=(r()*512)|0, L=6+((r()*34)|0), a=.12+r()*.35; g.fillStyle='rgba('+(R-((r()*30)|0))+','+(G-((r()*30)|0))+','+(B-((r()*30)|0))+','+a+')'; g.fillRect(x,y,L,1); if(x+L>512) g.fillRect(x-512,y,L,1); }
+  return c; }, DS_SAND={a:.78,b:.48,e:.8,f:.5,c:dsStreak(236,206,150)}, DS_SNOW={a:1.04,b:1.12,e:1,f:1.06,c:dsStreak(250,253,255)};
+function dsStormTick(dt){ const tgt=DS.dbgStorm===undefined?clamp((Math.abs(Wind.v)-.8)/.8,0,1):+DS.dbgStorm;
   DS.stormT+=(tgt-DS.stormT)*Math.min(1,dt*.35); DS.storm=DS.stormT*clamp((DS.w-.2)/.6,0,1); }
-function dsStorm(ctx,Sd){ const s=DS.storm; if(s<.01) return; const dl=typeof daylight01==='function'?daylight01():1, c=Math.round(110+120*dl);
+function dsStorm(ctx,Sd,s,T){ if(s<.01) return; const dl=typeof daylight01==='function'?daylight01():1, c=Math.round(110+120*dl);
   // @@RENV-005 only above the ground: per 4-px column band down to the surface line (+3 px), runs of equal height
   const B=4, nb=Math.ceil(VW/B), cx=Math.round(camX), cy=Math.round(camY); if(!DS.hb||DS.hb.length!==nb) DS.hb=new Int16Array(nb); const hb=DS.hb; let any=false;
   for(let b=0;b<nb;b++){ let m=-1e9; for(let x=b*B,xe=Math.min(VW,x+B);x<xe;x++){ const g=surf[clamp(cx+x,0,W-1)]-cy; if(g>m) m=g; } hb[b]=clamp(m+3,0,VH); }
@@ -77437,15 +77474,15 @@ function dsStorm(ctx,Sd){ const s=DS.storm; if(s<.01) return; const dl=typeof da
   for(let b=0;b<nb;b++){ let mn=hb[b]; for(let k=Math.max(0,b-2);k<=Math.min(nb-1,b+2);k++) if(hb[k]<mn) mn=hb[k]; hc[b]=Math.min(hb[b],mn+16); if(hc[b]>0) any=true; }
   if(!any) return; const R=DS.runs||(DS.runs=[]); R.length=0;
   for(let b=0;b<nb;){ const h=hc[b]; let e=b+1; while(e<nb&&hc[e]===h) e++; if(h>0) R.push(b*B,Math.min(VW,e*B),h); b=e; }
-  ctx.save(); ctx.globalAlpha=1; ctx.fillStyle='rgba('+(c+10)+','+Math.round(c*.78)+','+Math.round(c*.48)+','+(.34*s)+')';
+  ctx.save(); ctx.globalAlpha=1; ctx.fillStyle='rgba('+(c+10)+','+Math.round(c*T.a)+','+Math.round(c*T.b)+','+(.34*s)+')';
   for(let k=0;k<R.length;k+=3) ctx.fillRect(R[k]*Sd,0,(R[k+1]-R[k])*Sd,R[k+2]*Sd);
-  const gr=ctx.createLinearGradient(0,VH*Sd*.35,0,VH*Sd); gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(1,'rgba('+(c+20)+','+Math.round(c*.8)+','+Math.round(c*.5)+','+(.32*s)+')'); ctx.fillStyle=gr;
+  const gr=ctx.createLinearGradient(0,VH*Sd*.35,0,VH*Sd); gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(1,'rgba('+(c+20)+','+Math.round(c*T.e)+','+Math.round(c*T.f)+','+(.32*s)+')'); ctx.fillStyle=gr;
   for(let k=0;k<R.length;k+=3) ctx.fillRect(R[k]*Sd,0,(R[k+1]-R[k])*Sd,R[k+2]*Sd);
   ctx.imageSmoothingEnabled=false; ctx.globalAlpha=Math.min(1,s*1.1)*(.45+.55*dl);
-  for(const [sp,par,yo] of [[140,.9,0],[230,1.1,97]]){ const off=((time*sp+camX*par)%512+512)%512, oy=((Math.round(camY*.9)+yo)%256+256)%256;
+  for(const [sp,par,yo] of [[140,.9,0],[230,1.1,97]]){ const off=((time*sp*-Wind.dir+camX*par)%512+512)%512, oy=((Math.round(camY*.9)+yo)%256+256)%256;
     for(let x=-off;x<VW;x+=512) for(let y=-oy;y<VH;y+=256){ const tx=Math.round(x), ty=Math.round(y);
       for(let k=0;k<R.length;k+=3){ const x0=Math.max(tx,R[k]), x1=Math.min(tx+512,R[k+1]), y0=Math.max(ty,0), y1=Math.min(ty+256,R[k+2]); if(x1<=x0||y1<=y0) continue;
-        ctx.drawImage(DSSTREAK,x0-tx,y0-ty,x1-x0,y1-y0,x0*Sd,y0*Sd,(x1-x0)*Sd,(y1-y0)*Sd); } } }
+        ctx.drawImage(T.c,x0-tx,y0-ty,x1-x0,y1-y0,x0*Sd,y0*Sd,(x1-x0)*Sd,(y1-y0)*Sd); } } }
   ctx.restore(); }
 // heat shimmer: the far backdrop just above the ground line wavers a little (smooth, slow; daytime only; the world
 // itself never moves), plus a faint warm haze band. About a dozen drawImage calls.
@@ -78407,7 +78444,7 @@ function bidFrame(dt){ if(!bidDebug.done) bidDebug(); if(!BID.on||!(dt>0)) retur
   for(let i=P.length-1;i>=0;i--){ const q=P[i]; q.life-=dt; q.ph+=dt;
     if(q.life<=0||q.x<camX-40||q.x>camX+VW+40||q.y>camY+VH+20||q.y<camY-60){ P[i]=P[P.length-1]; P.pop(); continue; }
     if(q.rest>0){ if(BID.gust.t>0&&q.k==='leaf'&&Math.random()<dt*2.5){ q.rest=0; q.vy=-14; q.vx=BID.gust.dir*30; q.life=6; } else { q.rest-=dt; if(q.rest<=0) q.life=Math.min(q.life,.6); continue; } }
-    if(q.k==='leaf'){ if(BID.gust.t>0){ q.vx+=BID.gust.dir*40*dt; if(q.rest>0&&Math.random()<dt*2){ q.rest=0; q.vy=-12; q.life=8; } } q.x+=(q.vx+Math.sin(q.ph*2.1)*10+wind*-8)*dt; q.y+=(q.vy+Math.sin(q.ph*3.3)*4)*dt; const xi=q.x|0, yi=(q.y|0)+1;
+    if(q.k==='leaf'){ if(BID.gust.t>0){ q.vx+=BID.gust.dir*40*dt; if(q.rest>0&&Math.random()<dt*2){ q.rest=0; q.vy=-12; q.life=8; } } q.x+=(q.vx+Math.sin(q.ph*2.1)*10+wind*16)*dt; q.y+=(q.vy+Math.sin(q.ph*3.3)*4)*dt; const xi=q.x|0, yi=(q.y|0)+1;
       if(xi>=0&&xi<W&&yi>=0&&yi<H&&mask[yi*W+xi]&&!PASS[mask[yi*W+xi]]){ q.rest=3+Math.random()*4; q.y=Math.floor(q.y); q.life=q.rest+1; } }
     else if(q.k==='flake'){ q.x+=(q.vx+Math.sin(q.ph*1.7+q.sz)*5)*dt; q.y+=q.vy*dt; const xi=q.x|0, yi=q.y|0; if(xi>=0&&xi<W&&yi>=0&&yi<H&&mask[yi*W+xi]) q.life=0; }
     else if(q.k==='pollen'||q.k==='spore'){ q.x+=(q.vx+Math.sin(q.ph*.9)*3)*dt; q.y+=(q.vy+Math.cos(q.ph*1.3)*2)*dt; }
@@ -78593,7 +78630,7 @@ function bidR2Frame(dt,day,night,surfK){ const wt=BID.wt;
   bidPrints(dt);
   // autumn: wind gusts sweep swirls of leaves across the view every 9-20 s
   const G=BID.gust; if(wt[3]>.3&&surfK>.3){ if(G.t>0){ G.t-=dt; let n=dt*70*wt[3]*surfK*Math.min(1,G.t*1.5,.35+(3.4-G.t)*2); while(n>1){ bidSpawn('gleaf'); n--; } if(Math.random()<n) bidSpawn('gleaf'); }
-    else { G.next-=dt; if(G.next<=0){ G.next=9+Math.random()*11; G.t=3.4; const wd=(typeof Weather2!=='undefined'&&Weather2.state)?(Weather2.state().wind||0):0; G.dir=wd>.05?-1:1; } } } else G.t=0;
+    else { G.next-=dt; if(G.next<=0&&G.n!==Wind.gust){ G.next=9; G.t=3.4; G.dir=Wind.dir; } G.n=Wind.gust; } } else G.t=0;
   // forest glade: butterflies over the sunlit glades by day
   if(wt[0]>.3&&day>.45&&surfK>.3){ let nb=0; for(const q of BID.parts) if(q.k==='bfly') nb++; if(nb<(BID.bflyMax||7)&&Math.random()<dt*1.5) bidSpawn('bfly'); }
   // swamp at night: glowing spores drift up, glowing ripples on the water
@@ -83300,6 +83337,102 @@ function gbEmis(Sd){ const G=GB; gbFrame(); let hit=false;
   G.ox=camX; G.oy=camY; try{ blitRing(ctx,emisC,Sd,0,0,G.cut); } finally{ G.ox=G.oy=0; } }
 if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@GLOWBACK end
+// @@WIND-GLUE begin
+// Wind in the world (docs/weather.md). tools/wind.js decides how the wind blows and what weather comes; here it meets the land:
+// shelter, draughts and lift, and what a wild storm does for good. Everything that asks "how does the air move here" calls wndAir.
+const WND={rage:0,hush:0,gloom:0,air:0,drag:1,t:0,fell:0,due:[],bent:new Map(),stat:{fell:0,snap:0,carry:0,bolt:0,find:0,bones:0}};
+const WND_MAXFELL=5;   // trees a storm may uproot
+// what a wild storm does to the land: seconds between two tries (sooner the harder it blows), then the deed
+const WND_DEEDS=[[7,wndFell],[4,wndSnap],[.6,wndCarry],[24,wndBolt]];
+
+// ---- once a frame, before the rain and snow: the sky's plan, the wind, and what others read of it
+function wndFrame(dt){ const w=weather, quiet=wndQuiet(); if(quiet) w.wildIn=Math.max(+w.wildIn||0,1);
+  if(Wind.next(w,dt,dt/stgDayLen())) wndBegan(w.kind);
+  const bw=bioWeather(w.target), K=Wind.spell(w)||{}; if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; }
+  const o=evWeather({rain:bw.rain,snow:bw.snow,storm:w.storm&&bw.rain>.3?1:0,wind:Wind.want(w),
+    fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+(K.fog||0)+WND.rage*bw.snow*.6+(+window.__forceFog||0),ambient:mixc(pal.bot,pal.far,.5)});
+  Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(camX+VW/2); Weather2.set(o);
+  WND.rage=clamp((Math.abs(Wind.v)-1.2)/.6,0,1); WND.gloom=WND.rage*bw.snow*.8; WND.hush+=((w.kind==='hush'?1:0)-WND.hush)*Math.min(1,dt*.25);
+  WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); }
+  for(const [tr,t] of WND.bent){ if(t>dt) WND.bent.set(tr,t-dt); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
+  if(WND.rage>.3&&!quiet&&w.storm) WND_DEEDS.forEach((d,k)=>{ if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-dt*WND.rage)<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }); }
+// the story's calm places and the Home and Roads trial keep their land as it is
+function wndQuiet(){ return !!window.RD||cmpCalm(); }
+function wndBegan(kind){ if(kind==='wild'){ WND.fell=0; for(const tr of trees) if(tr.alive&&!tr.bb&&tr.box&&treeNear(tr)) fdScare(tr); }   // the birds leave first
+  if(kind==='after'&&!wndQuiet()) wndUncover(); }
+
+// ---- the air at one place: + blows right
+const wndWall=(x,y)=>x<0||x>=W||y>=H||y>=0&&solid(x,y);
+function wndAir(x,y){ x|=0; y|=0; for(let d=8;d<72;d+=3) if(wndWall(x,y-d)) return y>surf[clamp(x,0,W-1)]+10?wndDraught(x,y):0;   // a roof overhead: indoors or under the ground
+  const w=Wind.at(x), s=w<0?1:-1; for(let d=3;d<18;d+=3) if(wndWall(x+s*d,y-4)) return w*.3; return w; }   // in the lee of a wall
+// Underground the air stands still, but where a big hollow lies behind a thin wall some of it leaks through
+function wndDraught(x,y){ if(hash2(x>>6,y>>6)>.4) return 0;
+  for(const s of [-1,1]){ let d=1; while(d<16&&!wndWall(x+s*d,y)) d++; if(d>15) continue; const a=d; while(d<a+26&&wndWall(x+s*d,y)) d++; if(d-a<3||d>=a+26) continue;
+    let n=0; while(n<18&&!wndWall(x+s*(d+n),y)) n++; if(n>17) return -s*(1-(d-a)/34); }
+  return 0; }
+// what the player feels: pushing into a storm is slow, and a draught carries dust out of the wall
+function wndFeel(){ const p=player, x=p.x+p.w/2, y=p.y+p.h-8, a=WND.air=wndAir(x,y); WND.drag=clamp((Math.abs(a)-1)/1.5,0,1)*Math.sign(a);
+  if(a&&y>surf[clamp(x|0,0,W-1)]+10&&Math.random()<.3){ const s=-Math.sign(a); let d=1; while(d<16&&!wndWall(x+s*d,y)) d++; if(parts.length<3000) parts.push({x:x+s*(d-1),y:y-3+Math.random()*8,vx:a*14,vy:-2,life:1.6,max:1.8,c:'#b8ac98',bounce:false,glow:false,smoke:true}); } }
+function wndWalk(){ const k=WND.drag; return !k||!player.onGround?1:player.vx*k<0?1-.28*Math.abs(k):1+.1*Math.abs(k); }
+// wind against rising ground goes up: 0..1, for the glider
+function wndLift(x,y){ const a=WND.air, s=Math.sign(a), i=clamp(x|0,0,W-1), up=surf[i]-surf[clamp(i+s*44,0,W-1)]; return Math.abs(a)<.3||up<8?0:clamp(Math.abs(a)*up/70,0,.8)*clamp(1.6-(surf[i]-y)/110,0,1); }
+
+// ---- what a wild storm may touch: never a home, a house, a camp or things standing on the ground, nor what you planted
+function wndFree(a,b){ for(const t of trees) if(t.alive&&t.bb&&b>t.bb[0]-10&&a<t.bb[1]+10) return false;
+  for(const h of HM.homes.values()) if(b>h.x0-30&&a<h.x0+h.w+30) return false;
+  for(const L of [chests,torches,stations,CAMP.fires,FU.list]) for(const o of L) if(o.x>a-12&&o.x<b+12&&Math.abs(o.y-surf[clamp(o.x|0,0,W-1)])<60) return false;
+  return true; }
+function wndTree(near){ const L=trees.filter(t=>t.alive&&!t.bb&&!t.giant&&!t.felled&&!t.mine&&!WND.bent.has(t)&&t.box&&!rtOf(t)&&(!near||treeNear(t))&&wndFree(t.x-12,t.x+12));
+  let b=null, v=0; for(const t of L){ const q=t.h*(.5+Math.random())*(treeNear(t)?2:1); if(q>v){ v=q; b=t; } } return b; }   // tall ones first, and those you can see
+const WND_SAND=m=>m===SAND||m===SNOW, WND_SOIL=m=>m===DIRT||m===MUD||WND_SAND(m), wndOwn=(tr,i,m)=>treeOwn[i]===tr.id&&mask[i]===m;
+// the game's own rule decides what still stands; what does not falls with the wind
+function wndCheck(tr){ const n=fallers.length; checkTreeOwned(tr); for(let k=n;k<fallers.length;k++){ const f=fallers[k]; f.dir=Wind.dir; f.av=Wind.dir*Math.abs(f.av); } return fallers.length>n; }
+
+// ---- the deeds
+// a tree creaks and strains for a while, then its roots tear out of the ground
+function wndFell(){ if(WND.fell>=WND_MAXFELL) return; for(let k=0;k<5;k++){ const tr=wndTree(), d=Wind.dir; if(!tr) return; if(!wndFree(Math.min(tr.x,tr.x+d*tr.h),Math.max(tr.x,tr.x+d*tr.h))) continue;
+  WND.fell++; WND.bent.set(tr,3); snd('creak',.8,tr.x,tr.y-20); return; } }
+function wndUproot(tr){ if(!tr.alive) return; if(!tr.settled){ checkTreeOwned(tr); if(!tr.alive) return; }
+  let a=W, b=0; const y0=tr.y-12, y1=Math.min(H-8,tr.box[3]), hit=[]; for(let y=y0;y<=y1;y++) for(let x=Math.max(2,tr.box[0]);x<=Math.min(W-3,tr.box[2]);x++) if(wndOwn(tr,y*W+x,TRUNK)){ hit.push(x,y); if(x<a) a=x; if(x>b) b=x; }
+  if(!hit.length) return; const find=Math.random()<.4, D=find?10:6, c=(a+b)/2, r=Math.max(9,(b-a)/2+4), dig=(x,y)=>{ const i=y*W+x, m=mask[i]; if(m&&m!==BED&&m!==CRYS&&m!==LOG&&isGroundMat(m)){ mask[i]=0; treeCol[i]=0; } };
+  for(let k=0;k<hit.length;k+=2) for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) dig(hit[k]+dx,hit[k+1]+dy);
+  const xa=Math.max(2,Math.ceil(c-r)), xb=Math.min(W-3,Math.floor(c+r)); for(let x=xa;x<=xb;x++){ const u=(x-c)/r, d=Math.round(D*(1-u*u*u*u)); for(let y=tr.y-3;y<tr.y+d;y++) dig(x,y); }
+  markDirty(Math.min(a,xa)-2,y0-2,Math.max(b,xb)+2,Math.max(y1,tr.y+D)+2); tr.cutI=1; const fell=wndCheck(tr); tr.cutI=0; if(!fell) return; WND.stat.fell++;   // cutI: a neighbour's trunk does not hold it
+  for(let k=0;k<24;k++) parts.push({x:xa+Math.random()*(xb-xa),y:tr.y,vx:Wind.dir*20+(Math.random()-.5)*60,vy:-30-Math.random()*50,life:1+Math.random(),max:2,c:'#6a4a30',bounce:true,glow:false});
+  if(find) wndFind(Math.round(c),tr.y+D); }
+// what lay under the roots
+function wndFind(x,yb){ WND.stat.find++; const P=PROPS.chest_t1; if(Math.random()<.5&&P){ const r=stampProp('chest_t1',x-(P.w>>1),yb); if(r){ chests.push({id:'cache@'+r.x+','+yb,...r,tier:1,L:0}); return; } }
+  tlDrop('bone',2+(Math.random()*3|0),x,yb-3); tlDrop('glimmer',1+(Math.random()*3|0),x+3,yb-3); }
+// a limb breaks right across; when leaves or another limb still hold it, the wood is put back, so no tree is left with holes
+function wndSnap(tr){ tr=tr||wndTree(true); if(!tr) return; const b=tr.box, wood=(x,y)=>wndOwn(tr,y*W+x,BRANCH)||wndOwn(tr,y*W+x,TRUNK);
+  for(let k=0,tries=0;k<120&&tries<2;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])|0; if(!wndOwn(tr,y*W+x,BRANCH)) continue;
+    let l=x, r=x; while(x-l<7&&wood(l-1,y)) l--; while(r-x<7&&wood(r+1,y)) r++; if(r-l>6) continue; tries++;
+    const cut=[]; for(let v=y;v<y+2;v++) for(let u=l-1;u<=r+1;u++) if(treeOwn[v*W+u]===tr.id){ const i=v*W+u; cut.push(i,mask[i],treeCol[i],treeLeaf?treeLeaf[i]:0); mask[i]=0; }
+    if(wndCheck(tr)){ for(let q=0;q<cut.length;q+=4){ treeCol[cut[q]]=0; treeOwn[cut[q]]=0; } markDirty(l-2,y-1,r+2,y+2); snd('creak',.5,x,y,{pitch:1.5}); WND.stat.snap++; return; }
+    for(let q=0;q<cut.length;q+=4){ const i=cut[q]; if(tr.alive){ mask[i]=cut[q+1]; treeCol[i]=cut[q+2]; if(treeLeaf) treeLeaf[i]=cut[q+3]; } } } }
+// a bolt into the tallest tree: it burns until the rain has put it out
+function wndBolt(){ if(weather.rain<.5) return; const tr=wndTree(true); if(!tr) return; Weather2.strike(.1,tr.x-camX); Fire2.ignite(tr.x,tr.box[1]+8,4); wndSnap(tr); WND.stat.bolt++; }
+// top of open natural ground near its first height (surf0: surf rises with the snow), -1 when something stands there
+function wndTop(x){ if(x<3||x>W-4) return -1; const b=surf0[x]; for(let y=Math.max(2,b-12),e=Math.min(H-5,b+13);y<e;y++){ const m=mask[y*W+x]; if(m) return y>b-12&&WND_SOIL(m)?y:-1; } return -1; }
+// Sand and snow blow from the slope that faces the wind into the lee behind it; soaked earth slips down off steep banks
+function wndCarry(){ for(let k=0;k<5;k++) if(wndPatch((camX-VW+Math.random()*VW*3)|0,Wind.dir)) return; }
+function wndPatch(x0,d){ if(x0<50||x0>W-80||player.x>x0-40&&player.x<x0+70||!wndFree(x0-30,x0+60)) return false;
+  let a=W, b=0, t=H, u=0;
+  for(let x=x0;x<x0+30;x++){ const y=wndTop(x); if(y<0||y-surf0[x]>7) continue; const i=y*W+x, m=mask[i]; let to=-1;
+    if(WND_SAND(m)){ const back=wndTop(x-d*5); if(back<=y) continue; for(let k=8;k<30&&to<0;k+=3){ const p=wndTop(x+d*k), q=wndTop(x+d*(k+4)); if(p>=0&&q>p) to=x+d*k; } }
+    else if(weather.rain>.5) for(const s of [-1,1]){ const q=wndTop(x+s*4); if(q-y>=5){ to=x+s*4; break; } }
+    if(to<0) continue; const ty=wndTop(to)-1; if(ty<1||surf0[to]-ty>7) continue; const j=ty*W+to;
+    mask[j]=m; treeCol[j]=treeCol[i]; mask[i]=0; treeCol[i]=0; if(surf[x]===y) surf[x]=y+1; if(surf[to]===ty+1) surf[to]=ty; WND.stat.carry++;
+    a=Math.min(a,x,to); b=Math.max(b,x,to); t=Math.min(t,y,ty); u=Math.max(u,y,ty); }
+  if(b) markDirty(a-1,t-1,b+1,u+1); return b>0; }
+// when the sand or the snow settles, something old may lie open that nobody has seen; out of sight, so it is simply there
+function wndUncover(){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===1); for(let k=0;k<40;k++){ const x=(Math.random()*W)|0, b=bnBio(x); if(b!=='desert'&&b!=='snow'||x>camX-VW*.6&&x<camX+VW*1.4) continue;
+    const e=x+90; if(e>W-12||x<12||!wndFree(x-8,e+8)||e>camX-20&&x<camX+VW+20||lfOver(x-4,e+4)||BIO.pools.some(p=>x<p.x1+8&&e>p.x0-8)||trees.some(t=>t.alive&&!t.bb&&t.x>x-10&&t.x<e+10)) continue;
+    if(stampRuin(bnMake(ks[(Math.random()*ks.length)|0],x,Math.random),x)) WND.stat.bones++; return; } }
+if(window.Debug&&Debug.add) for(const [k,l] of [['hush','Wild storm (from the hush before it)'],['wild','Wild storm now'],['windy','Windy'],['fair','Fair weather']])
+  Debug.add('Weather & Time',{id:'wnd_'+k,type:'button',label:l,onClick:()=>{ window.__forceSnow=0; Wind.begin(weather,k); wndBegan(k); }});
+window.__wnd=()=>({kind:weather.kind,v:+Wind.v.toFixed(2),air:+WND.air.toFixed(2),rage:+WND.rage.toFixed(2),days:+(weather.wildIn||0).toFixed(2),...WND.stat});
+// @@WIND-GLUE end
 // @@LOOTFX begin
 // ---------- loot look (tools/lootfx_game.js, docs/juice.md "Loot look"): ground items, neon style (reference: Neon Abyss 2) ----------
 // Every item is its hotbar / pack thumbnail (lootIcon), one game pixel per picture pixel, with a thin neon outline in its rarity colour, a glow of flat
