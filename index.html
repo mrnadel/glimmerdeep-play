@@ -3670,7 +3670,7 @@ HUD2.setBar = function(slots, selected){
     for(const c of ['k','lv','n']){ const e=document.createElement('img'); e.className=c; e.alt=''; s.appendChild(e); }
     const xp=document.createElement('div'); xp.className='xp'; xp.appendChild(document.createElement('i')); s.appendChild(xp);
     s.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); if(typeof HUD2.onSlot==='function') HUD2.onSlot(i); });
-    s.addEventListener('wheel',e=>{ const c=document.querySelector('canvas'); if(c){ e.preventDefault(); c.dispatchEvent(new WheelEvent('wheel',{deltaY:e.deltaY,bubbles:true,cancelable:true})); } },{passive:false});
+    s.addEventListener('wheel',e=>{ const c=document.querySelector('canvas'); if(c){ e.preventDefault(); c.dispatchEvent(new WheelEvent('wheel',{deltaY:e.deltaY,deltaX:e.deltaX,ctrlKey:e.ctrlKey,shiftKey:e.shiftKey,metaKey:e.metaKey,bubbles:true,cancelable:true})); } },{passive:false});
     el.hb.appendChild(s); }
   slots.forEach((sl,i)=>{
     const s=el.hb.children[i], [im,k,lv,n,xp]=s.children, on=i===selected;
@@ -16573,7 +16573,7 @@ window.ITEM_ART={"adobe":["1d1418f4bcafe7a699f6c3b7945349c37769",".....000000...
       onUse(G, it, inp, s) { if ((inp.held || inp.pressed) && G.blast(s)) G.xp(it, 2); },
     },
     eraser: {
-      label: 'Eraser', wand: 2, hint: 'hold · erase · wheel size',
+      label: 'Eraser', wand: 2, hint: 'hold · erase · ctrl+wheel size',
       base: { sizeMin: 4, sizeMax: 90 },
       scale(s, m, l) { s.sizeMax += Math.round((m - 1) * 30) + 3 * (l - 1); },
       rows: s => [['Size', s.sizeMin + '-' + s.sizeMax]],
@@ -16582,7 +16582,7 @@ window.ITEM_ART={"adobe":["1d1418f4bcafe7a699f6c3b7945349c37769",".....000000...
       onSelect(G, it, s) { G.eraserSize(0, s); },
     },
     brush: {
-      label: "Builder's Brush", wand: 3, hint: 'paint · place · wheel size',
+      label: "Builder's Brush", wand: 3, hint: 'paint · place · ctrl+wheel pick',
       base: { sizeMin: 2, sizeMax: 40 },
       scale(s, m, l) { s.sizeMax += Math.round((m - 1) * 15) + 2 * (l - 1); },
       rows: s => [['Brush', s.sizeMin + '-' + s.sizeMax]],
@@ -16819,8 +16819,8 @@ window.ITEM_ART={"adobe":["1d1418f4bcafe7a699f6c3b7945349c37769",".....000000...
   const TOOL_DESC = {
     pickaxe: 'Hold to swing. Digs dirt, stone, wood and glass; levels up as it digs.',
     staff: 'Click to loose a bolt that blasts the ground apart.',
-    eraser: 'Hold to wipe the front layer clean, back walls stay. Wheel changes the size.',
-    brush: 'Paint any material or place structures from the panel. Wheel changes the brush size.',
+    eraser: 'Hold to wipe the front layer clean, back walls stay. Ctrl+wheel changes the size.',
+    brush: 'Paint any material or place structures from the panel. Ctrl+wheel picks, Ctrl+Shift+wheel changes the brush size.',
   };
   const TOOL_COLOR = { pickaxe: '#ffb347', staff: '#ff6b5a', eraser: '#b28cff', brush: '#7fd46a' };
   for (const k of ['pickaxe', 'staff', 'eraser', 'brush']) TIERS.forEach((t, ti) => register({
@@ -25994,7 +25994,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
     hold(el.U, () => { useDown(0); buzz(6); }, () => useUp());
     hold(el.R, () => useDown(2), () => useUp());
     // size of the eraser / brush (what the wheel does on desktop)
-    const wheel = dir => { const c = cv(); if (!c) return; const k = el.Sp._kind; c.dispatchEvent(new WheelEvent('wheel', { deltaY: dir * 100, ctrlKey: k !== 'eraser', bubbles: true, cancelable: true })); };
+    const wheel = dir => { const c = cv(); if (!c) return; const k = el.Sp._kind; c.dispatchEvent(new WheelEvent('wheel', { deltaY: dir * 100, ctrlKey: true, shiftKey: k === 'brush', bubbles: true, cancelable: true })); };
     let rep = 0; const repeat = dir => { wheel(dir); clearInterval(rep); let n = 0; rep = setInterval(() => { if (++n > 2) wheel(dir); }, 120); };
     hold(el.Sp, () => repeat(-1), () => clearInterval(rep)); hold(el.Sm, () => repeat(1), () => clearInterval(rep));
     let ec = 'KeyE';
@@ -47992,8 +47992,8 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
       .replace(/\bthen press E\b/, 'then tap E').replace(/\bwith E or right-click\b/, 'with E')
       .replace(/Climb with W \/ S, Space jumps off\./, 'Climb with the stick, Jump jumps off.')
       .replace(/Building Kit: V switches solid \/ walk-through \/ back wall, Z picks a shape\./, 'Building Kit: the build bar switches the layer and the shape.')
-      .replace(/Ctrl\+wheel changes the brush size/, 'The + and - buttons change the brush size')
-      .replace(/\b([Ww])heel changes the size/, (m, w) => (w === 'W' ? 'The' : 'the') + ' + and - buttons change the size')
+      .replace(/(Ctrl\+wheel picks, )?Ctrl\+(Shift\+)?wheel changes the brush size/, 'The + and - buttons change the brush size')
+      .replace(/Ctrl\+wheel changes the size/, 'The + and - buttons change the size')
       .replace(/\bat the cursor\b/g, 'where you aim').replace(/\bunder the cursor\b/g, 'you tap')
       .replace(/\bClick (to|on|a|an|under)\b/g, 'Tap $1').replace(/\bclick again\b/g, 'tap again');
     return t
@@ -76507,7 +76507,10 @@ function itemsApply(force){
 function itemsSelect(i,quiet){ plEnd(); i=((i%9)+9)%9; const same=i===hsel; hsel=i; try{ localStorage.setItem('gd_hsel',String(i)); }catch(_){} itemsApply(true);
   const st=itSel(); if(st) HUD2.showLabel(Items.name(st),Items.hint(st),Items.rarity(st).col); else HUD2.showLabel('Empty hand','',null);
   if(!quiet&&!same){ if(typeof Audio2!=='undefined') Audio2.play('ui_click',{vol:.6,pitch:1+i*.04}); else sfx(660+i*60,.05,'sine',.03); } }
-function itemsWheel(e){ if(typeof crWheel==='function'&&crWheel(e)) return; const st=itSel(); if(st&&Items.usesWheel(st)&&!e.shiftKey){ Items.wheel(G,st,e.deltaY); return; } itemsSelect(hsel+(e.deltaY>0?1:-1)); }
+// plain wheel = hotbar slot, always. Held items only get Ctrl+wheel; the brush picks with it, so its sizes are Ctrl+Shift+wheel.
+function whDir(e){ return (e.deltaY||e.deltaX)>0?1:-1; } // browsers turn Shift+wheel into deltaX
+function whSize(e){ if(!(e.ctrlKey||e.metaKey)) return false; const d=itDef(itSel()); return !(d&&d.kind==='brush')||e.shiftKey; }
+function itemsWheel(e){ if(e.ctrlKey||e.metaKey){ if(typeof crWheel==='function'&&crWheel(e)) return; const st=itSel(); if(st&&Items.usesWheel(st)) Items.wheel(G,st,whDir(e)); return; } itemsSelect(hsel+whDir(e)); }
 function itemsDrop(all){ plEnd(); const st=Inventory.take(hsel,all?null:1); if(!st) return; itDrop(st,player.x+player.w/2+player.face*5,player.y+7,{thrown:true}); itPlay('swing',{vol:.5}); }
 // called first thing in useWand (every update): bookkeeping, then the selected item's hook
 function itemsUse(dt){
@@ -76906,7 +76909,7 @@ function crRender(){
   let on=null; for(const d of CR.rw.children){ const o=d.dataset.k===CR.sel; d.classList.toggle('on',o); if(o) on=d; }
   if(on){ const idx=[...CR.rw.children].indexOf(on), first=Math.round(CR.rw.scrollLeft/step); let f=first; if(idx<first) f=idx; else if(idx>=first+vis) f=idx-vis+1; CR.rw.scrollLeft=f*step; }
   CR.hn.style.display=CR.hintShow?'':'none';
-  CR.hn.innerHTML=(window.ctlText||(k=>k))(e&&e.mat!=null?'<b>Wheel</b> pick · <b>Ctrl+wheel</b> size · <b>RMB</b> to hotbar · <b>'+crBK()+'</b> browse':'<b>Wheel</b> pick · <b>Click</b> to build · <b>RMB</b> to hotbar · <b>'+crBK()+'</b> browse', /* @@SMALLFIX2 a11y */ e&&e.mat!=null?'<b>Tap</b> the world to paint · <b>+ -</b> size · <b>Create</b> button: browse':'<b>Tap</b> the world to build · <b>Create</b> button: browse'); /* @@UIFIX2 UI-018 */
+  CR.hn.innerHTML=(window.ctlText||(k=>k))(e&&e.mat!=null?'<b>Ctrl+wheel</b> pick · <b>Ctrl+Shift+wheel</b> size · <b>RMB</b> to hotbar · <b>'+crBK()+'</b> browse':'<b>Ctrl+wheel</b> pick · <b>Click</b> to build · <b>RMB</b> to hotbar · <b>'+crBK()+'</b> browse', /* @@SMALLFIX2 a11y */ e&&e.mat!=null?'<b>Tap</b> the world to paint · <b>+ -</b> size · <b>Create</b> button: browse':'<b>Tap</b> the world to build · <b>Create</b> button: browse'); /* @@UIFIX2 UI-018 */
   // docked flush above the hotbar, left edges aligned
   const xh=CR.x.offsetHeight; CR.x.style.left=Math.round(hb.left)+'px'; CR.x.style.top=Math.round(hb.top-xh-u*3)+'px';
 }
@@ -76930,8 +76933,8 @@ function crStep(dir){ const items=CR.list.filter(e=>e.cat===CR.cat&&!e.hidden); 
   const e=crCur(); if(e&&!CR.exp) HUD2.showLabel(e.name,e.cat,'#ffd47e'); }
 function crSize(dir){ const st=itSel(); if(!st) return; const s=Items.stats(st); G.brushSize(-dir,s.sizeMax?s:{sizeMin:2,sizeMax:40}); crRender(); }
 function crWheelCore(e){ const d=crSel(); if(!d) return false;
-  if(d.kind==='brush'){ if(e.shiftKey) return false; if(e.ctrlKey||e.metaKey) crSize(e.deltaY>0?-1:1); else crStep(e.deltaY>0?1:-1); return true; }
-  if(d.kind==='creative'){ if(e.ctrlKey||e.metaKey){ crSize(e.deltaY>0?-1:1); return true; } return false; }
+  if(d.kind==='brush'){ if(whSize(e)) crSize(-whDir(e)); else crStep(whDir(e)); return true; }
+  if(d.kind==='creative'&&whSize(e)){ crSize(-whDir(e)); return true; }
   return false; }
 function crWheel(e){ return crWheelCore(e); }
 // selection hooks: the brush keeps its own pick; a blueprint item selects its entry
@@ -77258,8 +77261,8 @@ addEventListener('keydown',e=>{ if(paused||(e.target&&e.target.tagName==='INPUT'
   else if(Keys.is('bkSnap',e.code)) bkitToggle('snap'); else if(Keys.is('bkMirror',e.code)) bkitToggle('mirror'); else if(Keys.is('bkPick',e.code)) bkitPick(); else ok=false; // @@A11Y keys
   if(ok){ e.preventDefault(); e.stopImmediatePropagation(); } },true);
 cv.addEventListener('pointerdown',e=>{ if(e.button!==1||paused||!bkitHeldMat()) return; e.preventDefault(); bkitPick(); },true);
-cv.addEventListener('wheel',e=>{ if(!(e.ctrlKey||e.metaKey)||BKT.shape==='free'||BKT.shape==='pixel'||!bkitHeldMat()) return; e.preventDefault(); e.stopImmediatePropagation();
-  BKT.th=clamp(BKT.th+(e.deltaY>0?-1:1),1,12); HUD2.showLabel('Thickness',BKT.th+' px','#ffd47e'); bkitBarSync(); },{capture:true,passive:false});
+cv.addEventListener('wheel',e=>{ if(!whSize(e)||BKT.shape==='free'||BKT.shape==='pixel'||!bkitHeldMat()) return; e.preventDefault(); e.stopImmediatePropagation();
+  BKT.th=clamp(BKT.th-whDir(e),1,12); HUD2.showLabel('Thickness',BKT.th+' px','#ffd47e'); bkitBarSync(); },{capture:true,passive:false});
 // an armed eyedropper button takes the next world click
 cv.addEventListener('pointerdown',e=>{ if(!BKT.pickArm||e.button!==0) return; BKT.pickArm=false; e.stopImmediatePropagation(); e.preventDefault(); bkitPick(); bkitBarSync(); },true);
 // ---- build bar: one slot-tall row left of the hotbar (shape modes, snap, mirror, layer, eyedropper, undo)
@@ -77534,7 +77537,7 @@ var CTX={text:'Hello',size:16,font:'auto',over:'replace',skipped:0,cache:new Map
 const CTX_MAXC=80, CTX_MAXL=4, CTX_MIN=5, CTX_MAX=64;
 try{ const o=JSON.parse(localStorage.getItem('gd_ctext')||'null'); if(o){ for(const k of ['text','size','font','over']) if(o[k]!=null) CTX[k]=o[k]; } }catch(e){}
 function ctxSave(){ try{ localStorage.setItem('gd_ctext',JSON.stringify({text:CTX.text,size:CTX.size,font:CTX.font,over:CTX.over})); }catch(e){} }
-BKT_SHAPES.push(['text','Text','type in the box, click to stamp the words in this material (wheel or +/- = letter size)']);
+BKT_SHAPES.push(['text','Text','type in the box, click to stamp the words in this material (Ctrl+wheel or +/- = letter size)']);
 BKT_ICONS.text=['aaaaaaa..','a..a..a..','...a.....','...a.....','...a..b..','...a..b..','..aaa.b..','......b..','.....bbb.'];
 
 // ---- input: what can be typed (others, such as emoji, are skipped with a note)
@@ -77708,8 +77711,8 @@ function ctxPanelSync(force){ const show=!!(BKBAR&&BKBAR._s&&BKT.shape==='text')
   const L=Math.round(Math.max(4,Math.min(innerWidth-w-4,bar.left))), Tp=Math.round(Math.max(4,bar.top-h-u*3));
   if(CTX.el._l!==L||CTX.el._t!==Tp){ CTX.el._l=L; CTX.el._t=Tp; CTX.el.style.left=L+'px'; CTX.el.style.top=Tp+'px'; } }
 
-// ---- wheel and +/- set the letter size while Text is the shape (window capture: before the brush's own wheel)
-addEventListener('wheel',e=>{ if(e.target!==cv||e.shiftKey||!ctxActive()) return; e.preventDefault(); e.stopImmediatePropagation(); ctxSize(e.deltaY>0?-1:1); },{capture:true,passive:false});
+// ---- Ctrl+wheel and +/- set the letter size while Text is the shape (window capture: before the brush's own wheel)
+addEventListener('wheel',e=>{ if(e.target!==cv||!whSize(e)||!ctxActive()) return; e.preventDefault(); e.stopImmediatePropagation(); ctxSize(-whDir(e)); },{capture:true,passive:false});
 addEventListener('keydown',e=>{ if(e.repeat&&!/Equal|Minus|Numpad/.test(e.code)) return; if(!ctxActive()||(e.target&&/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
   if(e.code==='Equal'||e.code==='NumpadAdd'){ e.preventDefault(); e.stopImmediatePropagation(); ctxSize(1); } else if(e.code==='Minus'||e.code==='NumpadSubtract'){ e.preventDefault(); e.stopImmediatePropagation(); ctxSize(-1); }
   else if(e.code==='Enter'&&CTX.ta){ e.preventDefault(); e.stopImmediatePropagation(); CTX.ta.focus(); } },true);
@@ -77733,8 +77736,8 @@ BKP_COST.eternal_spring={stone:4,glimmer:2,leaf:1};
 function efKitAdd(e){ if(!e) return null; const [x,y,w]=e; const f=efAdd({x,y,w,sd:0,src:'kit',glow:1}); if(f&&typeof HUD2!=='undefined'&&HUD2.showLabel&&f.y1-f.y<4) HUD2.showLabel('Eternal Spring','nowhere to fall','#ff9a62'); return f; }
 { const _cp=bkitCommitPlan; bkitCommitPlan=function(P,force){ const r=_cp.apply(this,arguments); try{ if(r&&r.n&&P&&P.eternal) efKitAdd(P.eternal); }catch(e){ console.warn(e); } return r; }; }
 { const _ap=BuildKit.apply; BuildKit.apply=function(plan){ const n=_ap(plan); try{ if(n&&plan&&plan.eternal) efKitAdd(plan.eternal); }catch(e){} return n; }; }
-window.addEventListener('wheel',e=>{ if(e.target!==cv||!(e.ctrlKey||e.metaKey)||typeof bkitHeldPiece!=='function'||bkitHeldPiece()!=='eternal_spring') return; e.preventDefault(); e.stopImmediatePropagation();
-  EF.kitW=clamp((EF.kitW|0)+(e.deltaY>0?-1:1),1,6); if(typeof HUD2!=='undefined'&&HUD2.showLabel) HUD2.showLabel('Eternal Spring','width '+EF.kitW+' px','#bfe9ff'); },{capture:true,passive:false});
+window.addEventListener('wheel',e=>{ if(e.target!==cv||!whSize(e)||typeof bkitHeldPiece!=='function'||bkitHeldPiece()!=='eternal_spring') return; e.preventDefault(); e.stopImmediatePropagation();
+  EF.kitW=clamp((EF.kitW|0)-whDir(e),1,6); if(typeof HUD2!=='undefined'&&HUD2.showLabel) HUD2.showLabel('Eternal Spring','width '+EF.kitW+' px','#bfe9ff'); },{capture:true,passive:false});
 bkRegisterPieces();
 // @@EFALLS-KIT end
 // @@UGROOMS begin
