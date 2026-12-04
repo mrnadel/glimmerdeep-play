@@ -49108,7 +49108,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 //   MenuScene.island(pic, on, t, out)    a TW x TH picture cut into a floating piece of land (TW+4 x TH+4); on = chosen: gold edge, twinkles
 //   MenuScene.par(x, y)                  the far parts of the title picture follow the pointer
 //   MenuScene.warp(w, x, y)              w.pic seen from the side (its near things slide against the far ones)
-//   MenuScene.frames                     data URLs of the 9x9 button frames: wood, gold, brass (border-image, slice 4)
+//   MenuScene.frames                     data URLs of the 9x9 button frames: wood, gold, brass, red (border-image, slice 4)
 (function () {
   'use strict';
   const D = document, MS = window.MenuScene = {}, mk = GDPix.mk;
@@ -49120,7 +49120,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   MS.stop = () => { if (sc) sc.remove(); sc = null; };
   addEventListener('resize', () => { if (sc) MS.start(par); });
   const frame = (o, b, d, f) => { const c = mk(9, 9), g = c.getContext('2d'); ['..ooooo..', '.obbbbbo.', 'obbfffbbo', 'obfffffbo', 'obfffffbo', 'obfffffbo', 'obdfffdbo', '.odddddo.', '..ooooo..'].forEach((r, y) => [...r].forEach((k, x) => { if (k !== '.') { g.fillStyle = { o, b, d, f }[k]; g.fillRect(x, y, 1, 1); } })); return c.toDataURL(); };
-  MS.frames = { wood: frame('#1a1012', '#7a4a28', '#4e2e1c', '#2e1c1a'), gold: frame('#1a1012', '#fff0b4', '#b8742e', '#f0b44e'), brass: frame('#1a1012', '#a8723f', '#6a4129', '#1a1012') };
+  MS.frames = { wood: frame('#1a1012', '#7a4a28', '#4e2e1c', '#2e1c1a'), gold: frame('#1a1012', '#fff0b4', '#b8742e', '#f0b44e'), brass: frame('#1a1012', '#a8723f', '#6a4129', '#1a1012'), red: frame('#1a1012', '#ff9a7a', '#8a2c24', '#c23c2c') };
 
   MS.logo = function () {
     const { c: base, m, w, h: GH, pad, top, iX } = GDPix.logo(), CW = base.width, CH = base.height;
@@ -49300,9 +49300,9 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 #gdMenu .wb.sel .nm>b{color:#ffd47e}
 #gdMenu .mi:active:not(:disabled){transform:translateY(var(--a))}
 #gdMenu .wx{position:absolute;right:calc(var(--a)*4);top:calc(var(--a)*3);min-width:calc(var(--lh) + var(--a));padding:0 calc(var(--a)*2);background:#2e1c1a;color:#d8b8a0;box-shadow:0 0 0 var(--a) #1a1012;visibility:hidden}
-#gdMenu .wc:hover .wx,#gdMenu .wb.sel+.wx,#gdMenu .wx.arm{visibility:visible}
+#gdMenu .wc:hover .wx,#gdMenu .wb.sel+.wx{visibility:visible}
 #gdMenu .mt2 img{display:block;width:calc(var(--a)*16);height:calc(var(--a)*16);image-rendering:pixelated}
-#gdMenu .wx:hover,#gdMenu .wx.arm{background:#a83a2c;color:#fff0e0}
+#gdMenu .wx:hover{background:#a83a2c;color:#fff0e0}
 #gdMenu .bw{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--a)*6)}
 #gdMenu .bn{position:relative;display:block;width:calc(var(--a)*220);border:calc(var(--a)*4) solid transparent!important;border-image:var(--f-brass) 4 fill / calc(var(--a)*4) stretch!important;image-rendering:pixelated;box-sizing:border-box}
 #gdMenu .bn.sel{border-image-source:var(--f-gold)!important;transform:translateY(calc(var(--a)*-2))}
@@ -49325,6 +49325,21 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 #gdMenu .bt i{display:block;font-style:normal;color:#d8c0c8;text-shadow:var(--mu) var(--mu) 0 #1a1012}
 #gdMenu .bn.sel .mt{color:#ffd47e}
 #gdMenu .bn.sel i{color:#fff0c8}
+/* a question takes over its whole card: red frame, jolt, two buttons; the rest of the menu steps back */
+#gdMenu .ask{animation:gdJolt .32s step-end}
+@keyframes gdJolt{0%{transform:translateX(calc(var(--a)*-4))}25%{transform:translateX(calc(var(--a)*4))}50%{transform:translateX(calc(var(--a)*-2))}75%{transform:translateX(calc(var(--a)*2))}100%{transform:none}}
+#gdMenu .bn.ask{border-image-source:var(--f-red)!important}
+#gdMenu .bn.ask .bp::after{display:block;background:rgba(92,14,20,.82)}
+#gdMenu .wc>.ask{position:absolute;inset:0;border:calc(var(--a)*4) solid transparent;border-image:var(--f-red) 4 / calc(var(--a)*4) stretch;image-rendering:pixelated;background:#4c1218 padding-box}
+#gdMenu .qa{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(var(--a)*3);white-space:nowrap;text-align:center;color:#fff0e0}
+#gdMenu .qa b{display:block;font-weight:400;line-height:calc(var(--a)*9)!important;color:#ffe0a0;text-shadow:var(--a) var(--a) 0 #1a1012}
+#gdMenu .qa b:not(.mt){line-height:var(--lh)!important;text-shadow:var(--mu) var(--mu) 0 #1a1012}
+#gdMenu .qa .yn{display:flex;gap:calc(var(--a)*4)}
+#gdMenu .wc .yn{flex-direction:column;gap:calc(var(--a)*2)}
+#gdMenu .qa .pq{width:calc(var(--a)*84)}
+#gdMenu .qa .yes.sel{border-image-source:var(--f-red);color:#fff6e8}
+#gdMenu .qa .no.sel{border-image-source:var(--f-gold);color:#3a1e12}
+#gdMenu .mp.asking>*:not(.ws):not(.bw),#gdMenu .asking .wc:not(.q),#gdMenu .asking .bn:not(.ask){filter:brightness(.38) saturate(.7)}
 #gdMenu .bn:disabled{opacity:.5;cursor:default}
 #gdMenu .mb{display:flex;justify-content:center;gap:calc(var(--a)*4)}
 #gdMenu .mt2{display:flex!important;align-items:center;justify-content:center;width:calc(var(--a)*80)}
@@ -49382,7 +49397,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     P.style.setProperty('--bh', 0); for (const e of K) free -= Math.ceil(e.offsetHeight / A - .01);
     const bh = P.querySelector('.bw') ? Math.max(30, Math.min(60, Math.floor((free - 4 * K.length) / two))) : 0, n = K.length, gap = Math.max(1, Math.min(14, Math.floor((free - bh * two) / (n + 1)))); P.style.setProperty('--bh', bh); P.style.setProperty('--by', Math.round((bh - 81) * .85));
     K.forEach((e, i) => { e.style.marginTop = (i ? gap : Math.max(0, Math.floor((free - bh * two - gap * (n - 1)) / 2))) * A + 'px'; });
-    GDPix.snap(P.querySelectorAll('.pq>span,.pq>b,.pq>i,.bt>*,.mld span,.wx>span'));
+    GDPix.snap(P.querySelectorAll('.pq>span,.pq>b,.pq>i,.qa b,.bt>*,.mld span,.wx>span'));
   }
   function build() {
     if (M.root) return M.root;
@@ -49390,16 +49405,17 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     for (const k in MS().frames) r.style.setProperty('--f-' + k, 'url(' + MS().frames[k] + ')');
     el('div', 'mv', r); M.panel = el('div', 'mp', r); el('div', 'mfade', r);
     if (MS() && MS().logo) M.logo = MS().logo();
-    r.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
+    const early = () => M.armed && performance.now() - M.askT < 500;   // a double click never answers a question
+    r.addEventListener('click', e => { if (early()) return e.stopPropagation(); if (M.armed && !e.target.closest('.ask')) { e.stopPropagation(); return act('cancel'); } const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
     // hover = selection (mouse); touch selects on press
-    r.addEventListener('pointerover', e => { const b = e.target.closest('.mi'); if (b && !b.disabled) select(b, e.pointerType !== 'touch'); });
+    r.addEventListener('pointerover', e => { const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, e.pointerType !== 'touch'); });
     r.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') { G.px = e.clientX; G.py = e.clientY; } }, { passive: true }); r.addEventListener('pointerleave', () => { G.px = -1; });
-    r.addEventListener('pointerdown', e => { const b = e.target.closest('.mi'); if (b && !b.disabled) select(b, false); });
+    r.addEventListener('pointerdown', e => { const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, false); });
     r.addEventListener('wheel', e => { if (M.ws && !e.deltaX) M.ws.scrollLeft += e.deltaY; }, { passive: true });   // more worlds than fit: the wheel moves the row
     addEventListener('resize', () => { if (M.open) { sizeVars(); render(); } });
     M.root = r; return r;
   }
-  function items() { return [...M.panel.querySelectorAll('.mi:not(:disabled)')]; }
+  function items() { const q = M.panel.querySelector('.ask'); return [...(q || M.panel).querySelectorAll('.mi:not(:disabled)')]; }
   function select(b, sound) {
     const L = [...M.panel.querySelectorAll('.mi')], i = L.indexOf(b); if (i < 0) return;
     if (M.sel !== i || !b.classList.contains('sel')) { for (const x of L) { x.classList.toggle('sel', x === b); if (x._w) paint(x._w, x === b); } M.sel = i; M.selA = b.dataset.a;
@@ -49432,14 +49448,20 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     const w = b._w = { cv, pic: null, on: false }, own = () => X.pic(o.kind, p => { w.pic = p; paint(w, w.on); });
     if (o.thumb) { const im = new Image(); im.onload = () => { if (im.width === X.TW) { w.own = true; w.pic = im; paint(w, w.on); } else own(); }; im.src = o.thumb; } else own();
     const n = el('span', 'pq nm', b); el('b', big(), n, o.name); el('i', '', n, o.info); el('span', big(), el('span', 'pq go', b), o.go);
-    if (o.del) { const arm = M.armed === o.del, x = el('button', 'wx' + (arm ? ' arm' : ''), c); x.type = 'button'; x.dataset.a = 'del:' + o.del; x.title = 'Delete'; x.setAttribute('aria-label', 'Delete ' + o.name); x.disabled = !C.ready; el('span', '', x, arm ? 'Delete?' : 'x'); }
+    if (o.del && M.armed === o.del) { c.classList.add('q'); b.disabled = true; ask(el('div', 'ask', c), ['Delete', o.name + '?'], 'del:' + o.del, 'Delete', 'Keep it'); }
+    else if (o.del) { const x = el('button', 'wx', c); x.type = 'button'; x.dataset.a = 'del:' + o.del; x.title = 'Delete'; x.setAttribute('aria-label', 'Delete ' + o.name); x.disabled = !C.ready; el('span', '', x, 'x'); }
     return b;
   }
+  // a question over a whole card; the safe answer is chosen first
+  function ask(box, lines, a, yes, no) {
+    const q = el('div', 'qa', box); q.setAttribute('role', 'alertdialog'); const t = el('div', '', q); for (const l of lines) el('b', big(), t, l);
+    const r = el('div', 'yn', q); for (const [k, act, l] of [['no', 'cancel', no], ['yes', a, yes]]) { const b = btn(r, act, l); b.classList.remove('mt2'); b.classList.add(k); } }
   // a wide picture button that starts something new. Its picture has five layers (tools/title_scene.py), far to near: [how far it moves, its own motion]
   const LAYERS = { story: [[1], [2, 'dr'], [2], [5, 'bb'], [9, 'wv']], world: [[1], [2], [3, 'dr'], [4], [6]] };
-  function banner(parent, a, pic, title, sub) { const b = el('button', 'mi bn', parent); b.type = 'button'; b.dataset.a = a; const p = el('span', 'bp', b); p.style.setProperty('--pic', 'url(' + GDPix.ART[pic] + ')');
+  function banner(parent, a, pic, title, sub, q) { const b = el(q ? 'div' : 'button', q ? 'bn ask' : 'mi bn', parent); if (!q) { b.type = 'button'; b.dataset.a = a; } const p = el('span', 'bp', b); p.style.setProperty('--pic', 'url(' + GDPix.ART[pic] + ')');
     b._l = LAYERS[pic].map(([d, c], n) => { const s = el('span', '', p), i = el('i', c || '', s); i.style.setProperty('--n', n); s._d = d; return s; });
     if (pic === 'world') for (const [x, y, t] of [[40, 57, 0], [57, 67, -1.1], [44, 64, -1.9]]) el('i', 'tw', b._l[4]).style.cssText = '--x:' + x + ';--y:' + y + ';--t:' + t + 's';
+    if (q) { ask(b, [title], a, 'New world', 'Go back'); return b; }
     const t = el('span', 'bt', b); el('b', 'mt', t, title); el('i', '', t, sub); t._d = -2; b._l.push(t); return b; }
   // the open world counts as saved once it was played in this page, even before its first autosave
   const hasOpen = () => hadSave('') || (C.profile === '' && C.ready && ssGet('gd_menu_done') === '1');
@@ -49458,12 +49480,13 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
       if (L.length) { const W = M.ws = el('div', 'ws', P); for (const w of L) { const a = w.cur ? 'continue' : 'slot:' + w.p; w.go = M.want === a ? 'Opening...' : w.cur ? 'Continue' : 'Play'; world(W, a, w); } }
       const B2 = el('div', 'bw', P), free = ['c1', 'c2', 'c3'].find(p => !S[p]), ns = 'new:' + (free || ''), arm = M.armed === 'openNew';
       banner(B2, ns, 'story', 'New story', M.want === ns ? 'Opening...' : free ? 'Build a ship' : 'Delete a story first').disabled = !free;
-      banner(B2, 'openNew', 'world', arm ? 'Sure?' : 'New world', M.want === 'openNew' ? 'Opening...' : arm ? 'Replaces open world' : 'Roam freely');
+      banner(B2, 'openNew', 'world', arm ? 'Replace your open world?' : 'New world', M.want === 'openNew' ? 'Opening...' : 'Roam freely', arm);
       if (ready) { const B = el('div', 'mb', P); btn(B, 'settings', 'Settings', 'gear'); if (!C.story) btn(B, 'saves', 'Saves', 'chest'); if (standalone()) btn(B, 'quit', 'Quit', 'door'); }
       else bar('Waking the forest');
     }
+    P.classList.toggle('asking', !!P.querySelector('.ask'));
     place(); if (M.ws) M.ws.scrollLeft = scr;
-    if (M.open) { const I = items(), first = I.find(x => x.dataset.a === was) || I[0]; if (first) { select(first, false); setTimeout(() => { try { if (M.open && first.isConnected && !M.root.contains(D.activeElement)) first.focus({ preventScroll: true }); } catch (e) {} }, 30); } }
+    if (M.open) { const I = items(), first = I.find(x => x.classList.contains('no')) || I.find(x => x.dataset.a === was) || I[0]; if (first) { select(first, false); setTimeout(() => { try { if (M.open && first.isConnected && !M.root.contains(D.activeElement)) first.focus({ preventScroll: true }); } catch (e) {} }, 30); } }
   }
   // close with an iris into the world (Continue) or to black (a reload follows)
   function fadeOut(black) {
@@ -49478,6 +49501,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (a !== 'openNew' && !(a || '').startsWith('del:')) M.armed = null;
     if (!C.ready && (a === 'continue' || a === 'openNew' || /^(slot|new):/.test(a))) { M.want = M.want === a ? null : a; return render(); }   // opens once the game has loaded
     if (a === 'continue' || (a === 'openNew' && !hasOpen() && C.profile === '' && !C.gone)) { ssSet('gd_menu_done', '1'); return fadeOut(false); }
+    if (a === 'cancel') return render();
     if (a === 'back') { M.sub = 'main'; return render(); }
     if (a === 'saves') { M.sub = a; return render(); }
     if (a === 'settings') { if (window.Settings && Settings.open) {
@@ -49485,12 +49509,12 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
       Settings.open(); const host2 = D.querySelector('.h2.stg-host'), z0 = host2 ? host2.style.zIndex : ''; if (host2) host2.style.setProperty('z-index', '2147483150', 'important');   // (its layer exists after the first open)
       const iv = setInterval(() => { if (!Settings.isOpen || !Settings.isOpen()) { clearInterval(iv); if (host2) host2.style.zIndex = z0; if (M.open) { const f = items()[M.sel] || items()[0]; if (f) try { f.focus({ preventScroll: true }); } catch (e) {} } } }, 200); } return; }
     if (a === 'quit') { try { window.close(); } catch (e) {} return; }
-    if (a === 'openNew') { if (!hasOpen()) return C.go(''); if (M.armed !== 'openNew') { M.armed = 'openNew'; return render(); } M.armed = null; return C.go('', { fresh: true }); }
+    if (a === 'openNew') { if (!hasOpen()) return C.go(''); if (M.armed !== 'openNew') { M.armed = 'openNew'; M.askT = performance.now(); return render(); } M.armed = null; return C.go('', { fresh: true }); }
     if (a === 'import') { ssSet('gd_menu_done', '1'); fadeOut(false); if (window.SaveSys && SaveSys.importFile) SaveSys.importFile(); return; }
     if (a === 'prev' || a === 'good') { ssSet('gd_menu_done', '1'); fadeOut(false); if (window.SaveSys) (a === 'prev' ? SaveSys.load('auto.prev') : SaveSys.restoreGood()).then(ok => { if (ok && host.resume) host.resume(); }); return; }
     if (a.startsWith('slot:')) return C.go(a.slice(5));
     if (a.startsWith('new:')) return C.go(a.slice(4), { fresh: true });
-    if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; return render(); } M.armed = null;
+    if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; M.askT = performance.now(); return render(); } M.armed = null;
       C.wipe(p).then(() => { C.setSlot(p, null); lsSet(DB + '.meta.' + p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); C.gone = p; C.hadSave = false; }
         render(); });   // no reload: the deleted world stays loaded but unsaved behind the menu until another one opens
       return; }
@@ -49499,7 +49523,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (!M.open) return;
     if (window.Settings && Settings.isOpen && Settings.isOpen()) return;   // Settings over the menu handles its own keys
     e.stopImmediatePropagation();
-    if (e.code === 'Escape') { e.preventDefault(); if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); play('tick', { vol: .3 }); } else if (C.ready && M.panel.querySelector('[data-a="continue"]')) { ssSet('gd_menu_done', '1'); fadeOut(false); } return; }
+    if (e.code === 'Escape') { e.preventDefault(); if (M.armed) act('cancel'); else if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); play('tick', { vol: .3 }); } else if (C.ready && M.panel.querySelector('[data-a="continue"]')) { ssSet('gd_menu_done', '1'); fadeOut(false); } return; }
     const d = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code] || 0, v = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[e.code] || 0;
     if (d || v) { e.preventDefault(); const L = items(); if (!L.length) return; const cur = M.panel.querySelector('.mi.sel') || L[0], q = b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = q(cur);
       // the nearest one that way
