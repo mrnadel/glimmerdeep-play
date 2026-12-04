@@ -20455,7 +20455,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     const hd = mk('div', 'hd', P); mk('span', null, hd, 'Gear');
     const doll = mk('div', 'gdoll', P);
     const cA = mk('div', 'gcol', doll), pv = mk('div', 'gpv', doll), cB = mk('div', 'gcol', doll);
-    ui.cv = mk('canvas', null, pv); ui.cv.width = 26; ui.cv.height = 32; ui.g = ui.cv.getContext('2d');
+    ui.cv = mk('canvas', null, pv); ui.cv.width = 26; ui.cv.height = 32; ui.g = ui.cv.getContext('2d', { willReadFrequently: true });   // drawn on the CPU: a GPU canvas makes the frame wait each time it changes
     SLOTS.forEach((S, k) => {
       const s = mk('div', 's', k < 3 ? cA : cB); s.dataset.inv = 'gear'; s.dataset.i = k; s.title = S.name;
       mk('div', 'ic', s); mk('div', 'lv', s); const xb = mk('div', 'xb', s); mk('i', null, xb); mk('div', 'n', s);
@@ -43620,8 +43620,11 @@ const C_FALL=[140,218,244], C_FOAM=[236,252,255];
 function fallK(x,y,T,edge){ const sy=y-T*140, n1=hash(x,Math.floor(sy/7)), n2=hash(x+101,Math.floor((y-T*95)/3)); let k=0.18+0.55*n1*n1+0.3*n2*n2; if(edge) k*=0.75; return k>1?1:k; }
 function blend(out,j,r,g,b,a){ const s=out[j], R=s&255, Gg=(s>>8)&255, B=(s>>16)&255; out[j]=(255<<24|((B+(b-B)*a)&255)<<16|((Gg+(g-Gg)*a)&255)<<8|((R+(r-R)*a)&255))>>>0; }
 
+// the open inventory covers the right of the screen: water behind it is not drawn (a lake there cost 1 ms a frame)
+const behind=()=>root.InvPoe&&InvPoe.cover?InvPoe.cover():0;
+const seen=r=>{ const b=behind(); return b&&r?[r[0],r[1],r[2]-b,r[3]]:r; };
 WL.draw=function(out,ow,oh,time,lightFn,rect,J){
-  if(!WL.on||!rect||!J) return false;
+  if(!WL.on||!rect||!J) return false; rect=seen(rect);
   const t0=performance.now(); sync(J); causStep();
   const T=time||0, w=J.w, sol=J.sol, st=J.st, vy=J.vy, foam=J.foam, dep=J.dep, fl=J.fl, bg=J.bg, hasW=J.hasW, E=WL.env, host=WL.host;
   const x0=Math.max(0,rect[0]), y0=Math.max(0,rect[1]), x1=Math.min(W-1,rect[2]), y1=Math.min(H-1,rect[3]);
@@ -44000,10 +44003,10 @@ let SKY=new Uint32Array(256);
 WL.drawGPU=function(g,rect,time,lightFn,nx,ny,sky,skyW){
   if(!WL.on||!WL.gpu||GL.bad||!rect||!root.Fluids||!Fluids._in||!root.GL2D||!GL2D.ext||!GL2D.rawLive||!GL2D.rawLive(g)) return false;
   if(!GL.pg){ let r=false; GL2D.ext(g,gl=>{ r=glStart(gl); }); if(!r) return false; }
-  const t0=performance.now(), J=Fluids._in(); sync(J); causStep();
+  const t0=performance.now(), J=Fluids._in(); rect=seen(rect); sync(J); causStep();
   const T=time||0, w=J.w, sol=J.sol, st=J.st, vy=J.vy, foam=J.foam, dep=J.dep, fl=J.fl, hasW=J.hasW, E=WL.env, host=WL.host;
   const x0=Math.max(0,rect[0]), y0=Math.max(0,rect[1]), x1=Math.min(W-1,rect[2]), y1=Math.min(H-1,rect[3]);
-  if(x1<x0||y1<y0) return false;
+  if(x1<x0||y1<y0) return x1<x0&&behind()>0;   // all of it is behind the inventory: done
   if(!colTop||colTop.length!==W){ colTop=new Int16Array(W); colKG=new Float32Array(W); CF=new Float32Array(Math.max(W,16)*8); SG.v=-1; }
   // ---- pre-pass (depth, falling flag, surface list, water box, top water row per column): only when the water or the
   // terrain changed, or the view left the box it was made for (64 px of margin, so walking does not redo it)
@@ -44174,7 +44177,7 @@ WL.grab=function(ctx){
   { const c=ST[GR[0].s].deep; SX.globalCompositeOperation='source-atop'; SX.fillStyle='rgba('+c[0]+','+c[1]+','+c[2]+',.12)'; SX.fillRect(0,0,uw,uh); SX.globalCompositeOperation='source-over'; } // a slight darkening, like a real mirror // nearest sample: crisp downscale
   U=true; WL.stats.grab=performance.now()-t0; };
 WL.reflect=function(ctx,Sd,CX,CY,ox,oy,VW,VH){
-  if(!WL.on) return; const t0=performance.now(); lastCam=[CX,CY,ox,oy,Sd,VW,VH];
+  if(!WL.on) return; const t0=performance.now(); VW-=behind(); lastCam=[CX,CY,ox,oy,Sd,VW,VH];
   ctx.save(); ctx.setTransform(1,0,0,1,0,0); ctx.imageSmoothingEnabled=false; ctx.globalCompositeOperation='source-over';
   if(WL.refl&&GRn&&U&&I){ const T=lastT, w=I.w, warm=WL.env.warm||0;   // sunset: the reflected sky glows orange/peach
     for(let r=0;r<GRn;r++){ const G=GR[r];
@@ -46447,10 +46450,8 @@ ${S} .h2 .fr-thin{border-image-source:var(--ui-img-chipImg)}
 @keyframes umPop{0%{transform:none}35%{transform:translateY(calc(var(--u)*-2))}70%{transform:translateY(calc(var(--u)*-1))}100%{transform:none}}
 @keyframes umHop{0%,100%{transform:none}30%{transform:translateY(calc(var(--u)*-4))}60%{transform:translateY(calc(var(--u)*-1))}80%{transform:translateY(calc(var(--u)*-2))}}
 @keyframes umShake{0%,100%{transform:none}25%{transform:translateX(var(--u))}50%{transform:translateX(calc(var(--u)*-1))}75%{transform:translateX(var(--u))}}
-@keyframes umShine{to{transform:translateX(640%)}}
-@keyframes umShine2{0%,50%{transform:none}100%{transform:translateX(640%)}}
+@keyframes umShine{50%,100%{transform:translateX(640%)}}
 @keyframes umTwinkle{0%,100%{opacity:0}50%{opacity:1}}
-@keyframes umTwinkle2{0%,100%{opacity:0}50%{opacity:1}}
 @keyframes umUnroll{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0 0 0 0)}}
 @keyframes umRod{0%{transform:translateY(0)}100%{transform:translateY(var(--um-h))}}
 .um-b{position:fixed;z-index:95;pointer-events:none;image-rendering:pixelated;background-repeat:no-repeat}
@@ -46468,14 +46469,12 @@ html.um .gdinv .s.bump .ic{animation:umLand .2s steps(1,end)}
 .um-pop{animation:umPop .22s steps(1,end)}
 .um-hop{animation:umHop .4s steps(1,end)}
 .um-shake{animation:umShake .24s steps(1,end)}
-/* rarity: Epic and Legendary shine once when the panel opens and while hovered, Legendary twinkles. Nothing keeps running: an open panel must cost nothing */
-html.um .gdinv.open .s[data-r="3"] .ic,html.um .gdinv.open .s[data-r="4"] .ic{overflow:hidden}
-html.um .gdinv.open .s[data-r="3"] .ic::after,html.um .gdinv.open .s[data-r="4"] .ic::after{content:'';position:absolute;top:0;bottom:0;width:30%;left:-60%;
-  background:linear-gradient(90deg,transparent 0,rgba(255,255,255,.28) 40%,rgba(255,255,255,.28) 60%,transparent 100%);animation:umShine .7s .35s steps(14)}
-html.um .gdinv.open .s[data-r]:hover .ic::after{animation:umShine2 1.6s steps(28) infinite}
-html.um .gdinv.open .s[data-r="4"]:hover .ic::before{animation:umTwinkle2 1.6s steps(2) infinite}
-html.um .gdinv.open .s[data-r="4"] .ic::before{content:'';position:absolute;left:calc(var(--u)*1);top:calc(var(--u)*2);width:var(--u);height:var(--u);background:#fff8d0;
-  box-shadow:calc(var(--u)*12) calc(var(--u)*9) 0 #ffe08a;opacity:0;animation:umTwinkle 1.2s .3s steps(2) 2}
+/* rarity: Epic and Legendary shine while hovered, Legendary twinkles too. Never on opening: each one gets a layer of its own, and a full pack of them slowed the first seconds */
+html.um .gdinv.open .s[data-r="3"]:hover .ic,html.um .gdinv.open .s[data-r="4"]:hover .ic{overflow:hidden}
+html.um .gdinv.open .s[data-r="3"]:hover .ic::after,html.um .gdinv.open .s[data-r="4"]:hover .ic::after{content:'';position:absolute;top:0;bottom:0;width:30%;left:-60%;
+  background:linear-gradient(90deg,transparent 0,rgba(255,255,255,.28) 40%,rgba(255,255,255,.28) 60%,transparent 100%);animation:umShine 1.6s steps(28) infinite}
+html.um .gdinv.open .s[data-r="4"]:hover .ic::before{content:'';position:absolute;left:calc(var(--u)*1);top:calc(var(--u)*2);width:var(--u);height:var(--u);background:#fff8d0;
+  box-shadow:calc(var(--u)*12) calc(var(--u)*9) 0 #ffe08a;animation:umTwinkle 1.6s steps(2) infinite}
 /* HUD: the selection ring slides between hotbar slots */
 .h2 .hb{position:relative}
 html:not(.um) .um-sel{display:none}   /* reduced motion: the slot draws its own ring */
@@ -51157,8 +51156,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const PAN = { from: 0, to: 0, t0: 0 }, PANY = { from: 0, to: 0, t0: 0 };
   const port = () => H.classList.contains('t2port');
   const px = n => parseFloat(H.style.getPropertyValue(n)) || 0, ctlH = () => px('--pbar') + px('--tu2') * 150;   // the touch controls + hotbar
-  const rm = () => (root.UIMotion && UIMotion.off) || (root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  function panVal(now, P) { P = P || PAN; const t = rm() ? 1 : Math.max(0, Math.min(1, (now - P.t0) / 400)), e = t * t * (3 - 2 * t); return P.from + (P.to - P.from) * e; }
+  const mq = root.matchMedia && matchMedia('(prefers-reduced-motion: reduce)'), rm = () => (root.UIMotion && UIMotion.off) || !!(mq && mq.matches);
+  function panVal(now, P) { P = P || PAN; if (now - P.t0 > 400) return P.to; const t = rm() ? 1 : Math.max(0, Math.min(1, (now - P.t0) / 400)), e = t * t * (3 - 2 * t); return P.from + (P.to - P.from) * e; }
   // the open world between the panels: a chest / trader docked against the column (or, the old way, on the left edge),
   // the craft dock and the column on the right. offsetLeft (not the rect) so the slide-in transform does not count.
   function free(ipw) {
@@ -51194,7 +51193,10 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   }
   IP.repan = repan;
   IP.panPx = () => panVal(performance.now());
-  IP.pan = S => { if (!PAN.to && !PAN.from) return 0; const v = panVal(performance.now()); if (v === PAN.to) PAN.from = v; return v / (S || 1); };   // world px for camX
+  // world px at the right of the view that nobody sees: behind the column, once it has slid in and reaches the floor
+  let inAt = 0, lastS = 0;
+  IP.cover = () => lastS && wasOpen && IP.cdb && IP.on() && !port() && performance.now() - inAt > 300 ? Math.max(0, Math.floor(IP.w / lastS) - 3) : 0;
+  IP.pan = S => { lastS = S; if (!PAN.to && !PAN.from) return 0; const v = panVal(performance.now()); if (v === PAN.to) PAN.from = v; return v / (S || 1); };   // world px for camX
   // touch: the top button bar (.t2t, centred) would sit on the dock / the gear title; while the inventory is open it
   // moves into the free strip of world left of the panels (a chest / trader, the dock, the column)
   function t2(ipw) {
@@ -51234,7 +51236,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   let wasOpen = false;
   function onInvClass() {
     const o = open(); hang(o);
-    if (o) { if (!wasOpen) requestAnimationFrame(lay); }   // before the first picture, after everything else has changed: one layout, not four
+    if (o && !wasOpen) { inAt = performance.now(); requestAnimationFrame(lay); }   // before the first picture, after everything else has changed: one layout, not four
     else { H.classList.remove('ipoe-t2', 'ipoe-t2low', 'ipoe-pcraft'); repan(); }
     wasOpen = o;
     if (!o && H.classList.contains('ipoe-trade') && root.Villagers && Villagers.trade.isOpen()) Villagers.trade.close();   // Esc / I closed the inventory: the trade goes too
@@ -51242,20 +51244,26 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
 
   // ------------------------------------------------------------------ the lantern: ivy in the column's corner and a lantern on a
   // real chain (points and rods, the heavy end is the lantern). Opening throws it forward, the mouse knocks it, a draught moves
-  // it now and then. Runs only while the inventory is open and something moves; at rest it waits on one timer.
+  // it now and then. All of it, physics and drawing, runs in a worker that draws straight to the screen: redrawing a canvas on
+  // the game's own thread made every frame wait for the GPU. Messages in: init, carve, marks, open, close, knock, flip.
+  // Out: ready (the carving's size), pos (where the lantern is, for its button).
+  function lantern(HG, post) {
+  const cv = (w, h) => { if (typeof document === 'undefined') return new OffscreenCanvas(w, h); const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+  const R = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
   const N = 12, LINK = 5, HOOK = [80, 26], IVX = 78, REST = 1 / 120, GRAV = 1000;   // N chain points LINK apart, then the lantern's middle
   const X = new Float32Array(N + 1), Y = new Float32Array(N + 1), PX = new Float32Array(N + 1), PY = new Float32Array(N + 1);
   const LEN = i => i === N ? 22 : LINK, MASS = i => i === 0 ? 0 : i === N ? .12 : i === N - 1 ? .5 : 1;   // MASS: 1 / weight, 0 = fixed
   const leaves = [], LEAF = [['.##.##.', '#aa#ab#', '#aaabb#', '.#abc#.', '..#b#..', '...#...'], ['..####.', '.#aabb#', '#aabbc#', '.##bc#.', '...##..'], ['.......', '.#####.', '#aaabb#', '.#bcc#.', '..###..']];
-  let hc = null, hg = null, lg = null, ug = null, rg = null, marks = null, lkey = '', art = null, raf = 0, gustT = 0, last = 0, lit = 0, vine = 0, vineV = 0, key = '', mx = 0, my = 0, mt = 0;
+  let hg = null, lg = null, ug = null, rg = null, marks = null, spot = null, carved = '', lkey = '', art = null, lit = 0, vine = 0, vineV = 0, key = '', draws = 0, ms = 0;
+  let on = false, dark = false, calm = false, timer = 0, gustT = 0, last = 0, acc = 0, sent = 0, still = false, litT = 0, rims = '';
   function reset() { for (let i = 0; i <= N; i++) { X[i] = PX[i] = HOOK[0]; Y[i] = PY[i] = HOOK[1] + (i < N ? i * LINK : (N - 1) * LINK + 22); } vine = vineV = 0; leaves.length = 0; }
   // a sprite turned by whole pixels (three shears), so it stays as crisp as the painting. Each angle is drawn once and kept.
   function turner(src, px, py, step) {
-    const w = src.width, h = src.height, d = src.getContext('2d').getImageData(0, 0, w, h).data, S = 2 * Math.ceil(Math.hypot(Math.max(px, w - px), Math.max(py, h - py))) + 3, c0 = S >> 1, kept = new Map();
+    const w = src.width, h = src.height, d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, S = 2 * Math.ceil(Math.hypot(Math.max(px, w - px), Math.max(py, h - py))) + 3, c0 = S >> 1, kept = new Map();
     return (g, x, y, a) => {
       const k = Math.round(a / step); let c = kept.get(k);
       if (!c) {
-        c = cv(S, S); const q = c.getContext('2d'), o = q.createImageData(S, S), A = k * step, half = Math.abs(A) > Math.PI / 2, B = half ? A - Math.sign(A) * Math.PI : A, t = Math.tan(B / 2), s = Math.sin(B), f = half ? -1 : 1;
+        c = cv(S, S); const q = c.getContext('2d', { willReadFrequently: true }), o = q.createImageData(S, S), A = k * step, half = Math.abs(A) > Math.PI / 2, B = half ? A - Math.sign(A) * Math.PI : A, t = Math.tan(B / 2), s = Math.sin(B), f = half ? -1 : 1;
         for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
           const n = (j * w + i) * 4; if (!d[n + 3]) continue;
           let u = (i - px) * f, v = (j - py) * f; u += Math.round(v * t); v -= Math.round(u * s); u += Math.round(v * t);
@@ -51266,7 +51274,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       g.drawImage(c, Math.round(x) - c0, Math.round(y) - c0);
     };
   }
-  function draw1(rows, pal) { const c = cv(rows[0].length, rows.length), g = c.getContext('2d'); rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (pal[r[x]]) R(g, x, y, 1, 1, pal[r[x]]); }); return c; }
+  function draw1(rows, pal) { const c = cv(rows[0].length, rows.length), g = c.getContext('2d', { willReadFrequently: true }); rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (pal[r[x]]) R(g, x, y, 1, 1, pal[r[x]]); }); return c; }
   // ---- its light. Nothing is tinted: the art itself is repainted, one pixel at a time, from hand-picked tones. An edge that faces
   // the flame steps up its colour's ramp, an edge that faces away steps down, and flat areas hardly change.
   const GREEN = ['#0f2d0e', '#184312', '#3b7524', '#68a72e', '#93cc2d', '#cbee45', '#f2d45c', '#ffd98a'], BROWN = ['#3a2410', '#593b16', '#905d25', '#c2863a', '#eda44a', '#ffc46c', '#ffe0a0'];
@@ -51277,13 +51285,13 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const abgr = c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; };
   // a picture that can be relit: for each pixel its colours at light level -1..3 (0 = as painted); outlines stay as they are
   function relief(src, ramp) {
-    const w = src.width, h = src.height, q = src.getContext('2d').getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h), carved = ramp === CARVED;
+    const w = src.width, h = src.height, q = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h), carved = ramp === CARVED;
     for (let i = 0; i < w * h; i++) {
       if (!d[i * 4 + 3]) continue; const c = '#' + [0, 1, 2].map(k => d[i * 4 + k].toString(16).padStart(2, '0')).join('');
       if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; }
       T[i] = at[c]; base[i] = T[i] ? pal[T[i]][1] : carved ? abgr(CUT[0]) : abgr(c);
     }
-    const c = cv(w, h), g = c.getContext('2d'), o = g.createImageData(w, h), px = new Uint32Array(o.data.buffer); px.set(base); g.putImageData(o, 0, 0);
+    const c = cv(w, h), g = c.getContext('2d', { willReadFrequently: true }), o = g.createImageData(w, h), px = new Uint32Array(o.data.buffer); px.set(base); g.putImageData(o, 0, 0);
     return { wash: carved ? .42 : .7, w, h, T, pal, base, c, g, o, px };
   }
   const reach = (dx, dy, s) => s / (1 + (dx * dx + dy * dy) / 3800);   // how bright it is there, 0..1
@@ -51298,19 +51306,13 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     }
     a.g.putImageData(a.o, 0, 0);
   }
-  // where the slots are (HUD px from the canvas's corner). Measured when the opening animation is over
-  function measure() {
-    const r = hc.getBoundingClientRect(), k = HG.w / (r.width || 1); marks = [];
-    for (const e of wrapEl.querySelectorAll('.gp .s, .ipk .s')) { const q = e.getBoundingClientRect(), x = (q.left - r.left) * k, y = (q.top - r.top) * k; if (q.width && x < 215 && y < 230) marks.push([x, y, q.width * k, q.height * k, !!e.closest('.gp')]); }
-  }
-  let litT = 0, paintT = 0, still = false, rims = '';
   function shine(s) {
     const now = performance.now();
-    const lx = Math.round(X[N] / 2) * 2, ly = Math.round(Y[N] / 2) * 2, K = lg.K, z = v => Math.round(v * K); if (!marks && lit > .75) measure();
+    const lx = Math.round(X[N] / 2) * 2, ly = Math.round(Y[N] / 2) * 2, K = lg.K, z = v => Math.round(v * K);
     const kk = lx + ',' + ly + ',' + s + ',' + !!marks; if (kk === lkey || (lkey && !still && now - litT < 80)) return; lkey = kk; litT = now;   // the light moves 12 times a second
     relight(art.ivy, lx - IVX, ly, s);
     ug.clearRect(0, 0, 230, 230); const F = [];
-    const V = art.vine, m = wrapEl && art.spot;
+    const V = art.vine, m = spot;
     if (m) { relight(V, lx - m[0], ly - m[1], s); ug.drawImage(V.c, m[0], m[1]); }
     // the beam's bevel: broken highlights, longer near the flame, and a second edge behind its groove
     for (let y = 18; y < 228; y++) {
@@ -51334,17 +51336,17 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     ['rrrrrrr', 'rrrryrr', 'rrrorrr', 'rrooorr', 'roOOorr', 'roOyOrr', 'oOyyOor', 'oOyYyOo', 'oOYYyOo', 'ooyYyoo'],
     ['rrrorrr', 'rrrorrr', 'rrooorr', 'rroOorr', 'rroOOrr', 'roOyOor', 'oOyyyOo', 'oOyYyOo', 'OyYYYyO', 'ooyYyoo']];
   function burning(lan, f) {
-    const c = cv(lan.width, lan.height), g = c.getContext('2d'); g.drawImage(lan, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, at = (x, y) => (y * c.width + x) * 4, glass = (x, y) => y > 19 && y < 30 && x > 8 && x < 16 && d[at(x, y)] > 235 && d[at(x, y) + 1] > 215;
+    const c = cv(lan.width, lan.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(lan, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data, at = (x, y) => (y * c.width + x) * 4, glass = (x, y) => y > 19 && y < 30 && x > 8 && x < 16 && d[at(x, y)] > 235 && d[at(x, y) + 1] > 215;
     for (let y = 19; y < 31; y++) for (let x = 7; x < 18; x++) {
       if (glass(x, y)) R(g, x, y, 1, 1, FIRE[FLAMES[f][y - 20][x - 9]]);
       else if (d[at(x, y)] === 0x45 && (glass(x - 1, y) || glass(x + 1, y) || glass(x, y - 1) || glass(x, y + 1))) R(g, x, y, 1, 1, y > 28 ? '#c2581e' : '#8a3f18');   // the metal around it glows
     }
     return c;
   }
-  function loadArt() {
-    const A = root.UISys.art, im = k => new Promise(ok => { const i = new Image(); i.onload = () => { const c = cv(i.width, i.height); c.getContext('2d').drawImage(i, 0, 0); ok(c); }; i.src = A[k]; });
-    return Promise.all([im('corner'), im('lantern'), im('vine')]).then(([ivy, lan, vn]) => {
-      const off = cv(lan.width, lan.height), g = off.getContext('2d'); g.drawImage(lan, 0, 0);   // the same lantern before it lights up
+  function loadArt(urls) {
+    const im = u => fetch(u).then(r => r.blob()).then(b => createImageBitmap(b)).then(i => { const c = cv(i.width, i.height); c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); return c; });
+    return Promise.all(urls.map(im)).then(([ivy, lan, vn]) => {
+      const off = cv(lan.width, lan.height), g = off.getContext('2d', { willReadFrequently: true }); g.drawImage(lan, 0, 0);   // the same lantern before it lights up
       const q = g.getImageData(0, 0, off.width, off.height), p = q.data;
       for (let i = 0; i < p.length; i += 4) if (p[i] > 235 && p[i + 1] > 215) { const top = (i / 4 / off.width | 0) < 20; p[i] = top ? 217 : 125; p[i + 1] = top ? 175 : 84; p[i + 2] = top ? 80 : 27; }
       g.putImageData(q, 0, 0);
@@ -51372,9 +51374,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     let k = glow + '|' + Math.round(la * 36 / Math.PI); for (let i = 0; i <= N; i++) k += ',' + Math.round(X[i]) + ',' + Math.round(Y[i]);
     k += '|' + Math.round(vine * 2); for (const f of leaves) k += ';' + Math.round(f.x) + ',' + Math.round(f.y);
     const flame = BURN[(performance.now() / 140 | 0) % 8]; if (glow) k += '~' + flame;
-    k += (lit > .75 && !marks ? '*' : '') + (still ? '!' : ''); if (k === key) return; key = k; if (!still) IP.stats.hangDraws = (IP.stats.hangDraws || 0) + 1;
+    k += still ? '!' : ''; if (k === key) return; key = k; if (!still) draws++;
     const g = hg; g.clearRect(0, 0, HG.w, HG.h);
-    if (btn) btn.style.transform = `translate(calc(var(--u)*${Math.round(X[N] - 13)}),calc(var(--u)*${Math.round(Y[N] - 22)}))`;
     for (let i = 1; i < N; i++) (i % 2 ? art.bar : art.ring)(g, (X[i] + X[i - 1]) / 2, (Y[i] + Y[i - 1]) / 2, Math.atan2(X[i] - X[i - 1], Y[i] - Y[i - 1]));
     (glow ? art.on[flame] : art.off)(g, X[N - 1], Y[N - 1], la);
     shine([0, .5, 1, 1.25][glow]); ivy(g);
@@ -51384,54 +51385,86 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const v = art.ivy.c;
     for (let y = 0, y0 = 0, s0 = 0; y <= v.height; y++) { const s = y < 32 ? 0 : Math.round(vine * Math.pow((y - 32) / (v.height - 32), 1.4)); if (s !== s0 || y === v.height) { if (y > y0) g.drawImage(v, 0, y0, v.width, y - y0, IVX + s0, y0, v.width, y - y0); y0 = y; s0 = s; } }
   }
-  // the carving sits in the lower corners beside the gear, when there is room for it
-  let carved = '';
-  function carve(ipw, gh, dl) {
-    if (!art || !hc) return; const was = carved, u = U(), V = art.vine, side = dl ? (ipw - dl.offsetWidth) / 2 / u - 9 : 0, K = Math.max(1, Math.round(u * dprOf()));
-    art.spot = side >= 34 && gh / u >= V.h + 30 ? [100, Math.round(gh / u) - V.h - 24] : null;
-    if (lg.K !== K) { lg.K = K; lg.canvas.width = lg.canvas.height = 230 * K; rims = ''; }
-    carved = K + ':' + art.spot; marks = null; if (carved === was) { art.laid = true; return; }
-    rg.clearRect(0, 0, 230, 230);
-    if (art.spot) { relight(V, 0, 0, 0); rg.save(); rg.translate(140 - (art.spot[0] - 90), art.spot[1]); rg.scale(-1, 1); rg.drawImage(V.c, 0, 0); rg.restore(); }
-    art.laid = true; marks = null; lkey = key = ''; paint();
-  }
-  const live = () => open() && IP.on() && !port();
   function moving() { let e = Math.abs(vine) + Math.abs(vineV) / 8 + leaves.length + (lit < .9 ? 1 : 0); for (let i = 1; i <= N; i++) e = Math.max(e, Math.abs(X[i] - HOOK[0]), Math.abs(X[i] - PX[i]) * 20); return e > .5; }
-  let acc = 0;
-  function tick(now) {
-    raf = 0; if (!live()) { if (!document.querySelector('.gdinv.um-close')) return; }
-    const dt = Math.min(.05, (now - last) / 1000); last = now; lit += dt;
-    const t0 = performance.now(); for (acc += dt; acc >= REST; acc -= REST) step(REST);
-    still = !moving(); if (still || now - paintT > 30) { paintT = now; paint(); }   // pixel art: 30 pictures a second are plenty
-    IP.stats.hangMs = Math.max((IP.stats.hangMs || 0) * .97, performance.now() - t0);
-    if (!still) raf = requestAnimationFrame(tick); else { burn(); clearTimeout(gustT); gustT = setTimeout(() => { if (live()) { push(-26 - Math.random() * 22); vineV -= 14; wake(); } }, 15000 + Math.random() * 10000); }   // a draught, rarely: a swing costs a little while it lasts
+  function say(now) { sent = now; post({ t: 'pos', x: Math.round(X[N]), y: Math.round(Y[N]), draws, ms }); }
+  // 30 pictures a second while something moves; hanging still, only the fire: 7 a second
+  function tick() {
+    timer = 0; if (!on || !art) return; const now = performance.now(), dt = Math.min(.05, (now - last) / 1000); last = now; lit += dt;
+    for (acc += dt; acc >= REST; acc -= REST) step(REST);
+    still = !moving(); paint(); ms = Math.max(ms * .97, performance.now() - now);
+    if (still || now - sent > 90) say(now);
+    if (!still) timer = setTimeout(tick, 30); else burn();
+    if (still && !gustT) gustT = setTimeout(() => { gustT = 0; push(-26 - Math.random() * 22); vineV -= 14; wake(); }, 15000 + Math.random() * 10000);   // a draught
   }
-  let burnT = 0;   // hanging still, only the fire moves: 7 small pictures a second
-  function burn() { clearTimeout(burnT); if (live() && !dark && !rm()) burnT = setTimeout(() => { if (!raf && live()) { paint(); burn(); } }, 140); }
-  function wake() { clearTimeout(gustT); if (!raf && art) { last = performance.now(); raf = requestAnimationFrame(tick); } }
-  function knock(e) {   // the mouse (or a finger) passing through the lantern or its chain takes it along
-    const now = performance.now(), dt = Math.max(8, now - mt) / 1000, r = hc.getBoundingClientRect(), s = HG.w / (r.width || 1), x = (e.clientX - r.left) * s, y = (e.clientY - r.top) * s, vx = (x - mx) / dt, vy = (y - my) / dt, old = now - mt > 120, ox = mx;
-    mx = x; my = y; mt = now; if (old || !art) return;
-    const slow = Math.hypot(vx, vy) < 420;   // a hand that comes to click does not push it away
+  function burn() { if (on && !dark) timer = setTimeout(() => { paint(); burn(); }, 140); }
+  function wake() { if (!on || !art || calm) return; clearTimeout(timer); clearTimeout(gustT); gustT = 0; last = performance.now() - 16; still = false; tick(); }
+  function redraw() { if (!art) return; key = lkey = ''; const q = still; still = true; paint(); still = q; }
+  function open() {
+    reset(); key = lkey = ''; acc = 0; if (!art) return; if (calm) { lit = 9; redraw(); say(0); return; }
+    lit = 0; for (let i = 1; i <= N; i++) { const t = i / N; X[i] += 16 * Math.sin(t * 2.4); Y[i] -= 12 * t * t; PX[i] = X[i]; PY[i] = Y[i]; }   // it trails behind the sliding column, the chain slack
+    push(-230, 0); vineV = -50;
+    for (let i = 0; i < 4; i++) leaves.push({ x: IVX + 2 + Math.random() * 16, y: 20 + Math.random() * 30, t: -.12 - i * .22 - Math.random() * .2, p: i * 1.7 });
+    wake();
+  }
+  function knock({ x, y, vx, vy, ox }) {   // the mouse (or a finger) passing through the lantern or its chain takes it along
+    if (!art) return; const slow = Math.hypot(vx, vy) < 420;   // a hand that comes to click does not push it away
     for (let i = 3; i <= (slow ? N - 2 : N); i++) { const R0 = i === N ? 13 : 3; if (y > Y[i] - (i === N ? 18 : 4) && y < Y[i] + (i === N ? 18 : 4) && Math.max(x, ox) > X[i] - R0 && Math.min(x, ox) < X[i] + R0) { const c = v => Math.max(-260, Math.min(260, v * .35)); push((c(vx) - (X[N] - PX[N]) / REST) * .5, c(vy) * .2); wake(); return; } }
   }
-  // a click puts it out or lights it (remembered)
-  let btn = null, dark = false; try { dark = localStorage.getItem('gd_lantern') === '0'; } catch (_) {}
-  function flip() {
-    if (!art) return; dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {}
-    lit = rm() ? 9 : .3; still = true; key = lkey = ''; paint(); still = false;
-    try { root.Audio2 && Audio2.play(dark ? 'lamp_off' : 'lamp_on'); } catch (_) {}
-    if (!rm()) { push(dark ? -22 : 22); wake(); }
+  return m => {
+    if (m.t === 'init') { [ug, rg, lg, hg] = m.cv.map(c => c.getContext('2d', { willReadFrequently: true })); dark = m.dark; reset(); loadArt(m.urls).then(() => { post({ t: 'ready', w: art.vine.w, h: art.vine.h }); redraw(); if (on) open(); }); }
+    else if (m.t === 'open') { on = true; calm = m.calm; open(); }
+    else if (m.t === 'close') { on = false; clearTimeout(timer); clearTimeout(gustT); gustT = 0; }
+    else if (m.t === 'marks') { marks = m.marks; redraw(); }
+    else if (m.t === 'knock') knock(m);
+    else if (m.t === 'flip') { dark = m.dark; lit = calm ? 9 : .3; redraw(); if (!calm) { push(dark ? -22 : 22); wake(); } }
+    else if (m.t === 'carve') {   // the carving in the lower corners beside the gear, when there is room for it
+      spot = m.spot; if (lg.K !== m.K) { lg.K = m.K; lg.canvas.width = lg.canvas.height = 230 * m.K; rims = ''; }
+      rg.clearRect(0, 0, 230, 230); const V = art.vine; if (spot) { relight(V, 0, 0, 0); rg.save(); rg.translate(140 - (spot[0] - 90), spot[1]); rg.scale(-1, 1); rg.drawImage(V.c, 0, 0); rg.restore(); }
+      redraw();
+    }
+  };
   }
+  // ---- the game's side of it
+  let LT = null, hc = null, btn = null, vineWH = null, carved = '', hung = false, loading = null, dark = false, box = null, mx = 0, my = 0, mt = 0, markT = 0;
+  try { dark = localStorage.getItem('gd_lantern') === '0'; } catch (_) {}
   IP.lantern = () => !dark;
-  let hung = false, loading = null;
-  function prep() {   // the canvases and their art
-    if (!hc) { hc = cv(HG.w, HG.h); hc.className = 'iphang hang'; hg = hc.getContext('2d'); 
-      const w = document.querySelector('.gdinv .wrap'), mk = (n, c) => { const e = cv(230, 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; return (n ? w.append(e) : w.prepend(e), e.getContext('2d')); };
-      ug = mk(0, 'wide'); rg = mk(0, 'right'); lg = mk(1, 'wide'); w.append(hc);
-      btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn); }   // under the slots: the carving and the beam; over them: their lit rims
-    if (!art && !loading) { reset(); loading = loadArt(); }
+  function prep() {   // its canvases and its worker
+    if (hc) return loading;
+    const w = document.querySelector('.gdinv .wrap'), mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
+    const C = [mk(0, 'wide'), mk(0, 'right'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h)];   // under the slots: the carving and the beam; over them: their lit rims
+    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
+    let ready; loading = new Promise(f => { ready = f; });
+    const got = m => {
+      if (m.t === 'pos') { btn.style.transform = `translate(calc(var(--u)*${m.x - 13}),calc(var(--u)*${m.y - 22}))`; IP.stats.hangDraws = m.draws; IP.stats.hangMs = m.ms; }
+      else if (m.t === 'ready') { vineWH = m; laySig = ''; lay(); ready(); }
+    };
+    const A = root.UISys.art, init = { t: 'init', dark, urls: [A.corner, A.lantern, A.vine] };
+    try {
+      const W = new Worker(URL.createObjectURL(new Blob([`const h=(${lantern})(${JSON.stringify(HG)},m=>postMessage(m));onmessage=e=>h(e.data)`], { type: 'text/javascript' })));
+      const off = C.map(c => c.transferControlToOffscreen()); W.onmessage = e => got(e.data); W.postMessage({ ...init, cv: off }, off); LT = m => W.postMessage(m);
+    } catch (_) { const h = lantern(HG, m => setTimeout(got, 0, m)); h({ ...init, cv: C }); LT = h; }   // no such canvases here: on this thread
     return loading;
+  }
+  function carve(ipw, gh, dl) {
+    if (!vineWH) return; const u = U(), side = dl ? (ipw - dl.offsetWidth) / 2 / u - 9 : 0, K = Math.max(1, Math.round(u * dprOf()));
+    const spot = side >= 34 && gh / u >= vineWH.h + 30 ? [100, Math.round(gh / u) - vineWH.h - 24] : null, was = carved; carved = K + ':' + spot;
+    if (carved !== was) LT({ t: 'carve', K, spot }); box = null; if (hung) measure(700);
+  }
+  // where the canvas and the slots are (HUD px from its corner), once the opening animation is over
+  function measure(wait) {
+    clearTimeout(markT); markT = setTimeout(() => {
+      if (!hung || !wrapEl) return; const r = hc.getBoundingClientRect(), k = HG.w / (r.width || 1), marks = []; box = { l: r.left, t: r.top, k };
+      for (const e of wrapEl.querySelectorAll('.gp .s, .ipk .s')) { const q = e.getBoundingClientRect(), x = (q.left - r.left) * k, y = (q.top - r.top) * k; if (q.width && x < 215 && y < 230) marks.push([x, y, q.width * k, q.height * k, !!e.closest('.gp')]); }
+      LT({ t: 'marks', marks });
+    }, wait);
+  }
+  function knock(e) {
+    if (!box) return; const now = performance.now(), dt = Math.max(8, now - mt) / 1000, x = (e.clientX - box.l) * box.k, y = (e.clientY - box.t) * box.k, old = now - mt > 120, m = { t: 'knock', x, y, vx: (x - mx) / dt, vy: (y - my) / dt, ox: mx };
+    mx = x; my = y; mt = now; if (!old && y > 0 && y < HG.h && Math.max(x, m.ox) > 0 && Math.min(x, m.ox) < HG.w) LT(m);
+  }
+  function flip() {   // a click puts it out or lights it (remembered)
+    dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {} LT({ t: 'flip', dark });
+    try { root.Audio2 && Audio2.play(dark ? 'lamp_off' : 'lamp_on'); } catch (_) {}
   }
   // everything the first opening needs, done in idle time after the game has started: art, crafting list, layout, and one
   // picture at an opacity nobody can see, so the images are decoded and the GPU has its programs
@@ -51441,15 +51474,9 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     (function next() { const f = steps.shift(); if (f) idle(() => { Promise.resolve(open() && steps.length ? 0 : f()).then(next); }); else IP.warmed = true; })();
   }
   function hang(on) {
-    on = on && IP.on(); if (on === hung) return; hung = on;
-    if (!on) { removeEventListener('pointermove', knock); clearTimeout(gustT); clearTimeout(burnT); return; }
-    prep(); if (!art) { loading.then(() => { if (hung) { hung = false; hang(true); } }); return; }
-    reset(); key = lkey = ''; acc = 0; if (!art.laid) { laySig = ''; lay(); }
-    if (rm()) { lit = 9; paint(); return; }
-    lit = 0; for (let i = 1; i <= N; i++) { const t = i / N; X[i] += 16 * Math.sin(t * 2.4); Y[i] -= 12 * t * t; PX[i] = X[i]; PY[i] = Y[i]; }   // it trails behind the sliding column, the chain slack
-    push(-230, 0); vineV = -50;
-    for (let i = 0; i < 4; i++) leaves.push({ x: IVX + 2 + Math.random() * 16, y: 20 + Math.random() * 30, t: -.12 - i * .22 - Math.random() * .2, p: i * 1.7 });
-    addEventListener('pointermove', knock, { passive: true }); wake(); paint(); paintT = performance.now() + 90;   // one picture while it slides in
+    on = on && IP.on() && !port(); if (on === hung) return; hung = on;
+    if (!on) { removeEventListener('pointermove', knock); if (LT) LT({ t: 'close' }); return; }
+    prep(); LT({ t: 'open', calm: rm() }); if (!box) measure(700); addEventListener('pointermove', knock, { passive: true });
   }
 
   IP.apply = function () {
