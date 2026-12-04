@@ -72282,7 +72282,7 @@ html #dbg .df-st span{flex:1}`; document.head.appendChild(st);
     if(b.dataset.dfc){ dfClear(); sig=''; render(); return; }
     const id=b.dataset.df; if(!id) return; if(b.dataset.how==='here') dfHere(id); else dfNewWorld([id],0); sig=''; setTimeout(render,50); });
   function render(){ const D=DBGF, forced=new Set((TG.force||[]).map(e=>e.id)), story=typeof CMP!=='undefined'&&CMP.on;
-    const rows=D.list.filter(F=>(!F.story||story)&&(!flt||(F.name+' '+F.grp+' '+F.id+' '+(F.tags||'')).toLowerCase().includes(flt)));
+    const rows=D.list.filter(F=>(!F.story||story)&&(!flt||flt.split(/\s+/).every(w=>(F.name+' '+F.grp+' '+F.id+' '+(F.tags||'')).toLowerCase().includes(w))));
     const av=rows.map(F=>{ let a=null, n=null; try{ a=F.can?F.can():null; }catch(_){ a='?'; } try{ n=F.newWhy?F.newWhy():null; }catch(_){} return [F,a,n]; });
     const s2=flt+'|'+[...forced].join(',')+'|'+av.map(([F,a,n])=>(a?1:0)+''+(n?1:0)).join('');
     if(s2===sig) return; sig=s2;
@@ -80007,6 +80007,8 @@ function bnPlace(){ const r=bnRng((WSEED|0)^0x60BE5), SX=W/VW, Q=[], at=[], busy
   return n; }
 // fossils: skeletons inside the rock, most of them cut open by a cave. Every animal lies somewhere in the world, the rarer the deeper
 const BN_ROCK=m=>m===DIRT||m===STONE||m===DEEP||m===40||m===42||m===43||m===44||m===45||(m>=50&&m<=53);
+function bnFossil(q,x0,y0,up,cry){ for(let y=0;y<q.h;y++) for(let x=0;x<q.w;x++){ const ro=q.roles[up?q.h-1-y:y][x]; if(ro!=='K'&&ro!=='k') continue; const i=(y0+y)*W+x0+x; if(!BN_ROCK(mask[i])) continue;
+    const v=hex(q.palette[RUIN_KEYS.indexOf(q.colors[up?q.h-1-y:y][x])]), d=cry?.9:.72; mask[i]=BN_FOS; treeCol[i]=packc([v[0]*d,v[1]*d,v[2]*d]); } }
 function bnFossils(){ const r=bnRng((WSEED|0)^0xF0551), all=Object.keys(BH_K), at=[], Q=all.slice().sort((a,b)=>BH_K[b].r-BH_K[a].r).concat(all.filter(k=>BH_K[k].r>1)), must=Q.length; let n=0;   // two of each rare one: a charm and its elder
   for(let j=Math.round(W/VW*H/VH*.3);j>0;j--){ let k; do k=all[(r()*all.length)|0]; while(r()>1/(1+BH_K[k].r*.7)); Q.push(k); }
   Q.forEach((kind,qi)=>{ const size=BONE_KINDS[kind].size, rar=BH_K[kind].r, cry=r()<.08, up=r()<.3, n0=n;
@@ -80014,8 +80016,7 @@ function bnFossils(){ const r=bnRng((WSEED|0)^0xF0551), all=Object.keys(BH_K), a
     const N=qi<must?900:120; for(let t=0;t<N;t++){ const x0=(10+r()*(W-q.w-20))|0, s0=surf[clamp(x0+(q.w>>1),0,W-1)]+30, room=H-24-q.h-s0, f=t<300?rar*.19+r()*.24:rar*.15+r()*(1-rar*.15), y0=(s0+room*Math.min(1,f))|0; if(room<20||at.some(p=>Math.abs(p[0]-x0-q.w/2)<(t<200?130:90)&&Math.abs(p[1]-y0)<(t<200?90:60))) continue;
       let s=0, c=0, bad=0; for(let y=0;y<q.h;y+=3) for(let x=0;x<q.w;x+=3){ const m=mask[(y0+y)*W+x0+x]; c++; if(BN_ROCK(m)) s++; else if(m) bad++; } if(s/c<(t<500?.6:.5)||bad/c>(t<200?.04:.12)||(s/c>.88&&t<80)) continue;
       const ey=q.eye&&[x0+q.eye[0],y0+(up?q.h-1-q.eye[1]:q.eye[1])]; if(ey&&!BN_ROCK(mask[ey[1]*W+ey[0]])) continue;   // the skull has to be there
-      for(let y=0;y<q.h;y++) for(let x=0;x<q.w;x++){ const ro=q.roles[up?q.h-1-y:y][x]; if(ro!=='K'&&ro!=='k') continue; const i=(y0+y)*W+x0+x; if(!BN_ROCK(mask[i])) continue;
-        const v=hex(q.palette[RUIN_KEYS.indexOf(q.colors[up?q.h-1-y:y][x])]), d=cry?.9:.72; mask[i]=BN_FOS; treeCol[i]=packc([v[0]*d,v[1]*d,v[2]*d]); }
+      bnFossil(q,x0,y0,up,cry);
       at.push([x0+q.w/2,y0]); if(up&&q.eye) q.eye[1]=q.h-1-q.eye[1]; bhAdd(q,x0,y0); n++; break; } } });
   for(const e of BN.list) if(mask[e.y*W+e.x]===BN_FOS&&e.y-surf[e.x]>18) bhTraces(e,r);
   return n; }
@@ -80116,8 +80117,8 @@ const BH_GR=[1,-1,2,-2], bhTouch=i=>BH_GR.some(d=>mask[i+d]===BN_FOS||mask[i+d*W
 function bhZone(x,y,R){ let b=0, k=0, o=0; for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R) continue; const X=x+ox, Y=y+oy; if(X<3||Y<3||X>=W-3||Y>=H-5) continue; const i=Y*W+X, m=mask[i];
     if(m===BN_FOS) b++; else if(BN_ROCK(m)&&bhTouch(i)){ k++; if([i-1,i+1,i-W,i+W].some(j=>!mask[j]||PASS[mask[j]])) o++; } } return [b,k,o]; }
 function bhCare(e,near){ if(e.b0===0) return false; if(e.b0===undefined){ e.R=13; while(e.R<25&&bhZone(e.x,e.y,e.R)[1]<24) e.R+=4; const z=bhZone(e.x,e.y,e.R); e.b0=BH_K[e.k].r>1&&mask[e.y*W+e.x]===BN_FOS&&z[1]>=24?z[0]:0; e.r0=z[1]; return false; }
-  if(!near) return false; const [,k,open]=bhZone(e.x,e.y,e.R); e.lit=open?1:0; e.p=clamp((e.r0-k)/(e.r0*.78),0,1);
-  if(k>e.r0*.22&&(open||k>e.r0*.45)) return false;   /* what is left may be shut inside the skull */ bhFree(e,(e.slip||0)<3); return true; }
+  if(!near) return false; const [,k,open]=bhZone(e.x,e.y,e.R); e.lit=open?1:0; e.p=clamp((e.r0-k)/(e.r0*.67),0,1);
+  if(k>e.r0*.33&&(open||k>e.r0*.78)) return false;   /* what is left may be shut inside the skull */ bhFree(e,(e.slip||0)<3); return true; }
 // the skull (or the rock gripping it) that pixel i belongs to
 function bhHeld(i){ const x=i%W, y=(i/W)|0, m=mask[i]; for(const e of BH.hold) if(!e.got&&(x-e.x)**2+(y-e.y)**2<=e.R*e.R&&(m===BN_FOS||BN_ROCK(m)&&bhTouch(i))) return e; return null; }
 function bhClink(e,i){ e.fl=time; if(time<(BH.ckT||0)) return; BH.ckT=time+.3; const x=i%W, y=(i/W)|0; snd('ff_parry',.5,x,y,{pitch:1.5}); for(let k=0;k<6;k++) parts.push({x,y,vx:(Math.random()-.5)*150,vy:-Math.random()*90,life:.28,max:.28,c:'#ffe7a0',glow:true});
@@ -80126,7 +80127,7 @@ function bhClink(e,i){ e.fl=time; if(time<(BH.ckT||0)) return; BH.ckT=time+.3; c
   const _r=removePx; removePx=function(x,y,debris,settle,vx,vy){ if(BH.hold.length&&!BH.chis&&x>=0&&y>=0&&x<W&&y<H){ const e=bhHeld(y*W+x); if(e){ bhClink(e,y*W+x); return; } } return _r(x,y,debris,settle,vx,vy); }; }
 // the chisel: a flake of rock where you aim, a note for every clean tap (they climb, and you get faster), dust drawn into the eye. As hard as your best pickaxe
 const BH_SC=[0,2,4,7,9,12,14,16,19,21,24];
-function bhAim(){ const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(mx-px,my-py); return d<=38?[Math.round(mx),Math.round(my)]:null; }
+function bhAim(){ const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(mx-px,my-py); return d<=46?[Math.round(mx),Math.round(my)]:null; }
 function bhChisel(inp){ if(inp.pressed) BH.stop=0; if(!inp.held||BH.stop||time<(BH.chT||0)) return; const A=bhAim(); if(!A) return; const [x,y]=A; if(time-(BH.tap||-9)>.9) BH.cb=0;
   if(mask[y*W+x]===BN_FOS){ const e=bhHeld(y*W+x); BH.chT=time+.12; if(!e||e.slip>=3) return; if(time-(BH.bt2||-9)>.25) BH.bt=time; BH.bt2=time; snd('tick',.4,x,y,{pitch:.5}); if(time-BH.bt<.42) return;   // a brush with the bone only warns
     e.slip=(e.slip||0)+1; e.hit=time; BH.stop=1; BH.cb=0; BH.bt=time; shake=Math.max(shake,2.5); hitstop=Math.max(hitstop,.06); snd(e.slip>2?'cr_shatter':'bst_crack',.7,x,y); for(let k=0;k<12;k++) parts.push({x,y,vx:(Math.random()-.5)*120,vy:-Math.random()*80,life:.5,max:.5,c:'#e6dcc0'}); return; }
@@ -80203,6 +80204,19 @@ if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L)
 if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1]}; }); return d; }; }
 if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,b0:e.b0,r0:e.r0,R:e.R,slip:e.slip,got:e.got|0})),got:BN.got,tip:BN.tip|0,all:BN.all|0,day:BH.day}),
   load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BN.tip=d.tip|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
+// ---------------------------------------------------------------- Debug > Features > Bones
+// one buried in plain stone at the camera, with a lit room at its head, and a chisel
+function bhDebug(k,x,y){ const r=Math.random, size=BONE_KINDS[k].size; let q=null, e=null;
+  for(let t=0;t<10;t++){ q=generateBones({kind:k,s:size===3?.5+r()*.2:size===2?.65+r()*.2:.9+r()*.4,moss:0,decay:.3,flip:false},r); const w=Math.min(130,q.w+60), h=q.h+44; let at=null, bs=.12;
+    for(let d=0;d<460;d+=16) for(let a=0;a<6.2;a+=d?.6:7){ const X=Math.round(x+Math.cos(a)*d-w/2), Y=Math.round(y+Math.sin(a)*d*.7-h/2); if(X<8||X+w>W-8||Y+h>H-14||Y<surf[X+(w>>1)]+12||BN.list.some(o=>!o.got&&o.x>X-6&&o.x<X+w+6&&o.y>Y-6&&o.y<Y+h+6)||FU.list.some(o=>o.x+o.w>X&&o.x<X+w&&o.y+o.h>Y&&o.y<Y+h)) continue;
+        let bad=0, c=0; for(let yy=Y;yy<Y+h;yy+=4) for(let xx=X;xx<X+w;xx+=4){ const m=mask[yy*W+xx]; c++; if(yy<surf[xx]+8||m===BED||m&&!BN_ROCK(m)&&!PASS[m]&&m!==CRYS&&!(m>=55&&m<=57)) bad++; } const sc=bad/c+d/5000; if(sc<bs){ bs=sc; at=[X,Y]; } }   // best spot: hardly any walls in it, and close by
+    if(!at) return 'no rock without rooms near here'; const [X,Y]=at; for(let yy=Y;yy<Y+h;yy++) for(let xx=X;xx<X+w;xx++){ const i=yy*W+xx; if(mask[i]!==BED){ mask[i]=STONE; treeCol[i]=0; } }
+    const n0=BN.list.length, x0=X+46, y0=Y+22; bnFossil(q,x0,y0,false,false); bhAdd(q,x0,y0); e=BN.list.length>n0?BN.list[n0]:null; if(e){ bhCare(e,false); if(BH_K[k].r<2||e.b0) { const R=e.R, rx=e.x-R-3; for(let yy=e.y-17;yy<=e.y+12;yy++) for(let xx=rx-28;xx<rx;xx++) if(xx>X+1){ const i=yy*W+xx; if(mask[i]===BN_FOS&&xx>rx-6) continue; mask[i]=0; treeCol[i]=0; bg[i]=bg[i]||1; }
+        torches.push({x:rx-20,y:e.y-4,wall:true}); if(!Inventory.count('bone_chisel')) Inventory.addStack(Items.make('bone_chisel')); markDirty(X-2,Y-2,X+w+2,Y+h+2); return BH.at={x:rx-12,y:e.y+13}; } BN.list.pop(); } }
+  return 'no skull fitted, try again'; }
+if(typeof dfRegister==='function'){ const _d=dfRegister; dfRegister=function(){ _d(); const D=DBGF, mine=D.list.filter(F=>F.id.startsWith('ruin:bones:')); D.list=D.list.filter(F=>!mine.includes(F));
+  for(const k in BH_K){ const K=BH_K[k], R=Items.RARITY[K.r].name; dfAdd({id:'skull:'+k,name:R+' skull in rock: '+BONE_KINDS[k].name,grp:'Bones',tags:'rare skull skeleton fossil bone dig chisel '+(K.r>1?'careful':''),find:n=>dfNearest(BN.list.filter(e=>e.k===k&&!e.got&&mask[e.y*W+e.x]===BN_FOS),n,e=>({x:e.x,y:e.y})),here:(x,y)=>bhDebug(k,x,y),go:()=>{ const a=BH.at; BH.at=null; if(a){ teleport(a.x,a.y); player.face=1; } return a; },newWhy:()=>'in every new world'}); }
+  for(const F of mine){ const k=F.id.slice(11); F.name='On the surface: '+BONE_KINDS[k].name; F.grp='Bones'; F.tags='skeleton bones skull surface '+k; D.list.push(F); } }; }
 window.__bones=()=>({list:BN.list,got:BN.got,on:BH.on});
 // @@BONES end
 // @@SNOWCRAG-ART begin
