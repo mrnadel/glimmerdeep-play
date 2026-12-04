@@ -78589,7 +78589,7 @@ window.__gates=()=>({ms:GT.ms,err:GT.err,list:GT.list.map(o=>({id:o.id,k:o.k,x:o
 // ---------- the E prompt stands in the world, under the thing it is about (tools/worldprompt_game.js, docs/ui.md "E in the world") ----------
 // The prompt functions return text only ('E Wake the gate'). wpFind says which thing that text is about; a new source without a line
 // there shows under the player. Verbs in WPR_KEY need no words: you see the thing, so the key alone is enough.
-const WPR={txt:null,at:null,n:0,x:0,y:0,key:'',off:9};
+const WPR={txt:null,at:null,n:0,x:0,y:0,off:9};
 const WPR_KEY=/^(Open|Close|Raise|Lower|Pull|Talk|Next|Sit|Light|Pick|Take an|Cut|Gather|Harvest|Catch|Grab|Dig|Pet|Pat|Touch|Read|Wake|Look)\b(?!.*\bagain$)/;
 function wpFind(t){ const at=(x,y)=>()=>[x,y], box=o=>at(o.x+o.w/2,o.yb!=null?o.yb:o.y+o.h); let o;   // same order as hud()
   if(CMP.on&&t===cmpPrompt()) return cmpRudderNear()?at(CMP.L.rudder.x,CMP.L.rudder.y):null;
@@ -78606,8 +78606,8 @@ function wpFind(t){ const at=(x,y)=>()=>[x,y], box=o=>at(o.x+o.w/2,o.yb!=null?o.
 // from hud(). The thing is looked up when the text changes and every few calls (hud() itself skips frames)
 function wpShow(t){ t=t||null; if(!t){ if(WPR.txt){ WPR.txt=null; WPR.off=0; HUD2.prompt(null); } return; }
   if(t!==WPR.txt||--WPR.n<=0){ WPR.n=3; let a=null; try{ a=wpFind(t); }catch(e){ if(!WPR.err){ WPR.err=String(e); console.warn('world prompt',e); } }
-    const q=a?a():[0,0], i=t.indexOf(' '), say=t.slice(i+1), s=t.slice(0,i)+(WPR_KEY.test(say)?'':' '+say.replace(/^Trade with .*/,'Trade'));
-    if(WPR.txt&&(Math.abs(q[0]-WPR.x)>8||Math.abs(q[1]-WPR.y)>8)) HUD2.prompt(null);   // another thing: the key pops up anew
+    const q=a&&a(), i=t.indexOf(' '), say=t.slice(i+1), s=t.slice(0,i)+(WPR_KEY.test(say)?'':' '+say.replace(/^Trade with .*/,'Trade'));
+    if(WPR.txt&&q&&(Math.abs(q[0]-WPR.x)>8||Math.abs(q[1]-WPR.y)>8)) HUD2.prompt(null);   // another thing: the key pops up anew
     WPR.txt=t; WPR.at=a; HUD2.prompt(s); } }
 // while the frame renders, with the camera that is drawn (after the speech bubbles)
 function wpPlace(){ const v=SPKV, px=player.x+player.w/2, py=player.y+player.h, X=x=>(x-v.cam.x)*v.S+v.sx, Y=y=>Math.min(innerHeight*.8,(y+3-v.cam.y)*v.S+v.sy);
