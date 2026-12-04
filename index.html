@@ -23422,6 +23422,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 .tpx .tc,.tpx .tm{flex:none;display:grid;place-items:center;box-sizing:border-box;width:calc(var(--u)*20);height:calc(var(--u)*20);font-style:normal}
 .tpx .tc{border:0 solid;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch}
 .tpx .tc img{display:block;width:calc(var(--u)*16);height:calc(var(--u)*16);image-rendering:pixelated}
+.tpx .tc.dim img{opacity:.42} .tpx .tc.dim:hover img{opacity:.8}
 .tpx .tm{color:#c4ae90}
 /* the old per-module tooltips give way to this one */
 .gdinv .tip,.cr-tip{display:none!important;visibility:hidden!important}
@@ -23516,13 +23517,15 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   function itemName(id) { const IT = I(), d = IT && IT.def(id); return d ? (IT.name ? IT.name({ id }) : d.name) : id; }
 
   // what an item makes, as thumbnails: one or two with their names, more as a grid. all = every one (a kept card), else two rows
-  const thumb = Tip.thumb = id => `<i class="tc" data-id="${esc(id)}"><img alt="" src="${I().iconURL(id)}"></i>`;
+  const thumb = Tip.thumb = (id, dim) => `<i class="tc${dim ? ' dim' : ''}" data-id="${esc(id)}"><img alt="" src="${I().iconURL(id)}"></i>`;
   function makesHTML(id, all) {
     const rs = usesOf(id), ids = [...new Set(rs.map(r => r.gives.item))].filter(k => I().def(k)); if (!ids.length) return '';
+    const can = Tip.canMake ? Tip.canMake() : null; if (can) ids.sort((a, b) => can.has(b) - can.has(a));   // what you can make right now comes first, the rest is dim
+    const th = k => thumb(k, can && !can.has(k));
     const h = `<span class="mh">${rs.every(r => r.station === 'furnace') ? 'Smelts into' : 'Makes'}</span>`;
-    if (ids.length <= 2) return h + ids.map(k => `<span class="mn" data-id="${esc(k)}">${thumb(k)}<span>${esc(itemName(k))}</span></span>`).join('');
+    if (ids.length <= 2) return h + ids.map(k => `<span class="mn" data-id="${esc(k)}">${th(k)}<span>${esc(itemName(k))}</span></span>`).join('');
     const n = all || ids.length <= 10 ? ids.length : 9;
-    return h + `<span class="mk">${ids.slice(0, n).map(thumb).join('')}${n < ids.length ? `<i class="tm">+${ids.length - n}</i>` : ''}</span>`;
+    return h + `<span class="mk">${ids.slice(0, n).map(th).join('')}${n < ids.length ? `<i class="tm">+${ids.length - n}</i>` : ''}</span>`;
   }
 
   // per-kind lines for things that have no stat rows
@@ -23942,6 +23945,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 //   the same card, the arrow goes back, Alt+click opens it in a card of its own. Drag a card by its header; the cross
 //   or a right-click closes it. Cards stay when the inventory closes and hide while the game is paused.
 //   Hover lift, glint and tick come from ItemFX (its TARGETS has '.tpc .tc'). Nothing runs while no card is open.
+//   Craft (and xN for as many as you can) makes the item right there, with the inventory open or closed. Ingredient counts,
+//   the station and what you can make are live.
 //   TipCards.open(inst|id, x, y) -> card     TipCards.closeAll()     TipCards.list
 (function () {
   'use strict';
@@ -23952,6 +23957,15 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   const have = id => { try { return Inventory.count(id); } catch (_) { return 0; } };
   const name = id => { const d = Items.def(id); return d ? d.name : id; };
   let timer = 0, z = 60;
+  const recipes = () => (window.Crafting && Crafting.RECIPES) || [];
+  const near = () => { try { return new Set((window.CraftDock && CraftDock.near && CraftDock.near()) || []); } catch (_) { return new Set(); } };
+  const times = r => { let m = Infinity; for (const k in r.needs) m = Math.min(m, Math.floor(have(k) / r.needs[k])); return m === Infinity ? 0 : m; };
+  // the items you can craft right now. The pack is counted once, so a few hundred recipes cost next to nothing
+  Tip.canMake = st => {
+    st = st || near(); const n = new Map(), out = new Set(), cnt = k => { let v = n.get(k); if (v === undefined) n.set(k, v = have(k)); return v; };
+    for (const r of recipes()) { if (!r || !r.needs || !r.gives || (r.station && !st.has(r.station)) || out.has(r.gives.item)) continue; let ok = true; for (const k in r.needs) if (cnt(k) < r.needs[k]) { ok = false; break; } if (ok) out.add(r.gives.item); }
+    return out;
+  };
 
   function style() {
     if (document.getElementById('tipcards-style')) return;
@@ -23975,6 +23989,14 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 .tpx.tpc .mn:active,.tpx.tpc .nr:active{background:rgba(255,190,110,.06)}
 .tpx .nr{display:flex;align-items:center;gap:${u(3)};margin:0 ${u(3)} var(--u)}
 .tpx .nr b{font-weight:400;margin-left:auto;padding-right:var(--u);color:#9be86a;white-space:nowrap} .tpx .nr.no b{color:#ff8a6e}
+.tpx.tpc .ct{display:flex;gap:${u(2)};margin:${u(2)} ${u(3)} ${u(1)}}
+.tpx.tpc .ct button{width:auto;height:${u(15)};padding:0 ${u(5)};white-space:nowrap} .tpx.tpc .ct .go{flex:1;border-image-source:var(--ui-img-pri);color:#fff2d2}
+.tpx.tpc .ct .go:hover{border-image-source:var(--ui-img-priH)} .tpx.tpc .ct .go:active{border-image-source:var(--ui-img-priD)}
+.tpx.tpc .ct button.off.off{border-image-source:var(--ui-img-well);color:#ab8f90;cursor:default;transform:none} .tpx.tpc .ct button[hidden]{display:none}
+.tpx.tpc .ct.bad{animation:tpcbad .24s steps(6)} .tpx .nr.bad{animation:tpcmiss .4s steps(5)}
+.tpx.tpc .cn{color:#f6ecd8} .tpx.tpc .cn.up{display:inline-block;animation:tpcgot .3s steps(4)}
+@keyframes tpcbad{25%{transform:translateX(${u(-2)})}75%{transform:translateX(${u(2)})}}
+@keyframes tpcmiss{from{background:rgba(255,96,72,.45)}}
 .tpx .nr.got b{animation:tpcgot .3s steps(4)}
 .tpx .nr small{margin-left:auto;font-size:inherit;color:#9c8670}
 @keyframes tpcin{from{transform:translateY(${u(4)});opacity:0;filter:brightness(1.8)}}
@@ -23989,27 +24011,45 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 
   // ---------- what an item needs: one block per recipe, every row a button ----------
   function needsHTML(id) {
-    const R = ((window.Crafting && Crafting.RECIPES) || []).filter(r => r && r.gives && r.needs && r.gives.item === id).slice(0, 3);
+    const R = recipes().filter(r => r && r.gives && r.needs && r.gives.item === id).slice(0, 3);
     return R.map((r, i) => {
       let h = `<span class="mh">${i ? 'Or' : r.gives.count > 1 ? 'For ' + r.gives.count + ' you need' : 'Needs'}</span>`;
       for (const k in r.needs) h += `<span class="nr" data-id="${esc(k)}" data-need="${r.needs[k]}">${Tip.thumb(k)}<span>${esc(name(k))}</span><b></b></span>`;
-      if (r.station) h += Items.def(r.station) ? `<span class="nr" data-id="${esc(r.station)}">${Tip.thumb(r.station)}<span>${esc(name(r.station))}</span><small>nearby</small></span>` : `<span class="nr st">Made at a ${esc(r.station)}</span>`;
-      return h;
+      if (r.station) { const d = Items.def(r.station); h += `<span class="nr" ${d ? `data-id="${esc(r.station)}" ` : ''}data-st="${esc(r.station)}">${d ? Tip.thumb(r.station) : ''}<span>${esc(name(r.station))}</span><b></b></span>`; }
+      return `<div class="rb" data-r="${esc(r.id)}">${h}<div class="ct"><button type="button" class="go" data-k="go">Craft</button><button type="button" data-k="all" hidden></button></div></div>`;
     }).join('');
   }
-  function counts(c) {
+  function counts(c, st, can) {
+    st = st || near(); can = can || Tip.canMake(st);
     for (const e of c.el.querySelectorAll('[data-need]')) {
       const n = have(e.dataset.id), need = +e.dataset.need, t = n + '/' + need, b = e.querySelector('b'); if (b.textContent === t) continue;
       const was = e.classList.contains('no'); b.textContent = t; e.classList.toggle('no', n < need);
       if (was && n >= need) { e.classList.remove('got'); void e.offsetWidth; e.classList.add('got'); }
     }
+    for (const e of c.el.querySelectorAll('[data-st]')) { const ok = st.has(e.dataset.st); e.classList.toggle('no', !ok); e.querySelector('b').textContent = ok ? 'nearby' : 'not nearby'; }
+    for (const e of c.el.querySelectorAll('.rb')) {
+      const r = recipes().find(q => q.id === e.dataset.r); if (!r) continue; const n = !r.station || st.has(r.station) ? times(r) : 0, all = e.querySelector('[data-k=all]');
+      e.querySelector('.go').classList.toggle('off', !n); all.hidden = n < 2; all.textContent = 'x' + n;
+    }
+    for (const e of c.el.querySelectorAll('.mk .tc, .mn .tc')) e.classList.toggle('dim', !can.has(e.dataset.id));
+    const cn = c.el.querySelector('.cn'), n = have(c.hist[c.hist.length - 1].id), t = n ? ' ×' + n : '';
+    if (cn.textContent !== t) { const up = c.n != null && n > c.n; cn.textContent = t; cn.classList.remove('up'); if (up) { void cn.offsetWidth; cn.classList.add('up'); } } c.n = n;
   }
+  function craft(c, rb, all) {
+    const r = recipes().find(q => q.id === rb.dataset.r), st = near(); if (!r) return;
+    if (Crafting.setStations) Crafting.setStations([...st]);
+    if (Crafting.craft(r.id, all ? Math.max(1, times(r)) : 1)) { refresh(); return; }   // Crafting plays the sound
+    counts(c, st); snd('ui_click', { vol: .5, pitch: .55 });   // short of something: the button shakes, the missing rows flash
+    for (const e of [rb.querySelector('.ct'), ...rb.querySelectorAll('.nr.no')]) { e.classList.remove('bad'); void e.offsetWidth; e.classList.add('bad'); }
+  }
+  function refresh() { const st = near(), can = Tip.canMake(st); for (const q of TC.list) counts(q, st, can); }
   function render(c, dir) {
-    const inst = c.hist[c.hist.length - 1], html = Tip.item(inst, { cmp: false, have: false, makes: 'all' }) || '', cut = html.indexOf('</div>') + 6, mk = html.indexOf('<span class="mh">');   // what it needs goes before what it makes
+    const inst = c.hist[c.hist.length - 1], html = Tip.item(Object.assign({}, inst, { n: 1 }), { cmp: false, have: false, makes: 'all' }) || '', cut = html.indexOf('</div>') + 6, mk = html.indexOf('<span class="mh">');   // what it needs goes before what it makes
     c.el.innerHTML = html.slice(0, cut) + `<div class="bd">${mk < 0 ? html.slice(cut) : html.slice(cut, mk)}${needsHTML(inst.id)}${mk < 0 ? '' : html.slice(mk)}</div>`;
     const hb = c.el.querySelector('.hb'), btn = (k, txt, tip) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.k = k; b.textContent = txt; b.dataset.tip = tip; b.setAttribute('aria-label', tip); return b; };
     if (c.hist.length > 1) hb.prepend(btn('back', '<', 'Back'));
     hb.append(btn('x', 'x', 'Close'));
+    hb.querySelector('b').insertAdjacentHTML('beforeend', '<span class="cn"></span>'); c.n = null;   // how many you have, live
     counts(c);
     c.el.classList.remove('fwd', 'bck'); if (dir) { void c.el.offsetWidth; c.el.classList.add(dir); }
     place(c);
@@ -24041,7 +24081,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     for (const t of ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'contextmenu']) el.addEventListener(t, e => e.stopPropagation(), { passive: true });
     el.addEventListener('contextmenu', e => { e.preventDefault(); close(c); });
     el.addEventListener('click', e => {
-      const b = e.target.closest('button'); if (b) { b.dataset.k === 'x' ? close(c) : back(c); return; }
+      const b = e.target.closest('button'); if (b) { const k = b.dataset.k; if (k === 'x') close(c); else if (k === 'back') back(c); else craft(c, b.closest('.rb'), k === 'all'); return; }
       const t = e.target.closest('[data-id]'); if (t && t.dataset.id !== c.hist[c.hist.length - 1].id) go(c, t.dataset.id);
     });
     let d = null;
@@ -24051,7 +24091,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     });
     el.addEventListener('pointermove', e => { if (d) { c.x = e.clientX - d.x; c.y = e.clientY - d.y; place(c); } });
     const end = () => { d = null; el.classList.remove('drag'); }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-    if (!timer) timer = setInterval(() => { const off = !!document.querySelector('.h2 .pz.on'); for (const q of TC.list) { q.el.classList.toggle('hid', off); if (!off) counts(q); } }, 300);
+    if (!timer) timer = setInterval(() => { const off = !!document.querySelector('.h2 .pz.on'); for (const q of TC.list) q.el.classList.toggle('hid', off); if (!off) refresh(); }, 300);
     return c;
   };
   TC.closeAll = () => { for (const c of TC.list.slice()) close(c, true); };
