@@ -42452,13 +42452,15 @@ function dmgMod(m,dmg,o){ const d=m.def, t=srcType(dmg,o);
   if(m.under&&t!=='pick'&&t!=='blast') return null;
   if(m.brain==='wall'&&m.open<.5){ tink(m); return null; }
   if(m.kind==='wyrm'&&solid(cx(m),cy(m))&&t!=='pick'&&t!=='blast') return null;
-  if(m.state==='sleep'||m.state==='intro'){ tink(m); return null; }
+  if(m.state==='sleep'||m.state==='intro'||m.phT>T){ tink(m); return null; }   // phT: the roar between two phases
   let k=d.weak[t]; if(k==null&&t==='blast') k=d.weak.fire; if(k==null) k=1;
   if(d.weak.light&&m.lit>.45) k*=d.weak.light;
   if(k>0&&t!=='other'&&coreOpen(m)) k*=1.5;   // the glowing core is open while it winds up or recovers: the weak point
   if(k===0){ if(d.reflect&&t==='blast'){ K.puff(cx(m),cy(m),10,['#ffffff','#cfc4ff','#bff6ff'],{sp:90,g:0,drag:2,life:.4,glow:true}); snd('bst_crack',.5,cx(m),cy(m),{pitch:1.4}); } else tink(m); return null; }
   m.lastK=k; if(k>1.2) K.puff(cx(m),cy(m),6,['#ffe27a','#fff6c0'],{sp:70,g:60,life:.3,glow:true}); else if(k<.8) K.puff(cx(m),cy(m),4,['#bcbcc8','#8a8a96'],{sp:60,g:200,life:.25});
   if(m.state==='dormant'){ m.state='waking'; m.t=.4; }
+  // one blow never skips a boss phase: it stops at the next threshold, and bossGate starts the next phase there
+  if(m.boss&&t!=='event'&&m.bph<3){ const left=m.hp-m.hpMax*d.ph[m.bph-1]+.01; if(left<=0) return null; return Math.min(dmg*k,left); }
   return dmg*k; }
 function tink(m){ if(m.tinkT>T) return; m.tinkT=T+.2; K.puff(cx(m),cy(m),4,['#e8e8f0','#a8a8b8'],{sp:50,g:150,life:.2}); snd('cb_hit',.35,cx(m),cy(m),{pitch:1.8}); }
 function hurt(m,dmg,dir,kb,o){ const d=m.def, k=kb/Math.max(.5,m.mass);
@@ -42755,12 +42757,13 @@ HOOKS.tick.push(tick); HOOKS.draw.push(drawFx); HOOKS.glow.push(glowFx);
 // ---------------------------------------------------------------- bosses
 // common: asleep until you walk into its arena, then an intro (2.2 s, no attacks), three phases by hp, a leash to the arena
 function bossGate(m,dt,P){ const d=m.def, A=m.arena, pcx=cx(P), feet=P.y+P.h;
-  const inA=A?(Math.abs(pcx-A.x)<A.w/2+14&&feet>A.y-A.h-24&&feet<A.y+30):Math.hypot(pcx-m.homeX,feet-m.homeY)<110;
+  // next to a boss that is fighting you are in its arena, also in a pit blasts have dug
+  const inA=(m.state==='fight'&&Math.hypot(pcx-cx(m),feet-m.y-m.h)<90)||(A?(Math.abs(pcx-A.x)<A.w/2+14&&feet>A.y-A.h-24&&feet<A.y+30):Math.hypot(pcx-m.homeX,feet-m.homeY)<110);
   m.inA=inA;
   if(m.state==='sleep'){ m.vx*=.8; if(!cfg.peaceful&&inA&&m.calm<=0){ m.state='intro'; m.it=2.3; m.introDone=false; H('bossIntro',m); snd('bst_roar',.9,cx(m),cy(m)); shake(4); } return false; }
   if(m.state==='intro'){ m.it-=dt; if(m.it<=0){ m.state='fight'; if(m.kind!=='wyrm'){ m.sub='idle'; m.t=.4; } m.introDone=true; m.cd=.6; } return false; }
   const f=m.hp/m.hpMax, ph=f<d.ph[1]?3:f<d.ph[0]?2:1;
-  if(ph>m.bph){ m.bph=ph; m.sub='roar'; m.t=1.1; m.hurtOn=false; H('bossPhase',m); snd('bst_roar',.6,cx(m),cy(m),{pitch:1.2}); shake(5); }
+  if(ph>m.bph){ m.bph=ph; m.sub='roar'; m.t=1.1; m.phT=T+1.1; m.hurtOn=false; H('bossPhase',m); snd('bst_roar',.6,cx(m),cy(m),{pitch:1.2}); shake(5); }
   if(cfg.peaceful||m.calm>0) { m.sub='idle'; return false; }
   if(!inA){ m.away=(m.away||0)+dt; if(m.away>6){ m.state='sleep'; m.away=0; m.introArc=0; m.hurtOn=false; m.sub='idle'; m.bph=1; m.cd=1; H('bossReset',m); } } else m.away=0;
   return true; }
@@ -58143,15 +58146,17 @@ function cbRespawn(){
   const b=cbBedOk(CB.bed); let x,y;
   if(b){ x=b.x+(b.w>>1)-(player.w>>1); y=b.yb-player.h-1; let k=0; while(k<40&&!boxFree(x,y,player.w,player.h)){ y--; k++; } }
   else { x=clamp(SPAWN.x,0,W-8); /* @@CRITIC-1 not into a pit dug at the spawn */ { const a=[]; for(let d=-64;d<=64;d+=4) a.push(surf[clamp(x+d,2,W-10)]); a.sort((u,v)=>u-v); const med=a[a.length>>1]; if(surf[x]>med+12){ let f=-1; for(let d=4;d<=128&&f<0;d+=2) for(const sg of [1,-1]){ const xx=clamp(x+sg*d,2,W-10); if(surf[xx]<=med+4){ f=xx; break; } } if(f>=0) x=f; } } y=surf[x]-player.h-1; }
+  cbWake(x,y,b?'You wake up in your bed':'You wake up back at camp'); }
+function cbWake(x,y,say){
   if(typeof plLetGo==='function') plLetGo(); /* @@PLAY-001 */
   player.x=x; player.y=y; player.vx=player.vy=0; player.hp=player.hpMax; player.hurtT=0; player.regen=0;
   if(typeof updateCamera==='function') updateCamera(0,true);
   Mobs.playerIframes(2.5); CB.inv=2.5; CB.lastHp=player.hp;
-  if(typeof HUD2!=='undefined') HUD2.say(b?'You wake up in your bed':'You wake up back at camp');
+  if(typeof HUD2!=='undefined') HUD2.say(say);
   cbSnd('chime',.45,player.x+3,player.y+8);
 }
 function cbDeath(dt){ const d=CB.dead; d.t+=dt;
-  if(!d.done){ player.x=d.x; player.y=d.y; player.vx=0; player.vy=Math.min(player.vy,0); if(d.t>=.85){ d.done=true; cbRespawn(); } }
+  if(!d.done){ player.x=d.x; player.y=d.y; player.vx=0; player.vy=Math.min(player.vy,0); if(d.t>=.85){ d.done=true; if(!(typeof bstLost==='function'&&bstLost())) cbRespawn(); } }
   if(d.t>=1.9) CB.dead=null; }
 function cbFade(){ const d=CB.dead; if(!d) return 0; return d.t<.75?cbEi(d.t/.75):d.t<1.05?1:Math.max(0,1-cbEi((d.t-1.05)/.85)); }
 // beds: E rests at a bed (sets where you wake up)
@@ -65209,8 +65214,8 @@ function bstBoot(){ BST.boot=true;
   Bestiary.host={ lit:(x,y)=>bstTorchLit(x|0,y|0), lava:bstLava, water:bstWater, natural:bstNatural, player:()=>player,
     snd:(n,v,x,y,o)=>{ try{ snd(n,v,x,y,o); }catch(_){} },
     lightAt:(x,y)=>{ if(typeof L2==='undefined'||!L2||DBG.bright||typeof Lighting2==='undefined'||typeof LX0==='undefined') return null; if(x<LX0||y<LY0||x>=LX0+LWW||y>=LY0+LWH) return null; try{ return Lighting2.at(x-LX0,y-LY0); }catch(_){ return null; } }, shake:v=>{ shake=Math.max(shake,v); }, hitstop:v=>{ hitstop=Math.max(hitstop,v); },
-    diff:bstDiff, night:()=>mobWorld.day<.2, bossIntro:m=>{ BST.intro={m,t:0}; }, bossPhase:m=>{ if(typeof HUD2!=='undefined') HUD2.say(m.def.name+(m.bph===3?' is enraged!':' grows angry')); },
-    bossReset:m=>{ BST.intro=null; }, bossDown:bstBossDown };
+    diff:bstDiff, night:()=>mobWorld.day<.2, bossIntro:m=>{ bstBossSize(m); BST.intro={m,t:0}; }, bossPhase:m=>{ if(typeof HUD2!=='undefined') HUD2.say(m.def.name+(m.bph===3?' is enraged!':' grows angry')); },
+    bossReset:m=>{ BST.intro=null; m.hp=m.hpMax; if(m.rec) m.rec.hpf=1; }, bossDown:bstBossDown };
   Bestiary.installItems();
   if(typeof CB_SQ!=='undefined') for(const k in Bestiary.DEFS) CB_SQ[k]=Bestiary.DEFS[k].sfx;
   if(typeof Combat!=='undefined'&&!Combat._bstWrapped){ Combat._bstWrapped=true; const l0=Combat.loot; Combat.loot=function(kind,size,dpL){ return Bestiary.DEFS[kind]?Bestiary.loot(kind,dpL):l0.call(Combat,kind,size,dpL); }; }
@@ -65313,7 +65318,9 @@ function bstRecTick(){ const px=player.x+player.w/2, py=player.y+player.h, days=
     if(r.dead!=null&&days-r.dead>=BST_RESPAWN_DAYS){ r.dead=null; r.hpf=1; }
     const alive=r.m&&!r.m.dead&&L.includes(r.m); if(!alive) r.m=null;
     if(r.m){ r.hpf=Math.max(.05,r.m.hp/r.m.hpMax); if(r.m.state==='sleep'&&r.m.hp<r.m.hpMax) r.m.hp=Math.min(r.m.hpMax,r.m.hp+r.m.hpMax*.03);
-      if(Math.abs(cx0(r.m)-px)>VW*2.6||Math.abs(r.m.y-py)>VH*2.2){ const i=L.indexOf(r.m); if(i>=0) L.splice(i,1); r.m=null; } continue; }
+      if(Math.abs(cx0(r.m)-px)>VW*2.6||Math.abs(r.m.y-py)>VH*2.2){ const i=L.indexOf(r.m); if(i>=0) L.splice(i,1); r.m=null; r.hpf=1; }
+      else if(r.m.state==='sleep'&&player.onGround&&player.hp>0&&(Math.abs(px-r.x)>r.w/2+24||py>r.y+34||py<r.y-r.h-30)&&!bstLava(px,py-2)&&!bstWater(px,py-6)) r.door=[player.x,player.y];   // where you wake up after losing
+      continue; }
     if(r.dead!=null||DBG.mobs===false) continue;
     if(Math.abs(r.x-px)>VW*1.3||Math.abs(r.y-py)>VH*1.1) continue;
     r.m=bstSpawnBoss(r); }
@@ -65326,8 +65333,17 @@ function bstSpawnBoss(r){ const d=Bestiary.DEFS[r.k]; if(!d) return null; let x=
   if(r.k!=='wyrm'){ let ok=false; for(const dx of [0,-12,12,-24,24,-40,40]){ const xx=r.x+dx; let fy=r.y-bx[1]-6, k=0; while(k<70&&!solid(xx,fy)){ fy++; k++; } if(solid(xx,fy)&&bstFree(xx-bx[0]/2,fy-bx[1],bx[0],bx[1])){ x=xx; y=fy; ok=true; break; } } if(!ok){ BST.why.bossBlocked=r.k; return null; } }
   else y=r.y+14;
   const m=Bestiary.spawn(r.k,x,y,{at:r.k==='wyrm'?'air':'floor',arena:r,L:r.L}); if(!m) return null; m.hp=m.hpMax*r.hpf; m.rec=r; m.homeX=r.x; m.homeY=r.y; return m; }
+// ---- a fair fight (docs/bestiary.md "Boss fights"): health for the weapon you bring, and a fresh start next to the arena when you lose
+const BST_TOUGH=[1,1.7,3.6,6.5,15];   // boss health by your best weapon's tier: better weapons still win faster, but never at once
+function bstBossSize(m){ let t=0; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i), d=s&&Items.def(s); if(d&&(Combat.WEAPONS[d.kind]||d.kind==='staff')) t=Math.max(t,d.tier|0); }
+  const f=m.hp/m.hpMax; m.hpMax=m.def.hp*bstDiff().hp*BST_TOUGH[t]; m.hp=m.hpMax*f; }
+// called when you wake up after dying: true = a boss won, and you wake up outside its arena. Every third loss in a row sends you home.
+function bstLost(){ const L=Mobs.list(), r=BST.recs.find(r=>r.m&&!r.m.dead&&(r.m.state==='intro'||r.m.state==='fight')); if(!r) return false;
+  const name=r.m.def.name, i=L.indexOf(r.m); if(i>=0) L.splice(i,1); r.m=null; r.hpf=1; BST.intro=null;
+  r.lost=(r.lost||0)+1; const p=r.door; if(!p||r.lost%3===0||!boxFree(p[0],p[1],player.w,player.h)) return false;
+  cbWake(p[0],p[1],name+' is waiting'); return true; }
 function bstBossDown(m){ const r=m.rec, d=m.def; BST.intro=null;
-  if(r){ r.dead=bstDays(); r.hpf=1; r.m=null; }
+  if(r){ r.dead=bstDays(); r.hpf=1; r.m=null; r.lost=0; }
   let fy=Math.round(m.y+m.h), k=0; const x=Math.round(m.x+m.w/2);   // delver_2: integer feet (solid() is true for a fractional y) if(m.kind==='wyrm'){ fy=r?r.y:fy; } while(k<40&&!solid(x,fy)){ fy++; k++; } while(k<60&&solid(x,fy-1)){ fy--; k++; }
   BST.remains.push({k:m.kind,x,y:fy,taken:false,day:bstDays()});
   if(window.Events&&Events.facts&&Events.facts.set) try{ Events.facts.set('bestiary.'+m.kind+'.slain',true); }catch(_){}
