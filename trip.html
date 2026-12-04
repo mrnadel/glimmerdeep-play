@@ -10,72 +10,109 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Glimmerdeep">
 <script>
-// Home and Roads, the trial (docs/roads.md): the journey record. Own <script> block before every other one, only in
-// trip.html (tools/build_trip.py). window.RD is the one thing the places share; each place is its own save slot.
-// World, home and player are separate, and they change only through the functions below (multiplayer stays possible).
+// Home and Roads, the trial (docs/roads.md): the world of a journey and the journey record. Own <script> block before every
+// other one, only in trip.html (tools/build_trip.py). window.RD is the one thing the places share; each place is its own
+// save slot. World, home and player are separate, and change only through the functions below (multiplayer stays possible).
 (function () {
   'use strict';
-  const q = new URLSearchParams(location.search), KEY = 'gd_roads:' + location.pathname, V = 3;
-  // the places: land = biome; at = where on the paper map (400 x 216); wall = what closes every road into it
-  const DEF = {
-    home: { name: 'Home', land: 'autumn', at: [198, 112], layers: 2 },
-    forest: { name: 'The forest', land: 'forest', at: [120, 62], rumor: 'The old warden lives up in the great tree.' },
-    jungle: { name: 'The jungle', land: 'jungle', at: [116, 160], rumor: 'A temple with two stone eyes. One of them still glows.' },
-    desert: { name: 'The desert', land: 'desert', at: [284, 150], wall: 'storm', rumor: 'Only the warden ever crossed the storm, wrapped in an old cloak.' },
-    swamp: { name: 'The swamp', land: 'swamp', at: [42, 120], wall: 'dark', rumor: 'No flame burns there. Only a light that is not fire could lead you.' },
-    snow: { name: 'The snow', land: 'snow', at: [340, 62], wall: 'cold', rumor: 'The cold stops every heart. Yet something under the desert never lost its warmth.' },
+  const q = new URLSearchParams(location.search), KEY = 'gd_roads:' + location.pathname, V = 4, W = 400, H = 216;
+  // ---- what a world is made of. Add a row and it can turn up in the next journey
+  // wonder: [landmark the game can guarantee (tools/dbgfeat_game.js), its shape on the map, what people say]
+  const LANDS = {
+    forest: { walls: ['thorns', 'dark'], no: 'No oak ever shaded it.', names: ['Fernhollow', 'Tallbough', 'Greenmere', 'Oakrest', 'Mossgate'], wonders: [['giant', 'tree', 'Somebody still lives up in the great tree.'], ['lf:waterfall', 'falls', 'You hear the water a day before you see it.'], ['ruin:tower', 'tower', 'A light in the tower. Nobody lives there.'], ['ug:forest_grotto', 'hole', 'Mushrooms taller than a man, far below.'], ['ruin:bones:longneck', 'bones', 'Something huge lay down there and never got up.'], ['mon:tomb', 'hall', 'They buried a king and forgot his name.']] },
+    autumn: { walls: [], no: 'No leaf ever turned red above it.', names: ['Amberfall', 'Rustwood', 'Copperdell', 'Emberleaf'], wonders: [['ruin:bones:whale', 'bones', 'A whale fell out of the sky there. So they say.'], ['ruin:colonnade', 'tower', 'Rows of pillars, holding up nothing.'], ['lf:mountain', 'peak', 'From the top you can see tomorrow.'], ['mon:shrine', 'hall', 'The prayers stopped. The candles didn\'t.']] },
+    jungle: { walls: ['thorns', 'dark'], no: 'No parrot ever sang above it.', names: ['Vinecrown', 'Parrotfall', 'Deepleaf', 'Orchid Rise', 'Greenmaw'], wonders: [['jtemple', 'temple', 'A temple with two stone eyes. They follow you.'], ['lf:waterfall', 'falls', 'It always rains under that cliff.'], ['ruin:bones:nest', 'bones', 'A nest. You could sleep in one of the eggs.'], ['ug:jungle_treehouse', 'hole', 'A house hanging from roots, underground.'], ['ug:jungle_grotto', 'hole', 'There is a pond down there with its own moon.']] },
+    desert: { walls: ['storm'], no: 'No sand ever touched it.', names: ['Sunscorch', 'Drybone', 'Saltglass', 'Duneward', 'Old Thirst'], wonders: [['lf:hoodoos', 'spires', 'Stone people. They stand closer every year.'], ['lf:mesa', 'peak', 'A table for giants.'], ['oasis', 'falls', 'Sweet water. Nobody stays a second night.'], ['ruin:bones:wyrm', 'bones', 'I walked an hour along its spine.'], ['ug:desert_temple', 'temple', 'The sand hides a door. The door hides a hall.'], ['ug:desert_sanctum', 'hole', 'A dome full of blue light, under the dunes.']] },
+    swamp: { walls: ['dark'], no: 'The ground above it was always dry.', names: ['Bogmouth', 'Mirelight', 'Sunkfen', 'Reedwater', 'Lanternless'], wonders: [['house:temple/swamp', 'temple', 'It sank to its knees and kept praying.'], ['lf:sinkhole', 'hole', 'Drop a stone. Go home. It is still falling.'], ['ruin:bones:shellback', 'bones', 'That hill had a head once.'], ['mon:vault', 'hall', 'A vault no flood ever filled.'], ['ruin:shrine', 'tower', 'Somebody still leaves flowers.']] },
+    snow: { walls: ['cold'], no: 'No snow ever fell above it.', names: ['Frostpine', 'Whitecairn', 'Icewell', 'Coldbell', 'Last Hearth'], wonders: [['lf:mountain', 'peak', 'The wind up there knows your name.'], ['ruin:bones:tusker', 'bones', 'Tusks like ship masts, out of the snow.'], ['ug:snow_shrine', 'temple', 'A shrine of ice. It has never melted.'], ['ug:snow_grotto', 'hole', 'Blue caves. They breathe.'], ['mon:crypt', 'hall', 'They are not dead in there. Only cold.']] },
   };
-  const ROADS = [['home', 'forest'], ['home', 'jungle'], ['home', 'desert'], ['jungle', 'swamp'], ['desert', 'snow']];
+  // a place's character: what it changes in the world (tg), what people say, and how it looks on the map
+  const TRAITS = {
+    peaks: { n: 'Steep', tg: { shape: 'mountains', height: 1.4 } }, cliffs: { n: 'Broken cliffs', tg: { shape: 'cliffs', rough: 1.4 } }, plain: { n: 'Wide open', tg: { shape: 'flat', trees: 2, rough: .6 } }, wood: { n: 'Deep woods', tg: { trees: 6, shape: 'hills' } },
+    hollow: { n: 'Hollow ground', tg: { caves: 2, caveSize: 1.25, cvCavern: 1.2 } }, folk: { n: 'People live here', tg: { houses: true, houseCount: -1, calm: .45 } }, ruined: { n: 'Long abandoned', tg: { ruins: true, ruinCount: 2, calm: .45 } }, steps: { n: 'Giant steps', tg: { shape: 'plateaus' } },
+    night: { n: 'The sun never rises', odd: 1, tg: {} }, mist: { n: 'Mist that never lifts', odd: 1, tg: {} }, rain: { n: 'Rain without end', odd: 1, tg: {} },
+  };
   const WALLS = {
-    storm: { rgb: '206,164,98', hi: '236,204,140', lo: '150,108,60', say: 'The sand bites. You need something to cover you.', map: 'a sandstorm is in the way' },
-    dark: { rgb: '10,12,20', hi: '60,72,104', lo: '0,0,0', say: 'Your light goes out. You can\'t see your own hands.', map: 'a darkness is in the way' },
-    cold: { rgb: '214,232,244', hi: '255,255,255', lo: '140,176,204', say: 'The cold goes right through you. You turn back.', map: 'a deadly cold is in the way' },
+    storm: { rgb: '206,164,98', hi: '236,204,140', lo: '150,108,60', day: 1, n: 'a sandstorm', say: 'The sand bites. You need something to cover you.', key: 'cloak', who: 'Only one ever crossed the storm, wrapped in an old cloak. He was from ' },
+    dark: { rgb: '10,12,20', hi: '60,72,104', lo: '0,0,0', n: 'a darkness', say: 'Your light goes out. You can\'t see your own hands.', key: 'eye', who: 'No flame burns in there. The one light that does was made in ' },
+    cold: { rgb: '214,232,244', hi: '255,255,255', lo: '140,176,204', day: 1, n: 'a deadly cold', say: 'The cold goes right through you. You turn back.', key: 'bone', who: 'Nothing keeps warm in there, except one old bone. They dug it up in ' },
+    thorns: { rgb: '40,58,34', hi: '96,124,64', lo: '74,40,44', day: 1, n: 'a wall of thorns', say: 'The thorns close in front of you. They seem to fear fire.', key: 'ember', who: 'The thorns bow to one ember only. It still glows in ' },
   };
-  const rnd = s => () => (s = s * 16807 % 2147483647) / 2147483647;
-  const id = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), dbOf = w => 'glimmerdeep:roads:' + w;
-  // one world: the map may be mirrored, the depths are dealt out, and the lamp lies at the bottom of the deepest place
-  function world(seed) {
-    const r = rnd(seed % 2147483646 + 1), P = {}; for (let i = 0; i < 9; i++) r(); const flip = r() < .5, lamp = r() < .5 ? 'swamp' : 'snow';
-    const rest = ['forest', 'jungle', 'desert', lamp === 'swamp' ? 'snow' : 'swamp'], least = { desert: 3, snow: 3, swamp: 2 }; let D;
-    do { D = [1, 2, 3, 4]; for (let i = 3; i; i--) { const j = r() * (i + 1) | 0; [D[i], D[j]] = [D[j], D[i]]; } } while (rest.some((p, i) => D[i] < (least[p] || 1)));
-    for (const p in DEF) { const d = DEF[p], x = d.at[0] + Math.round(r() * 12 - 6); P[p] = Object.assign({}, d, { id: p, x: flip ? 400 - x : x, y: d.at[1] + Math.round(r() * 12 - 6), layers: d.layers || (p === lamp ? 5 : D[rest.indexOf(p)]) }); }
-    return { P, lamp };
+  const KEYS = { cloak: { icon: 'travel_cloak', name: 'old cloak', found: 'An old cloak, still warm.', mem: 'The fire remembers a storm that let one traveller through.' }, eye: { icon: 'jungle_idol', name: 'glowing eye', found: 'It looks back at you.', mem: 'The fire remembers a light that no darkness could eat.' },
+    bone: { icon: 'bone', name: 'warm bone', found: 'Warm, after all this time.', mem: 'The fire remembers a beast the cold could not touch.' }, ember: { icon: 'ember_core', name: 'stubborn ember', found: 'It should have gone out long ago.', mem: 'The fire greets an old friend. Thorns remember it, too.' } };
+  const GIFTS = [['charm_azure', 'frozen bell', 'It rings without a sound.'], ['feather', 'black feather', 'Lighter than air.'], ['charm_violet', 'night pearl', 'There is a tiny moon inside.'], ['charm_verdant', 'green seed', 'It beats, slowly.'], ['charm_amber', 'amber tear', 'Something is asleep in it.'], ['relic_amulet', 'broken crown', 'Too small for any head.']];
+  const rnd = s => { const f = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 9; i++) f(); return f; }, mix = (a, b) => { let h = Math.imul(a, 0x9E3779B1) ^ Math.imul(b + 1, 0x85EBCA6B); h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); return ((h ^ h >>> 15) >>> 1) % 2147483646 + 1; };
+  const deal = (a, r) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // ---- one world. Tries until the rules hold (usually a few tries, under 5 ms); every world that comes out can be finished
+  function world(seed) { for (let t = 0; t < 4000; t++) { const w = attempt(rnd(mix(seed, t + 1)), t > 2500); if (w) return Object.assign(w, { tries: t + 1 }); } throw new Error('no world for ' + seed); }
+  function attempt(r, easy) {
+    const S = [{ x: 150 + r() * 100, y: 88 + r() * 40 }], N = 13, far = (x, y, d) => S.every(p => Math.hypot(p.x - x, (p.y - y) * 1.15) >= d); let d = 58;
+    for (let t = 0; S.length < N; t++) { const x = 30 + r() * (W - 60), y = 26 + r() * (H - 52); if (far(x, y, d)) S.push({ x, y }); else if (t % 60 === 59) d -= 1.5; }
+    // roads: the shortest net that joins everything, plus a few more that cross nothing. A road always leaves by one side
+    const D = (a, b) => Math.hypot(S[a].x - S[b].x, S[a].y - S[b].y), E = [], inn = [0], sd = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x), ok = (a, b) => Math.abs(S[a].x - S[b].x) > 13, deg = a => E.filter(e => e.includes(a)).length;
+    const cross = (a, b) => E.some(([c, e]) => a !== c && a !== e && b !== c && b !== e && sd(S[a], S[b], S[c]) * sd(S[a], S[b], S[e]) < 0 && sd(S[c], S[e], S[a]) * sd(S[c], S[e], S[b]) < 0);
+    while (inn.length < N) { let b = null; for (let i = 1; i < N; i++) if (!inn.includes(i)) for (const j of inn) if (ok(i, j) && deg(j) < 4 && !cross(i, j) && (!b || D(i, j) < b[2])) b = [j, i, D(i, j)]; if (!b || b[2] > 120) return null; E.push([b[0], b[1]]); inn.push(b[1]); }
+    const more = []; for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) if (D(i, j) < 84 && ok(i, j) && !E.some(e => e.includes(i) && e.includes(j))) more.push([i, j]);
+    for (const [i, j] of more.sort((a, b) => D(...a) - D(...b))) if (r() < .55 && deg(i) < 4 && deg(j) < 4 && !cross(i, j) && !S.some((p, k) => k !== i && k !== j && D(i, k) + D(k, j) < D(i, j) * 1.1)) E.push([i, j]);
+    const nb = i => E.filter(e => e.includes(i)).map(e => e[0] === i ? e[1] : e[0]), side = (a, b) => S[b].x < S[a].x ? 0 : 1;
+    // climate: cold north, hot south, wet and dry sides; two places of every land, home and two more in the autumn woods
+    const wet = r() < .5 ? 1 : -1, I = S.map((_, i) => i).slice(1), T = I.slice().sort((a, b) => S[a].y - S[b].y + (r() - .5) * 26), land = ['autumn'], put = (a, l) => a.forEach(i => land[i] = l), M = a => a.sort((p, q) => (S[p].x - S[q].x) * wet + (r() - .5) * 60);
+    put(T.slice(0, 2), 'snow'); let m = M(T.slice(8)); put(m.slice(0, 2), 'desert'); put(m.slice(2), 'jungle'); m = M(T.slice(2, 8)); const c = m.slice().sort((a, b) => D(0, a) - D(0, b)).slice(0, 2); put(c, 'autumn'); m = m.filter(i => !c.includes(i)); put(m.slice(0, 2), 'forest'); put(m.slice(2), 'swamp');
+    // walls: three of the five lands close, each behind something else
+    const shut = deal(['forest', 'jungle', 'desert', 'swamp', 'snow'], r).slice(0, 3), wall = {}; for (const l of shut.sort((a, b) => LANDS[a].walls.length - LANDS[b].walls.length)) { const w = deal(LANDS[l].walls, r).find(x => !Object.values(wall).includes(x)); if (!w) return null; wall[l] = w; }
+    const reach = open => { const s = [0]; for (const i of s) for (const j of nb(i)) if (!s.includes(j) && (!wall[land[j]] || open.includes(wall[land[j]]))) s.push(j); return s; };
+    // home: at least one road you can take, and one side where every road is closed: you meet a wall before its answer
+    const sides = [0, 1].map(s => nb(0).filter(j => side(0, j) === s)), shutSide = sides.findIndex(a => a.length && a.every(j => wall[land[j]])); if (!easy && (shutSide < 0 || !sides[1 - shutSide].length || !sides[1 - shutSide].every(j => !wall[land[j]]))) return null;
+    // deal the keys: each lies where you can already go, the later ones behind the wall before them
+    const open = [], find = {}, order = []; let have = reach(open); if (have.length < 4) return null;
+    let fresh = have.filter(i => i); while (open.length < 3) { const can = Object.values(wall).filter(w => !open.includes(w) && have.some(i => nb(i).some(j => wall[land[j]] === w))); if (!can.length) return null;
+      const w = can[r() * can.length | 0], at = fresh.filter(i => !find[i]), pool = at.length ? at : have.filter(i => i && !find[i]); if (!pool.length) return null; find[pool[r() * pool.length | 0]] = WALLS[w].key; open.push(w); order.push(w); const now = reach(open); fresh = now.filter(i => !have.includes(i)); have = now; }
+    if (have.length < N) return null; const hop = [0]; for (let q = [0]; q.length;) { const i = q.shift(); for (const j of nb(i)) if (hop[j] == null) { hop[j] = hop[i] + 1; q.push(j); } }
+    const last = have.filter(i => i && !find[i] && wall[land[i]] === order[2]).sort((a, b) => hop[b] - hop[a])[0]; if (last == null) return null; if (!easy && hop[last] < 3) return null;
+    // what the fire remembers about the lamp: three true things that together leave at most two places
+    const L = S[last], dir = [[L.x - S[0].x, 'east', 'west', 'x'], [L.y - S[0].y, 'south', 'north', 'y']].sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]))[0], no = deal(Object.keys(LANDS).filter(l => l !== land[last] && l !== 'autumn'), r).slice(0, 2);
+    const fits = I.filter(i => !no.includes(land[i]) && land[i] !== 'autumn' && (S[i][dir[3]] - S[0][dir[3]]) * dir[0] > 0); if (fits.length > 3) return null;
+    const clue = deal([...no.map(l => 'And a lamp. ' + LANDS[l].no), 'And a lamp. It burned far to the ' + (dir[0] > 0 ? dir[1] : dir[2]) + '.'], r);
+    // every place its own name, wonder, character and depth; nothing repeats
+    const P = {}, ids = S.map((_, i) => i ? 'p' + i : 'home'), used = new Set(), tr = deal(Object.keys(TRAITS).filter(k => !TRAITS[k].odd), r), odd = deal(Object.keys(TRAITS).filter(k => TRAITS[k].odd), r), oddAt = deal(I.filter(i => hop[i] > 1 || easy), r).slice(0, 3), names = {}, wl = {}; for (const l in LANDS) { names[l] = deal(LANDS[l].names, r); wl[l] = deal(LANDS[l].wonders, r); }
+    let gi = 0, ti = 0; const gifts = deal(GIFTS, r), K = {};
+    S.forEach((p, i) => { const l = land[i]; if (!i) { P.home = { id: 'home', name: 'Home', land: l, x: Math.round(p.x), y: Math.round(p.y), layers: 2, hop: 0, size: 3 }; return; }
+      const w = wl[l].find(x => !used.has(x[0])) || wl[l][0]; used.add(w[0]); const odds = oddAt.indexOf(i), t = odds >= 0 ? odd[odds] : tr[ti++ % tr.length], under = /^(ug|mon):/.test(w[0]); let n = i === last ? 5 : 1 + (r() * 3 | 0) + (wall[l] ? 1 : 0); if (under) n = Math.max(2, n); if (find[i]) n = Math.min(3, n);
+      P[ids[i]] = { id: ids[i], name: names[l].pop(), land: l, x: Math.round(p.x), y: Math.round(p.y), wall: wall[l], wonder: w[0], look: w[1], rumor: w[2], trait: t, layers: Math.min(5, n), hop: hop[i], size: r() < .4 ? 4 : 3 };
+      if (i === last) return; const k = find[i]; if (k) K[k] = Object.assign({ place: ids[i], opens: Object.keys(WALLS).find(x => WALLS[x].key === k), memory: [KEYS[k].mem, clue.pop()] }, KEYS[k]);
+      else if (gi < 5 && (gi < 2 || r() < .7)) { const g = gifts[gi++]; K['g' + gi] = { place: ids[i], gift: 1, icon: g[0], name: g[1], found: g[2], memory: ['The fire remembers a song. You feel stronger.', 'It never saw a lamp.'] }; }
+      else K['m' + i] = { place: ids[i], chart: 1, icon: 'treasure_map', name: 'torn map', found: 'Half a map. The ink is still wet.', memory: ['The fire lights the paper from behind.', 'New lines on your map.'] }; });
+    return { P, roads: E.map(e => e.map(i => ids[i])), lamp: ids[last], keep: K, order };
   }
+  const id = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), dbOf = w => 'glimmerdeep:roads:' + w;
   const fresh = () => { const seed = 1 + Math.floor(Math.random() * 2e9); return { v: V, trip: 0, world: { id: id(), seed, lamp: { place: world(seed).lamp, lit: 0 } }, home: { lit: 0, told: 0, keepsakes: [], roads: [] },
-    players: { me: { place: 'home', seen: ['home'], deep: {}, marks: [], holding: [], carry: null, from: '', tod: null } } }; };
+    players: { me: { place: 'home', seen: ['home'], heard: [], deep: {}, marks: [], holding: [], carry: null, from: '', tod: null } } }; };
   let J = null; try { J = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
   if (!J || J.v !== V || q.get('new') === '1') {
-    if (J && J.world) for (const n of [dbOf(J.world.id)].concat(['home', 'forest', 'desert'].map(p => dbOf(J.world.id) + ':' + p))) try { indexedDB.deleteDatabase(n); } catch (e) {}
-    if (J && J.world) for (const k of Object.keys(localStorage)) if (k.startsWith(dbOf(J.world.id))) localStorage.removeItem(k);
+    if (J && J.world) { try { indexedDB.deleteDatabase(dbOf(J.world.id)); } catch (e) {} for (const k of Object.keys(localStorage)) if (k.startsWith(dbOf(J.world.id))) localStorage.removeItem(k); }
     J = fresh(); try { localStorage.setItem(KEY, JSON.stringify(J)); } catch (e) {}
   }
   if (q.has('new')) { q.delete('new'); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '')); }   // a reload must not start over
-  const me = J.players.me, P = world(J.world.seed).P, lampIn = J.world.lamp.place, write = () => { try { localStorage.setItem(KEY, JSON.stringify(J)); return true; } catch (e) { console.warn('[roads] journey not saved', e); return false; } };
-  // what lies in each place. The fire remembers two things: what it opens, and something true about the lamp that rules lands out
-  const KEEP = {
-    cloak: { place: 'forest', opens: 'desert', icon: 'travel_cloak', name: 'old cloak', found: 'An old cloak, still warm.', memory: ['The fire remembers a storm that let one traveller through.', 'It remembers a lamp, too. No sand ever touched it.'] },
-    eye: { place: 'jungle', opens: 'swamp', icon: 'jungle_idol', name: 'glowing eye', found: 'It looks back at you.', memory: ['The fire remembers a light that no darkness could eat.', lampIn === 'snow' ? 'And a lamp. Nothing green ever grew above it.' : 'And a lamp. No snow ever fell above it.'] },
-    bone: { place: 'desert', opens: 'snow', icon: 'bone', name: 'warm bone', found: 'Warm, after all this time.', memory: ['The fire remembers a beast the cold could not touch.', 'It lay deep. The lamp lies deeper still.'] },
-    bell: { place: 'snow', gift: 1, icon: 'charm_azure', name: 'frozen bell', found: 'It rings without a sound.', memory: ['The fire remembers a song. You feel stronger.', 'It never heard of a lamp.'] },
-    feather: { place: 'swamp', gift: 1, icon: 'feather', name: 'black feather', found: 'Lighter than air.', memory: ['The fire remembers flying. You feel stronger.', 'It never saw a lamp.'] },
-  };
-  delete KEEP[lampIn === 'snow' ? 'bell' : 'feather'];   // the lamp itself lies there
+  const me = J.players.me, WD = world(J.world.seed), P = WD.P, ROADS = WD.roads, KEEP = WD.keep, write = () => { try { localStorage.setItem(KEY, JSON.stringify(J)); return true; } catch (e) { console.warn('[roads] journey not saved', e); return false; } };
   window.RD = {
-    PLACES: P, ROADS, WALLS, KEEP, J, me, place: me.place, db: dbOf(J.world.id), auto: !/[?&]silent=1(&|$)/.test(location.search) || /[?&]save=1(&|$)/.test(location.search),
+    PLACES: P, ROADS, WALLS, KEEP, TRAITS, LANDS, J, me, world, place: me.place, db: dbOf(J.world.id), auto: !/[?&]silent=1(&|$)/.test(location.search) || /[?&]save=1(&|$)/.test(location.search),
     seedOf: p => { let h = J.world.seed | 0; for (const c of p) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 1) || 1; },
     next: p => ROADS.filter(e => e.includes(p)).map(e => e[0] === p ? e[1] : e[0]),
     side: (a, b) => P[b].x < P[a].x ? 'left' : 'right',
     roads(p, side) { return this.next(p).filter(x => this.side(p, x) === side); },
-    open: p => !P[p].wall || J.home.roads.includes(p),
-    seen: p => me.seen.includes(p),
+    open: p => !P[p].wall || J.home.roads.includes(P[p].wall),
+    seen: p => me.seen.includes(p), heard: p => me.heard.includes(p),
+    known(p) { return this.seen(p) ? 2 : this.heard(p) || this.next(p).some(x => this.seen(x)) ? 1 : 0; },
+    clue(w) { const k = KEEP[WALLS[w].key]; return k ? WALLS[w].who + P[k.place].name + '.' : ''; },   // the stone in front of a wall names where its answer came from; finding that place is up to you
     lightHearth() { J.home.lit = 1; write(); },
     tell() { J.home.told = 1; write(); },
     mark(p) { const i = me.marks.indexOf(p); if (i < 0) me.marks.push(p); else me.marks.splice(i, 1); write(); },
     deeper(p, n) { if ((me.deep[p] || 0) < n) { me.deep[p] = n; write(); } },
     takeKeepsake(k) { if (!me.holding.includes(k)) me.holding.push(k); write(); },
     loseKeepsakes() { me.holding = []; write(); },   // they go back to where they were found
-    wakeKeepsake(k) { me.holding = me.holding.filter(x => x !== k); if (!J.home.keepsakes.includes(k)) J.home.keepsakes.push(k); if (KEEP[k].opens) this.openRoad(KEEP[k].opens); write(); },
-    openRoad(p) { if (!J.home.roads.includes(p)) J.home.roads.push(p); write(); },
+    wakeKeepsake(k) { me.holding = me.holding.filter(x => x !== k); if (!J.home.keepsakes.includes(k)) J.home.keepsakes.push(k); if (KEEP[k].opens) this.openRoad(KEEP[k].opens); if (KEEP[k].chart) this.hear(2); write(); },
+    hear(n) { const c = Object.keys(P).filter(p => !this.known(p)).sort((a, b) => P[a].hop - P[b].hop).slice(0, n); me.heard.push(...c); write(); return c; },
+    openRoad(w) { if (!J.home.roads.includes(w)) J.home.roads.push(w); write(); },
     lightLamp() { J.world.lamp.lit = 1; write(); },
     // one write moves the player and the pack together, so a crash can't lose or double it
     go(p, o) { const old = JSON.stringify(me), t = J.trip; Object.assign(me, { place: p, carry: o.carry, from: o.from, tod: o.tod }); if (!me.seen.includes(p)) me.seen.push(p); J.trip++; if (write()) { this.place = p; return true; } Object.assign(me, JSON.parse(old)); J.trip = t; return false; },
@@ -84,79 +121,107 @@
 </script>
 <script>
 // Home and Roads: the paper world map (docs/roads.md). Own <script> block in trip.html. No game world access.
-//   RoadMap.open({pick:[places you can go to], why(place) -> text, title}) -> Promise of a place, or null when closed
+//   RoadMap.open({pick:[places you can go to], title}) -> Promise of a place, or null when closed
 // Colour where you have been, an ink sketch of what is next to it, blank paper beyond. Nothing is marked for the player;
 // right-click (or a long press) crosses a place out.
 (function () {
   'use strict';
-  const W = 400, H = 216, D = document, hex = k => [1, 3, 5].map(i => parseInt(k.substr(i, 2), 16)), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const W = 400, H = 216, D = document, hex = k => [1, 3, 5].map(i => parseInt(k.substr(i, 2), 16)), clamp = (v, a, b) => v < a ? a : v > b ? b : v, K = '#1e1418', INK = '#6b5236';
   const noise = seed => { const h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + seed | 0; n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; };
     const v = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - w) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * w; };
     return (x, y) => (v(x, y) * 4 + v(x * 2 + 9, y * 2 + 3) * 2 + v(x * 4 + 5, y * 4 + 7)) / 7; };
-  const TONE = { forest: ['#8fb85c', '#74a04c', '#5b873f'], swamp: ['#86a27a', '#6b8a6a', '#52705a'], snow: ['#f6fafa', '#e0eaed', '#bfd2da'], autumn: ['#e6ae5a', '#d08c40', '#b06d32'], desert: ['#f0d794', '#e2c074', '#cba45a'], jungle: ['#5fae62', '#449056', '#2f7248'] };
-  const LAYER = ['#a0704a', '#8a919e', '#6f86e0', '#e0663a', '#b4c070'], SEA = ['#86cfca', '#62b2ba', '#4b98a6', '#3d8596', '#347788'].map(hex);
-  const road = (A, B, f) => { const L = Math.hypot(A.x - B.x, A.y - B.y); for (let t = 0; t <= L; t++) { const k = t / L, w = Math.sin(k * 6.283 + A.x) * Math.min(7, L / 10) * Math.sin(k * 3.1416); f(Math.round(A.x + (B.x - A.x) * k - (B.y - A.y) / L * w), Math.round(A.y + (B.y - A.y) * k + (B.x - A.x) / L * w), t, L); } };
+  const TONE = { forest: ['#8fb85c', '#74a04c', '#5b873f'], swamp: ['#7f9a80', '#66826c', '#4d6858'], snow: ['#f6fafa', '#e0eaed', '#bfd2da'], autumn: ['#e6ae5a', '#d08c40', '#b06d32'], desert: ['#f0d794', '#e2c074', '#cba45a'], jungle: ['#4fa860', '#368850', '#246a42'] };
+  const LAYER = ['#a0704a', '#8a919e', '#6f86e0', '#e0663a', '#b4c070'], SEA = ['#86cfca', '#62b2ba', '#4b98a6', '#3d8596', '#347788'].map(hex), LN = { forest: 'forest', autumn: 'autumn woods', jungle: 'jungle', desert: 'desert', swamp: 'swamp', snow: 'snow' }, LY = ['the topsoil', 'the Stone Caverns', 'the Crystal Hollows', 'the Ember Depths', 'the Ancient Ruins'];
+  const road = (A, B, f) => { const L = Math.hypot(A.x - B.x, A.y - B.y); for (let t = 0; t <= L; t++) { const k = t / L, w = Math.sin(k * 6.283 + A.x) * Math.min(5, L / 10) * Math.sin(k * 3.1416); f(Math.round(A.x + (B.x - A.x) * k - (B.y - A.y) / L * w), Math.round(A.y + (B.y - A.y) * k + (B.x - A.x) / L * w), t, L); } };
   const mk = () => { const c = D.createElement('canvas'); c.width = W; c.height = H; return c; }, box = c => (x, y, w, h, f) => { c.fillStyle = f; c.fillRect(Math.round(x), Math.round(y), w, h); };
-  let G = null;   // the land itself, made once per journey (~150 ms)
+  let G = null;   // the land itself, made once per journey
   function land() {
-    if (G) return G; const P = Object.values(RD.PLACES), S = RD.J.world.seed, n = noise(S + 5), m = noise(S + 77), N = W * H, sd = new Float32Array(N), bi = new Uint8Array(N), occ = new Uint8Array(N), c = mk(), g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data, d = box(g), R = RD.ROADS.map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]);
-    const disc = (x, y, z) => { for (let j = -z; j <= z; j++) for (let i = -z; i <= z; i++) if (i * i + j * j <= z * z && x + i >= 0 && x + i < W && y + j >= 0 && y + j < H) occ[(y + j) * W + x + i] = 1; };
-    P.forEach(p => disc(p.x, p.y, 12)); for (const [A, B] of R) road(A, B, (x, y) => disc(x, y, 3));
-    const T = {}; for (const k in TONE) T[k] = TONE[k].map(hex); const sand = hex('#f0dfaa'), ice = hex('#ffffff'), cl = ['#8a6846', '#5f4632'].map(hex), foam = hex('#b9e8e0');
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wx = x + (n(x / 24, y / 24) - .5) * 30, wy = y + (n(x / 24 + 50, y / 24) - .5) * 30; let q = 1e9, b = 1e9, k = 0;
-      P.forEach((p, i) => { const f = Math.hypot(p.x - wx, p.y - wy); if (f < b) { b = f; k = i; } q = Math.min(q, Math.hypot(p.x - x, p.y - y) - 44); });
-      for (const [A, B] of R) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); q = Math.min(q, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) - 24); }
-      sd[y * W + x] = Math.max(q + (m(x / 17, y / 17) - .5) * 30, 6 - Math.min(x, y, W - 1 - x, H - 1 - y)); bi[y * W + x] = k; }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, s = sd[q]; let k;
-      if (s > 0) { k = q >= W && sd[q - W] <= 0 ? cl[0] : q >= W * 2 && sd[q - W * 2] <= 0 ? cl[1] : s < 3 ? SEA[0] : s < 8 ? SEA[1] : s < 16 ? SEA[2] : s < 30 ? SEA[3] : SEA[4]; if (s > 5 && s < 5.8 && (x + y * 2) % 11 < 6) k = foam; else if (s > 14 && y % 7 === 3 && (x + y * 5) % 37 < 5) k = SEA[2]; }
-      else { const L = P[bi[q]].land, v = m(x / 11 + 9, y / 11); k = s > -2 ? (L === 'snow' ? ice : sand) : T[L][v > .58 ? 0 : v < .4 ? 2 : 1]; }
+    if (G) return G; const P = Object.values(RD.PLACES), S = RD.J.world.seed, n = noise(S + 5), m = noise(S + 77), N = W * H, sd = new Float32Array(N), bi = new Uint8Array(N), occ = new Uint8Array(N), riv = new Uint8Array(N), c = mk(), g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data, d = box(g);
+    let s = S % 99991 + 3; const r = () => (s = s * 16807 % 2147483647) / 2147483647, R = RD.ROADS.map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), disc = (A, x, y, z) => { for (let j = -z; j <= z; j++) for (let i = -z; i <= z; i++) if (i * i + j * j <= z * z && x + i >= 0 && x + i < W && y + j >= 0 && y + j < H) A[(y + j) * W + x + i] = 1; };
+    const big = P.map(() => [14 + r() * 24, .7 + r() * .7]);   // every land its own reach and stretch
+    P.forEach(p => disc(occ, p.x, p.y, 11)); for (const [A, B] of R) road(A, B, (x, y) => disc(occ, x, y, 3));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wx = x + (n(x / 24, y / 24) - .5) * 34, wy = y + (n(x / 24 + 50, y / 24) - .5) * 34; let q = (.5 - n(x / 78 + 11, y / 78)) * 150, b = 1e9, k = 0;   // land goes on beyond the places, in great slow shapes
+      for (let i = 0; i < P.length; i++) { const p = P[i], f = Math.hypot(p.x - wx, p.y - wy); if (f < b) { b = f; k = i; } q = Math.min(q, Math.hypot((p.x - x) * big[i][1], (p.y - y) / big[i][1]) - big[i][0]); }
+      for (const [A, B] of R) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); q = Math.min(q, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) - 13); }
+      sd[y * W + x] = q + (m(x / 14, y / 14) - .5) * 20; bi[y * W + x] = k; }
+    for (let t = 0, made = 0; t < 900 && made < 7; t++) { let x = 8 + r() * (W - 16) | 0, y = 8 + r() * (H - 16) | 0, dx = 0, dy = 0; if (sd[y * W + x] > -12 || occ[y * W + x] || P[bi[y * W + x]].land === 'desert') continue; const Q = [], seen = new Set(); let sea = false;   // rivers run down to the sea
+      for (let k = 0; k < 140; k++) { Q.push([x, y]); seen.add(y * W + x); if (sd[y * W + x] > 0) { sea = true; break; } let b = -1e9, bx = 0, by = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const a = x + i, e = y + j, z = e * W + a; if (!i && !j || seen.has(z) || a < 1 || e < 1 || a > W - 2 || e > H - 2) continue; const v = sd[z] + (i * dx + j * dy) * .5 + m(a / 8, e / 8) * 11; if (v > b) { b = v; bx = i; by = j; } } if (b < -1e8) break; x += bx; y += by; dx = bx; dy = by; }
+      if (!sea || Q.length < 24 || Q.some(([a, b]) => P.some(p => Math.hypot(p.x - a, p.y - b) < 10))) continue; made++; Q.forEach(([a, b], k) => { riv[b * W + a] = riv[b * W + a + 1] = 1; if (k > Q.length * .6) riv[(b + 1) * W + a] = 1; disc(occ, a, b, 2); }); }
+    const T = {}; for (const k in TONE) T[k] = TONE[k].map(hex); const sand = hex('#f0dfaa'), ice = hex('#ffffff'), cl = ['#8a6846', '#5f4632'].map(hex), foam = hex('#b9e8e0'), pond = hex('#4f8a8e');
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, e = sd[q], p = P[bi[q]]; let k;
+      if (e > 0) { k = q >= W && sd[q - W] <= 0 ? cl[0] : q >= W * 2 && sd[q - W * 2] <= 0 ? cl[1] : e < 3 ? SEA[0] : e < 8 ? SEA[1] : e < 16 ? SEA[2] : e < 30 ? SEA[3] : SEA[4]; if (e > 5 && e < 5.8 && (x + y * 2) % 11 < 6) k = foam; else if (e > 14 && y % 7 === 3 && (x + y * 5) % 37 < 5) k = SEA[2]; }
+      else { const v = m(x / 11 + 9, y / 11); k = e > -2 ? (p.land === 'snow' ? ice : sand) : T[p.land][v > .58 ? 0 : v < .4 ? 2 : 1]; if (riv[q]) k = SEA[1]; else if (p.land === 'swamp' && e < -3 && m(x / 7, y / 4 + 70) > .6) k = pond;
+        const near = p.trait && Math.hypot(p.x - x, p.y - y) < 27 + (m(x / 9, y / 9) - .5) * 16; if (near && p.trait === 'night') k = [k[0] * .42 | 0, k[1] * .46 | 0, k[2] * .68 + 26 | 0]; else if (near && p.trait === 'mist' && (y + (m(x / 20, y / 5) * 9 | 0)) % 6 < 3) k = k.map(v => v * .45 + 128 | 0); }
       o[q * 4] = k[0]; o[q * 4 + 1] = k[1]; o[q * 4 + 2] = k[2]; o[q * 4 + 3] = 255; }
     g.putImageData(im, 0, 0);
-    let s = S % 99991 + 3; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
-    for (let y = 10; y < H - 3; y += 5) for (let x = 6; x < W - 6; x += 6) { const a = x + (r() * 4 | 0), b = y + (r() * 3 | 0), q = b * W + a, L = P[bi[q]].land; if (sd[q] > -5 || occ[q]) continue;
-      if (sd[q] < -9 && Math.abs(m(a / 38 + 20, b / 38) - .5) < .05 && !occ[q - 6] && !occ[q + 6]) { hill(d, a, b, L, 6 + (r() * 5 | 0)); disc(a, b, 5); } else if (n(a / 17 + 60, b / 17) > ({ forest: .42, swamp: .52, snow: .5, autumn: .44, desert: .6, jungle: .34 })[L]) tree(d, a, b, L, r() * 3 | 0); }
-    return G = { c, sd, m, px: g.getImageData(0, 0, W, H).data };
+    for (let y = 8; y < H - 2; y += 5) for (let x = 5; x < W - 5; x += 6) { const a = x + (r() * 4 | 0), b = y + (r() * 3 | 0), q = b * W + a, p = P[bi[q]], L = p.land, t = Math.hypot(p.x - a, p.y - b) < 34 ? p.trait : ''; if (sd[q] > -4 || occ[q]) continue;
+      const flat = L === 'jungle' || L === 'swamp', range = Math.abs(n(a / 46 + 20, b / 46) - .5) < .045 && !flat || t === 'peaks' && r() < .5 || t === 'cliffs' && r() < .28;   // one range crosses the borders; wet lands have no peaks
+      if (range && !occ[q - 6] && !occ[q + 6]) { hill(d, a, b, L, 6 + (r() * 5 | 0)); disc(occ, a, b, 5); } else if (t === 'folk' && r() < .16) { d(a - 3, b - 3, 7, 4, K); d(a - 2, b - 2, 5, 2, '#d8a468'); d(a - 3, b - 5, 7, 2, '#a33b2a'); disc(occ, a, b, 4); } else if (t === 'ruined' && r() < .16) { d(a - 2, b - 5, 2, 6, '#8d8a80'); d(a + 2, b - 3, 2, 4, '#6f6c64'); disc(occ, a, b, 4); }
+      else if (n(a / 17 + 60, b / 17) > ({ forest: .42, swamp: .55, snow: .5, autumn: .44, desert: .62, jungle: .3 })[L] + (t === 'wood' ? -.3 : t === 'plain' ? .22 : 0)) tree(d, a, b, L, r() * 3 | 0); }
+    for (const p of P) if (p.trait === 'rain') for (let i = 0; i < 46; i++) { const a = p.x + (r() - .5) * 50, b = p.y + (r() - .5) * 40; d(a, b, 1, 2, '#8fd0e4'); d(a - 1, b + 2, 1, 1, '#8fd0e4'); }
+    return G = { c, sd, bi, m, P, px: g.getImageData(0, 0, W, H).data };
   }
   function hill(d, x, y, L, v) { const C = L === 'desert' ? ['#e0a468', '#a8663c', '#6e3d28'] : L === 'snow' ? ['#dfe9ee', '#8ea6b6', '#4e6172'] : ['#b9ad98', '#83796c', '#4a433e'];
     for (let j = 0; j < v; j++) { const w = Math.round(j * .95) + 1, yy = y - v + j + 1; d(x - w, yy, w * 2 + 1, 1, C[2]); d(x - w + 1, yy, w - 1, 1, C[0]); d(x, yy, w, 1, C[1]); if (j < v * .36 && L !== 'desert') { d(x - w + 1, yy, w, 1, '#fff'); d(x, yy, w, 1, '#c9d8e0'); } } }
   function tree(d, x, y, L, v) {
     if (L === 'desert') { if (v) { d(x - 3, y, 7, 1, '#b98f4a'); d(x - 2, y - 1, 4, 1, '#f7e6ae'); } else { d(x, y - 4, 2, 5, '#4c7d48'); d(x - 2, y - 3, 2, 1, '#4c7d48'); d(x + 2, y - 2, 2, 1, '#3a6440'); } return; }
-    if (L === 'snow' || L === 'forest' && v === 2) { const a = L === 'snow'; d(x, y, 1, 1, '#4a3222'); d(x - 2, y - 1, 5, 1, '#2f5550'); d(x - 2, y - 2, 4, 1, a ? '#5d8a86' : '#4a7a4e'); d(x - 1, y - 3, 3, 1, '#2f5550'); d(x - 1, y - 4, 2, 1, a ? '#fff' : '#4a7a4e'); d(x, y - 5, 1, 1, a ? '#fff' : '#4a7a4e'); return; }
-    if (L === 'swamp' && v) { d(x - 2, y, 5, 1, '#4c7f88'); d(x, y - 4, 1, 4, '#4d4438'); d(x - 1, y - 4, 1, 1, '#4d4438'); d(x + 1, y - 3, 1, 1, '#4d4438'); return; }
-    const C = { forest: ['#86b650', '#4f7f3a', '#335a30'], swamp: ['#7c9a64', '#4c6c4c', '#33503e'], autumn: [['#f2b64e', '#cf6f2c', '#8c4224'], ['#e88a4a', '#b8452c', '#74291f'], ['#f6cf62', '#d99a34', '#96602a']][v], jungle: ['#6cc060', '#2f7e46', '#1c5236'] }[L];
+    if (L === 'snow') { d(x, y, 1, 1, '#4a3222'); d(x - 2, y - 1, 5, 1, '#2f5550'); d(x - 2, y - 2, 4, 1, '#5d8a86'); d(x - 1, y - 3, 3, 1, '#2f5550'); d(x - 1, y - 4, 2, 1, '#fff'); d(x, y - 5, 1, 1, '#fff'); return; }
+    if (L === 'swamp') { d(x, y - 5, 1, 6, '#3c352c'); d(x - 2, y - 5, 2, 1, '#3c352c'); d(x + 1, y - 4, 2, 1, '#3c352c'); if (v) { d(x - 2, y - 4, 1, 2, '#5c7a54'); d(x + 2, y - 3, 1, 2, '#5c7a54'); } return; }
+    if (L === 'jungle') { d(x, y - 3, 1, 4, '#5a3c26'); d(x - 3, y - 4, 7, 1, '#1c5236'); d(x - 2, y - 5, 5, 1, '#58b45c'); d(x - 3, y - 3, 1, 1, '#2f7e46'); d(x + 3, y - 3, 1, 1, '#1c5236'); d(x, y - 6, 1, 1, '#7ccf6c'); return; }   // palms
+    const C = { forest: ['#86b650', '#4f7f3a', '#335a30'], autumn: [['#f2b64e', '#cf6f2c', '#8c4224'], ['#e88a4a', '#b8452c', '#74291f'], ['#f6cf62', '#d99a34', '#96602a']][v] }[L];
     d(x, y - 1, 1, 2, '#4a3222'); d(x - 2, y - 4, 5, 3, C[2]); d(x - 1, y - 5, 3, 1, C[1]); d(x - 2, y - 4, 4, 2, C[1]); d(x - 1, y - 5, 2, 1, C[0]); d(x - 2, y - 4, 2, 1, C[0]);
   }
+  // each place's own shape: what travellers talk about. [x, y, w, h, part]: o outline, a light, b shade, c accent
+  const LOOK = {
+    tree: ['..ooooo..', '.oaaaabo.', 'oaaaabbbo', 'oaabbbbbo', '.ooocoo..', '...oco...', '..oocoo..'], falls: ['.ooooooo.', 'oaabbbbbo', 'oacccbbbo', 'oacacbbbo', '.ocaco...', 'oocaccoo.', '.ccccccc.'], tower: ['.o.o.o...', '.oaoao...', '.oaabo...', '..oco....', '..oabo...', '..oabo...', '.ooaboo..'],
+    hole: ['..ooooo..', '.oaaaabo.', 'oaoooooao', 'oao...oao', 'oaoc.coao', '.ooooooo.'], bones: ['.o.o.o.oo', 'oaoaoaoaa', 'oaoaoaoao', 'oaoaoaoo.', 'oaoaoaoaa', '.o.o.o.oo'], hall: ['....o....', '..ooaoo..', 'ooaaaaboo', '.oaoaobo.', '.oaoaobo.', 'ooaaaaboo'], peak: ['....o....', '...oco...', '..occbo..', '..oaabo..', '.oaaabbo.', 'oaaaabbbo'],
+    temple: ['...ooo...', '..oaabo..', '.oaccabo.', '.oaaaabo.', 'oaaooabbo', 'oaaooabbo'], spires: ['.o..o....', 'oao.oo.o.', 'oaoooaoao', '.oaooaoao', 'oaboabbao', 'ooooooooo'] };
+  const PAL = { tree: ['#8fc860', '#4f8a3e', '#8a5a32'], falls: ['#c0b6a4', '#857a6c', '#8fe0ee'], tower: ['#d8d0bc', '#968c7c', '#ffd47e'], hole: ['#b0a48e', '#7c7060', '#8fa4ff'], bones: ['#f8f0d8', '#c8b890', '#fff'], hall: ['#d0c4b0', '#8c8272', '#b8452c'], peak: ['#c4b8a6', '#80766a', '#fff'], temple: ['#c8b68c', '#8e7c58', '#6ff0c8'], spires: ['#f0b878', '#b06c40', '#fff'] };
+  function look(d, x, y, k, ink) { const R = LOOK[k], C = PAL[k], y0 = y - R.length + 3; for (let j = -1; j <= R.length; j++) for (let i = -1; i <= 9; i++) { const q = (R[j] || '')[i] || '.'; if (q !== '.') d(x - 4 + i, y0 + j, 1, 1, ink ? (q === 'o' ? '#5a4228' : q === 'b' ? '#a88c5e' : '#cdb684') : q === 'o' ? K : C['abc'.indexOf(q)]); } }
+  const wall = (d, x, y, w, t) => { for (let i = 0; i < 9; i++) { const a = i * .698 + .3, X = Math.round(x + Math.cos(a) * 19), Y = Math.round(y + Math.sin(a) * 14);
+    if (w === 'storm') { d(X - 2, Y, 5, 1, '#a8783c'); d(X - 1, Y - 2, 4, 1, '#a8783c'); d(X + 2, Y - 1, 1, 1, '#a8783c'); } else if (w === 'cold') { d(X - 2, Y, 5, 1, '#5f8fb4'); d(X, Y - 2, 1, 5, '#5f8fb4'); d(X - 1, Y - 1, 3, 3, '#5f8fb4'); d(X, Y, 1, 1, '#fff'); } else if (w === 'dark') { d(X - 3, Y - 1, 7, 3, '#2a2430'); d(X - 2, Y - 2, 5, 5, '#2a2430'); if (i % 3 === 0) { d(X - 1, Y, 1, 1, '#e0b84e'); d(X + 1, Y, 1, 1, '#e0b84e'); } } else { d(X - 3, Y + 1, 7, 1, '#4a5a30'); d(X - 2, Y - 1, 1, 2, '#4a5a30'); d(X + 1, Y - 2, 1, 3, '#4a5a30'); d(X, Y, 1, 1, '#a8402c'); } } };
   function paper(pick) {
-    const c = mk(), g = c.getContext('2d'), d = box(g), L = land(), im = g.createImageData(W, H), o = im.data, pap = hex('#dcc794'), fold = hex('#cdb682'), ink = hex('#7b5f3e'), mid = hex('#b89c69'), P = Object.values(RD.PLACES), K = '#1e1418';
-    const kn = p => RD.seen(p.id) ? 2 : RD.next(p.id).some(RD.seen) ? 1 : 0, lit = P.filter(p => kn(p) === 2), dim = P.filter(p => kn(p) === 1), walk = RD.ROADS.filter(e => e.every(RD.seen)).map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]);
-    const near = (x, y) => { let a = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 8); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 14); } return a; };
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, z = q * 4, j = (L.m(x / 9, y / 9) - .5) * 24, a = near(x, y) + j; let b = 1e9; for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y) + j); let k = x % 100 === 0 || y % 72 === 0 ? fold : pap;
-      if (a < 34) k = [L.px[z], L.px[z + 1], L.px[z + 2]]; else if (a < 35.5) k = ink;
-      else if (b < 32 || a < 42) { const l = L.px[z] * .3 + L.px[z + 1] * .59 + L.px[z + 2] * .11, s = L.sd[q]; k = Math.abs(s) < .9 ? ink : s > 0 ? (y % 4 === 0 && (x + y) % 9 < 6 ? mid : pap) : l < 96 ? ink : l < 128 ? mid : pap; }
+    const c = mk(), g = c.getContext('2d'), d = box(g), L = land(), im = g.createImageData(W, H), o = im.data, pap = hex('#dcc794'), pa2 = hex('#d4bd88'), fold = hex('#cbb37e'), ink = hex('#7b5f3e'), mid = hex('#b89c69'), P = L.P, kn = P.map(p => RD.known(p.id));
+    const walk = RD.ROADS.filter(e => e.every(RD.seen)).map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), lit = P.filter((_, i) => kn[i] === 2), dim = P.filter((_, i) => kn[i] === 1);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, z = q * 4, j = (L.m(x / 9, y / 9) - .5) * 26, s = L.sd[q]; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); a += j; b += j;
+      if (x < 8 || y < 8 || x > W - 9 || y > H - 9) a = b = 1e9;   // the sheet keeps a clean edge
+      const own = kn[L.bi[q]] === 2 || s > 0 || a < 16; let k = x % 100 === 0 || y % 72 === 0 ? fold : L.m(x / 40 + 5, y / 40) > .56 ? pa2 : pap;   // colour only lands you have stood in
+      if (a < 31 && own) k = [L.px[z], L.px[z + 1], L.px[z + 2]]; else if (a < 32.5 && own) k = ink;
+      else if (b < 27 || a < 42) { const l = L.px[z] * .3 + L.px[z + 1] * .59 + L.px[z + 2] * .11; k = Math.abs(s) < .9 ? ink : s > 0 ? (y % 4 === 0 && (x + y) % 9 < 6 ? mid : k) : l < 96 ? ink : l < 126 ? mid : k; }
+      else if (a < 74 && Math.abs(s) < .7 && (x * 3 + y) % 5 < 2) k = mid;   // the coast goes on, faintly
       o[z] = k[0]; o[z + 1] = k[1]; o[z + 2] = k[2]; o[z + 3] = 255; }
     g.putImageData(im, 0, 0);
     for (const [a, b] of RD.ROADS) { const n = [a, b].filter(RD.seen).length; if (!n) continue; const A = RD.PLACES[a], B = RD.PLACES[b]; if (n > 1) road(A, B, (x, y) => d(x, y, 2, 2, '#f6e6ba')); road(A, B, (x, y, t) => { if (t % 5 < (n > 1 ? 3 : 2)) d(x, y, 1, n > 1 ? 2 : 1, '#5a3622'); }); }
-    for (const p of P) { const s = kn(p); if (!s) continue; const { x, y } = p;
+    P.forEach((p, i) => { const s = kn[i]; if (!s) return; const { x, y } = p; if (!RD.open(p.id)) wall(d, x, y, p.wall);
       if (p.id === 'home') { d(x - 6, y - 2, 13, 8, K); d(x - 5, y - 1, 11, 6, '#c98f56'); d(x - 8, y - 5, 17, 4, K); d(x - 7, y - 4, 15, 2, '#b8452c'); d(x - 5, y - 7, 11, 3, K); d(x - 4, y - 6, 9, 2, '#d8603c'); d(x - 3, y + 1, 3, 3, '#ffd47e'); d(x + 2, y + 1, 2, 4, '#4a2d20'); }
-      else { d(x - 4, y - 4, 9, 9, K); d(x - 3, y - 3, 7, 7, s === 2 ? '#f4ead2' : pick.includes(p.id) ? '#ffd47e' : '#a08a66'); d(x - 1, y - 1, 3, 3, K); }
-      const n = RD.me.deep[p.id] || 0, u = p.id === 'home' ? 10 : 6; if (s === 2 && n) { d(x + u, y - 5, 5, n * 2 + 2, K); for (let i = 0; i < n; i++) d(x + u + 1, y - 4 + i * 2, 3, 2, LAYER[i]); }
-      if (RD.me.marks.includes(p.id)) for (let i = -7; i <= 7; i++) { d(x + i, y + i, 2, 2, '#9c2a1e'); d(x + i, y - i, 2, 2, '#9c2a1e'); } }
-    const h = RD.PLACES[RD.place]; d(h.x - 1, h.y - 19, 2, 11, K); d(h.x, h.y - 19, 9, 7, K); d(h.x + 1, h.y - 18, 7, 4, '#e04a34'); return c;
+      else { if (pick.includes(p.id)) { d(x - 8, y + 5, 17, 2, '#e8a23c'); d(x - 6, y + 7, 13, 1, K); } look(d, x, y, p.look, s < 2); }
+      const n = RD.me.deep[p.id] || 0, u = p.id === 'home' ? 10 : 7; if (s === 2 && n) { d(x + u, y - 8, 6, n * 3 + 2, K); for (let k = 0; k < n; k++) d(x + u + 1, y - 7 + k * 3, 4, 2, LAYER[k]); }
+      if (RD.me.marks.includes(p.id)) for (let k = -7; k <= 7; k++) { d(x + k, y + k - 1, 2, 2, '#9c2a1e'); d(x + k, y - k - 1, 2, 2, '#9c2a1e'); } });
+    const h = RD.PLACES[RD.place]; d(h.x - 1, h.y - 20, 2, 12, K); d(h.x, h.y - 20, 10, 7, K); d(h.x + 1, h.y - 19, 8, 5, '#e04a34'); d(h.x + 1, h.y - 19, 8, 1, '#ff8a66');
+    // the sheet: a ruled border and a compass rose in the emptiest corner
+    for (const [a, f] of [[3, INK], [5, '#a88a5a']]) { d(a, a, W - 2 * a, 1, f); d(a, H - 1 - a, W - 2 * a, 1, f); d(a, a, 1, H - 2 * a, f); d(W - 1 - a, a, 1, H - 2 * a, f); } for (let x = 12; x < W - 8; x += 8) { d(x, 3, 4, 2, INK); d(x, H - 5, 4, 2, INK); }
+    const C = [[26, 28], [W - 27, 28], [26, H - 29], [W - 27, H - 29]].sort((a, b) => Math.min(...P.map(p => Math.hypot(p.x - b[0], p.y - b[1]))) - Math.min(...P.map(p => Math.hypot(p.x - a[0], p.y - a[1]))))[0]; for (let i = 1; i <= 12; i++) { const w = i < 4 ? 2 : i < 8 ? 1 : 0; d(C[0] - w, C[1] - i, w * 2 + 1, 1, i > 3 ? '#9c2a1e' : INK); d(C[0] - w, C[1] + i, w * 2 + 1, 1, INK); if (i < 10) { d(C[0] - i, C[1] - w, 1, w * 2 + 1, INK); d(C[0] + i, C[1] - w, 1, w * 2 + 1, INK); } } d(C[0] - 1, C[1] - 1, 3, 3, '#f4ead2');
+    return c;
   }
-  let ui = null; const RM = window.RoadMap = { isOpen: () => !!ui };
+  let ui = null; const RM = window.RoadMap = { isOpen: () => !!ui, paper: p => paper(p || []) };
   RM.close = v => { if (!ui) return; const u = ui; ui = null; removeEventListener('keydown', u.key, true); removeEventListener('resize', u.fit); u.el.remove(); u.done(v || null); };
+  RM.about = p => { const k = RD.known(p.id), dp = RD.me.deep[p.id] || 0, f = Object.values(RD.KEEP).filter((q, i) => q.place === p.id && RD.J.home.keepsakes.includes(Object.keys(RD.KEEP)[i]))[0], a = [];
+    if (p.id === 'home') a.push('Your fire burns here.'); else if (k === 2) { a.push((RD.TRAITS[p.trait] ? RD.TRAITS[p.trait].n + '. ' : '') + (dp ? 'You reached ' + LY[dp - 1] + '.' : 'You have not gone down yet.')); if (f) a.push('You found the ' + f.name + '.'); } else a.push(LN[p.land][0].toUpperCase() + LN[p.land].slice(1) + '. "' + p.rumor + '"'); if (!RD.open(p.id)) a.push('Closed by ' + RD.WALLS[p.wall].n + '.'); return a.join(' '); };
   RM.open = function (o) {
-    if (ui) return ui.p; o = o || {}; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => RD.seen(p.id) || RD.next(p.id).some(RD.seen)); ov.id = 'roadMap';
-    ov.innerHTML = "<style>#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(7,6,12,.82);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap canvas{image-rendering:pixelated;border:4px solid #1e1418;box-shadow:0 0 0 3px #e8b250,0 0 0 7px #1e1418;touch-action:none}#roadMap b{font-weight:400;font-size:24px;color:#ffd47e}#roadMap p{margin:0;font-size:16px;line-height:1.4;min-height:3em;max-width:92vw}#roadMap button{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}</style>";
-    const t = ov.appendChild(D.createElement('b')), info = D.createElement('p'), x = D.createElement('button'); ov.append(cv, info, x); t.textContent = o.title || 'The world you remember'; x.textContent = 'X'; x.title = 'Close';
-    const HINT = pick.length ? 'Choose where the road goes.' : 'Right-click a place to cross it out.'; info.textContent = HINT; const draw = () => g.drawImage(paper(pick), 0, 0); draw();
-    const fit = () => { const k = Math.min((innerWidth - 40) / W, (innerHeight - 170) / H), s = k >= 1 ? Math.floor(k * devicePixelRatio) / devicePixelRatio : k; cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px'; }; fit();
-    const at = e => { const r = cv.getBoundingClientRect(), X = (e.clientX - r.left - cv.clientLeft) / cv.clientWidth * W, Y = (e.clientY - r.top - cv.clientTop) / cv.clientHeight * H; return P.map(p => [p, Math.hypot(p.x - X, p.y - Y)]).filter(q => q[1] < 18).sort((a, b) => a[1] - b[1]).map(q => q[0])[0]; };
-    const say = p => { info.textContent = !p ? HINT : p.name + (p.id === RD.place ? ' · you are here' : !RD.open(p.id) ? ' · ' + RD.WALLS[p.wall].map : pick.includes(p.id) ? ' · click to go' : '') + (p.rumor && !RD.seen(p.id) ? '\n"' + p.rumor + '"' : ''); info.style.whiteSpace = 'pre-line'; cv.style.cursor = p && pick.includes(p.id) ? 'pointer' : 'default'; };
+    if (ui) return ui.p; o = o || {}; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => RD.known(p.id)); ov.id = 'roadMap';
+    ov.innerHTML = "<style>#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative;border:4px solid #1e1418;box-shadow:0 0 0 3px #e8b250,0 0 0 7px #1e1418}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap b{font-weight:400;font-size:26px;line-height:1.1;color:#ffd47e}#roadMap p{margin:0;font-size:16px;line-height:1.45;height:4.4em;width:min(92vw,900px)}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:20px;display:block}#roadMap button{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1;color:#2a1a12;text-shadow:1px 0 #ecdcae,-1px 0 #ecdcae,0 1px #ecdcae,0 -1px #ecdcae,1px 1px #ecdcae,-1px -1px #ecdcae}#roadMap i.k{color:#7b5f3e}#roadMap i.on{color:#b8321e}</style>";
+    const t = ov.appendChild(D.createElement('b')), box2 = ov.appendChild(D.createElement('div')), info = ov.appendChild(D.createElement('p')), x = ov.appendChild(D.createElement('button')); box2.className = 'pp'; box2.appendChild(cv); t.textContent = o.title || 'The world you remember'; x.textContent = 'X'; x.title = 'Close';
+    const HINT = pick.length ? 'Choose where the road goes. Arrow keys and Enter work too.' : 'Right-click a place to cross it out. N opens this map.', draw = () => g.drawImage(paper(pick), 0, 0); draw();
+    const tags = P.map(p => { const e = D.createElement('i'); e.textContent = p.name; e.className = RD.seen(p.id) ? '' : 'k'; box2.appendChild(e); return [p, e]; });
+    const fit = () => { const k = Math.min((innerWidth - 40) / W, (innerHeight - 190) / H), s = k >= 1 ? Math.max(1, Math.floor(k * devicePixelRatio) / devicePixelRatio) : k; cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px'; const f = clamp(Math.round(s * 4), 9, 16), put = [];   // names keep out of each other's way
+      for (const [p, e] of tags) { e.style.fontSize = f + 'px'; const w = p.name.length * f * .68 + 6, opt = [[p.x * s, (p.y + 9) * s], [p.x * s, (p.y - 13) * s - f], [p.x * s + w / 2 + 12 * s, p.y * s], [p.x * s - w / 2 - 12 * s, p.y * s]].map(q => [clamp(q[0], w / 2 + 6 * s, W * s - w / 2 - 6 * s), clamp(q[1], 7 * s, (H - 8) * s - f)]), hit = q => put.reduce((n, r) => n + (Math.abs(r[0] - q[0]) < (r[2] + w) / 2 && Math.abs(r[1] - q[1]) < f + 2 ? 1 : 0), 0) + Object.values(P).reduce((n, r) => n + (r !== p && Math.abs(r.x * s - q[0]) < w / 2 + 7 * s && Math.abs(r.y * s - q[1]) < 8 * s ? .6 : 0), 0), b = opt.map((q, i) => [hit(q) + i * .1, q]).sort((a, c) => a[0] - c[0])[0][1]; put.push([b[0], b[1], w]); e.style.left = b[0] + 'px'; e.style.top = b[1] + 'px'; } }; fit();
+    const at = e => { const r = cv.getBoundingClientRect(), X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; return P.map(p => [p, Math.hypot(p.x - X, p.y - Y)]).filter(q => q[1] < 17).sort((a, b) => a[1] - b[1]).map(q => q[0])[0]; };
+    let cur = null; const say = p => { cur = p || null; info.textContent = ''; if (p) { const u = D.createElement('u'); u.textContent = p.name + (p.id === RD.place ? ' · you are here' : pick.includes(p.id) ? ' · go' : ''); info.append(u, RM.about(p)); } else info.textContent = HINT; cv.style.cursor = p && pick.includes(p.id) ? 'pointer' : 'default'; for (const [q, e] of tags) e.classList.toggle('on', q === p); }; say(null);
     let hold = 0, held = false; const cross = p => { if (p && p.id !== 'home') { RD.mark(p.id); draw(); } };
     cv.onpointermove = e => say(at(e)); cv.oncontextmenu = e => { e.preventDefault(); if (!held) cross(at(e)); }; cv.onpointerdown = e => { held = false; if (e.pointerType !== 'mouse') { say(at(e)); hold = setTimeout(() => { held = true; cross(at(e)); }, 550); } }; cv.onpointerup = () => clearTimeout(hold);
     cv.onclick = e => { const p = at(e); if (!held && p && pick.includes(p.id)) RM.close(p.id); }; ov.onclick = e => { if (e.target === ov) RM.close(); }; x.onclick = () => RM.close();
-    const key = e => { e.stopImmediatePropagation(); if (e.code === 'Escape' || e.code === 'KeyN' || e.code === 'Tab') { e.preventDefault(); RM.close(); } };
+    const key = e => { e.stopImmediatePropagation(); const c = e.code; if (c === 'Escape' || c === 'KeyN' || c === 'Tab') { e.preventDefault(); RM.close(); } else if (/^(Arrow|Key[WASD]$)/.test(c)) { e.preventDefault(); const v = { ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] }[c], A = cur || RD.PLACES[RD.place], L = pick.length ? P.filter(p => pick.includes(p.id)) : P;   // the nearest place that way
+        const b = L.filter(p => p !== A).map(p => [p, (p.x - A.x) * v[0] + (p.y - A.y) * v[1], Math.hypot(p.x - A.x, p.y - A.y)]).filter(q => q[1] > 0).sort((a, b) => a[2] * 2 - a[1] - (b[2] * 2 - b[1]))[0] || (cur ? null : [L[0]]); if (b) say(b[0]); } else if ((c === 'Enter' || c === 'Space' || c === 'KeyE') && cur && pick.includes(cur.id)) { e.preventDefault(); RM.close(cur.id); } };
     for (const n of ['pointerdown', 'mousedown', 'pointerup', 'wheel']) ov.addEventListener(n, e => e.stopPropagation()); addEventListener('keydown', key, true); addEventListener('resize', fit); D.body.appendChild(ov);
     let done; const p = new Promise(r => { done = r; }); ui = { el: ov, key, fit, done, p }; return p;
   };
@@ -73302,9 +73367,9 @@ function dfPref(){ const D=DBGF; if(D&&D.sel) return D.sel.map(id=>({id})); let 
   return v.split(',').map(s=>s.trim()).filter(Boolean).map(id=>({id})); }
 function dfHook(k,f){ dfInit().hooks[k]=f; }
 // ---- generation side -------------------------------------------------------------------------------------------------
-// a world made with forced features remembers them by seed (localStorage gd_force_seeds, never in the save): loading its save
+// a world made with forced features remembers them by seed (localStorage gd_force_seeds_rd, never in the save): loading its save
 // regenerates the same world under the saved terrain, so what generate() derives and the save does not hold still matches
-function dfSeedMap(){ try{ return JSON.parse(localStorage.getItem('gd_force_seeds')||'{}')||{}; }catch(_){ return {}; } }
+function dfSeedMap(){ try{ return JSON.parse(localStorage.getItem('gd_force_seeds_rd')||'{}')||{}; }catch(_){ return {}; } }
 function dfRand(){ const D=DBGF; return D&&D.inGen&&D.rng?D.rng():Math.random(); }
 function dfGenStart(){ const D=dfInit(); D.ruinT=null; D.giantTry=0; D.inGen=true; let s0=(TG.seed|0)^0x2f9a3b; D.rng=()=>{ s0=(s0+0x6D2B79F5)|0; let t=Math.imul(s0^(s0>>>15),s0|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; };
   if(typeof SaveSys!=='undefined'&&SaveSys.loading){ const m=dfSeedMap()[String(TG.seed|0)]; D.cur=Array.isArray(m)?m.filter(e=>e&&D.by[e.id]):[]; D.mode='load'; D.once=null; D.used=D.cur.length?'load':null; return; }
@@ -73323,7 +73388,7 @@ function dfStage(st){ const D=DBGF; if(!D||!D.cur.length) return; for(const e of
 function dfGenEnd(){ const D=DBGF; if(!D) return; D.post=null; try{ dfGenEnd0(D); } finally{ D.inGen=false; } }
 function dfGenEnd0(D){
   if(!D.cur.length){ D.pend=null; D.booted=true; dfBadge(); return; }
-  if(D.mode!=='load') try{ const m=dfSeedMap(); delete m[String(WSEED)]; m[String(WSEED)]=D.cur.map(e=>e.x!=null?{id:e.id,x:e.x,y:e.y}:{id:e.id}); const k=Object.keys(m); while(k.length>16) delete m[k.shift()]; localStorage.setItem('gd_force_seeds',JSON.stringify(m)); }catch(_){}
+  if(D.mode!=='load') try{ const m=dfSeedMap(); delete m[String(WSEED)]; m[String(WSEED)]=D.cur.map(e=>e.x!=null?{id:e.id,x:e.x,y:e.y}:{id:e.id}); const k=Object.keys(m); while(k.length>16) delete m[k.shift()]; localStorage.setItem('gd_force_seeds_rd',JSON.stringify(m)); }catch(_){}
   for(const e of D.cur){ const F=D.by[e.id]; if(!F||F.stage!=='end'||!F.place) continue; try{ if(!F.has(e)) F.place(e,false); }catch(err){ console.warn('dbgfeat end',e.id,err); } }
   // teleport (and retry with another seed) only after a panel action or for the first world of the page, not after a
   // slider's same-seed regeneration
@@ -76227,8 +76292,9 @@ const rdOn=s=>RD.roads(RD.place,s), rdWall=s=>{ const a=rdOn(s); return a.length
 const rdK=()=>typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E', rdCx=()=>player.x+player.w/2, rdFeet=()=>player.y+player.h;
 // ---- the world of this place: one land, and only as many layers as it has
 { const c0=cmpTG; cmpTG=function(){ c0(); if(window.SaveSys&&SaveSys.dims) return; const P=rdP(); for(const k in TGR.R) TG[k]=TGR.R[k][0];
-    Object.assign(TG,{worldW:3,worldH:2,seed:RD.seedOf(RD.place),lock:true,liveNow:false,keepPlayer:false,onlyBiome:P.land,biomes:true},
-      rdHome()?{houses:false,houseCount:0,ruins:false,ruinCount:0,lfFreq:.4}:{}); dfForceOff(); }; dfPref=()=>[]; }   // home starts as empty land; forced debug features stay in the main game
+    Object.assign(TG,{worldW:P.size||3,worldH:2,seed:RD.seedOf(RD.place),lock:true,liveNow:false,keepPlayer:false,onlyBiome:P.land,biomes:true},
+      rdHome()?{houses:false,houseCount:0,ruins:false,ruinCount:0,lfFreq:.4}:{houses:/^house/.test(P.wonder),houseCount:/^house/.test(P.wonder)?1:0},P.trait?RD.TRAITS[P.trait].tg:{}); dfForceOff(); if(P.wonder&&P.wonder!=='giant') TG.force=[{id:P.wonder}]; };   // home starts as empty land; every other place is built around one of the game's landmarks (tools/dbgfeat_game.js)
+  dfPref=()=>[]; dfBadge=()=>{}; dfSay=()=>{}; dfFrame=()=>{ if(DBGF) DBGF.pend=DBGF.post=null; }; }
 // (worldH as a load works it out from the height: otherwise the first return builds the saved world a second time, ~3 s)
 { const n0=dpNewH; dpNewH=function(H0,se){ const h=rdNewH(n0(H0,se),se); TG.worldH=clamp(Math.round(h/VH)-se,1,6); return h; };
   const rdNewH=(h,se)=>{ const n=rdP().layers; TG.rdFull=0; if(n>=5||TG.dpv<2) return h;
@@ -76237,10 +76303,10 @@ const rdK=()=>typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E', 
 { const b0=dpBounds; dpBounds=function(){ if(!TG.rdFull) return b0(); const h=H; H=TG.rdFull; try{ b0(); }finally{ H=h; }   // the layers keep their full thickness; the missing ones lie below the bedrock
     for(let k=1;k<=4;k++){ const a=dpB[k]; for(let x=0;x<W;x++) a[x]=k>=TG.rdN?H-6:Math.min(H-6,a[x]); } }; }
 // the last stretch of every road is level, and nothing is built, dug or flooded there: you can always walk out
-const rdHx=()=>Math.round(W*(RD.side('home','desert')==='right'?.7:.3)), rdEdges=()=>['left','right'].filter(s=>rdOn(s).length).map(s=>s==='left'?[0,120]:[W-121,W-1]).concat(rdHome()?[[rdHx()-84,rdHx()+84]]:[]);   // ground kept free: the road ends and the hearth's place
+const rdShut=()=>['left','right'].find(s=>{ const a=RD.roads('home',s); return a.length&&a.every(p=>RD.PLACES[p].wall); })||'right', rdHx=()=>Math.round(W*(rdShut()==='right'?.7:.3)), rdEdges=()=>['left','right'].filter(s=>rdOn(s).length).map(s=>s==='left'?[0,120]:[W-121,W-1]).concat(rdHome()?[[rdHx()-84,rdHx()+84]]:[]);   // ground kept free: the road ends and the hearth's place
 { const c1=cmpShape; cmpShape=function(base){ c1(base); for(const s of ['left','right']) if(rdOn(s).length){ const at=d=>s==='left'?d:W-1-d, h=surf[at(110)]; for(let d=0;d<110;d++){ const u=clamp((d-70)/40,0,1), k=u*u*(3-2*u); surf[at(d)]=Math.round(h+(surf[at(d)]-h)*k); } }
     if(rdHome()){ const x=rdHx(), h=surf[x]; for(let d=-80;d<=80;d++){ const u=clamp((Math.abs(d)-42)/38,0,1), k=u*u*(3-2*u); surf[x+d]=Math.round(h+(surf[x+d]-h)*k); } } }; }
-{ const b1=cmpFinish; cmpFinish=function(){ b1(); if(RD.place!=='forest') trees=trees.filter(t=>!t.giant&&!(rdHome()&&Math.abs(t.x-rdHx())<46)); }; }   // the great tree stands in the forest
+{ const b1=cmpFinish; cmpFinish=function(){ b1(); if(rdP().wonder!=='giant') trees=trees.filter(t=>!t.giant&&!(rdHome()&&Math.abs(t.x-rdHx())<46)); }; }   // the great tree stands in the forest
 { const o0=calmOcc; calmOcc=function(){ return o0().concat(rdEdges()); }; const u0=cvUsed; cvUsed=function(u){ u0(u); for(const e of rdEdges()) u.push(e.slice()); }; }
 gtGen=function(){};   // no rune gates: you walk
 dpMilestone=function(){}; onrTest=()=>-1;   // no goals in this mode: you explore
@@ -76266,7 +76332,7 @@ function rdPut(x){ x=clamp(Math.round(x),2,W-player.w-2); plLetGo(); teleport(x,
 async function rdGo(to,from){ if(RDG.busy) return; RDG.busy=true; const old=RD.place;
   try{ player.vx=player.vy=0; const [ok]=await Promise.all([Promise.race([SaveSys.save('manual'),rdWait(15000)]),Campaign.fade(true,350)]);
     if(!ok) throw new Error('this place could not be saved'); const been=RD.seen(to);
-    if(!RD.go(to,{carry:rdPack(),from:from||old,tod})) throw new Error('the journey could not be saved');
+    if(!RD.go(to,{carry:rdPack(),from:from||old,tod:rdP().trait==='night'?RDG.tod:tod})) throw new Error('the journey could not be saved');
     rdName(rdP().name); await rdWait(40);
     try{ RDG.ready=false; SaveSys.place(to); rdForget(); CB.dead=null; CB.bed=null; plLetGo(); Speech.clear(); Mobs.clear(); const b0=SaveSys.auto; SaveSys.auto=false;
       try{ if(!(been&&await SaveSys.load())){ rdForget(); TG.lock=false; setup(); } } finally{ SaveSys.auto=b0; }
@@ -76299,38 +76365,40 @@ function rdNook(x,y,N){ const S=m=>m&&!PASS[m]&&m!==BED; if(x==null){ const R=dp
     for(let t=0;t<300;t++){ const X=Math.round(VW*.5+R()*(W-VW)), a=(top?top[X]:surf[X]+120)+40, b=(N<rdP().layers-1?dpB[N+1][X]:H-40)-30; if(b<=a) continue; const Y=Math.round(a+R()*(b-a)); let s=0; for(let j=-34;j<=6;j+=4) for(let i=-26;i<=26;i+=4) if(S(mask[(Y+j)*W+X+i])) s++; if(!best||s>best[2]) best=[X,Y,s]; } if(!best) return null; [x,y]=best; }
   for(let j=-34;j<=5;j++) for(let i=-26;i<=26;i++){ const k=(y+j)*W+x+i; if(mask[k]===BED) continue; if(j<0&&(i/24)**2+(j/32)**2<1){ mask[k]=0; treeCol[k]=0; } else if(j>=0&&!S(mask[k])){ mask[k]=rdRock(N); treeCol[k]=0; } } markDirty(x-28,y-36,x+28,y+7); return {x,y}; }
 const rdKeyOf=p=>Object.keys(RD.KEEP).find(k=>RD.KEEP[k].place===p);
-// each place's find lies at its wonder: the temple, the buried beast; elsewhere in a hollow at the bottom
-function rdFind(){ const n=rdP().layers-1; if(RD.place==='jungle'){ const t=JG.temples[0]; if(t){ const m=(t.x0+t.x1)/2; let b=null; for(let x=t.x0+6;x<t.x1-6;x+=3) for(let y=t.y0-4;y<=t.g+2;y+=2) if(boxFree(x-4,y-20,8,20)&&!boxFree(x-4,y-18,8,20)){ const d=Math.abs(x-m)-(y-t.y0)*.6; if(!b||d<b[2]) b=[x,y,d]; } if(b) return {x:b[0],y:b[1]}; } }
-  if(RD.place==='desert'){ const A=q=>(q.bx[2]-q.bx[0])*(q.bx[3]-q.bx[1]), b=BN.list.filter(q=>q.bx&&q.y&&layerAt(q.x|0,q.y|0)===2&&q.x>VW*.3&&q.x<W-VW*.3).sort((p,q)=>A(q)-A(p))[0]; if(b) return rdNook((b.bx[0]+b.bx[2])>>1,(b.bx[1]+b.bx[3])>>1,2); }
-  return rdNook(null,0,n); }
+// a place to stand near x,y (feet), or a small hollow dug there
+function rdSpot(x,y){ x=clamp(Math.round(x),60,W-61); y=clamp(Math.round(y),60,H-60); const solid=(a,b)=>{ const m=mask[b*W+a]; return m&&!PASS[m]; }; let best=null;
+  for(let b=y-70;b<=y+70;b+=2) for(let a=x-80;a<=x+80;a+=4){ if(a<40||a>W-41||b<40||b>H-20||!boxFree(a-5,b-24,10,24)||!solid(a,b)&&!solid(a,b+1)) continue; const d=Math.hypot(a-x,(b-y)*1.5); if(!best||d<best[2]) best=[a,b,d]; }
+  return best?{x:best[0],y:best[1]}:rdNook(x,y,Math.min(rdP().layers-1,y>surf[x]+40?layerAt(x,y):0)); }
+// each place's find lies at its wonder; if that could not be built, in a hollow at the bottom
+function rdFind(){ const P=rdP(), F=DBGF&&DBGF.by[P.wonder], e={id:P.wonder,x:W>>1,y:surf[W>>1]}; let at=null; try{ if(F&&F.has(e)) at=F.find(e); }catch(_){} return at?rdSpot(at.x,at.y):rdNook(null,0,P.layers-1); }
 function rdPlaceAll(){ const fresh=RDG.trip<0; if(fresh) for(const s of ['left','right']) if(rdOn(s).length) rdFloor(rdSign(s),13);
   if(rdHome()&&!RDG.hearth){ const x=rdHx(); RDG.hearth={x,y:surf[x]}; rdFloor(x,34); }
   if(RD.place===RD.J.world.lamp.place&&!RDG.lamp) RDG.lamp=rdLampHall();
-  if(RD.place==='forest'&&fresh&&!glFind()){ const s=window.__glSpot('forest'); glForceAt(s?s[0]:Math.round(W*.4)); }
-  if(RD.place!=='forest'&&rdKeyOf(RD.place)&&!RDG.keep) RDG.keep=rdFind(); }
-// where this place's find is now (the forest's lies on the highest deck of the giant tree), or null when it is taken
-function rdKeepsake(){ const k=rdKeyOf(RD.place); if(!k||RD.me.holding.includes(k)||RD.J.home.keepsakes.includes(k)) return null; if(RD.place!=='forest') return RDG.keep&&{k,x:RDG.keep.x,y:RDG.keep.y};
+  if(rdP().wonder==='giant'&&fresh&&!glFind()){ const s=window.__glSpot(rdP().land); glForceAt(s?s[0]:Math.round(W*.4)); }
+  if(rdP().wonder!=='giant'&&rdKeyOf(RD.place)&&!RDG.keep) RDG.keep=rdFind(); }
+// where this place's find is now (up a great tree: on its highest deck), or null when it is taken
+function rdKeepsake(){ const k=rdKeyOf(RD.place); if(!k||RD.me.holding.includes(k)||RD.J.home.keepsakes.includes(k)) return null; if(rdP().wonder!=='giant') return RDG.keep&&{k,x:RDG.keep.x,y:RDG.keep.y};
   const h=GLF.home; if(!h) return null; const d=h.decks.slice().sort((a,b)=>a.y-b.y)[0]; return d?{k,x:Math.round((d.x0+d.x1)/2),y:d.y}:{k,x:h.x+14,y:h.y}; }
 
 // ---- arriving
 function rdArrive(){ const me=RD.me, first=RDG.trip<0; rdPlaceAll();
-  if(RDG.trip!==RD.J.trip){ if(me.carry) rdUnpack(me.carry); if(me.tod!=null) tod=me.tod;
+  if(RDG.trip!==RD.J.trip){ if(me.carry) rdUnpack(me.carry); RDG.tod=me.tod!=null?me.tod:tod; tod=RDG.tod; window.__forceFog=0;
     const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd==='left'?14:sd==='right'?W-24:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
 
 // ---- what E does here
-const rdSign=s=>{ const d=rdOn(s).some(p=>RD.PLACES[p].wall)?175:40; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it
+const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:40; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it
 function rdNear(x,y,r){ return Math.abs(x-rdCx())<r&&Math.abs(y-rdFeet())<22; }
 function rdAct(){ if(!RDG.ready||RDG.busy) return null; const h=RDG.hearth, J=RD.J, L=RDG.lamp, K=rdKeepsake();
   for(const b of RDG.loads) if(rdNear(b.x,b.y,14)) return ['Pick up what you lost',()=>{ b.items=b.items.map(s=>{ const n=Inventory.addStack(s); return n?Object.assign(s,{n}):null; }).filter(Boolean); if(b.items.length) HUD2.say('Your pack is full'); else RDG.loads.splice(RDG.loads.indexOf(b),1); rdSnd('pickup',{vol:.8}); SaveSys.auto&&SaveSys.save('manual'); }];
   if(K&&rdNear(K.x,K.y,14)) return ['Take the '+RD.KEEP[K.k].name,()=>{ RD.takeKeepsake(K.k); rdSnd('crystal',{vol:.6,pitch:.8}); rdSay(RD.KEEP[K.k].found); }];
-  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(RD.side('home','forest')==='left'?'west':'east')+', long ago.',h); }];
+  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago.',h); }];
     const k=RD.me.holding[0]; if(k) return ['Lay the '+RD.KEEP[k].name+' by the fire',async()=>{ RD.wakeKeepsake(k); rdSnd('crystal',{vol:.8,pitch:1.1}); VFX.emit('sparkle',h.x,h.y-12,{power:5}); const m=RD.KEEP[k].memory; if(RD.KEEP[k].gift){ player.hpMax+=2; player.hp=player.hpMax; } rdSay(m[0],h); await rdWait(7000); if(rdHome()) rdSay(m[1],h); }]; }
   if(L&&!J.world.lamp.lit&&rdNear(L.x,L.y,18)) return ['Light the great lamp',async()=>{ RD.lightLamp(); rdSnd('crystal',{vol:1,pitch:.6}); VFX.emit('sparkle',L.x,L.top-8,{power:8}); rdSay('Far above, a star comes back.'); }];
-  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(a.map(p=>{ const P=RD.PLACES[p]; return P.name+(P.rumor&&!RD.seen(p)?'. "'+P.rumor+'"':'.'); }).join(' '))]; }
+  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(a.map(p=>{ const P=RD.PLACES[p]; return P.name+(RD.seen(p)?'.':!RD.open(p)?'. '+RD.clue(P.wall):'. "'+P.rumor+'"'); }).join(' '))]; }
   return null; }
 
 // one road: keep walking. Several: the paper map opens and you choose
-async function rdLeave(a,sd){ if(a.length===1) return rdGo(a[0]); for(const k in keys) keys[k]=false; const to=await RoadMap.open({title:sd==='left'?'The road west':'The road east',pick:a}); if(to) rdGo(to); else { player.x+=sd==='left'?14:-14; RDG.hold=0; } }
+async function rdLeave(a,sd){ if(a.length===1&&rdOn(sd).length===1) return rdGo(a[0]); for(const k in keys) keys[k]=false; const to=await RoadMap.open({title:sd==='left'?'The road west':'The road east',pick:a}); if(to) rdGo(to); else { player.x+=sd==='left'?14:-14; RDG.hold=0; } }
 function rdWorld(){ if(!RDG.ready||RDG.busy||RoadMap.isOpen()) return; for(const k in keys) keys[k]=false; RoadMap.open(); }
 // ---- every frame: the storm, the edges, and the hum of what is hidden
 // home is quiet until you bring back the first thing: nobody visits and nothing hunts you
@@ -76341,6 +76409,7 @@ function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
     if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; rdSay(w.say); } } }
   const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
   if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
+  { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
   if((RDG.deepT-=dt)<0){ RDG.deepT=1; const x=clamp(Math.round(rdCx()),0,W-1), y=Math.round(rdFeet()); if(y>surf[x]+30) RD.deeper(RD.place,layerAt(x,y)+1); }
   const K=rdKeepsake(), T=RDG.lamp&&!RD.J.world.lamp.lit?RDG.lamp:K; let near=0; if(T) near=1-Math.hypot(T.x-rdCx(),T.y-rdFeet())/(VW*1.5);
   if(near>0){ RDG.humT-=dt; if(RDG.humT<=0){ RDG.humT=5.5-4*near; rdSnd('crystal',{vol:.05+.25*near*near,pitch:.45+.2*near}); }
@@ -76359,7 +76428,7 @@ function rdDraw(){ if(!RDG.ready) return; const h=RDG.hearth, L=RDG.lamp, K=rdKe
   if(K) rdIcon(RD.KEEP[K.k].icon,K.x,K.y-10+Math.round(Math.sin(time*2))); }
 function rdIcon(id,x,y){ if(!rdIn(x,y,20)) return; const c=Items.iconCanvas(id); if(c) nctx.drawImage(c,Math.round(x-8),Math.round(y-8),16,16); }
 function rdOver(Sd){ if(!RDG.ready) return; const g=ctx; g.save();
-  for(const s of ['left','right']){ const w=rdWall(s), R=s==='right'; if(!w||(R?camX+VW<W-150:camX>150)) continue; const dl=w.rgb[0]==='1'&&w.rgb[1]==='0'?1:.3+.7*daylight01(), x0=R?W-150:0, gr=g.createLinearGradient((R?W-150:150)*Sd,0,(R?W-40:40)*Sd,0); gr.addColorStop(0,'rgba('+w.rgb+',0)'); gr.addColorStop(1,'rgba('+w.rgb+','+(.93*dl)+')');
+  for(const s of ['left','right']){ const w=rdWall(s), R=s==='right'; if(!w||(R?camX+VW<W-150:camX>150)) continue; const dl=w.day?.3+.7*daylight01():1, x0=R?W-150:0, gr=g.createLinearGradient((R?W-150:150)*Sd,0,(R?W-40:40)*Sd,0); gr.addColorStop(0,'rgba('+w.rgb+',0)'); gr.addColorStop(1,'rgba('+w.rgb+','+(.93*dl)+')');
     g.fillStyle=gr; g.fillRect(x0*Sd,camY*Sd,150*Sd,VH*Sd); for(let i=0;i<70;i++){ const u=(i*.618+time*(.5+i%5*.12))%1, x=Math.round(R?W-u*130:u*130), y=Math.round(camY+((i*37.7+Math.sin(time*2+i)*5)%VH+VH)%VH); g.fillStyle='rgba('+(i%3?w.hi:w.lo)+','+(.65*dl)+')'; g.fillRect(x*Sd,y*Sd,(5+i%6)*Sd,Sd); } }
   g.globalCompositeOperation='lighter'; for(const q of RDG.gl){ g.globalAlpha=Math.sin(q.t/1.4*Math.PI)*.8; g.fillStyle='#ffd47e'; g.fillRect(q.x*Sd,q.y*Sd,2*Sd,Sd); g.fillRect((q.x+1)*Sd,(q.y+1)*Sd,Sd,Sd); }
   g.restore(); }
@@ -76392,8 +76461,8 @@ function rdPause(){ const cur=HUD2.config&&HUD2.config.pauseItems; if(typeof cur
 addEventListener('keydown',e=>{ const t=e.target; if(e.code!=='KeyN'||e.repeat||paused||mapOpen||t&&(t.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(t.tagName))) return; rdWorld(); });
 addEventListener('hud2',e=>{ if(e.detail&&e.detail.action==='rdmap'){ setPaused(false); rdWorld(); } if(e.detail&&e.detail.action==='rdnew'){ if(performance.now()-RDG.askP<8000) rdNew(); else { RDG.askP=performance.now(); HUD2.say('Choose Restart again to start this journey over'); } } });
 // Debug > Player: skip ahead. Does whatever the next area needs, gives what you need to dig there, and takes you to it
-function rdSkip(){ const to=['forest','jungle','desert','swamp','snow'].find(p=>!RD.seen(p)); if(!RD.J.home.lit) RD.lightHearth(); if(!to){ RD.lightLamp(); return rdGo('home','hearth'); }
-  for(const k in RD.KEEP) if(RD.KEEP[k].opens===to) RD.wakeKeepsake(k); const p='pickaxe_'+['worn','copper','iron','glimmer','ancient'][RD.PLACES[to].layers-1]; if(!Inventory.count(p)) Inventory.addStack(Items.make(p)); if(Inventory.count('torch')<10) Inventory.add('torch',20); return rdGo(to); }
+function rdSkip(){ const to=Object.keys(RD.PLACES).filter(p=>!RD.seen(p)&&RD.next(p).some(RD.seen)).sort((a,b)=>RD.PLACES[a].hop-RD.PLACES[b].hop)[0]; if(!RD.J.home.lit) RD.lightHearth(); if(!to){ RD.lightLamp(); return rdGo('home','hearth'); }
+  if(!RD.open(to)) RD.wakeKeepsake(RD.WALLS[RD.PLACES[to].wall].key); const p='pickaxe_'+['worn','copper','iron','glimmer','ancient'][RD.PLACES[to].layers-1]; if(!Inventory.count(p)) Inventory.addStack(Items.make(p)); if(Inventory.count('torch')<10) Inventory.add('torch',20); return rdGo(to); }
 function rdGoal(){ const T=RDG.lamp||rdKeepsake()||RDG.hearth; if(T){ plLetGo(); player.x=T.x-player.w/2-(T===RDG.lamp?15:0); player.y=T.y-player.h-2; player.vx=player.vy=0; updateCamera(0,true); } }
 function rdDebug(){ if(RDG.dbg||!window.Debug||!Debug.add) return; RDG.dbg=true; Debug.add('Player',{id:'rdSkip',type:'button',label:'Journey: next area (does what it needs)',onClick:rdSkip}); Debug.add('Player',{id:'rdGoal',type:'button',label:'Journey: go to the goal here',onClick:rdGoal}); }
 let rdErrN=0; function rdErr(e){ if(rdErrN++<5) console.warn('[roads]',e); }
@@ -76403,8 +76472,10 @@ RDG.iv=setInterval(()=>{ try{
   if(RDG.ready){ rdPause(); rdDebug(); }
   const q=window.Depth&&Depth.ui&&Depth.ui.q; if(q&&q.gl&&q.gl.style.display!=='none') q.gl.style.display='none';   // no goal list: you explore
 }catch(e){ rdErr(e); } },200);
-window.__rd=()=>({place:RD.place,ready:RDG.ready,busy:RDG.busy,trip:RDG.trip,J:RD.J,W,H,layers:rdP().layers,full:TG.rdFull,hearth:RDG.hearth,lamp:RDG.lamp,loads:RDG.loads,keepsake:rdKeepsake(),giants:trees.filter(t=>t.giant).length,talk:RDG.said,folk:VL.list.length,houses:trees.filter(t=>t.bb).length,force:(TG.force||[]).length,firm:RDG.hearth?[-30,-15,0,15,30].every(d=>{ const m=mask[RDG.hearth.y*W+RDG.hearth.x+d]; return m&&!PASS[m]; }):null,near:RDG.hearth?trees.filter(t=>!t.bb&&t.alive!==false&&Math.abs(t.x-RDG.hearth.x)<40).length:0,sign:rdSign(RD.side('home','desert')),px:Math.round(player.x),act:(rdAct()||[])[0]||null});
-window.__rdGo=rdGo; window.__rdAct=()=>{ const a=rdAct(); if(a) a[1](); return a?a[0]:null; }; window.__rdFall=rdFall; window.__rdSkip=rdSkip; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(s==='left'?24:W-34); window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
+window.__rd=()=>({place:RD.place,ready:RDG.ready,busy:RDG.busy,trip:RDG.trip,J:RD.J,W,H,layers:rdP().layers,full:TG.rdFull,hearth:RDG.hearth,lamp:RDG.lamp,loads:RDG.loads,keepsake:rdKeepsake(),giants:trees.filter(t=>t.giant).length,talk:RDG.said,folk:VL.list.length,houses:trees.filter(t=>t.bb).length,force:(TG.force||[]).length,firm:RDG.hearth?[-30,-15,0,15,30].every(d=>{ const m=mask[RDG.hearth.y*W+RDG.hearth.x+d]; return m&&!PASS[m]; }):null,near:RDG.hearth?trees.filter(t=>!t.bb&&t.alive!==false&&Math.abs(t.x-RDG.hearth.x)<40).length:0,sign:rdSign(rdShut()),shut:rdShut(),px:Math.round(player.x),act:(rdAct()||[])[0]||null});
+window.__rdGo=rdGo; window.__rdAct=()=>{ const a=rdAct(); if(a) a[1](); return a?a[0]:null; }; window.__rdFall=rdFall; window.__rdSkip=rdSkip; window.__rdWonder=()=>{ const w=rdP().wonder; return w==='giant'?!!glFind():!!(DBGF.by[w]&&DBGF.by[w].has({id:w,x:W>>1,y:surf[W>>1]})); };
+// test: is a landmark there in a small world of that land?  (leaves a throwaway world open; use with ?silent=1)
+window.__rdTry=(land,layers,wonder,seed)=>{ RDG.ready=false; RD.PLACES.test={id:'test',name:'test',land,layers,wonder,x:200,y:100}; RD.place='test'; rdForget(); const s0=RD.seedOf; RD.seedOf=()=>seed; try{ TG.lock=false; const t=performance.now(); setup(); const F=DBGF.by[wonder], e={id:wonder,x:W>>1,y:surf[W>>1]}, has=!!F.has(e); let at=null; try{ at=has?F.find(e):null; }catch(_){} return {has,at:at&&[Math.round(at.x),Math.round(at.y),Math.round(at.y-surf[clamp(at.x|0,0,W-1)])],ms:Math.round(performance.now()-t)}; } finally{ RD.seedOf=s0; } }; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(s==='left'?24:W-34); window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
 }
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){} try{ dfFrame(dt); }catch(e){} /* @@DBGFEAT */
