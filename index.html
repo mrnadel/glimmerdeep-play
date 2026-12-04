@@ -79381,9 +79381,9 @@ function lootBeam(p,r,q,Z,Sd){ const D=LOOTAN[r-3], t=p._lz, T=jcRM()?0:time, cx
 function lootGlints(p,q,Z){ for(let j=0;j<4;j++){ const t=time*1.3+j*.25+p.b, v=t%1, n=(t|0)*7+j*5, s=v<.12||v>.38?0:v<.18||v>.32?1:2; if(v>.5) continue;
     const X=p._ix+LOOTFX.B/2*q+(n*37%27-13)*Z, Y=p._iy+LOOTFX.B/2*q+(n*53%21-13)*Z;
     ctx.globalAlpha=1; const w=lootDot('255,250,215'); ctx.drawImage(w,X-s*Z,Y,(s*2+1)*Z,Z); if(s) ctx.drawImage(w,X,Y-s*Z,Z,(s*2+1)*Z); } }
-// how far up the light may go before a ceiling or floor (checked when the pile moves, then twice a second)
+// how far up the light may go before solid ground; walls and roofs you can walk behind or through don't stop it (checked when the pile moves, then twice a second)
 function lootRoom(p,h){ const k=(p.y|0)*W+(p.x|0); if(p._fk===k&&time<p._ft) return p._fh; p._fk=k; p._ft=time+.5+(p.b||0)*.02;
-  const x=p.x|0, y=p.y|0; let n=4; while(n<h&&y-n>0&&!solid(x,y-n)&&!platTop(x,y-n)) n++; return (p._fh=n); }
+  const x=p.x|0, y=p.y|0; let n=4; while(n<h&&y-n>0&&!solid(x,y-n)) n++; return (p._fh=n); }
 // the part (0,sy,w,h) of a sprite at screen pixel X,Y, Z screen pixels per sprite pixel, behind the player: when it touches the player's box, only the pieces the
 // player does not cover are drawn (GB.cut does the same for sprites on the art-pixel grid; floating items are between pixels)
 function lootPut(s,sy,w,h,X,Y,Z){ const R=LOOTFX.Sd, G=GB, X1=X+w*Z, Y1=Y+h*Z, gx0=G.x0*R, gx1=G.x1*R, gy0=G.y0*R, gy1=G.y1*R;
