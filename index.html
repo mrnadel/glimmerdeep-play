@@ -6125,7 +6125,21 @@ const DEF = {
               '..TTgggdc..',
               '...ggddd...',
               '...dd.dd...'],
-      hop1:  ['.........Gp',
+      swim1: ['....pGG....',
+            '.....pGGGg.',
+            '......Ggegn',
+            '.TGGGGgggc.',
+            'TTgggggcc..',
+            '..ddg..dd..',
+            '.dd.....dd.'],
+    swim2: ['....pGG....',
+            '.....pGGGg.',
+            '......Ggegn',
+            '.TGGGGgggc.',
+            'TTgggggcc..',
+            '...dd.dd...',
+            '...d..d....'],
+    hop1:  ['.........Gp',
               '........Gp.',
               '.......GGGg',
               '.TGGGGGGgeg',
@@ -6245,6 +6259,8 @@ DEF.frog={ out:'#14200e', bare:'', anchor:'bottom',
     twitch:['.....GG.','...GGGGG','.GGGgGGb','gGgggbbb','dd..d.dd'],
     nibble:['........','.....we.','...GGGGG','gGgggGbb','dd.ddddd'],
     alert: ['.....we.','....GGGG','..GGGGGb','.gGggbbb','.gg..bb.','dd....dd'],
+    swim1: ['.....we.','..GGGGGG','.GGggGbb','.dd.dd..'],
+    swim2: ['......we','...GGGGG','.gGGggbb','dd......'],
     hop1:  ['......we','....GGGG','gGGGGGGb','dd.gggbb','d......d'],
     hop2:  ['.....we.','...GGGGG','.GGGGGGb','ddggg.bb','.......d'],
     dig:   ['........','.....we.','...GGGGG','gGgggGbb','dd.ddddd'],
@@ -6256,6 +6272,8 @@ DEF.lizard={ out:'#3a2414', bare:'', anchor:'bottom',   // desert: a sandy lizar
     twitch:['.......GGw.','.dgGGGGGGGe','d..dgbbbbb.','...d..d....'],
     nibble:['...........','ddgGGGGGGGw','...dgbbbbGe','...d..d....'],
     alert: ['........GGe','ddgGGGGGGG.','...dgbbbb..','...d..d....'],
+    swim1: ['.......GGw.','ddgGGGGGGGe','...dgbbbb..','..d...d....'],
+    swim2: ['.......GGw.','.dgGGGGGGGe','d..dgbbbb..','....d...d..'],
     hop1:  ['.......GGe.','ddgGGGGGGG.','...dgbbbb..','..d.....d..'],
     hop2:  ['........GGe','.ddgGGGGGGG','...gbbbbb..','...d...d...'],
     dig:   ['...........','ddgGGGGGGGw','...dgbbbbGe','...d..d....'],
@@ -6551,11 +6569,20 @@ function rabbitFlee(c,e,fromX){
   // run home unless home is past the threat; then run away from it
   if(fromX!=null&&((e.home-e.x)*(fromX-e.x)>0&&Math.abs(fromX-e.x)<Math.abs(e.home-e.x))) { e.face=e.x>fromX?1:-1; e.noHome=1.5; }
   e.hop=0; }
+const isFrog=e=>e.skin==='frog'||e.skin==='dartfrog';
+// in water: swim to a bank (Habitat.swim), away from the player when he is close; a flooded burrow is given up
+function swimRabbit(c,e,dt){ const hb=G.Habitat; if(!hb||!hb.swim||e.hop>0&&!e.sw||e.state==='dive'||e.state==='peek') return false;
+  const fr=isFrog(e), dx=P?e.x-P.x-P.w/2:0, q=hb.swim(e,e.x+OX,e.y+OY,fr||e.skin==='lizard'?3:4,dt,P&&pdist(e,P)<60?Math.sign(dx)*2:0,fr&&!(P&&pdist(e,P)<45)); if(!q) return false;
+  e.x=clamp(q.x-OX,4,W-4); e.y=q.y-OY; e.face=q.face; e.vy=0; e.lift=0; e.hop=0; e.spook=0; e.state='idle';
+  if(q.done&&!wetAt(e.x,surf(c,e.x))){ e.y=surf(c,e.x); e.act='alert'; e.actT=R(.5,1.1); if(wetAt(e.home,e.homeY)||Math.abs(e.home-e.x)>60){ e.home=e.x; e.homeY=surf(c,e.x); } }
+  return true; }
 function updRabbit(c,e,dt){
   if(e.state==='hidden'){
+    if(wetAt(e.home,e.homeY)){ const x=pickG(); if(x!=null){ e.home=e.x=x; e.homeY=e.y=surf(c,x); } }
     e.hidden-=dt; const far=!P||Math.abs(P.x+P.w/2-e.home)>60;
     if(e.hidden<=0&&far){ e.state='peek'; e.st=0; e.x=e.home; e.y=surf(c,e.home); e.alpha=1; }
     return; }
+  if(swimRabbit(c,e,dt)) return;
   // gravity if the ground is dug away
   if(!solid(c,e.x,e.y)&&e.hop<=0){ e.vy+=300*dt; e.y+=e.vy*dt; const g=groundAt(c,e.x,e.y-1); if(e.y>=g){ e.y=g; e.vy=0; } return; }
   e.st+=dt;
@@ -6577,6 +6604,7 @@ function updRabbit(c,e,dt){
     if(e.noHome<=0) e.face=e.home>e.x?1:-1;
     if(d>90&&e.noHome<=0&&Math.abs(e.x-e.home)>80){ e.state='idle'; e.act='alert'; e.actT=1; return; }
     hopTo(c,e,Math.min(Math.abs(e.home-e.x)||12,R(9,13))*(e.noHome>0?1.3:1),.2,4);
+    if(e.hop<=0&&!e.sw&&e.state==='flee'){ e.noHome=0; e.home=e.x; e.homeY=surf(c,e.x); }   // no way out: digs in here
     if(e.x<6||e.x>W-6){ e.face=-e.face; e.noHome=0; }
     return; }
   e.actT-=dt;
@@ -6590,9 +6618,15 @@ function updRabbit(c,e,dt){
 }
 function hopTo(c,e,dist,dur,h){
   let nx=clamp(e.x+e.face*dist,4,W-4); const ny=surf(c,nx);
+  if(e.state==='flee'&&ny-e.y>4&&ny-e.y<50&&wetAt(nx,ny)&&P&&pdist(e,P)<45&&(e.x-P.x-P.w/2)*e.face>0&&G.Habitat&&G.Habitat.leap){ G.Habitat.leap(e,e.x+OX,e.y+OY,nx+OX,ny+OY,e.face); return; }   // cornered above water: jumps in
   if(Math.abs(ny-e.y)>4||cave(c,nx,ny-1)){ e.face=-e.face; nx=clamp(e.x+e.face*dist,4,W-4); if(Math.abs(surf(c,nx)-e.y)>4) return; }
+  // land animals stop at the water's edge; only one that is cornered jumps in and swims across
+  if(!isFrog(e)&&wetAt(nx,surf(c,nx))&&!(e.state==='flee'&&P&&pdist(e,P)<40&&(e.x-P.x)*e.face>0)){
+    if(e.state==='flee'){ e.state='idle'; e.act='alert'; e.actT=.8; e.home=e.x; e.homeY=surf(c,e.x); }
+    e.face=-e.face; nx=clamp(e.x+e.face*dist,4,W-4); if(wetAt(nx,surf(c,nx))||Math.abs(surf(c,nx)-e.y)>4) return; }
   e.hx0=e.x; e.hx1=nx; e.hy0=e.y; e.hop=1; e.hopDur=dur; e.hopH=h; }
 function rabbitFrame(e){
+  if(e.sw) return e.sw.out>0?'hop1':e.sw.v<5?'swim1':Math.sin(e.sw.t*8)>0?'swim1':'swim2';
   if(e.state==='dive') return 'dig';
   if(e.state==='peek') return 'alert';
   if(e.hop>0){ return e.hop>.75||e.hop<.2?'hop2':'hop1'; }
@@ -6796,7 +6830,7 @@ const Critters={
     const put=(spr,x,y,face,a)=>{ if(!spr) return; const c=face<0?spr.L:spr.R, ax=face<0?spr.w-1-spr.ax:spr.ax; if(a<1) g.globalAlpha=a; g.drawImage(c,Math.round(x)-ax,Math.round(y)-spr.ay); if(a<1) g.globalAlpha=1; };
     const S=SPRITES;
     for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade));
-      if(e.type==='rabbit'){ const b=S.burrow.hole; if(solid(lastCtx,e.home,e.homeY)) put(b,e.home,e.homeY+1,1,1); } }
+      if(e.type==='rabbit'){ const b=S.burrow.hole; if(solid(lastCtx,e.home,e.homeY)&&!wetAt(e.home,e.homeY)) put(b,e.home,e.homeY+1,1,1); } }
     for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade)); if(a<=0) continue;
       if(e.ko!=null){ const s=koSprite(e); if(s){ g.globalAlpha=a; g.drawImage(s.U,Math.round(e.x)-s.ax,Math.round(e.y)-s.h+1); g.globalAlpha=1; } continue; }
       switch(e.type){
@@ -24401,6 +24435,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     draw(a, g) {
       const C = window.Critters; if (!C) return; const F = C.SPRITES[a.kind]; if (!F) return; let f = a.frames.idle;
       if (a.pose === 'sleep' && a.frames.sleep) f = a.frames.sleep; else if (Math.abs(a.vx) > 1 || !a.og) { const L = a.frames.walk; f = L[Math.floor(a.anim * 8) % L.length]; }
+      if (a.sw && F.swim1) f = a.sw.out > 0 ? 'hop1' : Math.sin(a.sw.t * 8) > 0 ? 'swim1' : 'swim2';
       const spr = F[f] || F[a.frames.idle]; if (!spr) return; const c = a.face < 0 ? spr.L : spr.R, ax = a.face < 0 ? spr.w - 1 - spr.ax : spr.ax;
       if (a.alpha < 1) g.globalAlpha = Math.max(0, a.alpha); g.drawImage(c, Math.round(a.x) - ax, Math.round(a.y) - spr.ay); g.globalAlpha = 1;
     },
@@ -24471,7 +24506,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     update(a, dt, g, st) {
       const c = g.around ? target(g.around, a) : a.home; const r = g.r || 40; st.t -= dt;
       if (isMob(a)) { if (st.t <= 0) { st.t = 3; a.goal = c ? { x: c.x, y: c.y } : null; } return; }
-      if (st.gx == null) { if (st.t <= 0) { st.gx = U.clamp((c ? c.x : a.x) + (Math.random() * 2 - 1) * r, 6, H().W() - 6); } else { a.want = 0; a.pose = 'idle'; return; } }
+      if (st.gx == null) { if (st.t <= 0) { st.gx = U.clamp((c ? c.x : a.x) + (Math.random() * 2 - 1) * r, 6, H().W() - 6); if (window.Habitat && !Habitat.dry(a.type + (a.def.kind || ''), st.gx, a.y)) { st.gx = null; st.t = .6; a.want = 0; a.pose = 'idle'; return; } } else { a.want = 0; a.pose = 'idle'; return; } }
       a.pose = 'walk'; if (walkTo(a, st.gx, a.speed * (g.speed || .7), 2) || (a.blockedT || 0) > .8) { st.gx = null; st.t = 1 + Math.random() * 3; a.blockedT = 0; }
     } });
   behaviour('pathTo', {
@@ -35962,7 +35997,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
 
   // golden critters: the Critters hare / frog / lizard shapes in gold
   const GOLD = { G: '#f6d36a', g: '#d8a838', d: '#a06a1c', p: '#ffd8a0', T: '#fff6d0', e: '#120a06', n: '#f0906a', c: '#fff0b8', b: '#fff0b8', w: '#ffffff' };
-  const CRIT_ANIM = { idle: ['sit', 'sit', 'twitch'], walk: ['hop1', 'hop2'], run: ['hop1', 'hop2'], alert: ['alert'], graze: ['nibble', 'sit'], sleep: ['sit'], dig: ['dig', 'sit'] };
+  const CRIT_ANIM = { swim: ['swim1', 'swim2'], idle: ['sit', 'sit', 'twitch'], walk: ['hop1', 'hop2'], run: ['hop1', 'hop2'], alert: ['alert'], graze: ['nibble', 'sit'], sleep: ['sit'], dig: ['dig', 'sit'] };
   if (CD && CD.rabbit) reg('wildlife.goldHare', CD.rabbit.frames, GOLD, CRIT_ANIM, { walk: 9, run: 12, idle: 2 }, { out: '#5a3a10' });
   if (CD && CD.frog) reg('wildlife.goldFrog', CD.frog.frames, GOLD, CRIT_ANIM, { walk: 9, run: 12, idle: 2 }, { out: '#5a3a10' });
   if (CD && CD.lizard) reg('wildlife.goldLizard', CD.lizard.frames, GOLD, CRIT_ANIM, { walk: 9, run: 12, idle: 2 }, { out: '#5a3a10' });
@@ -36088,7 +36123,7 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
   const WARY = {};   // actor type -> {r, fast, t}
   function tick(a) {
     const A = ANIM[a.spr];
-    if (A && a.rig === 'sprite') { const L = A[a.pose] || A.idle; if (L) a.frame = L[Math.floor(a.anim * (A._fps[a.pose] || A._fps._)) % L.length]; }
+    if (A && a.rig === 'sprite') { const po = a.sw ? A.swim ? 'swim' : 'walk' : a.pose, L = A[po] || A.idle; if (L) a.frame = L[Math.floor(a.anim * (a.sw ? 5 : A._fps[po] || A._fps._)) % L.length]; }
     const w = WARY[a.type]; if (!w || a.data.tame || a.ev && a.ev.data.calm) return;
     const top = a.doing(); if (top === 'wildlife.flee' || top === 'wildlife.chase') return;
     const p = P(), d = Math.hypot(p.x - a.x, (p.y - a.y) * 1.3), ev = a.ev;
@@ -65150,6 +65185,8 @@ const Habitat={
   wet(x,y){ return typeof Fluids!=='undefined'&&Fluids.count()&&Fluids.at(Math.round(x),Math.round(y))?1:0; },
   // is (x, feet y) an acceptable place to stand / rest for this kind?
   ok(kind,x,y){ const c=Habitat.cls(kind), w=Habitat.wet(x,y-2); if(c==='water') return !!Habitat.wet(x,y-1); if(c==='amph'||c==='float') return true; if(c==='surface') return !Habitat.wet(x,y-4); return !w; },
+  // may a land creature standing at height y wander to column x? (not into a lake)
+  dry(kind,x,y){ x=clamp(Math.round(x),0,W-1); const g=surf[x], c=Habitat.cls(kind); return c!=='land'||Math.abs(g-y)>50||!Habitat.wet(x,g-2); },
   // world surface row above a wet point (or null)
   surf(x,y){ if(!Habitat.wet(x,y)) return null; let k=0; while(k<120&&Habitat.wet(x,y-1)){ y--; k++; } return y; },
   // nearest dry bank along the water line: -1 / +1 / 0
@@ -65168,15 +65205,45 @@ function habKeep(kind,cx,feet,h,set,dt){
   let dx=0; if(c==='land'){ const s=Habitat.shoreDir(cx,ys); dx=s*26*dt; Habitat.stats.ashore++; }
   if(c==='surface') Habitat.stats.ducks++; else Habitat.stats.lifted++;
   set(dx,dy,c); }
+// ---- animals swimming (patch_swimanimals): float with the head out, paddle to a bank they can climb, hop out.
+const HABSW={x:0,y:0,face:1,done:false}, HABFROG=/frog|toad|newt|turtle|otter|beaver/i, HABPROP=/cart|ball|slime/i;
+const habSolid=(x,y)=>{ if(x<0||x>=W||y>=H) return true; if(y<0) return false; const m=mask[y*W+x]; return !!m&&!PASS[m]; };
+// the edge of the water in direction s: {x, y: ground to land on, d}, or null (too steep, or too far)
+function habBank(x,ys,s){ x=Math.round(x); for(let d=1;d<=260;d++){ const q=x+s*d; if(q<SX0+2||q>SX0+SWW-3||q<4||q>W-5) return null;
+    if(Habitat.wet(q,ys+1)||Habitat.wet(q,ys+3)) continue; if(!habSolid(q,ys+1)&&!habSolid(q,ys+3)) return null;
+    const l=q+s*5; let y=ys+3, up=0; while(up<20&&(habSolid(l,y-1)||habSolid(l,y-4))){ y--; up++; } return up>=20?null:{x:l,y,d}; } return null; }
+// x, y = feet. depth: how far the feet hang under the surface. dir: the way it would like to go (+-2: fleeing, never turns back). calm: frogs kick, glide and rest.
+// Returns the shared result (copy it), or null when the animal is not swimming.
+Habitat.swim=(o,x,y,depth,dt,dir,calm)=>{ let s=o.sw; const Q=HABSW; Q.done=false;
+  if(s&&s.out>0){ s.out=Math.max(0,s.out-dt/.34); const k=1-s.out; Q.x=s.x0+(s.x1-s.x0)*k; Q.y=s.y0+(s.y1-s.y0)*Math.min(1,k*1.5)-Math.sin(k*Math.PI)*4; Q.face=s.s; if(!s.out){ Q.x=s.x1; Q.y=s.y1; Q.done=true; o.sw=null; } return Q; }
+  const px=Math.round(x), fy=Math.round(y), ys=Habitat.surf(px,fy-1)??Habitat.surf(px,fy-3);   // fy-3: feet a little inside a slope
+  if(ys==null||(!s&&y-ys<4)){ o.sw=null; return null; }
+  if(!s) s=o.sw={t:0,look:0,hold:0,s:0,v:0,out:0,b:null,x0:0,y0:0,x1:0,y1:0};
+  s.t+=dt; s.look-=dt; s.hold-=dt; if(dir&&s.hold<9&&(s.hold<=0||dir*s.s<=0)) s.look=0; if(dir) s.hold=10;   // hold: it keeps going the way it chose
+  if(s.look<=0){ s.look=1.2; const l=habBank(x,ys,-1), r=habBank(x,ys,1), w=Math.sign(dir||s.s), far=dir||s.hold>0?400:20; if(Math.abs(dir)>1){ s.b=dir<0?l:r; s.s=Math.sign(dir); } else { s.b=!l?r:!r?l:w&&(w<0?l:r).d<(w<0?r:l).d+far?(w<0?l:r):l.d<r.d?l:r; s.s=s.b?(s.b===l?-1:1):0; } }
+  const ph=s.t%2.6, v=!s.s?0:calm?(ph<.45?34:ph<1?12:0):20+6*Math.sin(s.t*8); s.v+=(v-s.v)*Math.min(1,dt*6); Q.x=x+s.s*s.v*dt; if(s.s&&!s.b&&habSolid(Math.round(Q.x)+s.s*5,ys+1)) Q.x=x; Q.face=s.s||o.face||1;
+  const L=typeof WaterLook!=='undefined'&&WaterLook.surfaceAt?WaterLook.surfaceAt(x,ys):null; let want=ys+depth-(L?Math.round(L.h):0);
+  for(let q=ys;q<want;q++) if(habSolid(px,q)){ want=q; break; }
+  Q.y=y+clamp(want-y,-70*dt,40*dt);
+  if(s.b&&Math.abs(s.b.x-Q.x)<=7&&Math.abs(want-y)<4){ s.out=1; s.x0=Q.x; s.y0=Q.y; s.x1=s.b.x; s.y1=s.b.y; }
+  return Q; };
+// jump from (x, y) into the water above the bed at (x1, bed)
+Habitat.leap=(o,x,y,x1,bed,f)=>{ const ys=Habitat.surf(Math.round(x1),Math.round(bed)-1); if(ys!=null) o.sw={t:0,look:0,hold:10,s:f,v:0,out:1,b:null,x0:x,y0:y,x1,y1:ys+4}; };
+// event animals: they swim instead of running in the water (people, monsters, carts and props keep the plain rule)
+function habSwimActor(a,kind,dt){ if(a.rig!=='critter'&&!(a.rig==='sprite'&&a.def&&a.def.speed)||HABPROP.test(a.type+kind)) return false;
+  const c=Habitat.cls(a.type+kind), fr=HABFROG.test(a.type+kind); if(c!=='land'&&!fr) return false;
+  const s0=a.sw, keep=s0&&Math.abs(a.x-s0.ax)<8&&Math.abs(a.y-s0.ay)<12, x=keep?s0.ax:a.x, y=keep?s0.ay:a.y; if(s0&&!keep) a.sw=null;
+  const b=a.box(), h=b.y1-b.y0, q=Habitat.swim(a,x,y,fr?3:Math.max(3,Math.round(h*.5)),dt,Math.abs(a.want||0)>2?Math.sign(a.want):0,fr);
+  if(!q) return false; a.x=q.x; a.y=q.y; a.vy=0; a.og=true; a.face=q.face; if(a.sw){ a.sw.ax=q.x; a.sw.ay=q.y; } Habitat.stats.lifted++; return true; }
 function habFrame(dt){ if(typeof Fluids==='undefined'||!Fluids.count()) return; Habitat.stats.lifted=Habitat.stats.ashore=Habitat.stats.ducks=0;
   if(typeof Mobs!=='undefined') for(const m of Mobs.list()){ if(m.dead||m.w==null) continue; const k=m.kind==='bat'?'bat':m.kind; if(k==='bat'&&m.state!=='roost') continue;
     habKeep(k,m.x+m.w/2,m.y+m.h,m.h,(dx,dy)=>{ m.x+=dx; m.y+=dy; if(dy<0) m.vy=Math.min(m.vy||0,0); if(dx) m.face=Math.sign(dx); },dt); }
   if(typeof Actors!=='undefined'&&Actors.list) for(const a of Actors.list()){ if(a.dead||a.held||a.rig==='mob'||a.x==null||a.y==null) continue;
-    const kind=(a.def&&a.def.kind)||a.type||''; if(a.def&&a.def.gravity===false&&Habitat.cls(kind)!=='surface') continue; const h=a.rig==='human'?20:8;
+    const kind=(a.def&&a.def.kind)||a.type||''; if(a.def&&a.def.gravity===false&&Habitat.cls(kind)!=='surface') continue; const h=a.rig==='human'?20:8; if(habSwimActor(a,kind,dt)) continue;
     habKeep(kind,a.x,a.y,h,(dx,dy,c)=>{ a.x+=dx; a.y+=dy; if(dy<0) a.vy=Math.min(a.vy||0,0); if(dx){ a.face=Math.sign(dx); } if(c==='surface'||c==='float') a.og=true; },dt); }
-  // ambient critters (birds, rabbits) resting in water: spook them, so birds fly off and rabbits run (twice a second)
+  // ambient birds resting in water: spook them, so they fly off (twice a second). Rabbits and the like swim (Habitat.swim in critters.js)
   WLK.critT=(WLK.critT||0)-dt; if(WLK.critT<=0&&typeof Critters!=='undefined'&&Critters.disturb){ WLK.critT=.5; const L=typeof Critters.list==='function'?Critters.list():Critters.list;
-    if(L&&L.length) for(const e of L){ if(e.state==='fly'||e.spook) continue; const wx=e.x+CRX, wy=e.y+CRY; if(Habitat.wet(wx,wy-1)||Habitat.wet(wx,wy-2)){ Critters.disturb(wx,wy,3); Habitat.stats.spooked=(Habitat.stats.spooked||0)+1; } } } }
+    if(L&&L.length) for(const e of L){ if(e.state==='fly'||e.spook||e.type==='rabbit') continue; const wx=e.x+CRX, wy=e.y+CRY; if(Habitat.wet(wx,wy-1)||Habitat.wet(wx,wy-2)){ Critters.disturb(wx,wy,3); Habitat.stats.spooked=(Habitat.stats.spooked||0)+1; } } } }
 // @@HABITAT end
 function wlFrame(dt){
   try{ habFrame(dt); }catch(e){ if(!WLK.herr){ WLK.herr=1; console.warn('Habitat',e); } }
@@ -65194,6 +65261,7 @@ function wlFrame(dt){
   if(n){ WaterLook.track(p,p.x,p.y,p.w,p.h,'player');
     if(typeof Mobs!=='undefined') for(const m of Mobs.list()) if(!m.dead) WaterLook.track(m,m.x,m.y,m.w||6,m.h||6,'mob');
     if(typeof Actors!=='undefined'&&Actors.list) for(const a of Actors.list()) if(!a.dead&&a.x!=null&&a.y!=null) WaterLook.track(a,a.x-3,a.y-6,6,6,'actor');
+    if(typeof Critters!=='undefined') for(const e of Critters.list) if(e.type==='rabbit'&&e.state!=='hidden') WaterLook.track(e,e.x+CRX-3,e.y+CRY-6-(e.lift||0),6,6,'actor');
     if(typeof pickups!=='undefined') for(const q of pickups) WaterLook.track(q,q.x-2,q.y-2,4,4,'item');
     if(typeof bodies!=='undefined') for(const b of bodies) if(b.c){ const s=Math.max(4,Math.min(40,Math.max(b.c.width,b.c.height))); WaterLook.track(b,b.x-s/2,b.y-s/2,s,s,'body'); } }
   WaterLook.frame(dt,env); }
