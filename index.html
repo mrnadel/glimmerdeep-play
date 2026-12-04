@@ -60286,7 +60286,7 @@ const TL_GH=[0,.45,.72]; // height of the small and the young tree, as a share o
 const TL_BIOS=['forest','swamp','snow','autumn','bloom','weep'];
 const TL_SPR={bloom:['#7a2c78','#ee80a6','#ffc8aa'],weep:['#26285a','#6460b0','#9c92dc'],forest:['#2f6a2a','#5fb84a','#a8e070'],swamp:['#24442e','#568c45','#8cb552'],snow:['#163d38','#3c7d55','#78a868'],autumn:['#7c2c1c','#c3561e','#ea982c']};
 const TL_SAPNAME={bloom:'Bloomwood sapling',weep:'Weepwood sapling',forest:'Forest sapling',swamp:'Swamp sapling',snow:'Pine sapling',autumn:'Maple sapling'};
-const TL_FRUIT={apple:['#6e1414','#d8342c','#ff8a6a'],acorn:['#4a3018','#9a6a30','#d8a860'],pinecone:['#3a2214','#6e4426','#a06a3a']};
+const TL_FRUIT={apple:['#6e1414','#d8342c','#ff8a6a'],acorn:['#7a4a1c','#d89a48','#ffe2a0'],pinecone:['#4a2a18','#a86c3c','#e0a868']};
 const TL={day:0,saps:[],spots:[],piles:[],chunks:[],labels:[],q:[],shakes:[],sw:{hit:false},pb:0,mask:null,gave:false,tick:0,tSpot:0,tFruit:0,
   byId:new Map(),byArr:null,byN:-1,lbuf:new Map(),lean:null,rT:0,gT:0,gl:0,hinted:false,dbg:false,met:{},stat:{grow:0,fail:0,regrow:0,fell:0}};
 const tlH=(a,b)=>{ let h=(Math.imul(a|0,374761393)+Math.imul(b|0,668265263)+1013904223)|0; h=Math.imul(h^(h>>>13),1274126177); h^=h>>>16; return (h>>>0)/4294967296; };
@@ -60412,7 +60412,7 @@ function tlChopFx(tr,x,y,side,fin){ const n=fin?14:8;
     if(Math.random()<.35) parts.push({x:cp.x+Math.random()*cp.w,y:cp.y+cp.h*(.4+Math.random()*.5),vx:(Math.random()-.5)*20,vy:Math.random()*8,life:1.6+Math.random()*2,max:3.6,c:tlCss(cp.col||packc([90,140,60])),leaf:true,glow:false}); }
   if(e&&e.comps.length&&!fin) snd('rustle',.35,x,y-20,{pitch:.9});
   tlShakeTrunk(tr,x,y);
-  const fk=tlFruitKind(tr); if(fk&&!fin){ tlFruitInit(tr); if(tr.fruit>0&&Math.random()<.4){ tr.fruit--; const cp=e&&e.comps.length?e.comps[(Math.random()*e.comps.length)|0]:null; tlDrop(fk,1,cp?cp.x+cp.w/2:tr.x,cp?cp.y+cp.h/2:tr.y-tr.h*.7); } }
+  const fk=tlFruitKind(tr); if(fk&&!fin){ tlFruitInit(tr); if(tr.fruit>0&&Math.random()<.4){ const L=[]; tlFruitEach(tr,(k,x,y)=>L.push([k,x,y])); const q=L[(Math.random()*L.length)|0]; if(q){ tlFruitOff(tr,q[0]); tlDrop(fk,1,q[1],q[2]); } } }
 }
 // a short shiver of the trunk above the cut: its shaded pixels drawn over themselves with a 1 px wobble
 function tlShakeTrunk(tr,x,y){ const L=Math.max(0,x-12), R=Math.min(W-1,x+12), T=Math.max(0,y-30), B=y-2; if(B<=T) return;
@@ -60459,7 +60459,7 @@ function tlFelled(tr,pix){ if(!tr||tr.bb) return; tlHarvMark(tr,pix); const lim=
   const bio=typeof biomeAt==='function'?biomeAt(tr.x):'forest';
   if(bio!=='desert') TL.spots.push({x:tr.x,y:tr.y,bio,day:TL.day,wait:.3+Math.random()*.6,fail:0});   // biomefix: no forest tree regrows in the desert
   const tsK=tr.style&&tr.style.kind; if(Math.random()<.6) tlDrop('sapling_'+(tsK==='bloomwood'?'bloom':tsK==='weepwood'?'weep':TL_BIOS.includes(bio)&&bio!=='bloom'&&bio!=='weep'?bio:'forest'),Math.random()<.25?2:1,tr.x+(Math.random()-.5)*8,tr.y-8);
-  const fk=tlFruitKind(tr); if(fk){ tlFruitInit(tr); const nf=Math.min(3,tr.fruit|0); tr.fruit=0; const lv=pix.filter(p=>p.m===LEAF); for(let k=0;k<nf&&lv.length;k++){ const p=lv[(Math.random()*lv.length)|0]; tlDrop(fk,1,p.x,p.y); } } }
+  const fk=tlFruitKind(tr); if(fk){ tlFruitInit(tr); const L=[]; tlFruitEach(tr,(k,x,y)=>L.push([x,y])); tr.fruit=0; for(const q of L.slice(0,3)) tlDrop(fk,1,q[0],q[1]); } }
 // ---------------------------------------------------------------- harvest: a tree you cut down breaks into Logs
 // A faller cut by the player (axe chop, pickaxe dig, axe prune; within 2 s) is marked in tlFelled. When it lands it
 // lies for a moment, then its wood breaks into Log ground piles (+ a few sticks from the branches). Leaves still go to
@@ -60657,22 +60657,42 @@ function tlWildSlow(force){ if(!tlWildOn()||TL.saps.length>=tlSapMax()) return f
 function tlFruitKind(tr){ if(!tr||tr.bb) return null; const k=tr.style&&tr.style.kind;
   if(!k){ const h=tlH(tr.seed,71); return h<.4?'apple':h<.75?'acorn':null; }
   return k==='oak'||k==='autumn'?'acorn':k==='pine'?'pinecone':null; }
-function tlFruitInit(tr){ if(tr.fruit===undefined){ tr.fruit=tlFruitKind(tr)?2+((tlH(tr.seed,73)*4)|0):0; tr.fruitDay=TL.day; } }
-function tlFruitSlow(){ for(const tr of trees){ if(tr.bb||!tr.alive||tr.felled||tr.fruit===undefined) continue; const mx2=2+((tlH(tr.seed,73)*4)|0);
-  if(tr.fruit<mx2&&TL.day-(tr.fruitDay||0)>=.8){ tr.fruit++; tr.fruitDay=TL.day; } } }
-// fruit painted into the canopy sprites (the bush canvases drawLeaves builds), so they sway with the leaves
-function tlFruitPaint(tr){ const fk=tlFruitKind(tr); if(!fk) return; tlFruitInit(tr); const e=treeLeafC.get(tr); if(!e||e.dirty) return;
-  if(e._tlC===e.comps&&e._tlF===tr.fruit) return; if(e._tlC===e.comps&&e._tlF>tr.fruit){ e.dirty=true; return; }
-  const comps=e.comps.filter(c=>c.amp&&!c.back&&c.w>5&&c.h>5); e._tlC=e.comps; e._tlF=tr.fruit; if(!comps.length) return; const C=TL_FRUIT[fk];
-  for(let k=0;k<tr.fruit;k++){ const cp=comps[(tlH(tr.seed,k*13+1)*comps.length)|0], g=cp.c.getContext('2d');
-    if(!cp._tlA&&cp.px){ const P=cp.px; cp._tlA=new Uint8Array(cp.w*cp.h); for(let i=0;i<cp.w*cp.h;i++) cp._tlA[i]=(P[i]>>>24)>200?1:0; cp._pxF=1; } // perf3: no GPU readback
-    if(!cp._tlA){ try{ const d=g.getImageData(0,0,cp.w,cp.h).data; cp._tlA=new Uint8Array(cp.w*cp.h); for(let i=0;i<cp.w*cp.h;i++) cp._tlA[i]=d[i*4+3]>200?1:0; }catch(_){ return; } }
-    const A=cp._tlA; for(let t=0;t<14;t++){ const x=1+((tlH(tr.seed+k,t*7+3)*(cp.w-3))|0), y=1+((tlH(tr.seed-k,t*5+9)*(cp.h-4))|0);
-      if(!(A[y*cp.w+x]&&A[y*cp.w+x+1]&&A[(y+1)*cp.w+x]&&A[(y+1)*cp.w+x+1]&&A[(y-1)*cp.w+x]&&A[(y+2)*cp.w+x])) continue;
-      const fp=(c,xx,yy,ww,hh)=>{ g.fillStyle=c; g.fillRect(xx,yy,ww,hh); if(cp.px){ const v=packc(hex(c)); for(let j=0;j<hh;j++) for(let i=0;i<ww;i++) cp.px[(yy+j)*cp.w+xx+i]=v; cp.px._lcv=(cp.px._lcv|0)+1; /*perfarch5: changed in place*/ } }; // perf3: mirror into the compositor buffer
-      if(fk==='apple'){ fp(C[1],x,y,2,2); fp(C[2],x,y,1,1); fp(C[0],x+1,y+1,1,1); }
-      else { fp(C[1],x,y,1,2); fp(C[0],x+1,y+1,1,1); fp(C[2],x,y,1,1); }
-      break; } } }
+function tlFruitMax(tr){ return 2+((tlH(tr.seed,73)*4)|0); }
+function tlFruitInit(tr){ if(tr.fruit===undefined){ tr.fruit=tlFruitKind(tr)?tlFruitMax(tr):0; tr.fruitDay=TL.day; } }
+function tlFruitSlow(){ for(const tr of trees){ if(tr.bb||!tr.alive||tr.felled||tr.fruit===undefined) continue;
+  if(tr.fruit<tlFruitMax(tr)&&TL.day-(tr.fruitDay||0)>=.8){ tr.fruit++; tr.fruitDay=TL.day; } } }
+// which of its places carry a fruit (tr.fs, one bit each), always as many as tr.fruit says
+function tlFruitBits(tr){ const n=tlFruitMax(tr); let b=tr.fs|0, c=0, k; for(k=0;k<n;k++) c+=b>>k&1;
+  for(k=0;k<n&&c<tr.fruit;k++) if(!(b>>k&1)){ b|=1<<k; c++; }
+  for(k=n-1;k>=0&&c>tr.fruit;k--) if(b>>k&1){ b&=~(1<<k); c--; }
+  return (tr.fs=b); }
+// where the fruits hang: whole on the leaves, with no other bush in front. Every other one hangs low
+function tlFruitSpots(tr,e){ const L=e.comps.filter(c=>c.amp&&!c.back&&c.px&&c.w>5&&c.h>6), n=tlFruitMax(tr), out=[]; if(!L.length) return out;
+  const on=(c,x,y)=>x>=0&&y>=0&&x<c.w&&y<c.h&&c.px[y*c.w+x]!==0;
+  for(let k=0;k<n;k++){ let best=null;
+    for(let t=0;t<56&&!(t>27&&best);t++){ const far=t<28, cp=L[(tlH(tr.seed+k*31,t*11+1)*L.length)|0], x=1+((tlH(tr.seed+k,t*7+3)*(cp.w-5))|0), y=far?4+((tlH(tr.seed-k,t*5+9)*(cp.h-9))|0):1+((tlH(tr.seed-k,t*5+9)*(cp.h-5))|0);
+      if(!(far?on(cp,x-1,y)&&on(cp,x+4,y)&&on(cp,x-1,y+4)&&on(cp,x+4,y+4)&&on(cp,x+1,y+5)&&on(cp,x+1,y-3):on(cp,x+1,y)&&on(cp,x,y+2)&&on(cp,x+3,y+2)&&on(cp,x+1,y+4)&&on(cp,x+2,y+4))) continue;   // small bushes: just on it
+      const wx=cp.x+x+2, wy=cp.y+y+2; if(best&&(k&1||wy<=best.y)) continue;
+      if(out.some(q=>q&&Math.abs(q.x-wx)<7&&Math.abs(q.y-wy)<7)) continue;
+      let hid=false; for(let j=e.comps.indexOf(cp)+1;j<e.comps.length&&!hid;j++){ const c=e.comps[j]; if(!c.back) for(let q=0;q<9&&!hid;q++) hid=!!c.px&&on(c,wx+(q%3-1)*3-c.x,wy+((q/3|0)-1)*3-c.y); }
+      if(!hid) best={cp,lx:x,ly:y,x:wx,y:wy}; }
+    out.push(best); }
+  return out; }
+// fruit painted into the canopy sprites (the bush canvases drawLeaves builds), so they sway with the leaves. The sprites are re-used: what was under a fruit is kept and put back
+const TL_FART={apple:['.s..','.rr.','hrrd','rrrd','.dd.'],acorn:['.ss.','ssss','hrrd','hrrd','.dd.'],pinecone:['.d..','hrd.','rdr.','hrd.','.d..']};
+function tlFruitPaint(tr){ const fk=tlFruitKind(tr); if(!fk) return; tlFruitInit(tr); const e=treeLeafC.get(tr); if(!e||e.dirty||!e.comps.length) return;
+  const b=tlFruitBits(tr); if(e._tlC===e.comps&&e._tlF===b) return;
+  const put=(cp,i,v)=>{ cp.px[i]=v; const g=cp.c.getContext('2d'); g.fillStyle=tlCss(v); g.fillRect(i%cp.w,(i/cp.w)|0,1,1); cp.px._lcv=(cp.px._lcv|0)+1; /*perfarch5: changed in place*/ };
+  for(const cp of e.comps) if(cp.c._fr){ for(const [i,v] of cp.c._fr) put(cp,i,v); cp.c._fr=null; }
+  if(e._tlC!==e.comps){ e._tlC=e.comps; e._tlS=tlFruitSpots(tr,e); } e._tlF=b;
+  for(const cp of e.comps) if(cp.px) cp._ldE=cp.px._ldE=null;   // its sun-rimmed copy is made anew
+  const C=TL_FRUIT[fk], M={s:packc(hex('#3a2010')),d:packc(hex(C[0])),r:packc(hex(C[1])),h:packc(hex(C[2]))};
+  for(let k=0;k<e._tlS.length;k++){ const s=e._tlS[k]; if(!s||!(b>>k&1)) continue; const cp=s.cp, R=cp.c._fr||(cp.c._fr=[]);
+    TL_FART[fk].forEach((row,y)=>{ for(let x=0;x<row.length;x++){ const v=M[row[x]]; if(!v) continue; const i=(s.ly+y)*cp.w+s.lx+x; R.push([i,cp.px[i]]); put(cp,i,v); } }); } }
+// the fruits you can see: cb(place, x, y)
+function tlFruitEach(tr,cb){ const e=treeLeafC.get(tr); if(!e||e.dirty||e._tlC!==e.comps) return; const b=tlFruitBits(tr);
+  for(let k=0;k<e._tlS.length;k++){ const s=e._tlS[k]; if(s&&b&e._tlF&1<<k) cb(k,s.x+(s.cp.ov||0),s.y+(s.cp.oy||0),s.cp,e); } }
+function tlFruitOff(tr,k){ tlFruitBits(tr); tr.fs&=~(1<<k); tr.fruit--; tr.fruitDay=Math.max(tr.fruitDay||0,TL.day); }
 
 // ---------------------------------------------------------------- per frame + drawing
 function tlClear(){ TL.saps=[]; TL.spots=[]; TL.piles=[]; TL.chunks=[]; TL.labels=[]; TL.q=[]; TL.shakes=[]; TL.lbuf=new Map(); TL.lean=null; TL.byArr=null; TL.seedT=TL.tod=undefined; }
@@ -74315,19 +74335,15 @@ natItems();
 const natPX=()=>player.x+player.w/2, natFY=()=>player.y+player.h;
 const natRoll=(a,b)=>a+((Math.random()*(b-a+1))|0);
 function natHere(){ return !(typeof CAMP!=='undefined'&&CAMP.sit)&&player.onGround&&!(typeof openChestId!=='undefined'&&openChestId); }
-// the fruit tlFruitPaint painted last (index k): the same search, so the apple that vanishes is the one that pops
-function natFruitAt(tr,k){ const e=typeof treeLeafC!=='undefined'?treeLeafC.get(tr):null; if(!e||!e.comps) return null;
-  const comps=e.comps.filter(c=>c.amp&&!c.back&&c.w>5&&c.h>5); if(!comps.length) return null;
-  const cp=comps[(tlH(tr.seed,k*13+1)*comps.length)|0], A=cp._tlA;
-  if(A) for(let t=0;t<14;t++){ const x=1+((tlH(tr.seed+k,t*7+3)*(cp.w-3))|0), y=1+((tlH(tr.seed-k,t*5+9)*(cp.h-4))|0);
-    if(!(A[y*cp.w+x]&&A[y*cp.w+x+1]&&A[(y+1)*cp.w+x]&&A[(y+1)*cp.w+x+1]&&A[(y-1)*cp.w+x]&&A[(y+2)*cp.w+x])) continue;
-    return {x:cp.x+x+1+(cp.ov||0),y:cp.y+y+1,cp,e}; }
-  return {x:cp.x+cp.w/2,y:cp.y+cp.h/2,cp,e}; }
+// is another tree's crown in front of it?
+function natHid(tr,x,y){ for(let i=trees.indexOf(tr)+1;i<trees.length;i++){ const t=trees[i], b=t.box; if(!b||t.bb||!t.alive||x<b[0]||x>b[2]||y<b[1]||y>b[3]) continue; const e=treeLeafC.get(t);
+    if(e) for(const c of e.comps){ const lx=(x|0)-c.x, ly=(y|0)-c.y; if(!c.back&&c.px&&lx>=0&&ly>=0&&lx<c.w&&ly<c.h&&c.px[ly*c.w+lx]) return true; } } return false; }
+// tree fruit: the ones he sees and can get a hand on, with a jump when needed (rchCan in reach_game.js). Too high: climb, or cut the tree
 function natTrees(px,fy,out){ if(typeof trees==='undefined'||typeof tlFruitKind!=='function') return;
-  for(const tr of trees){ if(tr.bb||!tr.alive||tr.felled||tr.giant) continue; const dx=Math.abs(px-tr.x); if(dx>40) continue; if(Math.abs(fy-tr.y)>10) continue;
-    const fk=tlFruitKind(tr); if(!fk) continue; tlFruitInit(tr); if(!(tr.fruit>0)) continue;
-    const half=tr.box?Math.max(6,(tr.box[2]-tr.box[0])/2-3):Math.max(6,tr.h*.3); if(dx>half) continue;
-    out.push({k:'tree',tr,fk,d:dx*.5,say:NAT_FRUIT_SAY[fk]||'Pick fruit'}); } }
+  for(const tr of trees){ const b=tr.box; if(!b||tr.bb||!tr.alive||tr.felled||tr.giant||px<b[0]-24||px>b[2]+24||fy<b[1]-4||fy-60>b[3]) continue;
+    const fk=tlFruitKind(tr); if(!fk) continue; let q=null;
+    tlFruitEach(tr,(k,x,y,cp,e)=>{ const d=Math.abs(x-px)*.5+Math.max(0,fy-y-24)*.1; if((!q||d<q.d)&&rchCan(x,y)&&!natHid(tr,x,y)) q={k:'tree',tr,fk,slot:k,at:{x,y,cp,e},d,say:NAT_FRUIT_SAY[fk]||'Pick fruit'}; });
+    if(q) out.push(q); } }
 function natPlants(px,fy,out,slow){ if(typeof Foliage==='undefined'||!Foliage.layers) return; const Ls=Foliage.layers();
   for(const L of Ls) for(let i=natLo(L,px-14);i<L.length;i++){ const p=L[i]; if(p.dx>px+14) break; const D=NAT_PLANT[p.kind]; if(!D||p.hang||p._nat||p.g<.95) continue;
     if(D.slow&&!slow) continue; if(D.acc&&(p.pal[5]>>>0)===(p.pal[0]>>>0)) continue;
@@ -74347,13 +74363,12 @@ function natFind(){ if(!natHere()) return null; const px=natPX(), fy=natFY(), sl
 
 // ---------------------------------------------------------------- juice
 function natPop(id,n,x,y){ if(typeof Items==='undefined'||!Items.def(id)) return; if(typeof itDrop!=='function'||typeof pickups==='undefined'){ tlGive(id,n,x,y); return; }
-  itDrop({id,n},x,y); let q=null, bd=1e9; for(const p of pickups){ if(p.dead||!p.st||p.st.id!==id) continue; const d=Math.hypot(p.x-x,p.y-y); if(d<bd){ bd=d; q=p; } }
-  if(q){ q.mag=Math.max(q.mag||46,160); q.delay=.16; q.vy=-55-Math.random()*25; q.vx=(natPX()>x?1:-1)*(14+Math.random()*16); q.pop=.25; } }
+  itDrop({id,n},x,y,{thrown:true}); const q=pickups[pickups.length-1]; if(!q) return;   // its own pile, never the one on the ground nearby
+  q.mag=160; q.delay=.16; q.vy=-55-Math.random()*25; q.vx=(natPX()>x?1:-1)*(14+Math.random()*16); q.pop=.25; if(REACHING.on&&id in RCH_ART){ q.hand=1; REACHING.on.it.push(q); } }
 function natLeaves(x,y,n,cols){ if(typeof parts==='undefined') return; for(let k=0;k<n;k++) parts.push({x:x+(Math.random()-.5)*6,y:y+(Math.random()-.5)*4,vx:(Math.random()-.5)*26,vy:-6-Math.random()*16,
   life:1+Math.random()*1.2,max:2.2,c:cols[(Math.random()*cols.length)|0],leaf:true,glow:false}); }
 const natCss=v=>typeof v==='number'?tlCss(v>>>0):v;
-function natPickTree(t){ const tr=t.tr; tlFruitInit(tr); if(!(tr.fruit>0)) return false; const at=natFruitAt(tr,tr.fruit-1);
-  const x=at?at.x:tr.x, y=at?at.y:tr.y-tr.h*.7; tr.fruit--; tr.fruitDay=Math.max(tr.fruitDay||0,TL.day);
+function natPickTree(t){ const tr=t.tr, at=t.at, x=at.x, y=at.y; if(!(tlFruitBits(tr)>>t.slot&1)) return false; tlFruitOff(tr,t.slot);
   if(at&&at.e) for(const cp of at.e.comps){ if(!cp.amp) continue; if(cp.ov===undefined){ cp.ov=0; cp.vv=0; cp.oy=0; cp.vy=0; cp.cd=0; } const k=cp===at.cp?1:.35; cp.vv+=(Math.random()<.5?-1:1)*(5+Math.random()*4)*k*(.5+cp.amp*.45); cp.vy-=2*k; }
   natLeaves(x,y,4,[natCss(at&&at.cp.col||'#4ea23a'),'#5fb84a','#2f6a2a']); snd('rustle',.5,x,y,{pitch:1.15});
   if(typeof VFX!=='undefined') VFX.emit('sparkle',x,y,{power:.5});
@@ -74432,40 +74447,66 @@ window.__nat=()=>({picked:Object.keys(NAT.p).length,fset:NAT.fset.size,day:+TL.d
 window.__natFind=()=>{ const t=natFind(); return t?{k:t.k,say:t.say,d:+t.d.toFixed(1),x:t.tr?t.tr.x:t.p?t.p.dx:t.hd?t.hd.x:t.x}:null; };
 // @@NATURAL end
 // @@REACH begin
-// Reaching for what E picks (docs/animation.md): animals, fruit, berries, flowers. He bends, leans or jumps, and the thing is taken
-// when his hand gets there. Runs in the game script between the @@REACH markers (tools/patch_reach.py). Uses natAct (natural.js).
-var REACHING={on:null,out:.08,hold:.05,back:.16,top:23,jump:34,miss:15};
+// Reaching for what E picks (docs/animation.md): animals, fruit, berries, flowers. He steps up to it, bends, leans or jumps, and the thing
+// is taken when his hand is on it, stays in his hand, and goes into the pack when the arm comes back.
+// Runs in the game script between the @@REACH markers (tools/patch_reach.py). Uses natAct (natural.js).
+var REACHING={on:null,out:.08,hold:.07,back:.2,top:23,jump:34,rise:30,miss:15};   // rise: how high he really jumps
+// what it looks like in his hand (the fruits: as they hang on the tree)
+var RCH_ART={apple:0,acorn:0,pinecone:0,berries:[['.gg.','rrgr','rhrr','.rr.'],{g:'#3e7a30',r:'#c22a40',h:'#ff8a8a'}],mushroom:[['.hr.','hrrd','.cc.','.cc.'],{h:'#f0b070',r:'#c87a44',d:'#8a4a1a',c:'#ead2a8'}],
+  glowcap:[['.hr.','hrrd','.cc.','.cc.'],{h:'#d8fff8',r:'#5ee6d8',d:'#1f8a84',c:'#ead2a8'}],wildflower:[['.y.','yoy','.y.','.g.','.g.'],{y:'#ffd24a',o:'#c86a2a',g:'#3e7a30'}],
+  herb:[['g.h','.gh','gh.','.g.'],{g:'#3e7a30',h:'#7cc850'}],fibre:[['h.s','s.h','.s.','.s.'],{s:'#b89840',h:'#ecd88a'}]};
+function rchArt(id){ let a=RCH_ART[id]; if(!a){ const C=TL_FRUIT[id]; a=RCH_ART[id]=[TL_FART[id],{s:'#3a2010',d:C[0],r:C[1],h:C[2]}]; } return a; }
+// can he get a hand on this point from here? High up his hand is 9 px in front of him
+function rchCan(x,y){ const p=player, up=p.y+p.h-y, dx=x-p.x-p.w/2, h=Math.max(0,up-REACHING.top); if(up<-2||h>REACHING.rise||Math.abs(dx)>(h?20:16)) return false;
+  const f=rchFace(dx,up), sx=p.x+dx-f*(up>14?9:7); for(let k=0;k<=h;k+=4) if(!boxFree(Math.round(p.x+(sx-p.x)*(h?k/h:0)),Math.round(p.y-k),p.w,p.h)) return false;   // a ceiling or a wall in the way
+  return boxFree(Math.round(sx),Math.round(p.y-h-(h?0:2)),p.w,p.h); }
+// the side he takes it from: the shorter way
+function rchFace(dx,up){ const o=up>14?9:7, a=Math.abs(dx-o), b=Math.abs(dx+o); return Math.abs(a-b)<6?player.face:a<b?1:-1; }
 function rchAt(t){ // where the thing is, in the world
   if(t.k==='catch'){ const b=Critters.box(t.e); return [(b[0]+b[2])/2,(b[1]+b[3])/2]; }
-  if(t.k==='tree'){ const a=natFruitAt(t.tr,t.tr.fruit-1); return a?[a.x,a.y]:[t.tr.x,t.tr.y-t.tr.h*.7]; }
+  if(t.k==='tree') return [t.at.x,t.at.y];
   if(t.k==='plant') return [t.p.dx,t.p.dy-Math.max(2,(t.p.T.h||6)*.55)];
   if(t.k==='hl') return [t.hd.x,surf[clamp(t.hd.x,0,W-1)]-4];
   return null; }
 { const act=natAct;
-  natAct=function(t){ const p=player, at=REACHING.on||!r3dOn()||TRV.mode||rig.sw.phase||TRV.swim>.35?null:rchAt(t); if(!at) return act(t);
-    const cx=p.x+p.w/2, dx=at[0]-cx, up=p.y+p.h-at[1], R=REACHING.on={t:0,tr:t,x:at[0],y:at[1],got:0,air:false}; NAT.cd=.5;
-    if(Math.abs(dx)>1.5) p.face=dx>0?1:-1;
+  natAct=function(t){ const p=player, busy=REACHING.on||TRV.mode||rig.sw.phase||TRV.swim>.35; if(busy&&t.k==='tree') return true;   // a fruit is never taken without his hand
+    const at=busy||!r3dOn()&&t.k!=='tree'?null:rchAt(t); if(!at) return act(t);
+    const cx=p.x+p.w/2, dx=at[0]-cx, up=p.y+p.h-at[1], R=REACHING.on={t:0,tr:t,x:at[0],y:at[1],got:0,air:false,it:[]}; NAT.cd=.5;
+    if(t.k!=='catch') p.face=rchFace(dx,up); else if(Math.abs(dx)>1.5) p.face=dx>0?1:-1;
     if(up>REACHING.top+2&&p.onGround&&!(p.hfCrA>.3)){ const h=Math.min(REACHING.jump,up-REACHING.top+2), g=(keys.Space?520:1100)*GVH/270, v=Math.sqrt(2*g*h); // just high enough for his hand
-      p.vy=-v; p.onGround=false; p.coyote=0; R.air=true; if(Math.abs(dx)>5) p.vx=clamp(dx/(v/g),-95,95); if(typeof Audio2!=='undefined') Audio2.play('jump',{vol:.6}); }
-    else if(Math.abs(dx)>10&&p.onGround) p.vx+=Math.sign(dx)*38;   // a small step into it
+      p.vy=-v; p.onGround=false; p.coyote=0; R.air=true; if(t.k==='catch'&&Math.abs(dx)>5) p.vx=clamp(dx/(v/g),-95,95); if(typeof Audio2!=='undefined') Audio2.play('jump',{vol:.6}); }
+    else if(t.k==='catch'&&Math.abs(dx)>10&&p.onGround) p.vx+=Math.sign(dx)*38;   // a small step into it
     return true; };
   // the moment his hand is there
   const take=R=>{ const p=player, t=R.tr; R.got=R.t; let ok=true;
     if(t.k==='catch'){ const hx=p.x+p.w/2+p.face*clamp((R.x-p.x-p.w/2)*p.face,-4,12), hy=p.y+p.h-clamp(p.y+p.h-R.y,1,REACHING.top+3); ok=!t.e.dead&&Math.hypot(R.x-hx,R.y-hy)<REACHING.miss; }
+    else ok=R.near<7;
     if(ok){ ok=act(t); if(ok){ hitstop=Math.max(hitstop,.03); } } else snd('swing',.35,R.x,R.y,{pitch:1.5});   // it got away
     NAT.cd=Math.max(NAT.cd,.28); };
+  // plants and fruit hold still: he moves so that his hand lands on it
+  const steer=(R,dt)=>{ const p=player, up=p.y+p.h-R.y, e=R.x-p.x-p.w/2-p.face*(up>14||R.air?9:7), d=Math.abs(e)-(R.air||up>14?0:3), rise=up-REACHING.top;
+    if(d>.5) p.vx=clamp(Math.sign(e)*d/.05,-95,95); else if(R.air) p.vx=0;
+    if(R.air&&p.vy<0&&rise>0) p.vy=-Math.min(Math.sqrt(2200*GVH/270*(rise+1.5)),178*Math.sqrt(GVH/270));
+    R.near=Math.max(Math.max(0,d),Math.max(0,rise)); };
   const upd=updateRig;
   updateRig=function(dt){ const R=REACHING.on;
     if(R){ const p=player; R.t+=dt;
-      if(!R.got){ if(R.tr.k==='catch'&&!R.tr.e.dead){ const a=rchAt(R.tr); R.x=a[0]; R.y=a[1]; }   // the hand follows it
-        const near=p.y+p.h-R.y<=REACHING.top+1;
-        if(R.t>=REACHING.out&&(!R.air||near||p.vy>=0||p.onGround||R.t>.5)) take(R); }
-      else if(R.t-R.got>REACHING.hold+REACHING.back) REACHING.on=null; }
-    return upd.apply(this,arguments); }; }
+      if(!R.got){ if(R.tr.k==='catch'){ if(!R.tr.e.dead){ const a=rchAt(R.tr); R.x=a[0]; R.y=a[1]; }   // the hand follows it
+          if(R.t>=REACHING.out&&(!R.air||p.y+p.h-R.y<=REACHING.top+1||p.vy>=0||p.onGround||R.t>.5)) take(R); }
+        else { steer(R,dt); if(R.t>=REACHING.out&&(R.near<1.6||(R.air?p.vy>=0||p.onGround:R.t>.35))) take(R); } }
+      else if(R.t-R.got>REACHING.hold+REACHING.back){ REACHING.on=null; for(const q of R.it){ q.hand=0; q.vx=q.vy=0; if(!q.dead&&itCollect(q)) q.dead=true; } } }
+    const v=upd.apply(this,arguments);
+    if(R&&REACHING.on===R&&R.it.length){ const h=rchHand(R); for(const q of R.it){ q.x=h[0]; q.y=h[1]; q.vx=0; q.vy=1; q.t=0; } }   // it stays in his hand
+    return v; };
+  const ld=lootDraw; lootDraw=function(Sd){ const v=ld.apply(this,arguments), R=REACHING.on, q=R&&R.it[0];
+    if(q){ const A=rchArt(q.st.id), h=rchHand(R), w=A[0][0].length, X=Math.round(h[0]-w/2), Y=Math.round(h[1]-2); A[0].forEach((r,y)=>{ for(let x=0;x<w;x++) if(A[1][r[x]]){ ctx.fillStyle=A[1][r[x]]; ctx.fillRect((X+x)*Sd,(Y+y)*Sd,Sd,Sd); } }); }
+    return v; }; }
 // for the rig: how far the hand is out (k) and where, in px forward and up from his feet
 function rchPose(){ const R=REACHING.on; if(!R) return null; let up; const p=player, b=R.got?Math.min(1,Math.max(0,(R.t-R.got-REACHING.hold)/REACHING.back)):0, low=(up=p.y+p.h-R.y)<11, x=Math.max(low?8:0,(R.x-p.x-p.w/2)*p.face);   // at his feet: down in front of him
   if(low) up-=3;
   return {k:Math.min(1,R.t/REACHING.out)*(1-b*b*b),x:x+((up>14?8:2)-x)*b,up:up+(7-up)*Math.min(1,b*1.7)}; }
+// where his hand is in the world (reachPose in tools/rig3d.js keeps the arm's length)
+function rchHand(R){ const p=player, P=rchPose(), up=clamp(P.up,1,24), x=up>14?clamp(P.x,8,10):clamp(P.x,2,10); return [p.x+p.w/2+p.face*x,p.y+p.h-up]; }
 // @@REACH end
 // @@SHIELDS-GLUE begin
 // Shields: block and parry (docs/combat.md "Shields"). Runs in the game script between the @@SHIELDS-GLUE markers
@@ -76024,7 +76065,7 @@ function snaFol(CX,CY){ const S=SNA; if(!S||!S.anyG||S.W!==W||typeof fx32==='und
 function snaTree(tr,e){ const S=SNA; if(!S||S.W!==W) return; const q0=performance.now(); snaTree_(tr,e,S); S.trT+=performance.now()-q0; }
 function snaTree_(tr,e,S){
   const L=S.lev, lt=Math.max(L[0]||L[1]||L[3]||L[4]||(BIO.on&&L[2])?snaLv(clamp(tr.x|0,0,W-1)):0,tr.style&&tr.style.snow?1:0);
-  const step=Math.min(SNA_STEPS,Math.round(lt*SNA_STEPS)), fk=(tr.fruit|0)*2+(e._tlC===e.comps?1:0);
+  const step=Math.min(SNA_STEPS,Math.round(lt*SNA_STEPS)), fk=e._tlC===e.comps?1+e._tlF:0;
   if(e._snS===step&&e._snC===e.comps&&e._snF===fk) return;
   let done=true;
   for(const cp of e.comps){ if(!step){ cp.snc=null; continue; } const key=step*4096+fk; let r=S.wm.get(cp.c);
@@ -81183,7 +81224,7 @@ function wpFind(t){ const at=(x,y)=>()=>[x,y], box=o=>at(o.x+o.w/2,o.yb!=null?o.
   if((o=VL.talk&&Villagers.bubble.isOpen()?VL.talk:vlNear())&&t.endsWith(/ Next$/.test(t)?'Next':o.rec.name)) return ()=>[o.x+3,o.y+VL_H];
   if((o=drNearest())&&t===drPrompt()) return at(drC(o),o.y+o.h);
   if((o=gtNear())&&t.endsWith(gtSay(o))) return box(o);
-  if((o=NAT.last)&&t.endsWith(o.say)){ const p=o.tr||o.s||o.e; return p?()=>[p.x,p.y]:o.p?at(o.p.dx,o.p.dy):at(o.hd.x,surf[clamp(o.hd.x,0,W-1)]); }
+  if((o=NAT.last)&&t.endsWith(o.say)){ if(o.at) return at(o.at.x,o.at.y+3); const p=o.tr||o.s||o.e; return p?()=>[p.x,p.y]:o.p?at(o.p.dx,o.p.dy):at(o.hd.x,surf[clamp(o.hd.x,0,W-1)]); }
   return (o=nearChest())?box(o):null; }
 // from hud(). The thing is looked up when the text changes and every few calls (hud() itself skips frames)
 function wpShow(t){ t=t||null; if(!t){ if(WPR.txt){ WPR.txt=null; WPR.off=0; HUD2.prompt(null); } return; }
@@ -81673,7 +81714,7 @@ function lootPut(s,sy,w,h,X,Y,Z){ const R=LOOTFX.Sd, G=GB, X1=X+w*Z, Y1=Y+h*Z, g
   if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3){ const y=G.runs[k+1]*R; if(y+R<=Y) continue; if(y>=Y1) break; if(G.runs[k]*R<X1&&G.runs[k+2]*R>X) P(G.runs[k]*R,y,G.runs[k+2]*R,y+R); } }
 // called by itemsDraw() (the transform is at the camera). One thumbnail pixel = one game pixel (Sd screen pixels), and items at rest sit on the world's pixel grid; in flight they move smoothly
 function lootDraw(Sd,x0,y0){ const F=LOOTFX, V=F.V, dt=lastDt||0, M=F.M, B=F.B, q=Sd, Z=Sd, k0=1, wd=B, lite=window.MobPerf&&MobPerf.on; let n=0; F.n=0; F.L.length=0; F.Sd=Sd; F.cuts=0; F.big=0;
-  for(let i=0;i<pickups.length;i++){ const p=pickups[i]; if(p.dead||p.x<x0-34||p.x>x0+VW+34||p.y<y0-30||p.y>y0+VH+130) continue;
+  for(let i=0;i<pickups.length;i++){ const p=pickups[i]; if(p.dead||p.hand||p.x<x0-34||p.x>x0+VW+34||p.y<y0-30||p.y>y0+VH+130) continue;
     if(p._jr==null) p._jr=jcRar(p.st); const rest=!p.free&&p.vy===0, bob=rest?3+Math.sin(time*2.4+p.b)*1.2:0; p._lf=(p._lf||0)+(bob-(p._lf||0))*Math.min(1,dt*9);
     const hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0; const X=p.x+.5-B/2, Y=(rest?p.y|0:p.y)+1-p._lf-hop-ifxPileHv(p)-B; p._ix=rest?Math.round(X)*Sd:Math.round(X*Sd); p._iy=rest?Math.round(Y)*Sd:Math.round(Y*Sd); V[n++]=p; }
   F.m=n; if(!n) return;
