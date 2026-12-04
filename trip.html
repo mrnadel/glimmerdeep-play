@@ -22412,7 +22412,7 @@ window.DESERT_HOUSES = [
     x: 0, y: 0, lean: .04, chest: 0, head: 0, tilt: 0, twist: 0,
     aN: .1, eN: .3, aF: -.05, eF: .35, abN: .28, abF: .22,
     hN: .02, kN: .04, fN: 0, hF: -.04, kF: .04, fF: 0,
-    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, da: 1.12, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, rk: 0, rx: 0, ry: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
+    sq: 1, blink: 0, torch: 1, hb: 0, hu: 0, hs: 1, al: 1, eyes: 0, ik: 0, yaw: 0, grip: 0, gw: 2.6, dg: 0, dw: 0, da: 1.12, cv: 0, cp: 0, sn: 0, sp: 0, hx: 0, hy: 0, rk: 0, rx: 0, ry: 0, // hx / hy = how far the hair swings, in px; sn / sp = the same for the deep crouch-walk; cv = how far down on hands and knees (0..1), cp = 1 + crawl phase (0 = still); dg = 1 + dig phase (0 = off); grip = 1 + climb phase (0 = off), gw = half the width between the hands
   };
   const KEYS = Object.keys(POSE0);
   function skeleton(p) {
@@ -22530,6 +22530,19 @@ window.DESERT_HOUSES = [
     const D = dig(p.dg - 1, p.da), s = S.shN.o, x = s[0] * CY - s[2] * SY + Math.sin(D.a) * D.r + Math.sin(D.ta) * 2.8, up = s[1] - Math.cos(D.a) * D.r - Math.cos(D.ta) * 2.8;
     frontHand(S, x, up);
   }
+  // drawing a bow or sling with both hands, u = 0..1 over one attack, the shot leaves at u = w: the weapon arm goes straight out, the
+  // other hand pulls the string back to his chest (slowly, then holds), lets go and snaps open. k = how far drawn, r = the weapon arm's reach
+  const BOW = { r: 6.5, rest: 3, full: 10 };
+  function bow(u, w) {
+    const E = t => t * t * (3 - 2 * t);
+    if (u < w) { const t = u / w, k = E(clamp((t - .1) / .6, 0, 1)); return { k, r: lerp(4.2, BOW.r, E(clamp(t / .15, 0, 1))), pull: lerp(BOW.rest, BOW.full, k), nocked: true, lean: -.17 * k }; }
+    const t = (u - w) / (1 - w), k = 1 - E(clamp((t - .3) / .6, 0, 1)); return { k: k * 1.15, r: BOW.r + .8 * Math.exp(-t * 9) - 2.3 * (1 - k), pull: BOW.rest, nocked: false, lean: .1 * Math.exp(-t * 5) - .1 * k };
+  }
+  function drawGrip(S, p) {
+    const k = p.dw - 1, s = S.shN.o, d = BOW.r - lerp(BOW.rest, BOW.full, k), x = s[0] * CY - s[2] * SY + Math.sin(p.da) * d, up = s[1] - Math.cos(p.da) * d;
+    frontHand(S, x, up); const q = S.shF.o, t = clamp(k, 0, 1), ex = q[0] * CY - q[2] * SY - 2.6, E = [ex * CY + 4 * SY, q[1] + .4, -ex * SY + 4 * CY], e = S.elF.o; // the elbow goes back, level with the shoulder
+    S.elF.o = e.map((v, i) => lerp(v, E[i], t));
+  }
   // the free hand at a point (px forward, px up from his feet). High up, the arm starts in front, bends by the cheek and goes behind the head
   function frontHand(S, x, up) {
     const k = clamp((up - 10) / 4, 0, 1), d = lerp(4.5, -13, k);
@@ -22547,7 +22560,7 @@ window.DESERT_HOUSES = [
     S.haF.o = h.map((v, i) => lerp(v, T[i], k)); S.elF.o = e.map((v, i) => lerp(v, E[i], k));
   }
   function build(b, p, L, opt) {
-    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0 || p.rk > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); if (p.rk > 0) reachPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
+    const S = skeleton(p), climb = p.grip > 0; b.bent = climb; b.elbow = climb || p.dg > 0 || p.dw > 0 || p.rk > 0; if (climb) gripPose(S, p); else if (p.dg > 0) digGrip(S, p); else if (p.dw > 0) drawGrip(S, p); if (p.sn > 0) sneakPose(S, p); if (p.cv > 0) crawlPose(S, p); if (p.rk > 0) reachPose(S, p); const cv = Math.max(p.cv, p.sn * .75), noNear = opt && opt.noNearArm; b.wide = L.plates;
     const far = 'F', near = 'N';
     // legs
     for (const side of [far, near]) {
@@ -22593,7 +22606,7 @@ window.DESERT_HOUSES = [
   }
   // the torch: in the free hand, or stuck in his belt behind his back while both hands are busy (climbing, digging, crawling)
   function torchPts(S, p, ha) {
-    if (p.torch > 0 && !(p.dg > 0) && !(p.rk > 0)) return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])];
+    if (p.torch > 0 && !(p.dg > 0) && !(p.dw > 0) && !(p.rk > 0)) return [add(ha, [.1, -.7, .3]), add(ha, [-.6, 4.4, .3])];
     const a = S.pel.o, c = S.chest.o, x = v => v[0] * CY - v[2] * SY, d = SY < -.2 ? 5 : -3, lie = p.cv > .5, bx = (x(a) + x(c)) / 2 - (SY < -.2 ? -1 : 2.6), by = (a[1] + c[1]) / 2 + (lie ? 1.5 : 0), at = (X, up) => [X * CY + d * SY, up, -X * SY + d * CY];
     return [at(bx, by), at(bx - (SY < -.2 ? -2.4 : 2.2), by + (lie ? 3 : 4.6))];
   }
@@ -22991,7 +23004,7 @@ window.DESERT_HOUSES = [
     for (let i = 0; i < K.length - 1; i++) if (t < K[i + 1][0]) { const u = (t - K[i][0]) / (K[i + 1][0] - K[i][0]), e = EASE[K[i + 1][2]] ? EASE[K[i + 1][2]](u) : u; return mixPose(K[i][1], K[i + 1][1], e); }
     return Object.assign({}, K[K.length - 1][1]);
   }
-  function mixPose(a, b, t) { const o = {}; for (const k of KEYS) o[k] = lerp(a[k], b[k], t); o.blink = t < .5 ? a.blink : b.blink; o.torch = t < .5 ? a.torch : b.torch; o.ik = t < .5 ? a.ik : b.ik; o.grip = t < .5 ? a.grip : b.grip; o.dg = t < .5 ? a.dg : b.dg; o.da = t < .5 ? a.da : b.da; o.gw = t < .5 ? a.gw : b.gw; o.cp = t < .5 ? a.cp : b.cp; o.sp = t < .5 ? a.sp : b.sp; return o; }
+  function mixPose(a, b, t) { const o = {}; for (const k of KEYS) o[k] = lerp(a[k], b[k], t); o.blink = t < .5 ? a.blink : b.blink; o.torch = t < .5 ? a.torch : b.torch; o.ik = t < .5 ? a.ik : b.ik; o.grip = t < .5 ? a.grip : b.grip; o.dg = t < .5 ? a.dg : b.dg; o.dw = t < .5 ? a.dw : b.dw; o.da = t < .5 ? a.da : b.da; o.gw = t < .5 ? a.gw : b.gw; o.cp = t < .5 ? a.cp : b.cp; o.sp = t < .5 ? a.sp : b.sp; return o; }
   // (slouch) the continuous posture between standing and the crawl: k 0..1 lowers the pelvis (the legs re-solved so the
   // feet stay where the walk / idle pose put them, strides a little shorter), leans the torso forward, tips the head
   // down a little (the face keeps looking ahead), pulls the hips back and brings the arms forward. k .15 = head duck,
@@ -23143,6 +23156,9 @@ window.DESERT_HOUSES = [
         p.aF = lerp(p.aF, lerp(.8, -.6, k), d); p.eF = lerp(p.eF, 1.1, d);
         if (want === 'idle') { p.y = lerp(p.y, lerp(.1, -.8, k), d); p.ik = 1; solveIK(p); }
       }
+      // a bow or sling: he leans into the draw (s.draw = {u, w, a}: see bow(), a = aim)
+      if (s.draw && (want === 'idle' || want === 'walk' || want === 'run' || want === 'air')) { const D = bow(s.draw.u, s.draw.w); p = Object.assign({}, p); p.dw = 1 + Math.round(D.k * 5) / 5; p.da = Math.round(s.draw.a / .2) * .2;
+        const l = Math.round(D.lean / .04) * .04; p.lean += l; p.chest += l * .5; p.head -= l; }
       // reaching: he bends for low things, leans for level ones, stretches and looks up for high ones
       if (s.reach && want !== 'climb' && want !== 'rope' && want !== 'mantle') { const R = s.reach, k = Math.round(R.k * 4) / 4, low = clamp((9 - R.up) / 7, 0, 1), high = clamp((R.up - 14) / 8, 0, 1);
         if (k > 0) { p = Object.assign({}, p); p.rk = k; p.rx = Math.round(R.x / 1.5) * 1.5; p.ry = Math.round(R.up / 1.5) * 1.5;
@@ -23195,7 +23211,7 @@ window.DESERT_HOUSES = [
   // shoulder -> hand distance of an arm with elbow bend e (for the sprite's reach)
   const armReach = e => Math.sqrt(SK.upper * SK.upper + SK.fore * SK.fore + 2 * SK.upper * SK.fore * Math.cos(e));
   const Rig3D = {
-    dig, DIG, SK, PART, ANIMS, restChains, armReach, POSE0, LIGHT, look, render, renderArm, controller, anim, full, mixPose, solveIK, lowPose, LOW, skeleton, legIK, strip, toImageData, stats, cache,
+    dig, DIG, bow, BOW, SK, PART, ANIMS, restChains, armReach, POSE0, LIGHT, look, render, renderArm, controller, anim, full, mixPose, solveIK, lowPose, LOW, skeleton, legIK, strip, toImageData, stats, cache,
     attach(id, fn) { attached.set(id, fn); cache.clear(); }, detach(id) { attached.delete(id); cache.clear(); },
     clear() { cache.clear(); }, setYaw(y) { SK.yaw = y; CY = Math.cos(y); SY = Math.sin(y); cache.clear(); },
     defaultChains() { return { scarf: [[-3.5, 11.5], [-4.6, 10], [-5.4, 8.4]], tip: [[-4.6, 19.6], [-5.6, 18.6], [-6.2, 17.4]] }; },
@@ -23380,6 +23396,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 .tpx .xp i{display:block;height:100%;background:linear-gradient(#c8f8ff 0,#c8f8ff 50%,#3fc2de 50%)}
 .tpx .ft{display:block;margin:calc(var(--u)*2) calc(var(--u)*3) 0;padding-top:var(--u);border-top:var(--u) solid #2c1d22;color:#8a7466}
 .tpx .ft b{font-weight:400;color:${muted}}
+.tpx .ak{display:flex;align-items:center;justify-content:flex-end;gap:calc(var(--u)*2);margin:calc(var(--u)*2) calc(var(--u)*3) 0;color:#857060}
+.tpx .ak kbd{font:inherit;line-height:calc(var(--u)*8);padding:0 calc(var(--u)*2) var(--u);color:#3a2418;text-shadow:none;border:0 solid;border-image:var(--ui-img-key) 3 fill / calc(var(--u)*3) stretch}
 .tpx .eq{display:block;padding:var(--u) calc(var(--u)*3) 0;color:${gold}}
 .tpx .one b{font-weight:400;color:${gold}}
 .tpx.one small{color:${muted};font-size:var(--fs)}
@@ -23684,6 +23702,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       if (Tip.pin && opt.makes !== 'all' && !(window.Touch2 && Touch2.on)) foot.push('<b>Alt-click</b>: keep this open');
       if (foot.length) h += `<span class="ft">${foot.join('<br>')}</span>`;
     }
+    else if (opt.makes !== 'all' && opt.key !== false && !(window.Touch2 && Touch2.on)) h += '<span class="ak"><kbd>Alt</kbd>details</span>';   // like Path of Exile: what holding Alt adds
     return h;
   };
   Tip.text = (main, sub) => ({ one: true, html: `<b>${esc(main)}</b>${sub ? ' <small>· ' + esc(sub) + '</small>' : ''}` });
@@ -23803,7 +23822,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     el.classList.add('on');
     // Shift: the compared item beside it
     let w2 = 0;
-    if (shift && cur && cur.inst) { const c = compareWith(cur.inst); if (c) { el2.innerHTML = '<span class="eq">Equipped</span>' + Tip.item(c, { cmp: false, have: false }); el2.classList.add('on'); w2 = el2.offsetWidth + 4; } else el2.classList.remove('on'); }
+    if (shift && cur && cur.inst) { const c = compareWith(cur.inst); if (c) { el2.innerHTML = '<span class="eq">Equipped</span>' + Tip.item(c, { cmp: false, have: false, key: false }); el2.classList.add('on'); w2 = el2.offsetWidth + 4; } else el2.classList.remove('on'); }
     else el2.classList.remove('on');
     const pad = 4, off = 14, w0 = el.offsetWidth, h0 = el.offsetHeight, H2 = Math.max(h0, w2 ? el2.offsetHeight : 0);
     // taller or wider than the screen (a phone in landscape): scale it down to fit, never off screen
@@ -23921,17 +23940,19 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   function style() {
     if (document.getElementById('tipcards-style')) return;
     const u = n => `calc(var(--u)*${n})`, s = document.createElement('style'); s.id = 'tipcards-style'; s.textContent = `
-.tpx.tpc{pointer-events:auto;z-index:60;width:${u(112)};animation:tpcin .16s steps(4) both;user-select:none}
+.tpx.tpc{pointer-events:auto;z-index:60;width:${u(120)};max-width:calc(100vw - 12px);animation:tpcin .16s steps(4) both;user-select:none}
 .tpx.tpc.hid{visibility:hidden;pointer-events:none}
 .tpx.tpc:hover{box-shadow:0 0 0 var(--u) #eaa84e,0 ${u(3)} 0 rgba(14,9,16,.5)}
 .tpx.tpc.hey{animation:tpchey .3s steps(6)}
 .tpx.tpc.out{animation:tpcout .1s steps(3) both;pointer-events:none}
 .tpx.tpc.fwd>.bd{animation:tpcfwd .14s steps(4)} .tpx.tpc.bck>.bd{animation:tpcbck .14s steps(4)}
-.tpx.tpc .hb{cursor:grab;margin-bottom:${u(2)}} .tpx.tpc.drag .hb{cursor:grabbing}
+.tpx.tpc .hb{cursor:grab;position:relative;min-height:${u(12)};padding-right:${u(18)};margin-bottom:${u(2)}} .tpx.tpc button[data-k=x]{position:absolute;right:${u(3)};top:${u(2)}} .tpx.tpc.drag .hb{cursor:grabbing}
 .tpx.tpc button{flex:none;width:${u(12)};height:${u(12)};padding:0;border:0 solid;border-image:var(--ui-img-btn) 3 fill / ${u(3)} stretch;background:none;font:inherit;line-height:1;color:#dcb48e;cursor:pointer}
 .tpx.tpc button:hover{border-image-source:var(--ui-img-btnH);color:#ffd892;transform:translateY(calc(var(--u)*-1))}
 .tpx.tpc button:active{border-image-source:var(--ui-img-btnD);transform:translateY(var(--u))}
-.tpx.tpc .mk{max-height:${u(88)};overflow-y:auto;scrollbar-width:thin}
+.tpx.tpc .mk{max-height:${u(88)};overflow:hidden auto;margin-right:${u(2)}}
+.tpx.tpc .mk::-webkit-scrollbar{width:${u(4)}} .tpx.tpc .mk::-webkit-scrollbar-track{background:#0e080c} .tpx.tpc .mk::-webkit-scrollbar-button{display:none}
+.tpx.tpc .mk::-webkit-scrollbar-thumb{background:#7d4838} .tpx.tpc .mk::-webkit-scrollbar-thumb:hover{background:#eaa84e}
 .tpx.tpc .tc,.tpx.tpc .nr{cursor:pointer}
 .tpx.tpc .tc:active{transform:translateY(var(--u))}
 .tpx.tpc .mn:hover,.tpx.tpc .nr:hover{background:rgba(255,190,110,.14);color:#ffd892}
@@ -52545,6 +52566,14 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       pal: c => Object.assign(pal('lLm', c.A), pal('fFG', c.N), pal('pPn', c.A)), parts: { neck: 'roll', robe: 'stripe' } },
     bishop_shoes: { name: 'Scarlet Shoes', slot: 'legs', tier: 4, stats: { armor: 4, move: .06 }, needs: { cloth: 3, ancient_bar: 1 }, desc: 'Never once been muddy.', c: { A: RED, C: GOLD, S: RED.slice(1).concat(RED[3]) }, pal: c => pal('vBx', c.A) },
     bishop_crozier: { name: 'Golden Crozier', slot: 'weapon', kind: 'staff', tier: 4, needs: { ancient_bar: 4, glimmer: 8 }, desc: 'Guides the lost. Also the unwilling.', c: { Y: GOLD }, held: 'crozier' },
+    bow_worn: { name: 'Crooked Bow', slot: 'weapon', kind: 'bow', tier: 0, needs: { stick: 5, gel: 1 }, desc: 'A branch with ambitions.', c: { W: ['#eeb971', '#cf8a49', '#663520'] }, held: 'bow_worn' },
+    bow_copper: { name: 'Copper Recurve', slot: 'weapon', kind: 'bow', tier: 1, needs: { copper_bar: 3, stick: 2, gel: 1 }, desc: 'The tips curl so the arrows go straight.', c: { W: ['#f79e37', '#d05626', '#904c2b'] }, held: 'bow_copper' },
+    bow_iron: { name: 'Iron Warbow', slot: 'weapon', kind: 'bow', tier: 2, needs: { iron_bar: 4, cloth: 1 }, desc: 'Takes two arms and some stubbornness.', c: { A: ['#a4b4c4', '#60697b', '#4a5262'] }, held: 'bow_iron' },
+    bow_glimmer: { name: 'Glimmer Bow', slot: 'weapon', kind: 'bow', tier: 3, needs: { glimmer_bar: 4, iron_bar: 1 }, desc: 'It hums when something is worth shooting.', c: { C: ['#5ceff6', '#2babd3', '#1d75a2'] }, held: 'bow_glimmer' },
+    bow_ancient: { name: 'Sunwing', slot: 'weapon', kind: 'bow', tier: 4, needs: { ancient_bar: 5, glimmer_bar: 1 }, desc: 'Every arrow is answered from the sky.', c: { Y: ['#fad24c', '#ca8428', '#9e6225'] }, held: 'bow_ancient' },
+    moon_bow: { name: 'Moonbow', slot: 'weapon', kind: 'bow', tier: 2, needs: { moonwood: 5, rope: 1 }, desc: 'Strung with something thinner than silk.', c: { W: ['#faf1e4', '#d1b29e', '#8db3e0'] }, held: 'moon_bow' },
+    ember_club: { name: 'Ember Club', slot: 'weapon', kind: 'sword', tier: 3, needs: { emberwood: 6, iron_bar: 2 }, desc: 'A branch that never went out.', c: { B: ['#684556', '#4b303a', '#311e22'], O: ['#fbba36', '#fa891e'] }, held: 'ember_club' },
+    star_staff: { name: 'Starheart Staff', slot: 'weapon', kind: 'staff', tier: 4, needs: { starwood: 6, glimmer: 8 }, desc: 'The star still looks for its tree.', c: { B: ['#95b7f6', '#4e659f', '#353c5d'] }, held: 'star_staff' },
   };
   for (const id in GEAR) GEAR[id].id = id;
   // self = the person (hair, beard), never an item
@@ -52554,6 +52583,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     knight: { items: ['knight_helm', 'knight_plate', 'knight_boots', 'knight_cape', 'knight_sword'] },
     jester: { items: ['jester_cap', 'jester_motley', 'jester_shoes', 'jester_marotte'] },
     monk: { items: ['monk_robe', 'monk_shoes', 'monk_staff'], self: { pal: { h: '#966040', r: '#7a4a2c', R: '#4e2e20' }, parts: { hair: 'tonsure' } } },
+    archer: { items: ['starter_hood', 'starter_jacket', 'starter_boots', 'bow_worn', 'bow_copper', 'bow_iron', 'bow_glimmer', 'bow_ancient'] },
+    woods: { items: ['starter_hood', 'starter_jacket', 'starter_boots', 'moon_bow', 'ember_club', 'star_staff'] }, // rare tree wood: not in the game before the user approves it
     bishop: { items: ['bishop_mitre', 'bishop_vestments', 'bishop_shoes', 'bishop_crozier'], self: { pal: { h: '#ffffff', r: '#e8e6ee', R: '#a8a4b8' }, parts: { hair: 'back', beard: true } } },
   };
   // the bare person under the gear: skin, hair, shorts
@@ -52566,10 +52597,44 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       if (g.body) o.parts.shorts = null; if (g.body) o.parts.body = { rows: g.body, drop: g.drop, c: g.c }; if (g.hands) o.parts.hands = g.hands(g.c); if (g.cape) o.parts.capeC = { R: g.c.R, Y: g.c.Y }; }
     return o;
   }
+  // Bows and slings, aimed to the right: the fist is on column 4 of row 0 (the middle row), the string side is on the left.
+  const BOWS = {
+    bow_worn: { c: { W: '#eeb971', M: '#cf8a49', D: '#663520', G: '#5d9631' }, rows: ['G......', '.M.....', '.WM....', '..WMD..', '...WM.M', '....MD.', '....MD.', '....DD.', '....MD.', '....MD.', '...WMD.', '..WMD..', '.WM....', '.M.....', '.......'] },
+    bow_copper: { c: { O: '#f79e37', R: '#d05626', M: '#be6d39', D: '#904c2b' }, rows: ['.......', '..OO...', '.OR....', '.OR....', '..MD...', '...MD..', '....MD.', '....DD.', '....MD.', '...MD..', '..MD...', '.OR....', '.OR....', '..OO...', '.......'] },
+    bow_iron: { c: { L: '#e4ecf4', A: '#a4b4c4', D: '#60697b', R: '#e24540', r: '#932126' }, rows: ['AD.....', '.LAD...', '..LAD..', '...LAD.', '...LAD.', '...LAD.', '....Rr.', '....Rr.', '....Rr.', '...LAD.', '...LAD.', '...LAD.', '..LAD..', '.LAD...', 'AD.....'] },
+    bow_glimmer: { c: { W: '#cafbfb', C: '#5ceff6', B: '#2babd3', D: '#1d75a2' }, rows: ['W......', 'CB.....', '.WCB...', '..CCBC.', '...WCB.', '...CCDB', '....BD.', '....DD.', '....BD.', '...CCDB', '...WCB.', '..CCBC.', '.WCB...', 'CB.....', 'W......'] },
+    bow_ancient: { c: { W: '#fff3c0', Y: '#fad24c', O: '#ca8428', S: '#ff8a3a' }, rows: ['WY.....', '.WYYO..', '..WYYYO', '..WYYO.', '...WYYO', '...WYO.', '....YO.', '....OSW', '....YO.', '...WYO.', '...WYYO', '..WYYO.', '..WYYYO', '.WYYO..', 'WY.....'] },
+    moon_bow: { c: { W: '#faf1e4', M: '#d1b29e', I: '#ceecfa', B: '#8db3e0' }, rows: ['I......', 'BI.....', '.MW....', '..MWW..', '...MWW.', '...MWW.', '....MW.', '....MM.', '....MW.', '...MWW.', '...MWW.', '..MWW..', '.MW....', 'BI.....', 'I......'] },
+    sling: { c: { W: '#d39a5e', M: '#9a643b', D: '#5a3624', T: 0 }, rows: ['.......', '.......', '..W...W', '..WD..M', '...WWMD', '....TT.', '....M..', '....M..', '....M..', '....M..', '....D..', '.......', '.......', '.......', '.......'], band: '#e88aa6' },
+  };
+  // [weapon with its string, shot] as [ahead, up, colour] round the fist. The string goes behind him, so it never crosses his face; the
+  // shot goes in front. pull = how far behind the fist the string is held (null: at rest); metal = a sling's tier colours
+  function bowArt(id, metal, pull, nocked) {
+    const B = BOWS[id] || BOWS.sling, W = [], F = [], s = []; B.rows.forEach((r, y) => { for (let x = 0; x < 7; x++) if (r[x] !== '.') W.push([x - 4, 7 - y, r[x] === 'T' ? metal[1] : B.c[r[x]]]); });
+    const line = (x0, y0, x1, y1, c) => { const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) || 1; for (let i = 0; i <= n; i++) s.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c, 1]); };
+    const tip = d => W.reduce((a, b) => b[1] * d > a[1] * d || (b[1] === a[1] && b[0] < a[0]) ? b : a), top = tip(1), low = tip(-1), kx = pull == null ? 0 : -pull;
+    if (B.band) { if (pull == null) line(-1, 5, 1, 4, B.band); else { line(-2, 5, kx + 1, 1, '#b85a7c'); line(1, 4, kx + 1, 1, B.band); } }
+    else if (pull == null) line(top[0], top[1] - 1, low[0], low[1] + 1, '#fcf3cc'); else { line(top[0], top[1], kx, 0, '#fcf3cc'); line(low[0], low[1], kx, 0, '#fcf3cc'); }
+    if (pull == null) nocked = false;
+    if (nocked && B.band) F.push([kx + 2, 1, '#d8d2de', 1], [kx + 3, 1, '#a8a2b0', 1], [kx + 2, 2, '#f4f0f6', 1], [kx + 3, 2, '#d8d2de', 1]);
+    if (nocked && !B.band) { const m = B.c.W || B.c.O || B.c.A; for (let x = kx + 2; x < 4; x++) if (x < -1 || x > 1) F.push([x, 0, '#9a643b', 1]); F.push([4, 0, m, 1], [5, 0, m, 1]); }
+    return [s.concat(W), F];
+  }
+  // those pixels on the screen for a fist at hx, hy and an aim angle (0 down, PI/2 ahead, PI up)
+  function bowPx(list, hx, hy, a) {
+    const dx = Math.sin(a), dy = Math.cos(a), turn = Math.abs(dy) > .08 && Math.abs(dx) > .08 ? [-.25, .25] : [0], out = [];
+    for (const [s, k, c, thin] of list) for (const i of thin ? [0] : turn) for (const j of thin ? [0] : turn) out.push([Math.round(hx + dx * (s + i) + dy * (k + j)), Math.round(hy + dy * (s + i) - dx * (k + j)), c]);
+    return out;
+  }
   // held items as pixels round the hand [x, y, colour]; x forward, y down; gy = ground row
   function held(kind, hx, hy, gy) {
-    const P = [], p = (x, y, c) => P.push([x, y, c]);
+    const P = [], p = (x, y, c) => P.push([x, y, c]); if (BOWS[kind]) { const b = bowArt(kind); return bowPx(b[0], hx, hy, Math.PI / 2); }
     if (kind === 'sword') { for (let i = 3; i < 11; i++) { p(hx + i, hy - i, '#eef4fc'); if (i < 10) p(hx + i + 1, hy - i, '#a0a5c3'); } for (const [x, y] of [[1, -3], [2, -2], [3, -1]]) p(hx + x, hy + y, '#f5c336'); p(hx - 2, hy + 2, '#f5c336'); } // the guard sits just past the fist
+    if (kind === 'ember_club') { for (let i = -3; i < 5; i++) { p(hx + i, hy - i, '#684556'); p(hx + i + 1, hy - i, '#311e22'); }
+      for (let i = 4; i < 11; i++) for (let w = -2; w < 3; w++) { if ((i === 4 || i === 10) && Math.abs(w) > 1) continue; const x = i + Math.ceil(w / 2), y = -i + Math.floor(w / 2) + (w > 0 ? 1 : 0); p(hx + x, hy + y, i === 6 || (i === 8 && w < 1) ? (w ? '#fa891e' : '#fbba36') : w < -1 ? '#c38a97' : w < 1 ? '#4b303a' : '#311e22'); } }
+    if (kind === 'star_staff') { const top = hy - 8; for (let y = top; y < gy; y++) p(hx, y, y % 5 ? '#4e659f' : '#353c5d'); p(hx, gy - 1, '#cd8957');
+      for (const [x, y, c] of [[0, -1, 0], [-1, -1, 1], [1, -1, 1], [-2, -2, 0], [2, -2, 1], [-3, -3, 0], [-3, -4, 0], [-3, -5, 0], [3, -3, 1], [3, -4, 1], [3, -5, 1], [-2, -6, 0], [2, -6, 1], [-1, -7, 0], [0, -7, 0]]) p(hx + x, top + y, c ? '#4e659f' : '#95b7f6');
+      for (const [x, y, c] of [[0, -5, '#fce7a0'], [-1, -4, '#fab728'], [0, -4, '#fce7a0'], [1, -4, '#fab728'], [0, -3, '#fab728']]) p(hx + x, top + y, c); }
     if (kind === 'marotte') { for (let i = -1; i < 4; i++) p(hx, hy - i, '#f5c336'); for (const [x, y, c] of [[-1, 4, '#ffd2a6'], [0, 4, '#ffd2a6'], [1, 4, '#e8a072'], [-1, 5, '#bd49df'], [0, 5, '#9c34cd'], [1, 5, '#f5c336'], [-1, 6, '#9c34cd'], [1, 6, '#f5c336']]) p(hx + x, hy - y, c); }
     if (kind === 'staff') { const top = hy - 12; for (let y = top; y < gy; y++) p(hx + [0, 0, 1, 1, 0, 0, 0, -1, -1, 0][(y - top) % 10], y, (y - top) % 5 ? '#a66633' : '#724123'); // gnarled, with a hook
       for (const [x, y, c] of [[0, -1, '#ce8541'], [1, -2, '#ce8541'], [2, -2, '#ce8541'], [3, -1, '#a66633'], [3, 0, '#724123']]) p(hx + x, top + y, c); }
@@ -52577,11 +52642,11 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       for (const [x, y] of [[0, -1], [0, -2], [1, -3], [2, -3], [3, -2], [3, -1], [2, 0]]) p(hx + x, top + y, '#fbe373'); }
     return P;
   }
-  const HOLD = { sword: [1.05, 4.6], staff: [1.25, 5.4], crozier: [1.25, 5.4], marotte: [1.2, 5.6] };
-  root.holdArm = k => HOLD[k] || null; root.heldItem = held; root.GEAR = GEAR; root.SETS = SETS; root.BARE = BARE; root.wear = wear;
+  const HOLD = { sword: [1.05, 4.6], staff: [1.25, 5.4], crozier: [1.25, 5.4], marotte: [1.2, 5.6], ember_club: [1.05, 4.6], star_staff: [1.25, 5.4] }; for (const k in BOWS) HOLD[k] = [1.35, 5];
+  root.holdArm = k => HOLD[k] || null; root.heldItem = held; root.bowArt = bowArt; root.bowPx = bowPx; root.GEAR = GEAR; root.SETS = SETS; root.BARE = BARE; root.wear = wear;
   root.OUTFITS = Object.fromEntries(Object.entries(SETS).map(([n, s]) => [n, wear(s.items, s.self)]));
 })(window.GEARSETS_DATA = {});
-window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210","#9ddcb3","#12201c","#75c09a","#2a8267","#224c42"],".....00000..........0111110........011111110......01121111110.....012311144440...01123114455660.01122774455556600720077455555560070.074555555560.0..074555555660....07445555660.....0554455660.....07755666650.....077788888770.....0007777700.........00000...."],"starter_jacket":[["#1e1418","#d04339","#f26832","#482011","#951f35","#e6a325","#2a140f","#824f19","#b67822","#f6b427"],".....................000000.........01111110.......0223333320......0122222210.....001111111400...05556666416550..05575536226550.0555355362635550058835537653885005587553755385500777666596667770.00388863888300...088883788880.....0000000000..................."],"starter_boots":[["#1e1418","#d57e4d","#bf6b41","#e89358","#733523","#612c25","#231110","#421c14","#a5522e"],"....000000.........01111230.......0344453300000...03333226144110..03322226333320...0777776322220...088555672270....058555687750..00885555688550.083388556688555008888568338855500555556888855550.00000055555500.......0555550..........00000...................."],"knight_helm":[["#1e1418","#f56560","#da2a32","#a7161d","#dbe5f5","#b7bfd8","#5b5a7a","#221119","#a0a5c3","#747596","#352f3f"],"........000............01220..........0122220.........02222220........023332230.....00456733330....048899973330...048859999730...08884486667320..08446668867330..0877777778600....0844475560......088a89aa60.......08a89a60.........088990...........0000......."],"knight_plate":[["#1e1418","#96a1ba","#5a5e75","#ec6c56","#261518","#bc3c2f","#eeefde","#f1ba2c","#5f3114","#fbdc68","#af771b","#343342","#afbbd2"],"......00000..........0122220.......00344444500....0674334358770..0667745558977700777a7b444b7a7a00aa77466ccc47aa0077a4211622244a0.00b442122bbb00....01cbb2bb120.....0211b2b22b0.....02214442bb0.....0a4469784a0.....0a789878aa0......004777400.........00000....."],"knight_boots":[["#1e1418","#bcc3db","#dbe6f7","#9a9dbc","#8386a7","#a7adc9","#251521","#1b0d16","#585778","#f6f9fb"],"..................000000.00000...01233340523340..03333340333340...033360.03360....067680.06680....058880.05880....076880.05660...0955780.062580..07763600227760.022346300262340.023333600623333003333380042333300888880.08888880.00000...000000................."],"knight_cape":[["#1e1418","#dc2f36","#270e10","#9e141b","#f8c739","#390f11","#efb733","#681317"],".....0000000........011122110......01331213310.....01112451110.....0555265550.....011111211110....011115561110....0111455561130...0114555561130..01114555561130..01145555554130.01114555555513300444455333756660.00447300037600....0000...000..................."],"knight_sword":[["#1e1418","#e2edfa","#7f8ab4","#6a6f97","#fced93","#e9b130","#25181c","#3f3948","#ab6f26","#673a1a","#face3f"],"............00.............0110...........01120..........011320..........01320..........011220.........011220.........011320......0.0011320......040113220.......05562200.........055720.........089054a0........090.0880.......050...00.........0.............."],"jester_cap":[["#1e1418","#bd49df","#862db2","#fbd758","#fcd138","#c0821c","#5d227a","#efb930","#fbe984"],"...................................................0000..0000.....011220033440...01122224344440..01222224455440.012666224555540.020006625550070..00.06777750.0..087007000070080.0750.0....0.0550.00..........00................................................."],"jester_motley":[["#1e1418","#f9d864","#220f14","#623a17","#df89f3","#fce78a","#f5bc2a","#9e36b8","#3b1443","#aa721b","#491755","#6b2280","#ae41cc"],".....................0000000.......0012333210.....044552226310...04778166693660.0477777733666660077a777766663690.0b277776666990...007b77666990.....07b77666990.....07b77666990....0cbb77666990....077b77666990.....0aabb999330......000000000..................."],"jester_shoes":[["#1e1418","#a26d1f","#2b1022","#f3bb2d","#fce27b","#c78a1f","#fdf6cb","#a035ba","#732387","#b342d0","#dd80f3"],"....................................................0000.000.......0122304220....00034510345000.06300220.0220630031077800797033009a99888089a990.0788888808888880.0888800.088880...0000....0000.................................................................."],"jester_marotte":[["#1e1418","#da7ff1","#a839c1","#662470","#fbe28f","#f2b929","#fdedba","#5c3614","#2c131a","#f9d156","#ca9b59","#b67c1b","#8f5e1c"],".....0000...........011120000......02222234450.....020322555550...0650266557750...0500686430070....0.046640.0650....06889a0.0bb0....069580...00.....078bb0.........04c000.........05b0...........0470...........06cb0...........0bb0.............00............."],"monk_robe":[["#1e1418","#ae6b37","#251110","#a06133","#744325","#462617","#f7dfaf","#d8bb89","#613620","#ecd09d"],"......0000..........00111100.......0112222130.....033222222140.....0112222340.....033213342330....033422224330....033244442330...03342455524330..03342676724330...044222722440.....0038698400......0338798440......0338728440......0338888440.......00000000...."],"monk_shoes":[["#1e1418","#29120d","#724124","#b06b38","#c3793e","#f3d7a2","#482717","#dec08c","#ccad79","#fae3b0","#5a331e","#8c5630"],"...................................0000..0000.....011110011110....023320024440....022220022220...05666600666650..07577807957870...0181a0011510...03322200b21220.04332220023333200222220.02222220.00000...000000................................................."],"monk_staff":[["#1e1418","#ce8541","#c47c3c","#b06d36","#724123","#a66633","#64381e","#522d1a","#945b30"],"..........000............01120..........0134530........01560450........0340.030........02400540.......01370050........0560..0........0150...........01560..........01200..........0180............050............010............0430.............00............."],"bishop_mitre":[["#1e1418","#f9db70","#bd801f","#eee2cd","#f9cc3a","#a36919","#baa385","#885312"],".......0..............010............01230..........0112310.........0432340........043323340.......043323340......04335453340....0443354533340...0233444443320...0263354533320....06335453360.....06335453360......077777770.......024444420........0000000....."],"bishop_vestments":[["#1e1418","#c5881e","#ebdabd","#f6ebd7","#fcd541","#f6be2d","#c3b6a9","#26100f","#87602f","#716055","#877464"],"....00000000......00112332110....0441112211150...0444112211440...06774444444760..03677788777660..03693a41839220.033693a418396220033933a458339220045933a458339450.07933a45833970...0633a4583360....0633a4183360...03366a41833660...033394186660.....0000000000..."],"bishop_shoes":[["#1e1418","#260c11","#c84333","#ea6b53","#a53126","#75231c","#fcfaf3","#f9c328","#4f1915","#fce16f","#fbce38","#fa9e82"],"...................................0000..0000.....011120031110...02245500443550..05677800567780..05987800898780.058a77455277720.03b112212311222002bb322123b322500425555052255550.055580.0555580...0000...00000.................................................."],"bishop_crozier":[["#1e1418","#fae373","#f5c336","#9e6716","#221013","#d2f6fb","#0980df","#41c1f4","#bd811c"],".........0000...........012220.........01233220.......012344320.......023454420.......023467420........02874420.......000444280......012122220.......012288880.......01220000......001300.........01200..........0120...........0220.............00............."]};
+window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210","#9ddcb3","#12201c","#75c09a","#2a8267","#224c42"],".....00000..........0111110........011111110......01121111110.....012311144440...01123114455660.01122774455556600720077455555560070.074555555560.0..074555555660....07445555660.....0554455660.....07755666650.....077788888770.....0007777700.........00000...."],"starter_jacket":[["#1e1418","#d04339","#f26832","#482011","#951f35","#e6a325","#2a140f","#824f19","#b67822","#f6b427"],".....................000000.........01111110.......0223333320......0122222210.....001111111400...05556666416550..05575536226550.0555355362635550058835537653885005587553755385500777666596667770.00388863888300...088883788880.....0000000000..................."],"starter_boots":[["#1e1418","#d57e4d","#bf6b41","#e89358","#733523","#612c25","#231110","#421c14","#a5522e"],"....000000.........01111230.......0344453300000...03333226144110..03322226333320...0777776322220...088555672270....058555687750..00885555688550.083388556688555008888568338855500555556888855550.00000055555500.......0555550..........00000...................."],"knight_helm":[["#1e1418","#f56560","#da2a32","#a7161d","#dbe5f5","#b7bfd8","#5b5a7a","#221119","#a0a5c3","#747596","#352f3f"],"........000............01220..........0122220.........02222220........023332230.....00456733330....048899973330...048859999730...08884486667320..08446668867330..0877777778600....0844475560......088a89aa60.......08a89a60.........088990...........0000......."],"knight_plate":[["#1e1418","#96a1ba","#5a5e75","#ec6c56","#261518","#bc3c2f","#eeefde","#f1ba2c","#5f3114","#fbdc68","#af771b","#343342","#afbbd2"],"......00000..........0122220.......00344444500....0674334358770..0667745558977700777a7b444b7a7a00aa77466ccc47aa0077a4211622244a0.00b442122bbb00....01cbb2bb120.....0211b2b22b0.....02214442bb0.....0a4469784a0.....0a789878aa0......004777400.........00000....."],"knight_boots":[["#1e1418","#bcc3db","#dbe6f7","#9a9dbc","#8386a7","#a7adc9","#251521","#1b0d16","#585778","#f6f9fb"],"..................000000.00000...01233340523340..03333340333340...033360.03360....067680.06680....058880.05880....076880.05660...0955780.062580..07763600227760.022346300262340.023333600623333003333380042333300888880.08888880.00000...000000................."],"knight_cape":[["#1e1418","#dc2f36","#270e10","#9e141b","#f8c739","#390f11","#efb733","#681317"],".....0000000........011122110......01331213310.....01112451110.....0555265550.....011111211110....011115561110....0111455561130...0114555561130..01114555561130..01145555554130.01114555555513300444455333756660.00447300037600....0000...000..................."],"knight_sword":[["#1e1418","#e2edfa","#7f8ab4","#6a6f97","#fced93","#e9b130","#25181c","#3f3948","#ab6f26","#673a1a","#face3f"],"............00.............0110...........01120..........011320..........01320..........011220.........011220.........011320......0.0011320......040113220.......05562200.........055720.........089054a0........090.0880.......050...00.........0.............."],"jester_cap":[["#1e1418","#bd49df","#862db2","#fbd758","#fcd138","#c0821c","#5d227a","#efb930","#fbe984"],"...................................................0000..0000.....011220033440...01122224344440..01222224455440.012666224555540.020006625550070..00.06777750.0..087007000070080.0750.0....0.0550.00..........00................................................."],"jester_motley":[["#1e1418","#f9d864","#220f14","#623a17","#df89f3","#fce78a","#f5bc2a","#9e36b8","#3b1443","#aa721b","#491755","#6b2280","#ae41cc"],".....................0000000.......0012333210.....044552226310...04778166693660.0477777733666660077a777766663690.0b277776666990...007b77666990.....07b77666990.....07b77666990....0cbb77666990....077b77666990.....0aabb999330......000000000..................."],"jester_shoes":[["#1e1418","#a26d1f","#2b1022","#f3bb2d","#fce27b","#c78a1f","#fdf6cb","#a035ba","#732387","#b342d0","#dd80f3"],"....................................................0000.000.......0122304220....00034510345000.06300220.0220630031077800797033009a99888089a990.0788888808888880.0888800.088880...0000....0000.................................................................."],"jester_marotte":[["#1e1418","#da7ff1","#a839c1","#662470","#fbe28f","#f2b929","#fdedba","#5c3614","#2c131a","#f9d156","#ca9b59","#b67c1b","#8f5e1c"],".....0000...........011120000......02222234450.....020322555550...0650266557750...0500686430070....0.046640.0650....06889a0.0bb0....069580...00.....078bb0.........04c000.........05b0...........0470...........06cb0...........0bb0.............00............."],"monk_robe":[["#1e1418","#ae6b37","#251110","#a06133","#744325","#462617","#f7dfaf","#d8bb89","#613620","#ecd09d"],"......0000..........00111100.......0112222130.....033222222140.....0112222340.....033213342330....033422224330....033244442330...03342455524330..03342676724330...044222722440.....0038698400......0338798440......0338728440......0338888440.......00000000...."],"monk_shoes":[["#1e1418","#29120d","#724124","#b06b38","#c3793e","#f3d7a2","#482717","#dec08c","#ccad79","#fae3b0","#5a331e","#8c5630"],"...................................0000..0000.....011110011110....023320024440....022220022220...05666600666650..07577807957870...0181a0011510...03322200b21220.04332220023333200222220.02222220.00000...000000................................................."],"monk_staff":[["#1e1418","#ce8541","#c47c3c","#b06d36","#724123","#a66633","#64381e","#522d1a","#945b30"],"..........000............01120..........0134530........01560450........0340.030........02400540.......01370050........0560..0........0150...........01560..........01200..........0180............050............010............0430.............00............."],"bishop_mitre":[["#1e1418","#f9db70","#bd801f","#eee2cd","#f9cc3a","#a36919","#baa385","#885312"],".......0..............010............01230..........0112310.........0432340........043323340.......043323340......04335453340....0443354533340...0233444443320...0263354533320....06335453360.....06335453360......077777770.......024444420........0000000....."],"bishop_vestments":[["#1e1418","#c5881e","#ebdabd","#f6ebd7","#fcd541","#f6be2d","#c3b6a9","#26100f","#87602f","#716055","#877464"],"....00000000......00112332110....0441112211150...0444112211440...06774444444760..03677788777660..03693a41839220.033693a418396220033933a458339220045933a458339450.07933a45833970...0633a4583360....0633a4183360...03366a41833660...033394186660.....0000000000..."],"bishop_shoes":[["#1e1418","#260c11","#c84333","#ea6b53","#a53126","#75231c","#fcfaf3","#f9c328","#4f1915","#fce16f","#fbce38","#fa9e82"],"...................................0000..0000.....011120031110...02245500443550..05677800567780..05987800898780.058a77455277720.03b112212311222002bb322123b322500425555052255550.055580.0555580...0000...00000.................................................."],"bishop_crozier":[["#1e1418","#fae373","#f5c336","#9e6716","#221013","#d2f6fb","#0980df","#41c1f4","#bd811c"],".........0000...........012220.........01233220.......012344320.......023454420.......023467420........02874420.......000444280......012122220.......012288880.......01220000......001300.........01200..........0120...........0220.............00............."],"bow_worn":[["#1e1418","#452d1d","#5d9631","#eeb971","#aa6636","#cf8a49","#663520","#fcf3cc","#8e512c"],"............00..........0..0120........0300440.......000556660......035560070......035860070......034600..0........060.............060.0..........0560070........0050070........0356070..........08070...........0870............060..............0............."],"bow_copper":[["#1e1418","#f79e37","#d05626","#f2c06d","#9e6136","#904c2b","#fcf3cb","#51271c","#be6d39","#fadf91"],"............00.............0120.........0000320.......003441220......035500060......03570.060.......0850.060........0550..0........0850.0..........0750060.........040060..........050.0.........0.080..........0901260.........011200...........000............"],"bow_iron":[["#1e1418","#a4b4c4","#f8f4d9","#60697b","#3d404e","#4a5262","#e24540","#3a1c21","#932126"],".............0.........00000010......0012133330.....02213340050.....0113000..0......01330..0........0670..020.......0660.020.......06880020.......01780..0.......02150.0.........01350020........0135020.........013520...........0110.............00..........."],"bow_glimmer":[["#1e1418","#cafbfb","#5ceff6","#1d75a2","#2babd3","#244358","#fcf3c8","#4f697a","#71a6b8"],"...........000..........0001220.......002343430......022435060......042250000........0230.060........070.060........0850.00.........070.060........0150060........0143000.........0323060........0223060..........03360...........0400.............0............"],"bow_ancient":[["#1e1418","#fad24c","#fcf3c3","#fce78c","#ca8428","#eaa332","#9e6225","#63351d"],".............0..........0000010.......002311140......0211444110......011411100.......004510020......055000020......065170020.......00770020.......02160.00.......011460020.......01441020........0111020.........011120..........01000............0............."],"moon_bow":[["#1e1418","#faf1e4","#d1b29e","#7287af","#ceecfa","#ba9785","#8db3e0","#b1b0ae"],"........000...........0011100........011123440......01155500640....0115200..060...011520...070....01550...070....01150...070....01150...070.....0220...070......0110.0070........0120700.........01140............06640............0660.............00.........."],"ember_club":[["#1e1418","#c38a97","#684556","#311e22","#fa891e","#4b303a","#fbba36","#b4714b"],"........000............011100........001123420......0111223420......01222345550.....02223645550....022366455530....025345533520.....05345345350....05345534500....0223333500......02350000.......02300..........0750............070..............0.............."],"star_staff":[["#1e1418","#95b7f6","#4e659f","#46598c","#fce7a0","#353c5d","#fab728","#74432f","#995d3d","#637fc5","#cd8957"],".........000...........001120.........01130020........02000.00.......0120040050......0200466030......050.066030.......070060020.......080.0250.......00780850.......09550.00.......09500...........0550...........0350...........0a70.............00............"]};
 // GearSets: the designed outfits (tools/rig3d_outfits.js, rules in docs/gear-design.md) as real items.
 // Own <script> block after GearLook (/* @@GEARSETS begin/end */, tools/patch_gearsets.py). The patch puts the item list in
 // GEARSETS_DATA and the 16x16 thumbnails in GEARSETS_ICONS ([palette, 256 characters], '.' = clear).
@@ -52662,12 +52727,15 @@ window.GEARSETS_ICONS = {"starter_hood":[["#1e1418","#3ba284","#285f54","#1e1210
   };
   function held(put, hx, hy, dx, dy, inst, ext) {
     const g = weapons[inst && inst.id]; if (!g) return false;
+    if (g.kind === 'bow') { bow(put, hx, hy, Math.atan2(dx, dy), g.held, null, null, false, 0); return true; }
     ART[g.held]((s, k, c) => put(Math.floor(hx + dx * (s + (ext || 0)) + dy * k + .5), Math.floor(hy + dy * (s + (ext || 0)) - dx * k + .5), C(c)));
     return true;
   }
+  // a bow or sling held with both hands (r3dDraw): layer 0 = the weapon and its string, 1 = the arrow or stone, in front of him
+  function bow(put, hx, hy, a, id, metal, pull, nocked, layer) { for (const [x, y, c] of D.bowPx(D.bowArt(id, metal, pull, nocked)[layer], hx, hy, a)) put(x, y, C(c)); }
   const CB = root.Combat;
   if (CB) { const dh = CB.drawHeld; CB.drawHeld = function (put, hx, hy, dx, dy, inst, o) { return held(put, hx, hy, dx, dy, inst, o && o.ext) || dh.apply(this, arguments); }; }
-  root.GearSets = { GEAR, SETS: D.SETS, JACKET, dress, held, thumb };
+  root.GearSets = { GEAR, SETS: D.SETS, JACKET, dress, held, bow, thumb };
 })(window);
 /* @@GEARSETS end */
 </script>
@@ -56835,19 +56903,20 @@ function bushSpriteR(e,k,pts,cols,oc,keep){ const R=e.spr||(e.spr=new Map()), np
   if(BSI.length<np){ BSI=new Int32Array(np*2); BSC=new Uint32Array(np*2); }
   for(let q=0;q<np;q++){ const i=pts[q]; if(keep&&!keep(i)) continue; BSI[n]=i; BSC[n]=cols[q]; n++; }
   const c=R.get(k); if(c&&c.n===n&&c.oc===oc){ const ci=c.i, cc=c.c; let q=0; while(q<n&&ci[q]===BSI[q]&&cc[q]===BSC[q]) q++; if(q===n) return c.sp; }
-  const sp=bushSprite(pts,cols,oc,keep||(()=>true)); R.set(k,{n,oc,i:BSI.slice(0,n),c:BSC.slice(0,n),sp}); return sp; }
-function bushSprite(pts,cols,oc,keep){
-  let x0=1e9,x1=-1,y0=1e9,y1=-1; const P=[], C=[];
-  for(let q=0;q<pts.length;q++){ const i=pts[q]; if(!keep(i)) continue; const x=i%W, y=(i/W)|0; P.push(x,y); C.push(cols[q]); if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
-  if(!C.length) return null;
-  x0--; y0--; x1++; y1++; const cw=x1-x0+1, ch=y1-y0+1, c=document.createElement('canvas'); c.width=cw; c.height=ch;
-  const g=c.getContext('2d'), im=g.createImageData(cw,ch), d=new Uint32Array(im.data.buffer);
-  for(let k=0;k<C.length;k++) d[(P[2*k+1]-y0)*cw+(P[2*k]-x0)]=C[k];
-  if(oc){ const o=new Uint8Array(cw*ch); for(let k=0;k<C.length;k++){ const li=(P[2*k+1]-y0)*cw+(P[2*k]-x0); for(const j of [li-1,li+1,li-cw,li+cw]) if(!d[j]) o[j]=1; } for(let j=0;j<o.length;j++) if(o[j]) d[j]=oc; }
-  g.putImageData(im,0,0); let pxOk=true; for(let j=0;j<d.length;j++){ const v=d[j]; if(v&&(v>>>24)!==255){ pxOk=false; break; } } // perf3: kept for the JS canopy compositor
-  let pr=null; if(pxOk){ const R=[]; for(let y=0;y<ch;y++){ let x=0; const o=y*cw; while(x<cw){ while(x<cw&&!d[o+x]) x++; const a=x; while(x<cw&&d[o+x]) x++; if(x>a) R.push(y,a,x-a); } } pr=Int16Array.from(R); }
-  return {c,x:x0,y:y0,cy:(y0+y1)/2,w:cw,h:ch,col:C[(C.length/2)|0],px:pxOk?d:null,pr};
+  const sp=bushSprite(n,oc); R.set(k,{n,oc,i:BSI.slice(0,n),c:BSC.slice(0,n),sp}); return sp; }
+let BSO=new Uint8Array(4096), BSR=new Int16Array(3072);
+// smoothfps: from the n kept pixels in BSI / BSC, with shared scratch arrays. c is a stand-in: the canvas is made by bushC when something really draws it
+function bushSprite(n,oc){
+  if(!n) return null; const I=BSI, C=BSC; let x0=1e9,x1=-1,y0=1e9,y1=-1;
+  for(let q=0;q<n;q++){ const i=I[q], y=(i/W)|0, x=i-y*W; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+  x0--; y0--; x1++; y1++; const cw=x1-x0+1, ch=y1-y0+1, m=cw*ch, d=new Uint32Array(m), o0=y0*W+x0;
+  for(let q=0;q<n;q++){ const r=I[q]-o0, y=(r/W)|0; d[y*cw+r-y*W]=C[q]; }
+  if(oc){ if(BSO.length<m) BSO=new Uint8Array(m*2); const o=BSO; o.fill(0,0,m); for(let q=0;q<n;q++){ const r=I[q]-o0, y=(r/W)|0, li=y*cw+r-y*W; if(!d[li-1]) o[li-1]=1; if(!d[li+1]) o[li+1]=1; if(!d[li-cw]) o[li-cw]=1; if(!d[li+cw]) o[li+cw]=1; } for(let j=0;j<m;j++) if(o[j]) d[j]=oc; }
+  let pxOk=true; for(let j=0;j<m;j++){ const v=d[j]; if(v&&(v>>>24)!==255){ pxOk=false; break; } } // perf3: kept for the JS canopy compositor
+  let pr=null; if(pxOk){ if(BSR.length<m*2+6) BSR=new Int16Array(m*3); let k=0; for(let y=0;y<ch;y++){ let x=0; const o=y*cw; while(x<cw){ while(x<cw&&!d[o+x]) x++; const a=x; while(x<cw&&d[o+x]) x++; if(x>a){ BSR[k++]=y; BSR[k++]=a; BSR[k++]=x-a; } } } pr=BSR.slice(0,k); }
+  return {c:{d,w:cw,h:ch,cv:null,_fr:null},x:x0,y:y0,cy:(y0+y1)/2,w:cw,h:ch,col:C[(n/2)|0],px:pxOk?d:null,pr};
 }
+function bushC(b){ if(!b.cv){ const c=b.cv=document.createElement('canvas'); c.width=b.w; c.height=b.h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.d.buffer),b.w,b.h),0,0); } return b.cv; }
 // bushes react to the player brushing through them: a springy shove, a few leaves shaken loose, a rustle
 function updateBushes(dt){
   const p=player, px0=p.x, px1=p.x+p.w, py0=p.y, py1=p.y+p.h, sp=Math.hypot(p.vx,p.vy);
@@ -56902,15 +56971,16 @@ function lcFlush(){ if(LC.bx1<0) return; if(LC.inc){ if(LC.k<16){ lcFlushInc(); 
   const x0=LC.bx0, y0=LC.by0, w=LC.bx1-x0+1, h=LC.by1-y0+1;
   LC.x.putImageData(LC.img,0,0,x0,y0,w,h); nctx.drawImage(LC.c,x0,y0,w,h,x0-LC.e,y0-LC.f,w,h);
   const B=LC.buf, cw=LC.w; for(let r=y0;r<y0+h;r++) B.fill(0,r*cw+x0,r*cw+x0+w); LC.bx0=LC.by0=1e9; LC.bx1=LC.by1=-1; }
-function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ lcPut(ldRimPx(cp,cp.px,cp.w,cp.h),cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(cp.c,x,y); }
+function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ lcPut(ldRimPx(cp,cp.px,cp.w,cp.h),cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
 function drawLeaves(back){ if(!treeOwn) return; lcBegin(); LC.k=back?0:8; LC.q.length=0; try{ drawLeaves_0(back); } finally { if(LC.on) lcFlush(); LC.on=false; } }
 function drawLeaves_0(back){
   if(!treeOwn) return;
   const wind=1+(typeof weather!=='undefined'?weather.rain*.8:0);
   for(const tr of trees){ if(!tr.alive||tr.bb||!tr.box||!treeNear(tr)) continue; const b=tr.box, bh=b[3]-b[1]+1; if(bh<=0) continue;
     let e=treeLeafC.get(tr); if(!e){ e={dirty:true,comps:[]}; treeLeafC.set(tr,e); }
-    let lfSame=false; if(e.chk){ const c=e.chk; e.chk=null; if(!e.dirty){ if(leafChanged(tr,e,c)) e.dirty=true; else if(LC.lfChk){ e.dirty=true; lfSame=true; } else LC.lfSkip=(LC.lfSkip|0)+1; } }
-    const lfOld=e.comps; if(e.dirty){ e.dirty=false; e.comps=[]; e.chk=null; const id=tr.id;
+    const lfHold=e.hot>3&&Math.abs(time-e.tb)<.1; /* smoothfps: a crown that changes frame after frame (fire, blasts) is redrawn ~10 times a second */
+    let lfSame=false; if(e.chk&&!lfHold){ const c=e.chk; e.chk=null; if(!e.dirty){ if(leafChanged(tr,e,c)) e.dirty=true; else if(LC.lfChk){ e.dirty=true; lfSame=true; } else LC.lfSkip=(LC.lfSkip|0)+1; } }
+    const lfOld=e.comps; if(e.dirty&&!lfHold){ e.hot=Math.abs(time-e.tb)<.3?e.hot+1:0; e.tb=time; e.dirty=false; e.comps=[]; e.chk=null; const id=tr.id;
       const keep=i=>mask[i]&&PASS[mask[i]]&&(treeOwn[i]===id||(treeOwn[i]>0&&(mask[i]===TRUNK||mask[i]===BRANCH)));
       if(tr.cm) for(const [ci,g] of tr.cm){ const sp=bushSpriteR(e,ci,g.pts,g.cols,g.oc,keep); if(!sp) continue;
         const hk=clamp(1-(sp.cy-b[1])/bh,0,1), seed=((ci+1)*7919+id*104729)%1000/1000;
@@ -59800,6 +59870,11 @@ function r3dLook(){ /*perf7: same inputs as last frame -> same look*/
   return R3D.look; }
 // L-space screen angle (game convention: dirv(a)=[sin a, cos a], 0 = down, PI/2 = forward) of a model arm angle
 function r3dScrA(a,yaw){ return Math.atan2(Math.sin(a)*Math.cos(Rig3D.SK.yaw+(yaw||0)),Math.cos(a)); }
+// bow and sling: both hands (Rig3D.bow). R3D.bw = what he holds; D = the draw while he shoots. The shot follows the cursor until it leaves.
+function r3dBow(){ const st=wand===4&&typeof ITM!=='undefined'&&ITM?itSel():null, k=st&&typeof Combat!=='undefined'&&Combat?Combat.weaponKind(st):null; if(k!=='bow'&&k!=='sling') return null;
+  const A=CB.atk, w=Combat.TIMING.sling.wind, d=Items.def(st); return {id:k==='bow'?d.held||st.id:'sling',metal:Items.TIERS[d.tier||0].metal,a:rig.ta,draw:A&&(A.kind==='bow'||A.kind==='sling')?{u:Math.min(.999,A.t/A.T),w,a:A.aim}:null,D:null}; }
+{ const o=cbAttack; cbAttack=function(dt){ const a=CB.atk, two=a&&(a.kind==='bow'||a.kind==='sling')&&r3dOn();
+  if(two){ a.wh=1; if(!a.fired&&a.kdy==null){ a.face=player.face=mx<player.x+3?-1:1; a.aim=cbAim(); } } o(dt); if(two){ a.spin=null; a.ang=a.aim; } }; }
 function r3dUpdate(dt){
   const p=player, t0=performance.now(); if(!R3D.ctl) R3D.ctl=Rig3D.controller();
   const L=r3dLook(), SW=rig.sw, digging=wand===0&&(lmb||SW.phase>0);
@@ -59821,7 +59896,8 @@ function r3dUpdate(dt){
     dig:digging&&SW.phase>0,digA:rig.a,hurt:p.hurtT>2.66?p.hurtT-2.66:0,jet:gj&&Gear.jet&&Gear.jet.on,glide:gj&&Gear.glide&&Gear.glide.on,
     run:!!rig.running,landV,look:L,trv};
   if(s.dig&&!trv&&s.crouch<=.05){ s.digU=SW.u||0; s.digAim=SW.aim; } // the full-body swing; crouched, the arm alone follows the game's arc
-  if(typeof rchPose==='function') s.reach=rchPose(); // reaching for something (tools/reach_game.js)
+  const bw=R3D.bw=trv||s.crouch>.05?null:r3dBow(); if(bw&&bw.draw) s.draw=bw.draw;
+  if(typeof rchPose==='function') s.reach=s.draw?null:rchPose(); // reaching for something (tools/reach_game.js)
   let pose=R3D.ctl.update(dt,s); if(typeof CAMP!=='undefined'&&CAMP.sit&&CAMP.sitA>.5){ const sp=r3dVlPose('sit',0); if(sp) pose=Rig3D.full(sp); } /* @@RENV-004 seated at camp: the rig sits */ R3D.pose=pose;
   const chains=R3D.ctl.chainPts;
   const geo=!!(trv&&trv.mode!=='swim'&&!digging); // climbing / mantling: the tool arm is part of the 3D body (behind the head when raised)
@@ -59835,6 +59911,7 @@ function r3dUpdate(dt){
   const BS={x:A.shoulder[0],y:A.shoulder[1]}; R3D.shL=BS;
   const gameArm=(digging||wand!==0)&&!trvStroke()&&!(trv&&trv.mode!=='swim'&&!digging);
   let a,reach,ta, dig=null;
+  if(s.draw&&pose.dw>0){ const B=bw.D=Rig3D.bow(s.draw.u,s.draw.w); a=ta=bw.a=s.draw.a; reach=B.r; } else
   if(pose.dg>0){ dig=Rig3D.dig(pose.dg-1,pose.da); a=dig.a; reach=dig.r; ta=dig.ta; }
   else if(gameArm){ const [dx,dy]=dirv(rig.a), hx=rig.shL.x+dx*3.4-BS.x, hy=rig.shL.y+dy*3.4-BS.y; a=Math.atan2(hx,hy); reach=Math.hypot(hx,hy); ta=rig.ta; }
   else { a=r3dScrA(pose.aN,pose.yaw); reach=Rig3D.armReach(pose.eN); ta=p.onGround?(rig.running?a+2.2:1.25+Math.sin(R3D.ctl.ph.walk*6.283)*.1):1.05; }
@@ -59889,7 +59966,9 @@ function r3dDraw(){
   // held tool from the near hand (same art as the classic renderer)
   const fhx=R3D.hand.x, fhy=R3D.hand.y, [tdx,tdy]=dirv(st.ta);
   const hideTool=!!(R3D.trv&&R3D.trv.mode!=='swim')||trvStroke(); // both hands are on the ladder / rope / ledge
+  const bw=hideTool?null:R3D.bw, bowPut=l=>GearSets.bow(rput,fhx,fhy,bw.a,bw.id,bw.metal,bw.D&&bw.D.nocked&&bw.D.k>0?bw.D.pull:null,!!bw.D,l);
   if(hideTool){}
+  else if(bw) bowPut(0);
   else if(wand===1&&typeof GearSets!=='undefined'&&GearSets&&GearSets.held(rput,fhx,fhy,tdx,tdy,itSel())){}
   else if(wand===0&&tlAxeHeld(rput,fhx,fhy,st.ta)){}
   else if(wand===0){
@@ -59906,6 +59985,7 @@ function r3dDraw(){
   // the tool arm over the handle, then the body over both: he holds tools in his far hand
   if(!R3D.geo) r3dBlit(R3D.arm,Math.floor(R3D.shL.x),Math.floor(R3D.shL.y),3);
   r3dBlit(f,0,0,4);
+  if(bw&&bw.D){ bowPut(1); commit(5); }
   r3dGear('drawFront',5);
   rigG.putImageData(rigImg,0,0);
 }
@@ -61043,7 +61123,7 @@ function tlFruitSpots(tr,e){ const L=e.comps.filter(c=>c.amp&&!c.back&&c.px&&c.w
 const TL_FART={apple:['.s..','.rr.','hrrd','rrrd','.dd.'],acorn:['.ss.','ssss','hrrd','hrrd','.dd.'],pinecone:['.d..','hrd.','rdr.','hrd.','.d..']};
 function tlFruitPaint(tr){ const fk=tlFruitKind(tr); if(!fk) return; tlFruitInit(tr); const e=treeLeafC.get(tr); if(!e||e.dirty||!e.comps.length) return;
   const b=tlFruitBits(tr); if(e._tlC===e.comps&&e._tlF===b) return;
-  const put=(cp,i,v)=>{ cp.px[i]=v; const g=cp.c.getContext('2d'); g.fillStyle=tlCss(v); g.fillRect(i%cp.w,(i/cp.w)|0,1,1); cp.px._lcv=(cp.px._lcv|0)+1; /*perfarch5: changed in place*/ };
+  const put=(cp,i,v)=>{ cp.px[i]=v; if(cp.c.cv){ const g=cp.c.cv.getContext('2d'); g.fillStyle=tlCss(v); g.fillRect(i%cp.w,(i/cp.w)|0,1,1); } cp.px._lcv=(cp.px._lcv|0)+1; /*perfarch5: changed in place*/ };
   for(const cp of e.comps) if(cp.c._fr){ for(const [i,v] of cp.c._fr) put(cp,i,v); cp.c._fr=null; }
   if(e._tlC!==e.comps){ e._tlC=e.comps; e._tlS=tlFruitSpots(tr,e); } e._tlF=b;
   for(const cp of e.comps) if(cp.px) cp._ldE=cp.px._ldE=null;   // its sun-rimmed copy is made anew
@@ -76844,7 +76924,7 @@ function snaBake(tr,e,cp,L,r){ const ent=e.spr&&e.spr.get(cp.ci===undefined?-1:c
   let c=r&&r.c; if(!c||c.width!==w||c.height!==H2){ c=document.createElement('canvas'); c.width=w; c.height=H2; }
   const g=c.getContext('2d'); g.clearRect(0,0,w,H2);
   if(n0) g.putImageData(im,0,0);
-  g.globalCompositeOperation='destination-over'; g.drawImage(cp.c,0,2); g.globalCompositeOperation='source-over';
+  g.globalCompositeOperation='destination-over'; g.drawImage(bushC(cp.c),0,2); g.globalCompositeOperation='source-over';
   /*perf6b*/ let px=null; if(cp.px&&cp.px.length>=w*h&&(!cp._tlA||cp._pxF)){ px=new Uint32Array(w*H2); px.set(cp.px.subarray(0,w*h),2*w); for(let k=0;k<d.length;k++){ const v=d[k]; if(!v) continue; if((v>>>24)!==255){ px=null; break; } px[k]=v; } }
   c._px=px; c._pw=w; c._ph=H2;
   return {c,key:0}; }
