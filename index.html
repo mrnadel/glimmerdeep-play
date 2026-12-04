@@ -13735,11 +13735,11 @@ function createEngine(ctx, seed, opt) {
   const ST = { day: 1, underground: 0, rain: 0, night: 0, inHouse: 0, danger: 0, fire: 0, camp: 0 }, TG = Object.assign({}, ST);
   const TAUS = { day: 3, underground: 1.4, rain: 3, night: 3, inHouse: .5, danger: 1, fire: .4, camp: 2.5 };
   let nightSet = false;
-  E.setState = function (o, snap) { if (!o) return; if (typeof o.biome === 'string') E.biome = o.biome; for (const k in o) if (k in TG && o[k] != null) { TG[k] = clamp(+o[k] || 0, 0, 1); if (k === 'night') nightSet = true; } if (!nightSet) TG.night = 1 - TG.day; if (snap) Object.assign(ST, TG); };
+  E.setState = function (o, snap) { if (!o) return; if ('boss' in o) { E.boss = o.boss; E.bossPh = o.bossPh || 1; } if (typeof o.biome === 'string') E.biome = o.biome; for (const k in o) if (k in TG && o[k] != null) { TG[k] = clamp(+o[k] || 0, 0, 1); if (k === 'night') nightSet = true; } if (!nightSet) TG.night = 1 - TG.day; if (snap) Object.assign(ST, TG); };
 
   // ---------------- music director
   const M = { song: null, sec: null, style: 'day', bpm: 76, nextBar: 0, breathUntil: -1, chord: null };
-  function desiredStyle() { if (ST.underground > .5) return 'cave'; if (ST.danger > .55) return 'tense'; if (ST.camp > .5) return 'camp'; if (ST.night > .6) return 'night'; if (ST.rain > .45) return 'rain'; if (E.biome === 'snow') return 'rain'; if (E.biome === 'swamp') return 'night'; return 'day'; }
+  function desiredStyle() { if (E.boss && BOSS[E.boss]) return 'boss_' + E.boss; if (ST.underground > .5) return 'cave'; if (ST.danger > .55) return 'tense'; if (ST.camp > .5) return 'camp'; if (ST.night > .6) return 'night'; if (ST.rain > .45) return 'rain'; if (E.biome === 'snow') return 'rain'; if (E.biome === 'swamp') return 'night'; return 'day'; }
   function makeMotif() { const rh = pick(RHY).map(x => x.slice()); let d = pick([2, 4, 5, 7]), dir = chance(.5) ? 1 : -1; const degs = [];
     for (let i = 0; i < rh.length; i++) { degs.push(d); const st = chance(.62) ? 1 : chance(.6) ? 2 : 3; if (st >= 3 || chance(.3)) dir = -dir; d += dir * st; if (d > 10) { d = 10; dir = -1; } if (d < 0) { d = 0; dir = 1; } }
     return { rh, degs }; }
@@ -13793,9 +13793,36 @@ function createEngine(ctx, seed, opt) {
     if (ST.danger > .15) { const dm = 38; for (let b = 0; b < 4; b++) { const tb = t + b * bd / 4; note('bass', dm, tb, .55 * ST.danger, { len: .2, dest: dangerBus }); if (b % 2 === 0) note('marimba', 50, tb + .18, .25 * ST.danger, { len: .15, dest: dangerBus }); } }
     sec.bar++;
   }
+  // @@BOSSMUSIC begin
+  // a fixed theme over a four-bar bass line. Every phase of the fight adds a layer and a little speed: pulse and theme, then snare and a running
+  // figure, then double time and the theme an octave up. root: semitones from D per bar, th: [eighth, degree, length] over two bars
+  const BOSS = {
+    delver: { bpm: 92, lead: 'marimba', alt: 'bass', pad: 'choir', root: [0, 0, 8, 10], kick: [0, 3, 4], th: [[0, 0, 2], [3, 0, 1], [4, 2, 2], [6, 1, 2], [8, 0, 3], [11, 4, 1], [12, 3, 2], [14, 1, 2]] },
+    geode: { bpm: 104, lead: 'kalimba', alt: 'musicbox', pad: 'glass', root: [0, 3, 8, 7], kick: [0, 4, 7], th: [[0, 4, 1], [1, 7, 1], [3, 6, 1], [4, 4, 2], [7, 3, 1], [8, 4, 1], [9, 7, 1], [11, 8, 1], [12, 7, 3]] },
+    kiln: { bpm: 98, lead: 'guitar', alt: 'marimba', pad: 'warm', root: [0, 1, 0, 10], kick: [0, 2, 4, 6], th: [[0, 0, 2], [2, 1, 1], [3, 0, 1], [4, 4, 2], [6, 3, 2], [8, 0, 2], [10, 1, 1], [11, 0, 1], [12, 6, 2], [14, 4, 2]] },
+    owl: { bpm: 86, lead: 'piano', alt: 'musicbox', pad: 'choir', root: [0, 8, 3, 10], kick: [0, 4], th: [[0, 7, 4], [4, 6, 2], [6, 4, 2], [8, 5, 4], [12, 4, 3], [15, 6, 1]] } };
+  const MIN = [0, 2, 3, 5, 7, 8, 10], bDeg = d => 62 + 12 * Math.floor(d / 7) + MIN[((d % 7) + 7) % 7];
+  let nzBuf = null;
+  function drum(kind, t, v) { const g = ctx.createGain(); g.connect(musicBus); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004);
+    if (kind === 'k') { const o = ctx.createOscillator(); o.frequency.setValueAtTime(118, t); o.frequency.exponentialRampToValueAtTime(43, t + .12); g.gain.exponentialRampToValueAtTime(.001, t + .3); o.connect(g); o.start(t); o.stop(t + .32); return; }
+    if (!nzBuf) { nzBuf = ctx.createBuffer(1, SR * .25 | 0, SR); const d = nzBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = R() * 2 - 1; }
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = nzBuf; f.type = 'bandpass'; f.frequency.value = kind === 's' ? 1500 : 6200; f.Q.value = .7; g.gain.exponentialRampToValueAtTime(.001, t + (kind === 's' ? .17 : .05)); s.connect(f).connect(g); s.start(t); s.stop(t + .24); }
+  function planBoss(t) {
+    const b = BOSS[M.style.slice(5)], ph = clamp(E.bossPh | 0, 1, 3), bar = M.sec.bar; M.bpm = b.bpm * (1 + .05 * (ph - 1));
+    const bd = 240 / M.bpm, e8 = bd / 8, rt = b.root[bar % 4], bass = 38 + (rt > 5 ? rt - 12 : rt);
+    padChord(t, [(2 + rt) % 12, (9 + rt) % 12, (2 + rt + (rt === 1 || rt === 3 || rt === 8 || rt === 10 ? 4 : 3)) % 12], bd, b.pad, .075 + .012 * ph);
+    for (let i = 0; i < 8; i++) if (i % 2 === 0 || ph > 1) note('bass', bass + (i === 7 || i === 3 && ph > 2 ? 12 : 0), t + i * e8, (i % 4 === 0 ? .8 : .5) * (.8 + .1 * ph), { len: e8 * .85 });
+    for (const k of b.kick) drum('k', t + k * e8, k ? .34 : .46); if (ph > 2) drum('k', t + 5 * e8, .28);
+    if (ph > 1) { drum('s', t + 2 * e8, .13); drum('s', t + 6 * e8, .15); } if (ph > 2) for (let i = 1; i < 8; i += 2) drum('h', t + i * e8, .05);
+    if (ph > 1) for (let i = 0; i < 8; i++) if ((i * 3 + bar) % 4) note(b.alt === 'bass' ? 'kalimba' : b.alt, bDeg([0, 2, 4, 2][(i + bar) % 4] + 7) + (rt > 5 ? rt - 12 : rt), t + i * e8, .2, { pan: i % 2 ? .4 : -.4, len: e8 });
+    if (ph > 1 || bar % 4 < 2) for (const [on, d, len] of b.th) { const h = bar % 2; if (on < h * 8 || on >= h * 8 + 8) continue; const tt = t + (on - h * 8) * e8; note(b.lead, bDeg(d), tt, on % 4 ? .62 : .78, { len: len * e8, echo: 1 }); if (ph > 2) note(b.lead, bDeg(d + 7), tt, .4, { len: len * e8, pan: .2 }); }
+    M.sec.bar++;
+  }
+  // @@BOSSMUSIC end
   function musicTick(n) {
     const LA = 1.1; // > 1 s so a throttled background tab (1 Hz timers) does not drop bars
     while (true) {
+      const want = desiredStyle(), isB = M.style.slice(0, 5) === 'boss_'; if (want.slice(0, 5) === 'boss_' ? want !== M.style : false) { if (M.breathUntil > 0) { M.breathUntil = -1; M.nextBar = n + .1; } M.style = want; M.bpm = BOSS[E.boss].bpm; M.song = { style: want, form: ['A'], i: 0 }; M.sec = { role: 'A', bar: 0, bars: 1e9 }; } else if (isB && want !== M.style) { M.style = 'cave'; M.sec = { role: 'outro', bar: 1, bars: 1 }; M.song = { form: ['outro'], i: 0 }; M.quick = true; }
       if (M.breathUntil > 0) { if (n + LA < M.breathUntil) return; M.nextBar = Math.max(M.breathUntil, n + .05); M.breathUntil = -1; beginSong(M.nextBar); }
       if (M.nextBar > n + LA) return;
       if (M.nextBar < n - .25) M.nextBar = n + .05; // fell behind (tab throttled): resync
@@ -13803,7 +13830,7 @@ function createEngine(ctx, seed, opt) {
       if (sec.bar >= sec.bars) { M.song.i++; if (M.song.i >= M.song.form.length) { M.breathUntil = M.nextBar + (M.quick ? rr(1.5, 4) : M.style === 'cave' ? rr(6, 16) : rr(10, 28)); M.quick = false; continue; } startSection(); }
       // mood changed: wrap up at the next phrase boundary and start a new song in the new style
       if (desiredStyle() !== M.style && M.sec.bar % 4 === 0 && M.sec.role !== 'outro') { M.song.form = M.song.form.slice(0, M.song.i + 1).concat(['outro']); M.quick = true; if (M.sec.bar > 0) { M.song.i++; startSection(); } else { beginSong(M.nextBar); } }
-      const t = M.nextBar; planBar(t); M.nextBar = t + 240 / M.bpm;
+      const t = M.nextBar; if (M.style.slice(0, 5) === 'boss_') planBoss(t); else planBar(t); M.nextBar = t + 240 / M.bpm;
     }
   }
 
@@ -15931,7 +15958,7 @@ ACTIONS.push(['bkShape','Next shape (Shift: back)','Build kit',['KeyZ']],['bkSna
 const RESERVED={Backquote:'Debug menu',F10:'Settings',AltLeft:'Tooltip details (hold)',AltRight:'Tooltip details (hold)'};
 // pairs that may share a key, because they never act at the same moment: W climbs on a ladder and jumps elsewhere;
 // J snaps the Building Kit grid while a block is held and opens the Journal otherwise
-const SHARE={'up|jump':1,'bkSnap|journal':1,'sprint|roll':1,'attack|journal':1,'attack|bkSnap':1}; // @@FFL roll = tap Shift, attack = J with a weapon
+const SHARE={'move|bkShape':1,'up|jump':1,'bkSnap|journal':1,'sprint|roll':1,'attack|journal':1,'attack|bkSnap':1}; // @@FFL roll = tap Shift, attack = J with a weapon
 const shares=(a,b)=>!!(SHARE[a+'|'+b]||SHARE[b+'|'+a]);
 const NAMES={Space:'Space',Escape:'Esc',Tab:'Tab',Enter:'Enter',NumpadEnter:'Enter',ShiftLeft:'LShift',ShiftRight:'RShift',ControlLeft:'LCtrl',ControlRight:'RCtrl',
   AltLeft:'LAlt',AltRight:'RAlt',MetaLeft:'Meta',MetaRight:'Meta',ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Backquote:'`',Minus:'-',Equal:'=',
@@ -41672,11 +41699,13 @@ function gset(G,x,y,v){ if(x<0||y<0||x>=G.w||y>=G.h){ if(v) OOB++; return; } G.a
 // shade a part: returns a list of {x,y,c,e,b}. Region letters are shaded inside their own silhouette: per row and per
 // column the pixel's position across the region gives a rounded normal; light from the top-left, a darker rim on the
 // bottom/right edge (like the capling cap and the slime body).
+const RAMP6=new Map();
+function ramp6(r){ if(r.length>4) return r; let o=RAMP6.get(r); if(!o) RAMP6.set(r,o=[mix(mix(r[0],'#1a0c34',.45),'#000000',.12),r[0],r[1],r[2],r[3],mix(r[3],'#ffffff',.32)]); return o; }
 function shadePart(rows,S,sh,facet){ const h=rows.length, w=Math.max(...rows.map(r=>r.length)), out=[];
   const ch=(x,y)=>y<0||y>=h||x<0||x>=rows[y].length?'.':rows[y][x];
   const reg=c=>c>='A'&&c<='Z';
   for(let y=0;y<h;y++) for(let x=0;x<rows[y].length;x++){ const c=rows[y][x]; if(c==='.'||c===' ') continue;
-    if(reg(c)){ const ramp=S.ramps[c]; if(!ramp){ continue; }
+    if(reg(c)){ if(!S.ramps[c]) continue; const ramp=ramp6(S.ramps[c]);
       let x0=x, x1=x, y0=y, y1=y; while(ch(x0-1,y)===c) x0--; while(ch(x1+1,y)===c) x1++; while(ch(x,y0-1)===c) y0--; while(ch(x,y1+1)===c) y1++;
       const nx=x1>x0?((x-x0)/(x1-x0))*2-1:0, ny=y1>y0?((y-y0)/(y1-y0))*2-1:0;
       let L;
@@ -41686,14 +41715,16 @@ function shadePart(rows,S,sh,facet){ const h=rows.length, w=Math.max(...rows.map
         L=nx<-.15?.9:nx<.35?.55:.2; if(y===y0) L+=.3; if(ch(x+1,y)!==c&&ch(x,y+1)!==c) L-=.25; }
       else { L=.62-nx*.36-ny*.52; const rimR=ch(x+1,y)==='.'||ch(x+1,y)===' ', rimB=ch(x,y+1)==='.'||ch(x,y+1)===' ';
         if(rimB) L-=.22; else if(rimR) L-=.14; if(ch(x,y-1)==='.'&&ch(x-1,y)==='.') L+=.12; }
-      L+=(S.lift&&S.lift[c]||0);
-      let k=L>.78?3:L>.46?2:L>.14?1:0; k=Math.max(0,Math.min(3,k+(sh||0)));
-      out.push({x,y,c:ramp[k],e:S.glowK&&S.glowK[c]!=null&&k>=S.glowK[c]?1:0}); continue; }
+      L+=(S.lift&&S.lift[c]||0); const rnd=!(S.flat&&S.flat.includes(c))&&!(S.facet&&S.facet.includes(c));
+      if(rnd&&x1-x0>2&&y1-y0>2){ L+=((x*7+y*13)%11===0?-.13:0)+((x*5+y*3)%13===0?.1:0); if(nx<-.15&&ny<-.25&&nx*nx+ny*ny<.75) L+=.1; if(ny>.55&&nx>.2&&y<y1) L-=.06; }   // a little texture, a soft highlight
+      let k=L>.98?5:L>.76?4:L>.48?3:L>.22?2:L>-.02?1:0; k=Math.max(0,Math.min(5,k+(sh||0)));
+      out.push({x,y,c:ramp[k],r:ramp,k,e:S.glowK&&S.glowK[c]!=null&&k-1>=S.glowK[c]?1:0}); continue; }
     const P=S.pal[c]; if(P==null) continue;
     let col=P; if(sh&&!(S.emis||'').includes(c)&&S.dark&&S.dark[c]) col=S.dark[c];
     out.push({x,y,c:col,e:(S.emis||'').includes(c)?((S.emisHi||'').includes(c)?2:1):0,b:(S.bare||'').includes(c)}); }
   return {w,h,px:out}; }
 
+const PSH=[[0,1],[1,1],[0,2]];
 // place a part into a frame grid. pl: [name, x, y, opts] opts: {fx, fy, sh (shade steps darker), line (internal line
 // where it covers other parts), sub: char substitutions {from: to}}
 function stamp(G,S,pi,pl,ox,oy){ const [name,x,y,o0]=pl, o=o0||{}; let rows=S.parts[name]; if(!rows){ console.warn('Creatures2: no part',name); return; }
@@ -41705,7 +41736,8 @@ function stamp(G,S,pi,pl,ox,oy){ const [name,x,y,o0]=pl, o=o0||{}; let rows=S.pa
     src.forEach((r,y)=>{ for(let x=0;x<r.length;x++) if(r[x]!=='.') g[y+d(x)-mn][x]=r[x]; }); rows=g.map(r=>r.join('')); shY=mn; }
   const key=name+'|'+(o.sh|0)+'|'+(o.sub?JSON.stringify(o.sub):'')+'|'+(o.k||1)+'|'+(o.shear||0); S._sh=S._sh||{}; let P=S._sh[key]; if(!P) P=S._sh[key]=shadePart(rows,S,o.sh|0);
   const cover=[];
-  for(const q of P.px){ const X=ox+x+(o.fx?P.w-1-q.x:q.x), Y=oy+y+shY+(o.fy?P.h-1-q.y:q.y); const prev=gget(G,X,Y); gset(G,X,Y,{c:q.c,e:q.e,p:pi,b:q.b}); if(o.line) cover.push([X,Y,prev]); }
+  for(const q of P.px){ const X=ox+x+(o.fx?P.w-1-q.x:q.x), Y=oy+y+shY+(o.fy?P.h-1-q.y:q.y); const prev=gget(G,X,Y); gset(G,X,Y,{c:q.c,e:q.e,p:pi,b:q.b,r:q.r,k:q.k}); cover.push([X,Y,prev]); }
+  for(const [X,Y] of cover) for(const [dx,dy] of PSH){ const n=gget(G,X+dx,Y+dy); if(n&&n.p!==pi&&n.r&&!n.e&&!n.s){ const k=Math.max(0,n.k-1); gset(G,X+dx,Y+dy,{c:n.r[k],e:0,p:n.p,b:n.b,r:n.r,k,s:1}); } }   // its shadow on the parts behind it
   if(o.line){ const lc=S.line||S.out; for(const [X,Y] of cover){ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const n=gget(G,X+dx,Y+dy); if(n&&n.p!==pi&&!n.e&&!n.b&&n.c!==lc){ if(o.line==='front'&&dy<0) continue; gset(G,X+dx,Y+dy,{c:lc,e:0,p:n.p}); } } } } }
 
 // a layer of shapes ({d,x,y,r,fx,sh,seeds,line:0,bare}) with volume. Each string in d is "<tone><flags>~<edge> x y x y ...". Tone: a ramp letter is lit as a
@@ -41751,9 +41783,9 @@ function vstamp(G,S,pi,L,ox,oy){ const Z=S.size||1; if(L.px){ const f=L.px[0]||[
   for(let i=0;i<cov.length;i+=2) for(const [dx,dy] of VSH){ const X=cov[i]+dx, Y=cov[i+1]+dy, n=gget(G,X,Y); if(n&&n.p!==pi&&n.r&&!n.e&&!n.s){ const k=Math.max(0,n.k-1); gset(G,X,Y,{c:n.r[k],e:0,p:n.p,r:n.r,k,s:1}); } }   // its shadow
   for(let i=0;i<cov.length;i+=2) for(const [dx,dy] of VLN){ const X=cov[i]+dx, Y=cov[i+1]+dy, n=gget(G,X,Y); if(n&&n.p!==pi&&!n.b) gset(G,X,Y,{c:S.line,e:0,p:n.p}); } }
 // glowing pixels light the parts near them
-function vbounce(G,S){ const W=G.w, a=G.a, D=new Uint8Array(W*G.h).fill(99), B=S._bn=S._bn||new Map(); for(let i=0;i<D.length;i++) if(a[i]&&a[i].e) D[i]=0;
+function vbounce(G,S,far){ const W=G.w, a=G.a, D=new Uint8Array(W*G.h).fill(99), B=S._bn=S._bn||new Map(); for(let i=0;i<D.length;i++) if(a[i]&&a[i].e) D[i]=0;
   for(let i=W;i<D.length;i++) D[i]=Math.min(D[i],D[i-1]+1,D[i-W]+1); for(let i=D.length-W-1;i>=0;i--) D[i]=Math.min(D[i],D[i+1]+1,D[i+W]+1);
-  for(let i=0;i<D.length;i++){ const n=a[i], d=D[i]; if(!n||!n.r||n.e||d>6) continue; const k=d<3?.26:.1, id=n.c+k; let c=B.get(id); if(!c) B.set(id,c=mix(n.c,S.acc,k)); a[i]={c,e:0,p:n.p}; } }
+  for(let i=0;i<D.length;i++){ const n=a[i], d=D[i]; if(!n||!n.r||n.e||d>far) continue; const k=d<3&&far>2?.26:d<2?.2:.1, id=n.c+k; let c=B.get(id); if(!c) B.set(id,c=mix(n.c,S.acc,k)); a[i]={c,e:0,p:n.p}; } }
 
 // whole-pixel squash / stretch: rows removed (sq<0) or doubled (sq>0) around row `at`, columns added/removed around `cx`
 function squash(G,sq,at,dw,cx){ if(sq){ const rows=[]; for(let y=0;y<G.h;y++) rows.push(G.a.slice(y*G.w,(y+1)*G.w));
@@ -41795,6 +41827,8 @@ class C2F{ constructor(w,h,ax,ay,out,acc,bb){ this.w=w; this.h=h; this.ax=ax; th
   get g(){ return this._g!==undefined?this._g:(this._g=c2mk(this.w,this.h,this._o,false,'g')); } set g(v){ this._g=v; }
   get gf(){ return this._gf!==undefined?this._gf:(this._gf=c2mk(this.w,this.h,this._o,true,'g')); } set gf(v){ this._gf=v; } }
 
+// a glowing eye or core tints the skin right around it
+function pxGlow(G,S,X,Y){ for(const [dx,dy,q] of [[1,0,.2],[-1,0,.2],[0,1,.2],[0,-1,.2]]){ const n=gget(G,X+dx,Y+dy); if(n&&n.r&&!n.e&&!n.g) gset(G,X+dx,Y+dy,Object.assign({},n,{c:mix(n.c,S.acc,q),g:1})); } }
 const CACHE=new Map();
 function frame(kind,name,i,o){ o=o||{}; const S=SPEC[kind]; if(!S) return null; const A=S.anims[name]||S.anims.idle; i=Math.max(0,Math.min(A.n-1,i|0));
   const v=o.v|0, key=kind+'|'+name+'|'+i+'|'+v+'|'+(o.ab==null?'':o.ab)+'|'+(o.seg==null?'':o.seg)+'|'+(o.vf?1:0);
@@ -41803,7 +41837,8 @@ function frame(kind,name,i,o){ o=o||{}; const S=SPEC[kind]; if(!S) return null; 
   const F=S.pose(name,i,o); // {parts:[[name,x,y,opts]...], ax, ay, sq, sqAt, dw, dwAt, px:[[x,y,char]...]}
   const G=grid(S.W,S.H), OX=S.OX|0, OY=S.OY|0;
   const k=F.k||1, KR=v=>Math.round(v*k), bs=Math.max(1,Math.round(k));
-  if(F.vec){ F.vec.forEach((L,pi)=>vstamp(G,S2,pi,L,OX,OY)); if(F.bounce) vbounce(G,S2); } else F.parts.forEach((pl,pi)=>stamp(G,S2,pi,k===1?pl:[pl[0],KR(pl[1]),KR(pl[2]),Object.assign({},pl[3]||{},{k})],OX,OY));
+  if(F.vec){ F.vec.forEach((L,pi)=>vstamp(G,S2,pi,L,OX,OY)); if(F.bounce) vbounce(G,S2,F.bounce===2?2:6); } else F.parts.forEach((pl,pi)=>stamp(G,S2,pi,k===1?pl:[pl[0],KR(pl[1]),KR(pl[2]),Object.assign({},pl[3]||{},{k})],OX,OY));
+  if(!F.vec&&k===1&&F.px&&F.parts.length>2){ for(const [x,y,c] of F.px) if((S2.emis||'').includes(c)) pxGlow(G,S2,OX+x,OY+y); }
   if(F.px) for(const [x,y,c,one] of F.px){ const P=S2.pal[c]; if(!P) continue; const n=one?1:bs; for(let j=0;j<n;j++) for(let i2=0;i2<n;i2++) gset(G,OX+KR(x)+i2,OY+KR(y)+j,{c:P,e:(S2.emis||'').includes(c)?1:0,p:99,b:(S2.bare||'').includes(c)}); }
   if(F.px2) for(const [x,y,c] of F.px2){ const P=S2.pal[c]; if(P) gset(G,OX+x,OY+y,{c:P,e:(S2.emis||'').includes(c)?1:0,p:99,b:(S2.bare||'').includes(c)}); }
   if(F.sq||F.dw) squash(G,F.sq|0,OY+KR(F.sqAt|0),F.dw|0,OX+KR(F.dwAt|0));
@@ -41888,19 +41923,8 @@ SPEC.rat={ W:40, H:26, OX:14, OY:12, out:'#1c1216', line:'#2a1c20', acc:'#ff6a4a
   ramps:{ A:['#3e2e32','#63494a','#8c6c6a','#b8948a'], B:['#a8646a','#c98a8a','#e8aaa6','#f6cec6'] },
   pal:{ '*':'#ff6a4a', '+':'#ffd0a0', q:'#c98a8a', f:'#3e2e32', p:'#f0a0a0', w:'#f6ecd8', m:'#2a1418', e:'#1c1216', o:'#2a1c20' },
   emis:'*+', emisHi:'+', bare:'qf',
-  parts:{
-    body:[ '...AAAAA...', '.AAAAAAAAA.', 'AAAAAAAAAAA', 'AAAAAAAAAAA', '.AAAAAAAAA.' ],
-    head:[ '.AAAA...', 'AAAAAAA.', 'AAAAAAAA.', '.AAAAAp..' ],
-    headUp:[ '..AAA..', '.AAAAAA', 'AAAAAAA', 'AAAAAp.', '.AAA...' ],
-    ear:[ '.AA', 'ABB', 'AB.' ],
-    tail:[ 'qq.....', '..q....', '...qqqq' ],
-    tail2:[ '.......', 'qqq....', '...qqqq' ],
-    leg:[ 'f', 'f' ],
-    bodyUp:['..AAAA......','.AAAAAA.....','AAAAAAAAA...','AAAAAAAAAAA.','.AAAAAAAAAAA','...AAAAAAAAA','.....AAAAAA.'],
-    leg1:['f'], leg3:['f','f','f'], legF:['ff'],
-    tailLow:['.......','.......','q......','.qqqqqq'], tailMid:['.......','qq.....','..qq...','....qqq'], tailHi:['.qq....','q......','.qq....','...qqqq'], tailBack:['.......','.......','qqqq...','...qqqq'], tailUp:['qq.....','..q....','..q....','...qqqq'] },
   anims:{ idle:{n:16,fps:8,loop:true}, walk:{n:6,fps:14,loop:true}, wind:{n:8,fps:18}, atk:{n:6,fps:15}, hurt:{n:4,fps:13}, death:{n:8,fps:12} },
-  pose(a,i){ let bx=0, by=0, sq=0, dw=0, shear=0, hx=8, hy=0, head='head', tail='tailMid', ty=0, eye='*', mouth=0, ex=0, ey=0, flip=0, body='body', legs=[[1,0],[3,0],[7,0],[9,0]]; // legs: x, px off the ground
+  move(a,i){ let bx=0, by=0, sq=0, dw=0, shear=0, hx=8, hy=0, head='head', tail='tailMid', ty=0, eye='*', mouth=0, ex=0, ey=0, flip=0, body='body', legs=[[1,0],[3,0],[7,0],[9,0]]; // legs: x, px off the ground
     const T=['tailLow','tailMid','tailHi','tailMid'];
     if(a==='idle'){ // sits still, sniffs twice, flicks its tail
       const up=pick([0,0,0,0,1,1,0,1,1,0,0,0,0,0,0,0],i); hy=-up; head=up?'headUp':'head'; if(up) hy=-1; ey=pick([0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0],i); tail=pick(['tailMid','tailMid','tailMid','tailMid','tailMid','tailLow','tailLow','tailLow','tailMid','tailHi','tailUp','tailHi','tailMid','tailLow','tailMid','tailMid'],i); if(i===13) eye='e'; }
@@ -41918,13 +41942,7 @@ SPEC.rat={ W:40, H:26, OX:14, OY:12, out:'#1c1216', line:'#2a1c20', acc:'#ff6a4a
     else if(a==='death'){ // thrown up and over, lands on its back, one small bounce, the tail drops last
       eye='x'; if(i<2){ bx=atEnd([-3,-5],i); by=atEnd([-3,-5],i); shear=-.35; hy=-3; head='headUp'; mouth=1; tail='tailLow'; legs=[[0,3],[2,3],[9,4],[11,4]]; }
       else { flip=1; bx=-5; by=atEnd([0,0,-4,-1,-3,-2,-1,-1],i); sq=i===3?-1:0; tail=atEnd(['','','tailUp','tailUp','tailHi','tailMid','tailLow','tailLow'],i); } }
-    const P=[], px=[], lean=x=>Math.round(x*shear)-Math.round(5*shear);
-    if(flip){ const y=by+2; P.push([tail,-6+bx,y,{}]); for(const x of [2,4,8,10]) P.push([i===3||i===4?'leg3':'leg',x+bx+(i>5&&x>5?1:0),y-(i===3||i===4?3:2),{}]); P.push(['body',bx,y,{fy:1}]); P.push(['head',hx+bx+1,y+1,{fy:1,line:'front'}]); P.push(['ear',hx+bx+1,y+2,{fy:1}]); px.push([hx+bx+5,y+3,'e']); return {parts:P,px,ax:5,ay:6}; }
-    P.push([tail,-6+bx,1+by+ty+lean(0),{}]);
-    for(const [x,up] of legs){ const top=body==='bodyUp'?(x<5?4:6):Math.min(5+by+lean(x),6), h=Math.max(1,Math.min(3,7-up-top)); P.push([h===1?'leg1':h===2?'leg':'leg3',x+bx,7-up-h,{}]); }
-    P.push([body,bx,body==='body'?by-Math.round(5*shear):by-1,shear?{shear}:{}]); P.push([head,hx+bx,hy+by,{line:'front'}]); P.push(['ear',hx+bx+1+ex,hy+by-2+ey,{}]);
-    const H0=hx+bx, V0=hy+by+(head==='headUp'?1:0); px.push([H0+4,V0+1,eye==='x'?'e':eye]); if(mouth){ px.push([H0+5,V0+3,'m']); px.push([H0+6,V0+3,'w']); }
-    return {parts:P,px,ax:5,ay:6,sq,sqAt:2,dw,dwAt:5+bx}; } };
+    return {bx,by,sq,dw,shear,hx,hy,head,tail,eye,mouth,ex,ey,flip,body,legs}; } };
 
 // ================================================================ BURROWING GRUB (Topsoil, Caverns)
 // A plump, banded cream grub with a brown head, tiny mandibles and acid-green spiracles that glow along its side.
@@ -41989,52 +42007,6 @@ SPEC.imp={ W:30, H:30, OX:9, OY:9, out:'#1e0a0c', line:'#3a1410', acc:'#ffd24a',
     const px=[]; px.push([4,5+by,eye==='x'?'e':eye]); px.push([6,5+by,eye==='x'?'e':eye]);
     px.push([5,7+by,mouth?'m':'e']); if(mouth) px.push([6,7+by,'w']);
     return {parts:P,px,ax:4,ay:7,sq,sqAt:5}; } };
-
-// ================================================================ CRYSTAL GOLEMLING (Hollows, Ember) and CRYSTAL GOLEM (large)
-// A stout stone body on stubby legs with a violet crystal cluster growing out of its back, a round stone head with one
-// glowing eye, big stone fists. It raises both fists over its head (the crystal flares), then slams them down in front.
-// The Crystal Golem is the same creature grown 1.7x, ice-blue, with crystal spires on both shoulders.
-SPEC.golemling={ W:40, H:40, OX:12, OY:14, out:'#15122a', line:'#15122a', acc:'#c89aff',
-  ramps:{ A:['#3a3850','#5c5a76','#86849e','#b2b0c6'], B:['#26243a','#3a3852','#55526e','#74718c'], C:['#4a2f9a','#7a5ae0','#b8a0ff','#f0e8ff'] },
-  facet:'C', glowK:{C:3},
-  pal:{ '*':'#e8d0ff', '+':'#ffffff', e:'#15122a', k:'#1c1830', x:'#15122a', c:'#2a2640', h:'#c8c6da' },
-  emis:'*+', emisHi:'+',
-  parts:{
-    torso:[ '..AAAAA..', '.AAAAAAA.', 'AAAAAAAAA', 'AAAAAAAAA', 'AAAAAAAAA', '.AAAAAAA.', '..AAAAA..' ],
-    head:[ '.AAAAA.', 'AAAAAAA', 'AAAAAAA', 'AAAAAAA', '.AAAAA.' ],
-    cry:[ '...C...', '..CC.C.', 'C.CC.C.', 'CCCC.CC', 'CCCCCCC', '.CCCCC.' ],
-    cry2:[ '.C', 'CC' ],
-    leg:[ 'BB', 'BB', 'BBB' ],
-    fist:[ '.BBB.', 'BBBBB', 'BBBBB', '.BBB.' ],
-    arm:[ 'BB', 'BB', 'BB' ],
-    armV:[ 'BB', 'BB', 'BB', 'BB' ],
-    armD:[ 'BB..', '.BB.', '..BB' ],
-    chip:[ 'B' ],
-  },
-  anims:{ idle:{n:6,fps:5,loop:true}, walk:{n:6,fps:9,loop:true}, wind:{n:5,fps:8}, atk:{n:4,fps:10}, hurt:{n:3,fps:10}, death:{n:6,fps:7}, stun:{n:2,fps:4,loop:true} },
-  pose(a,i){ let ty=0, tx=0, hy=0, hx=0, eye='*', l1=0, l2=0, F=[[11,10],[0,10]], arms='hang', sq=0, dead=0, dw=0;
-    if(a==='idle'){ ty=pick([0,0,1,1,1,0],i); hy=ty; F=[[11,10+ty],[0,10+ty]]; eye=i===3?'+':'*'; }
-    else if(a==='walk'){ l1=pick([0,1,2,1,0,0],i); l2=pick([1,0,0,0,1,2],i); ty=pick([0,-1,0,0,-1,0],i); hy=ty; F=[[11+pick([0,1,1,0,-1,-1],i),10+ty],[pick([0,-1,-1,0,1,1],i),10+ty]]; }
-    else if(a==='wind'){ const k=[0,1,2,3,3][i]; ty=[0,1,1,2,2][i]; tx=-Math.min(1,k); hy=ty; hx=tx; arms=k<1?'mid':'up'; F=k<1?[[10,4],[2,4]]:[[8,-4+ty+Math.max(0,2-k)],[3,-4+ty+Math.max(0,2-k)]]; eye=i>=3?'+':'*'; sq=i>=3?-1:0; }
-    else if(a==='atk'){ ty=[-1,1,2,1][i]; tx=[1,2,2,1][i]; hy=ty+1; hx=tx+1; arms='down'; F=[[14,12],[12,12]]; eye='+'; sq=[1,-1,-1,0][i]; dw=i===1?1:0; }
-    else if(a==='hurt'){ tx=-1; hx=-2; hy=1; eye='x'; F=[[10,9],[0,9]]; }
-    else if(a==='stun'){ ty=1; hy=2+i; hx=i?1:-1; eye='x'; F=[[11,11],[0,11]]; }
-    else if(a==='death'){ dead=1; eye=i<2?'x':'k'; ty=[1,2,3,5,6,6][i]; hy=[1,3,6,9,10,10][i]; hx=[0,1,2,3,3,3][i]; F=[[11,10+Math.min(3,i)],[0,10+Math.min(3,i)]]; tx=0; sq=i>=4?-1:0; }
-    const P=[];
-    P.push(['leg',4,13-l2,{sh:1}]);
-    if(arms==='up') P.push(['armV',4+tx,0+ty,{sh:1}]); else if(arms==='hang'||arms==='mid') P.push(['arm',1+tx,7+ty,{sh:1}]);
-    P.push(['fist',F[1][0],F[1][1],{sh:1}]);
-    P.push(['cry',0+tx,0+ty+(dead?Math.min(5,i):0),{}]);
-    P.push(['torso',3+tx,6+ty,{line:'front'}]);
-    P.push(['leg',8,13-l1,{line:'front'}]);
-    P.push(['head',7+hx,1+hy,{line:'front'}]);
-    if(!(dead&&i>=2)) P.push(['cry2',10+hx,-1+hy,{}]);
-    if(arms==='up') P.push(['armV',9+tx,0+ty,{line:'front'}]); else if(arms==='down') P.push(['armD',11+tx,7+ty,{line:'front'}]); else P.push(['arm',11+tx,7+ty,{line:'front'}]);
-    P.push(['fist',F[0][0],F[0][1],{line:'front'}]);
-    if(dead&&i>=3) P.push(['chip',14,14,{}],['chip',1,15,{}]);
-    const px=[[11+hx,2+hy,'k'],[12+hx,2+hy,'k'],[11+hx,3+hy,eye==='x'?'e':eye],[12+hx,3+hy,eye==='x'?'k':'c'],[5+tx,9+ty,'c'],[6+tx,10+ty,'c'],[6+tx,11+ty,'c'],[8+tx,7+ty,'h'],[8+hx,2+hy,'h']];
-    if(!dead) px.push([3+tx,4+ty+(dead?Math.min(5,i):0),eye==='+'?'+':'*']);
-    return {parts:P,px,ax:7,ay:15,sq,sqAt:9,dw,dwAt:7,tx,ty,hx,hy,dead}; } };
 
 function variant(S,o){ const V=Object.assign(Object.create(S),o); V._sh={}; return V; }
 // ================================================================ GLIMMERLYNX (Hollows; Emberlynx in the Ember Depths, Wardlynx in the Ruins)
@@ -42160,63 +42132,6 @@ SPEC.eel={ W:40, H:40, OX:14, OY:14, out:'#1a0806', line:'#3a1008', acc:'#ff8a30
     if(!open) for(const x of [8,9,10]) px.push([sx(x),sy(x,4),'m']); else { px.push([sx(10),sy(10,5),'w']); px.push([sx(8),sy(8,4),'w']); }
     return {parts:P,px,ax:fx?7:4,ay:4}; },
   extraSheet(){ return [['eel head 8 dirs',[0,1,2,3,4,5,6,7].map(d=>frame('eel','head',0,{ab:d}))],['eel bite 8 dirs',[0,1,2,3,4,5,6,7].map(d=>frame('eel','bite',0,{ab:d}))]]; } };
-
-// ================================================================ ROCK CRAWLER (Caverns, Hollows)
-// A pill-bug of slate plates with an amber eye pair and six busy legs; it clings to ceilings (drawn upside down), rattles
-// its plates before it drops, then charges head-down.
-SPEC.crawler={ W:30, H:22, OX:9, OY:8, out:'#14141c', line:'#22222e', acc:'#ffb040',
-  ramps:{ A:['#4a4a58','#6e6e80','#9494a6','#c0c0cc'], B:['#4a3424','#6e5038','#94704c','#b89068'] },
-  pal:{ '*':'#ffb040', '+':'#fff0b0', f:'#6e5038', o:'#22222e', m:'#1a1410' },
-  emis:'*+', emisHi:'+', bare:'f',
-  parts:{
-    shell:[ '..AAAAAA...', '.AAAAAAAAA.', 'AAAAAAAAAAA', 'AAAAAAAAAAA', '.AAAAAAAAA.' ],
-    head:[ '.BBB', 'BBBB', 'BBB.' ],
-    leg:[ 'f', 'f' ], legB:[ 'f.', '.f' ], legF:[ '.f', 'f.' ],
-  },
-  anims:{ idle:{n:4,fps:5,loop:true}, walk:{n:6,fps:12,loop:true}, wind:{n:4,fps:14}, atk:{n:4,fps:14}, hurt:{n:3,fps:10}, death:{n:6,fps:8} },
-  pose(a,i){ let by=0, hx=10, hy=1, sq=0, eye='*', L=[[2,'leg'],[5,'leg'],[8,'leg']], dead=0, open=0;
-    if(a==='idle'){ sq=pick([0,0,-1,0],i); hy=pick([1,1,2,1],i); }
-    else if(a==='walk'){ const k=i%3; L=[[2,k===0?'legB':'leg'],[5,k===1?'legB':'legF'],[8,k===2?'legB':'legF']]; by=pick([0,-1,0,0,-1,0],i); }
-    else if(a==='wind'){ by=i%2?-1:0; sq=i%2?0:-1; eye='+'; L=[[1,'legB'],[5,'leg'],[9,'legF']]; open=i%2; }
-    else if(a==='atk'){ hy=2; by=0; L=[[2,i%2?'legB':'legF'],[5,i%2?'legF':'legB'],[8,i%2?'legB':'legF']]; eye='+'; sq=-1; }
-    else if(a==='hurt'){ by=-1; eye='x'; L=[[1,'legB'],[5,'legF'],[9,'legF']]; }
-    else if(a==='death'){ dead=1; eye=i<2?'x':'o'; by=[0,-1,0,1,1,1][i]; sq=[0,0,-1,-1,-2,-2][i]; L=i<2?L:[[2,'legB'],[8,'legF']]; }
-    const P=[]; for(const [x,n] of L) P.push([n,x,5,{sh:1}]);
-    P.push(['shell',0,by,{}]); P.push(['head',hx,hy+by,{line:'front'}]);
-    for(const [x,n] of L) P.push([n,x+1,5,{}]);
-    // plate seams, the eyes, the mandibles
-    const px=[[3,1+by,'o'],[3,2+by,'o'],[6,1+by,'o'],[6,2+by,'o'],[8,1+by,'o'],[8,2+by,'o'],[12,hy+1+by,eye==='x'?'f':eye],[13,hy+2+by,'m'],[13,hy+by,open?'m':'o']];
-    if(a==='wind') px.push([2,0+by,'o'],[5,0+by,'o']);
-    return {parts:P,px,ax:6,ay:6,sq,sqAt:2}; } };
-SPEC.crawler.dark={ f:'#4a3424' };
-
-// ================================================================ CAVE SPIDER (Caverns, Hollows)
-// A round, fuzzy plum spider with a rose hourglass, two big rose eyes and two small ones, eight jointed legs; it hangs
-// from the ceiling on a thread and spits webs (it rears back, then lunges its head forward).
-SPEC.spider={ W:34, H:24, OX:10, OY:8, out:'#120e18', line:'#1c1626', acc:'#ff3d6a',
-  ramps:{ A:['#18141f','#2a2438','#42385a','#625582'], B:['#2a2438','#42385a','#625582','#8a7aaa'] },
-  pal:{ '*':'#ff4868', '+':'#ffd0d8', r:'#e04050', f:'#7a6aa0', w:'#e8e0f0', h:'#ffffff' }, dark:{ f:'#4a3e6a' },
-  emis:'*+', emisHi:'+', bare:'f',
-  parts:{
-    abd:[ '..AAAA..', '.AAAAAA.', 'AAAAAAAA', 'AAAAAAAA', 'AAAAAAAA', '.AAAAAA.', '..AAAA..' ],
-    head:[ '.BBBB.', 'BBBBBB', 'BBBBBB', '.BBBB.' ],
-    lF:[ '.ff..', 'f..f.', '....f', '....f' ], lF2:[ '.ff..', 'f..f.', '...f.', '...f.' ],
-    lB:[ '..ff.', '.f..f', 'f....', 'f....' ], lB2:[ '..ff.', '.f..f', '.f...', '.f...' ],
-  },
-  anims:{ idle:{n:4,fps:5,loop:true}, walk:{n:4,fps:12,loop:true}, wind:{n:4,fps:10}, atk:{n:4,fps:12}, hurt:{n:3,fps:10}, death:{n:6,fps:8} },
-  pose(a,i){ let hx=8, hy=3, by=0, sq=0, eye='*', legs=[['lB',-3,4],['lB2',0,5],['lF',10,4],['lF2',12,5]], mouth=0, dead=0;
-    if(a==='idle'){ by=pick([0,0,1,0],i); }
-    else if(a==='walk'){ const w=i%2; legs=[[w?'lB2':'lB',-3,4],[w?'lB':'lB2',0,5],[w?'lF2':'lF',10,4],[w?'lF':'lF2',12,5]]; by=w?-1:0; }
-    else if(a==='wind'){ hx=7-Math.min(1,i); hy=2; eye=i>=2?'+':'*'; sq=i>=2?-1:0; mouth=i>=3; }
-    else if(a==='atk'){ hx=[9,10,9,8][i]; hy=3; eye='+'; mouth=i<3; }
-    else if(a==='hurt'){ hx=7; hy=2; eye='x'; by=-1; }
-    else if(a==='death'){ dead=1; eye=i<2?'x':'f'; by=[0,-1,0,1,2,2][i]; sq=i>=3?-1:0; legs=i<2?legs:[['lB',-3,2],['lF',12,2]]; }
-    const P=[]; for(const [n,x,y] of legs) P.push([n,x-1,y+by,{sh:1}]);
-    P.push(['abd',0,1+by,{}]); P.push(['head',hx,hy+by,{line:'front'}]);
-    for(const [n,x,y] of legs) P.push([n,x+1,y+by+1,{}]);
-    const px=[[2,3+by,'r'],[3,4+by,'r'],[2,5+by,'r'],[hx+3,hy+by+1,eye==='x'?'f':eye],[hx+4,hy+by+1,eye==='x'?'f':eye],[hx+3,hy+by,'h'],[hx+5,hy+by+2,eye==='x'?'f':'*'],[hx+2,hy+by+2,'*']];
-    if(mouth) px.push([hx+5,hy+by+3,'w'],[hx+6,hy+by+3,'w']);
-    return {parts:P,px,ax:6,ay:9,sq,sqAt:4}; } };
 
 // ================================================================ SHARD LURKER (Hollows, Ember): lives in crystal walls
 // A rock-and-crystal shell flat against the wall (the wall is on the left; it looks right) with one great eye: shut (a
@@ -42594,6 +42509,66 @@ SPEC.beetle={ size:.68, ex:-.3, W:80, H:55, OX:36, OY:40, out:'#040206', line:'#
     leg(-12,0,0); leg(-4,1,0); leg(5,2,0);
     return {vec:V,ax:0,ay:-1,bounce:1}; } };
 
+// ---------------- the small ones everyone meets first
+// CAVE RAT: its poses are further up (SPEC.rat.move); here they get fur, a haunch and a curling tail
+const RAT_T={ tailLow:[-3,1.6,-6,2.2,-9,1.2], tailMid:[-3,.2,-6,-.8,-8.5,.6], tailHi:[-3,-1.4,-5.5,-3.6,-3.8,-5.4], tailUp:[-2,-2.4,-2.6,-5,-.8,-6.4], tailBack:[-4,.2,-7,-.6,-10,-.2], '':[-1,0,-2,0,-3,0] };
+Object.assign(SPEC.rat,{ glowK:{}, ex:-.12, size:1.2, W:60, H:44, OX:26, OY:34, out:'#120a0e', line:'#24141a', acc:'#ff6a4a', parts:{}, bare:'',
+  ramps:{ A:['#2c2030','#4c3846','#6e545e','#947678','#bc9c94','#e4c8b8'], B:['#6c3040','#984c56','#c4727a','#e49a9c','#f8c4bc','#ffe6dc'] },
+  pose(a,i){ const o=SPEC.rat.move(a,i), V=[], X=x=>x-5, Y=y=>y-7, r=Math.atan(o.shear)+(o.body==='bodyUp'?.3:0), up=o.head==='headUp'?-.35:0, w=o.dw*.5, f=o.flip;
+    const bx=X(5.5+o.bx), by=Y((f?4.2:3.2)+o.by+(o.sq?.6:0)-(o.body==='bodyUp'?.8:0)), C=Math.cos(r), N=Math.sin(r), T=RAT_T[o.tail]||RAT_T.tailMid, tx=bx-4.6*C-w, ty=by-4.6*N+(f?-.5:.4);
+    V.push({d:[limb('B~2',tx,ty,1.8,tx+T[0],ty+T[1],1.5),limb('B~2',tx+T[0],ty+T[1],1.5,tx+T[2],ty+T[3],1.2),limb('B~2',tx+T[2],ty+T[3],1.2,tx+T[4],ty+T[5],1)]});
+    const leg=(x,u,q)=>V.push({d:f?[limb('A~2',X(x+o.bx),by-1,1.8,X(x+o.bx),by-4.2,1.2)]:[limb('A~2',X(x+o.bx),by+.6,2,X(x+o.bx),Y(6.6-u),1.5),`B3 ${X(x+o.bx)-.6} ${Y(6.2-u)} ${X(x+o.bx)+1.3} ${Y(6.2-u)} ${X(x+o.bx)+1.3} ${Y(7-u)} ${X(x+o.bx)-.6} ${Y(7-u)}`],sh:q,line:0});
+    const L=f?[[2,0],[4,0],[8,0],[10,0]]:o.legs; leg(L[0][0],L[0][1],-1); leg(L[2][0],L[2][1],-1);
+    V.push({d:[`Aho~4 .6 0 ${5.4+w} 2.5`,`Aho~4 ${-2.6-w*.6} .1 3.1 2.8`],x:bx,y:by,r:f?Math.PI+r:r});
+    leg(L[1][0],L[1][1],0); leg(L[3][0],L[3][1],0);
+    const hx=X(o.hx+o.bx+1.2), hy=f?by+.6:Y(o.hy+o.by+2.2), hr=f?.3:up+r*.4;
+    V.push({d:['B~2 -.2 -1.2 -1.6 -3.8 .6 -4.6 2 -2'],x:hx+o.ex*.5,y:hy+o.ey*.3,r:hr,sh:-1});
+    V.push({d:['A~3 -1.4 -1.4 1.2 -2.6 4 -1.6 7.4 .4 7 1.4 3.4 2.2 -.8 2',...(o.mouth?['m 3.4 1.2 6.6 1.4 5 3 3.2 2.6','w 5.4 1.2 6.4 1.2 5.9 2.2']:[])],x:hx,y:hy,r:hr});
+    V.push({d:['A+~2 .2 -1 -1.4 -4 -.2 -5.4 2 -4.8 2.4 -2','B3 .4 -2 -.4 -3.8 .4 -4.4 1.4 -3.8 1.4 -2'],x:hx+o.ex*.5,y:hy+o.ey*.3,r:hr,line:0});
+    const c=Math.cos(hr), s=Math.sin(hr); V.push({far:1,px:[[hx+3.1*c+.5*s,hy+3.1*s-.5*c,o.eye==='x'||f?'e':o.eye]]}); V.push({far:1,px:[[hx+7*c-.4*s,hy+7*s+.4*c,'p']]});
+    return {vec:V,ax:0,ay:-1,bounce:2}; } });
+
+// ROCK CRAWLER: a pill bug with slate plates that rattle
+SPEC.crawler={ ex:-.17, W:50, H:36, OX:24, OY:28, out:'#0a0a10', line:'#191922', acc:'#ffb040',
+  ramps:{ S:['#262638','#42425a','#66667e','#868698','#a8a8b6','#cdcdd2'], B:['#2e1a18','#523224','#7a4e34','#a6744a','#cc9c68','#f0ca94'] },
+  glowK:{}, pal:{ '*':'#ffb040', '+':'#fff0b0', k:'#120c0c' }, emis:'*+', emisHi:'+', parts:{},
+  anims:{ idle:{n:4,fps:5,loop:true}, walk:{n:6,fps:12,loop:true}, wind:{n:4,fps:14}, atk:{n:4,fps:14}, hurt:{n:3,fps:10}, death:{n:6,fps:8} },
+  pose(a,i){ let by=0, hx=0, hy=0, eye='*', st=[0,0,0,0], op=0, flat=0;
+    if(a==='idle'){ by=pick([0,0,1,0],i); hy=pick([0,0,1,0],i); }
+    else if(a==='walk'){ st=[0,1,2,3].map(q=>pick([-1,0,1,1,0,-1],i+q*2)); by=pick([0,-1,0,0,-1,0],i); }
+    else if(a==='wind'){ by=i%2?-1:0; op=i%2?2:1; eye='+'; st=[-1,-1,1,1]; }
+    else if(a==='atk'){ hx=1; hy=1; st=[0,1,2,3].map(q=>(i+q)%2?1:-1); eye='+'; }
+    else if(a==='hurt'){ by=-1; op=1; eye='k'; }
+    else if(a==='death'){ by=[0,-1,0,1,2,2][i]; flat=Math.min(2,i>>1); eye=i<2?'+':'k'; st=[-1,-1,1,1]; }
+    const V=[], leg=(x,q,sh)=>V.push({d:[limb('B~2',x,-4+by,2,x+st[q]-.5,0,1.5)],sh}); leg(-6,0,-1); leg(-1,1,-1); leg(4,2,-1);
+    for(let q=0;q<5;q++){ const x=-10+q*3.4, h=[4.5,7.4,8.6,8.4,6.8][q]-flat+(q%2?op:0); V.push({d:[`S~4 ${x-1} -1.5 ${x-1.2} ${-h*.6} ${x+1} ${-h} ${x+4} ${-h} ${x+6} ${-h*.62} ${x+5.6} -1.5`],y:by}); }
+    V.push({d:[limb('B~2',9+hx,-5+by+hy,1.2,13+hx,-8+by+hy,1),'B~3 4 -2 5 -6 9 -6 12 -4 11 -1 7 -1'],x:hx,y:by+hy});
+    V.push({px:[[8+hx,-4+by+hy,eye],[10+hx,-4+by+hy,eye==='*'?'+':eye]]});
+    leg(-8,1,0); leg(-3,2,0); leg(2,3,0); return {vec:V,ax:0,ay:-1,bounce:2}; } };
+
+// CAVE SPIDER: a fat furry body hung between eight jointed legs, a burning hourglass on its back
+SPEC.spider={ size:.8, ex:-.06, W:70, H:50, OX:34, OY:40, out:'#0a0612', line:'#1a1026', acc:'#ff3d6a',
+  ramps:{ A:['#241838','#3c2a58','#5a4480','#7e66a6','#aa92cc','#dccaf0'], L:['#1e1430','#36264e','#54407a','#7c66a4','#a894cc','#d8ccf0'] },
+  glowK:{}, pal:{ '*':'#ff4868', '+':'#ffd0d8', k:'#0e0814', w:'#f0e8f4' }, emis:'*+', emisHi:'+', parts:{},
+  anims:{ idle:{n:4,fps:5,loop:true}, walk:{n:4,fps:12,loop:true}, wind:{n:4,fps:10}, atk:{n:4,fps:12}, hurt:{n:3,fps:10}, death:{n:6,fps:8} },
+  pose(a,i){ let by=0, bx=0, r=0, eye='*', fang=0, curl=0, st=q=>0, up=q=>0;
+    if(a==='idle') by=pick([0,0,1,0],i);
+    else if(a==='walk'){ st=q=>((q+i)&1?1.6:-1.6)*(i>1?-1:1); up=q=>(q+i)&1?1.6:0; by=i&1?-1:0; }
+    else if(a==='wind'){ r=-.12*Math.min(3,i+1); by=-Math.min(2,i); bx=-Math.min(2,i); eye=i>1?'+':'*'; fang=i>1; up=q=>q===3?3+i:q===2?i:0; }
+    else if(a==='atk'){ r=atEnd([.2,.2,.1,0],i); bx=atEnd([2,2,1,0],i); eye='+'; fang=i<3; }
+    else if(a==='hurt'){ by=-1; bx=-1; r=-.15; eye='k'; }
+    else if(a==='death'){ by=[-1,-2,1,3,3,3][i]; curl=Math.min(1,i/3); eye=i<2?'*':'k'; }
+    const V=[], F=[-14,-8.5,8.5,14], leg=(q,sh)=>{ const hx=[-2,-1,2,3.4][q]+bx, hy=-6+by, s=q<2?-1:1, fx=(F[q]+st(q)+(sh?1.8*s:0))*(1-curl*.7), kx=hx+(fx-hx)*.55+s*.4, ky=-11.5+by*.4-(q%3===0?-.6:1)+curl*3-up(q)*.5, fy=-up(q)-curl*6; V.push({d:[limb('L~2',hx,hy,2.2,kx,ky,1.8),limb('L+~2',kx-s*.3,ky,1.5,fx,fy,1)],sh,line:0}); };
+    for(const q of [0,1,2,3]) leg(q,-1); for(const q of [0,1,2,3]) leg(q,1);
+    V.push({d:['Aho~6 -5 -1.4 7 5.4'],x:bx,y:-6.5+by,r}); V.push({px:[[-6,-9],[-5,-9],[-5,-8],[-6,-7],[-5,-7]].map(([x,y])=>[x+bx,y+by-Math.round(r*-5),eye==='k'?'k':'*'])});
+    V.push({d:['A+o~3 4 0 3.9 3.2',...(fang?['w 5 2 6 2 5.6 4.6','w 3 2.2 4 2.2 3.6 4.6']:[])],x:bx,y:-6+by,r});
+    const ex=Math.round(bx+3-r*2), ey=Math.round(-7+by+r*5); V.push({px:[[ex,ey,eye],[ex+2,ey,eye==='*'?'+':eye],[ex+1,ey-1,eye],[ex+3,ey+1,eye]]});
+    return {vec:V,ax:0,ay:-1,bounce:2}; } };
+
+// CRYSTAL GOLEMLING: the Crystal Golem's little violet cousin
+SPEC.golemling=Object.assign({},SPEC.golem,{ size:.48, out:'#0c0618', line:'#1a1030', acc:'#b070ff', _vc:undefined, _bn:undefined,
+  ramps:{ A:['#2c2248','#463a68','#66588a','#8c7eae','#b8acd0','#e8e2f2'], C:['#3c1480','#6430c4','#9460ec','#c092ff','#e2c6ff','#ffffff'] }, pal:{ '*':'#e0a8ff', '+':'#ffffff', k:'#120a20' } });
+
 // ================================================================ API
 function anim(kind,name){ const S=SPEC[kind]; return S&&S.anims[name]||null; }
 function sheet(sc,kinds){ sc=sc||4; kinds=kinds||Object.keys(SPEC); const rows=[];
@@ -42606,7 +42581,7 @@ function sheet(sc,kinds){ sc=sc||4; kinds=kinds||Object.keys(SPEC); const rows=[
     for(const q of a){ g.drawImage(q.n,x*sc,(y+rh-q.h)*sc,q.w*sc,q.h*sc); x+=q.w+pad; } y+=rh+pad; } return c; }
 // shapes as plain pixels [x,y,colour,glows, ...] around (0,0) on the ground: for paintings on a wall (boss lairs)
 function art(S,vec){ const G=grid(VN,VN+8), o=[]; vec.forEach((L,i)=>vstamp(G,S,i,L,VO,VO+60)); for(let y=0;y<G.h;y++) for(let x=0;x<G.w;x++){ const c=gget(G,x,y); if(c){ o.push(x-VO,y-VO-60,c.c,c.e); continue; } if(gget(G,x-1,y)||gget(G,x+1,y)||gget(G,x,y-1)||gget(G,x,y+1)) o.push(x-VO,y-VO-60,S.out,0); } return o; }
-window.Creatures2={ SPEC, art, prism, has:k=>!!SPEC[k], anim, frame, sheet, clear:()=>CACHE.clear(), mix, oob:()=>OOB };
+window.Creatures2={ SPEC, art, prism, limb, has:k=>!!SPEC[k], anim, frame, sheet, clear:()=>CACHE.clear(), mix, oob:()=>OOB };
 })();
 /* @@CREATURES2 end */
 </script>
@@ -50816,7 +50791,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
  <div class="hd"><span>Feedback</span><small>bug, idea, anything · draw on the shot · F8</small></div>
  <div class="pic"><div class="stage"><canvas class="ann" tabindex="-1"></canvas><div class="none">no screenshot</div></div>
   <div class="tools"><button class="b fr-btn tl" type="button" data-t="pen" title="Pen: draw freely">Pen</button><button class="b fr-btn tl" type="button" data-t="arrow" title="Arrow: drag from the tail to the tip">Arrow</button><button class="b fr-btn tl" type="button" data-t="box" title="Box: drag a rectangle">Box</button><span class="sep"></span><button class="b fr-btn tl undo" type="button" title="Undo (Ctrl+Z)">Undo</button><button class="b fr-btn tl clear" type="button" title="Remove all marks">Clear</button></div></div>
- <div class="side"><textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened? What would you like?&#10;מה קרה? מה היית רוצה?" data-typing="1"></textarea>
+ <div class="side"><textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened? What would you like?" data-typing="1"></textarea>
  <label><input type="checkbox" class="cs" checked> attach screenshot</label><label><input type="checkbox" class="cd" checked> include diagnostics</label>
  <div class="srv"><span>Feedback server</span><input type="url" dir="ltr" spellcheck="false" placeholder="paste the tunnel address, e.g. https://xyz.trycloudflare.com" data-typing="1"></div>
  <div class="att"><button class="b fr-btn add" type="button">Attach image</button><span class="tip">or paste / drop images</span><input type="file" accept="image/*" multiple hidden></div></div>
@@ -66161,11 +66136,18 @@ window.__lair=()=>{ const r=LAIR.list.find(r=>r.done==null)||lrSeek(4000); if(r)
 // It is paint on the back wall (like cave scenes), made once from the same shapes as the bosses, one piece per frame while you are elsewhere.
 const BLR={ done:[], q:[], art:{}, t:3, ms:0, tries:0, halls:0 };
 const BLR_S={ ramps:{ S:['#2a2040','#423658','#605676','#827a98','#aaa4bc','#dedae6'], C:['#30105c','#5a1ea4','#8a3cdc','#b96cf6','#e0a6ff','#fdf2ff'], R:['#2a1016','#4e2028','#783430','#a04c3c','#c47050','#e6a474'], I:['#16121c','#322e3a','#545060','#7e7a88','#aeacb6','#e0dfe6'],
-    A:['#221c2c','#3c3444','#5a5260','#7c7480','#a49ea6','#d4d0d2'], D:['#3e3440','#5e5258','#857670','#ab9a88','#d0c0a6','#f2e8cc'], M:['#1c3414','#365620','#587c2c','#82a63c','#b0cc5c','#dcee9c'] },
+    A:['#221c2c','#3c3444','#5a5260','#7c7480','#a49ea6','#d4d0d2'], D:['#3e3440','#5e5258','#857670','#ab9a88','#d0c0a6','#f2e8cc'], E:['#22100e','#432218','#6a3824','#925434','#b8774a','#dca46c'], W:['#2c1608','#553010','#84521c','#b07a30','#d4a450','#f0ce84'], M:['#1c3414','#365620','#587c2c','#82a63c','#b0cc5c','#dcee9c'] },
   pal:{ t:'#160a24', k:'#0c0608', '*':'#ff8a28', '+':'#ffd070', o:'#c84a14' }, emis:'*+', glowK:{C:4}, acc:'#b060ff', line:'#0e0a12', out:'#0e0a12' };
+const limb2=(a,b,w,c,d,v)=>Creatures2.limb('W~3',a,b,w,c,d,v);
 const blPr=(x,y,l,w,a)=>Creatures2.prism(x,y,l,w,a), blCol=(x,h,w)=>[`D~5 ${x-w/2} -4 ${x-w/2} ${-h} ${x+w/2} ${-h} ${x+w/2} -4`,`Dl ${x-w/4} -6 ${x-w/4} ${4-h}`,`Dl ${x+w/4} -6 ${x+w/4} ${4-h}`,`D+~2 ${x-w/2-3} 0 ${x-w/2-2} -5 ${x+w/2+2} -5 ${x+w/2+3} 0`,`D+~2 ${x-w/2-2} ${-h} ${x-w/2-3} ${-h-5} ${x+w/2+3} ${-h-5} ${x+w/2+2} ${-h}`];
 // every piece: [width, height, its layers]. The first of a lair is its heart and stands in the middle
 const BLR_P={
+  delver:[[112,58,()=>[{d:['E~14 -56 1 -54 -20 -44 -38 -28 -52 -8 -57 14 -55 34 -44 48 -28 56 1','El -50 -14 -42 -30','El 26 -48 40 -34']},{d:['E-~6 -25 1 -28 -16 -21 -31 -6 -38 10 -37 24 -28 29 -14 26 1','k -19 1 -22 -15 -16 -27 -4 -33 9 -32 19 -24 23 -13 20 1']},
+      {d:[[-42,-25],[-36,-29],[-30,-32]].map(([x,y])=>`k ${x-3} ${y+9} ${x} ${y} ${x+4} ${y-9} ${x+3} ${y+1}`)},
+      {d:[limb2(8,-57,5,18,-44,5),limb2(18,-44,5,27,-38,4),limb2(27,-38,4,24,-28,3),limb2(27,-38,4,36,-28,3),limb2(36,-28,3,34,-18,2),limb2(36,-28,3,44,-20,2)]},{d:[limb2(-34,-26,5,-36,-14,4),limb2(-36,-14,4,-46,-9,3),limb2(-36,-14,4,-30,-4,3),limb2(-46,-9,3,-52,-12,2)]},
+      {d:['E~5 -58 2 -58 -8 -48 -12 -40 -6 -40 2','E+~5 -42 2 -41 -6 -34 -9 -27 -5 -26 2']},{d:['E~6 24 2 25 -9 34 -14 44 -8 45 2','E+~5 40 2 42 -8 51 -10 58 -4 58 2']}]],
+    [46,48,()=>[{d:['S~12 -20 1 -22 -16 -18 -34 -6 -46 6 -45 17 -32 21 -14 20 1','Sl 8 -42 14 -30']},{d:[[-9,-26],[-2,-22],[5,-18],[12,-13]].map(([x,y])=>`k ${x-7} ${y+9} ${x-3} ${y-1} ${x+6} ${y-9} ${x+1} ${y+2}`)},{d:['S~5 -24 2 -23 -7 -15 -10 -8 -5 -8 2']},{d:['S+~5 8 2 10 -7 18 -9 24 -4 24 2']}]],
+    [54,24,()=>[{d:['S~5 -26 1 -25 -8 -17 -11 -10 -6 -10 1','S~4 -8 1 -7 -6 0 -8 6 -4 6 1']},{d:[`D~2 -20 -5 -18 -12 -12 -18 -8 -17 -13 -12 -15 -4`,`D~2 -8 -3 -6 -10 -1 -15 3 -14 -2 -9 -4 -2`]},{d:['D~5 6 -6 8 -14 15 -18 22 -15 27 -8 30 -2 27 2 14 1','k 13 -11 16 -13 19 -11 18 -7 14 -7','k 25 -6 28 -5 27 -3 25 -4','k 18 0 18 2 19 2 19 0','k 22 0 22 2 23 2 23 0']}]]],
   geode:[[118,62,()=>{ const O='-56 0 -59 -16 -51 -37 -35 -51 -12 -59 14 -58 37 -50 53 -35 59 -14 56 0', I=[[-44,0],[-47,-14],[-39,-31],[-25,-42],[-8,-48],[12,-47],[29,-40],[42,-27],[47,-12],[44,0]], sd=[], cr=[[],[]];
       for(let q=0;q<15;q++) for(const r of [50,57]){ const a=Math.PI*(1+q/14); sd.push([Math.cos(a)*r+(q*7%5)-2,Math.sin(a)*r*.98+(q*5%4)]); }
       I.forEach(([x,y],q)=>{ for(const o of [0,1]){ const z=I[Math.min(9,q+1)], px=o?(x+z[0])/2:x, py=o?(y+z[1])/2:y, ux=-px, uy=-16-py, an=Math.atan2(ux,-uy); cr[o].push(...blPr(px,py,o?10+(q*5)%6:15+(q*7)%9,o?5:7,an)); } });
@@ -66181,7 +66163,7 @@ const BLR_P={
     [36,52,()=>[{d:['D~3 -15 1 -14 -6 14 -6 15 1','D+~2 -12 -5 -12 -10 12 -10 12 -5']},{d:['Ds~7 -8 -10 -10 -24 -8 -38 -4 -46 -1 -41 2 -47 5 -40 8 -38 10 -24 8 -10']},{d:['D~4 -7 -38 -13 -34 -16 -22 -13 -10 -9 -14 -6 -26','Dl -12 -30 -11 -16']},{d:['D~4 7 -38 13 -34 16 -22 13 -10 9 -14 6 -26','Dl 12 -30 11 -16']},{d:['M~3 -15 1 -13 -8 -4 -6 -2 1']}]],
     [60,24,()=>[{d:['D~5 -30 0 -30 -13 2 -13 2 0','Dl -26 -9 0 -9','Dl -26 -5 0 -5','D+~2 -32 1 -32 -15 -27 -15 -27 1']},{d:['D~6 -2 1 -5 -9 1 -20 12 -23 23 -17 27 -6 24 1','D+~3 1 -17 6 -22 13 -14 20 -20 24 -15 15 -9 10 -9','k 2 -9 4 -13 8 -13 10 -9 7 -6','k 16 -9 18 -13 22 -12 23 -8 19 -6','D5 12 -8 15 -8 14 -1 12 -3']},{d:['M~3 -18 -12 -14 -17 -6 -15 -5 -11 -9 -9 -12 -12']}]]] };
 // the wall between the pieces, where a mine frame stood before
-const BLR_W={ geode:(x,y)=>{ const n=noise(x*.11,y*.11+40); return BLR_S.ramps.S[n>.62?2:n>.4?1:0]; }, kiln:(x,y)=>{ const r=Math.floor(y/5), m=((y%5)+5)%5===4||((x+(r&1)*4)&7)===7; return BLR_S.ramps.R[m?0:noise(x*.06,y*.06)>.55?2:1]; }, owl:(x,y)=>{ const r=Math.floor(y/7), m=((y%7)+7)%7===6||(((x+(r&1)*7)%14)+14)%14===13; return BLR_S.ramps.A[m?0:noise(x*.05,y*.05)>.5?2:1]; } };
+const BLR_W={ delver:(x,y)=>{ const n=noise(x*.09+9,y*.13), g=noise(x*.4,y*.4); return BLR_S.ramps.E[g>.8?3:n>.6?2:n>.36?1:0]; }, geode:(x,y)=>{ const n=noise(x*.11,y*.11+40); return BLR_S.ramps.S[n>.62?2:n>.4?1:0]; }, kiln:(x,y)=>{ const r=Math.floor(y/5), m=((y%5)+5)%5===4||((x+(r&1)*4)&7)===7; return BLR_S.ramps.R[m?0:noise(x*.06,y*.06)>.55?2:1]; }, owl:(x,y)=>{ const r=Math.floor(y/7), m=((y%7)+7)%7===6||(((x+(r&1)*7)%14)+14)%14===13; return BLR_S.ramps.A[m?0:noise(x*.05,y*.05)>.5?2:1]; } };
 // ---- the hall: a vaulted room with a flat floor, built in natural rock of that layer and open to the caves beside it
 const BLR_H=[[232,88],[188,76],[150,66]], blSize=()=>BLR_H[BLR.tries<5000?0:BLR.tries<9000?1:2];   // smaller when the rock has no room
 function blSpot(r,n){ const [w,h]=blSize(); for(let t=0;t<n;t++){ const far=BLR.tries>600, x=Math.round(far?w+Math.random()*(W-2*w):clamp(r.x+(Math.random()-.5)*900,w,W-w)), y=Math.round(far?H*Math.random():r.y+(Math.random()-.5)*360); if(far&&layerAt(x,y-4)!==r.L){ t-=.9; continue; } BLR.tries++;
@@ -66213,14 +66195,101 @@ function blWall(r,S){ const f=BLR_W[r.k]; for(let x=S.x0;x<=S.x1;x++) for(let y=
 function blPaint(k,i,x,y,flip){ const key=k+i, A=BLR.art[key]||(BLR.art[key]=Creatures2.art(BLR_S,BLR_P[k][i][2]())); let x0=1e9, x1=0, y0=1e9;
   for(let q=0;q<A.length;q+=4){ const X=x+(flip?-A[q]:A[q]), Y=y+A[q+1]; csBack(X,Y,hex(A[q+2]),A[q+3]?1:.5); x0=Math.min(x0,X); x1=Math.max(x1,X); y0=Math.min(y0,Y); } markDirty(Math.max(1,x0-1),Math.max(1,y0-1),Math.min(W-2,x1+1),Math.min(H-2,y+3)); }
 function blJob(){ const j=BLR.q[0]; j.f.shift()(); if(!j.f.length) BLR.q.shift(); }
-function blTick(dt){ if(BLR.q.length){ if(!arOnScreen(BLR.q[0].r.x,BLR.q[0].r.y)) blJob(); return; }
+function blTick(dt){ if(lrCalm()) return; if(BLR.q.length){ if(!arOnScreen(BLR.q[0].r.x,BLR.q[0].r.y)) blJob(); return; }
   if((BLR.t-=dt)>0) return; BLR.t=1; if(BST.scanMask!==mask||BST.gen) return;
   for(const r of BST.recs) if(BLR_P[r.k]&&!r.dbg&&!BLR.done.includes(blKey(r))&&!arOnScreen(r.x,r.y)){ if(!r.m&&r.dead==null&&BLR.tries<14000){ const t=performance.now(), p=blSpot(r,BLR.tries>600?60:30); BLR.ms+=performance.now()-t; BLR.t=.1; if(!p) return; blHall(r,p); }
     BLR.tries=0; BLR.done.push(blKey(r)); const f=r.hall?blPlan(r):[];   // no room for a hall: its cave stays as it is
      if(f.length) BLR.q.push({r,f}); return; } }
 Mobs.hooks.tick.push(blTick);
+// the boss you fight has its own theme, and it builds with every phase
+let blSong='';
+Mobs.hooks.tick.push(()=>{ let k=null, ph=1; if(!CB.dead) for(const r of BST.recs) if(r.m&&!r.m.dead&&(r.m.state==='fight'||r.m.state==='intro')){ k=r.k; ph=r.m.bph||1; break; } const id=k+ph; if(id!==blSong&&typeof Audio2!=='undefined'){ blSong=id; Audio2.setState({boss:k,bossPh:ph}); } });
 if(typeof SaveSys!=='undefined') SaveSys.register('bosslairs',{order:142,v:1,defaults:{done:[]},save(){ while(BLR.q.length) blJob(); return {done:BLR.done}; },load(d){ BLR.done=(d.done||[]).slice(); BLR.q=[]; BLR.t=2; },reset(){ BLR.done=[]; BLR.q=[]; BLR.t=3; }});
 window.__bosslair=k=>{ const r=BST.recs.find(q=>q.k===k)||BST.recs.find(q=>BLR_P[q.k]); return {rec:r&&{k:r.k,x:r.x,y:r.y,w:r.w,h:r.h},done:BLR.done,q:BLR.q.length,halls:BLR.halls,tries:BLR.tries,ms:+BLR.ms.toFixed(1)}; };
+// Boss trophies (docs/bestiary.md "Trophies"): leave one on the floor of its boss's lair and the boss comes back, harder. Up to three at once:
+// each adds a danger, and better loot.
+const TRO={ ITEM:{delver:'delver_claw',geode:'crystal_heart',kiln:'magma_heart',owl:'titan_core'}, wake:null, hard:{}, n:0,
+  SAY:{ quake:'The ceiling will fall', geysers:'The floor will burn', swift:'It will be fast', guards:'It will not be alone', glass:'Every blow will hurt twice as much' } };
+{ const D={ delver_claw:['Delver\'s claw','The Delver would know the smell of it. Leave it on the floor of its burrow.'], crystal_heart:['Crystal heart','It beats faster near Geodeback\'s hall. Leave it on the floor there.'],
+    magma_heart:['Kiln heart','Still burning. Old Kiln wants it back: leave it on the floor of its hall.'], titan_core:['Owl\'s eye','It is looking for the other one. Leave it on the floor of the owls\' temple.'] };
+  for(const id in D){ const d=Items.DEFS[id]; if(d){ d.name=D[id][0]; d.desc='Trophy. '+D[id][1]+' Up to three: more danger, better loot.'; } } }
+const trIn=(r,x,y)=>Math.abs(x-r.x)<r.w/2&&y>r.y-r.h&&y<r.y+6;
+function trTick(dt){ if(DBG.mobs===false) return; const w=TRO.wake;
+  if(w){ w.t-=dt; if(Math.random()<dt*26) Mobs.puff(w.r.x+(Math.random()-.5)*30,w.r.y-2-Math.random()*8,1,[w.c,'#ffffff'],{sp:8,vy:-40,g:-20,life:.9,glow:true}); if(Math.random()<dt*3) shake=Math.max(shake,1+w.d.length*.5);
+    if(w.t<=0){ TRO.wake=null; trRise(w.r,w.d); return; } }
+  if((TRO.s=(TRO.s||0)-dt)>0) return; TRO.s=.25;
+  for(const q of pickups){ if(q.dead||!q.st||!(q.t>.6)) continue; const k=Object.keys(TRO.ITEM).find(k=>TRO.ITEM[k]===q.st.id); if(!k) continue; const r=BST.recs.find(r=>r.k===k&&trIn(r,q.x,q.y)); if(!r||r.dead==null||r.m||(w&&(w.r!==r||w.d.length>=3))||!solid(q.x|0,(q.y+7)|0)) continue;
+    if(--q.st.n<=0) q.dead=true; const left=Object.keys(TRO.SAY).filter(d=>!w||!w.d.includes(d)), d=left[(Math.random()*left.length)|0], c=Bestiary.REMAINS[k]?Bestiary.REMAINS[k].glow:'#ffd27a';
+    if(w){ w.d.push(d); w.t=5; } else TRO.wake={r,d:[d],t:5,c}; HUD2.say(TRO.SAY[d]); snd('chime',.6,q.x,q.y,{pitch:.55+.15*(TRO.wake.d.length)}); snd('bst_growl',.5,r.x,r.y-10,{pitch:.6}); Mobs.puff(q.x,q.y,20,[c,'#ffffff'],{sp:60,g:-40,drag:1.5,life:1,glow:true}); TRO.s=.7; return; } }
+function trRise(r,d){ r.dead=null; r.hpf=1; const m=r.m=bstSpawnBoss(r); if(!m){ r.dead=bstDays(); for(let i=0;i<d.length;i++) itDrop(Items.make(TRO.ITEM[r.k]),r.x,r.y-10); return; } r.hard=d; trHard(m,d); BST.remains=BST.remains.filter(q=>!(q.k===r.k&&q.taken&&trIn(r,q.x,q.y))); TRO.n++;
+  shake=Math.max(shake,7); snd('bst_roar',1,r.x,r.y-12,{pitch:.8}); Mobs.puff(m.x+m.w/2,m.y+m.h/2,40,['#ffffff','#ffd27a','#8a8070'],{sp:110,g:60,drag:1,life:1,glow:true}); }
+function trHard(m,d){ m.hard=d; m.hz=4; }
+// the boss's health is set when its fight starts; a harder one gets more on top
+{ const s0=bstBossSize; bstBossSize=function(m){ s0.apply(this,arguments); const d=m.hard; if(!d||!d.length) return; const k=1+.2*d.length; m.hpMax*=k; m.hp*=k; if(d.includes('swift')){ m.teleT=(m.teleT||1)*.72; m.spd*=1.35; } if(d.includes('guards')) trGuards(m); };
+  const b0=bstSpawnBoss; bstSpawnBoss=function(r){ const m=b0.apply(this,arguments); if(m&&r.hard&&!m.hard) trHard(m,r.hard); return m; };
+  const h0=Mobs.hitMob; Mobs.hitMob=function(m,dmg,dir,kb,o){ return h0.call(this,m,m&&m.hard&&m.hard.includes('glass')?dmg*2:dmg,dir,kb,o); };
+  const g0=GearLook.dmg; GearLook.dmg=function(n,k){ return g0.call(this,k==='hit'&&trFight('glass')?n*2:n,k); };
+  const H0=bstBossDown; bstBossDown=function(m){ const d=m.hard, r=m.rec; const v=H0.apply(this,arguments); if(d&&d.length){ if(r) r.hard=null; trLoot(m,d.length); } return v; }; }
+function trFight(d){ for(const r of BST.recs) if(r.m&&!r.m.dead&&r.m.state==='fight'&&r.m.hard&&r.m.hard.includes(d)) return r.m; return null; }
+function trGuards(m){ const L=m.L||m.rec&&m.rec.L||1, D=Bestiary.DEFS, K=Object.keys(D).filter(k=>{ const d=D[k]; return !d.boss&&!d.retired&&!d.surface&&!d.segs&&d.sz!=='large'&&L>=d.L[0]&&L<=d.L[1]&&/^(walker|flier)$/.test(d.move); });
+  for(const s of [-1,1]) for(let i=0;i<12&&K.length;i++){ const k=K[(Math.random()*K.length)|0], at=bstPlace(D[k],m.x+m.w/2+s*(40+Math.random()*30),m.y+m.h-8); if(!at) continue; const q=Bestiary.spawn(k,at.x,at.y,{at:at.at,L}); if(!q) continue; q.agg=true; q.noFlee=true; q.elSeen=q.sqSeen=1; const f=elFits(D[k]); if(f.length) elMake(q,f[(Math.random()*f.length)|0]); break; } }
+function trHaz(dt){ const m=trFight('quake')||trFight('geysers'); if(!m||(m.hz-=dt)>0||m.phT>0&&m.sub==='roar') return; m.hz=2.6+Math.random()*1.4; const x=player.x+player.w/2, y=player.y+player.h;
+  if(m.hard.includes('quake')) for(let i=0;i<3;i++){ const gx=Math.round(x+(i-1)*22+(Math.random()-.5)*10); let gy=y-14|0, k=0; while(k<100&&!solid(gx,gy-1)){ gy--; k++; } if(k<100) Bestiary.fx.fallRock(gx,gy,.95+Math.random()*.3); }
+  if(m.hard.includes('geysers')) for(const d of [0,(Math.random()<.5?-1:1)*30]){ const gx=Math.round(x+d); let gy=(y|0)-4, k=0; while(k<24&&!solid(gx,gy)){ gy++; k++; } if(k&&k<24) Bestiary.fx.geyser(gx,gy,1.1,1); } }
+// a fine weapon for each danger (two at most); at three, a legendary he does not have yet
+function trLoot(m,n){ const L=clamp((m.rec&&m.rec.L||1)+(n>2?1:0),1,4), x=m.x+m.w/2, y=m.y+m.h-10, out=[]; for(let i=0;i<Math.min(2,n);i++) out.push(wbMake(L,null,true)); out.push(...ldRoll({id:'cache@trophy',tier:n>1?3:2,L,x,y,w:1,h:1},Math.random,L));
+  if(n>=3){ const have=id=>{ for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(s&&s.id===id) return true; } return Gear.has&&Gear.has(id); }, R=Object.keys(RL.SAY).filter(id=>!have(id)&&Items.def(id)); if(R.length) out.push(Items.make(R[(Math.random()*R.length)|0])); }
+  out.filter(Boolean).forEach((s,i)=>itDrop(s,x+(i-out.length/2)*8,y)); }
+Mobs.hooks.tick.push(trTick,trHaz);
+if(typeof SaveSys!=='undefined') SaveSys.register('trophies',{order:143,v:1,defaults:{hard:{}},save(){ const hard={}; for(const r of BST.recs) if(r.hard) hard[r.k+'@'+r.x+','+r.y]=r.hard; if(TRO.wake) hard[TRO.wake.r.k+'@'+TRO.wake.r.x+','+TRO.wake.r.y]=TRO.wake.d; return {hard}; },
+  load(d){ TRO.wake=null; for(const r of BST.recs){ const h=(d.hard||{})[r.k+'@'+r.x+','+r.y]; r.hard=Array.isArray(h)?h:null; if(r.hard) r.dead=null; } }, reset(){ TRO.wake=null; }});
+window.__trophy=(k,n)=>{ const r=BST.recs.find(r=>r.k===(k||'geode')); if(!r) return null; r.m=null; r.dead=bstDays(); for(let i=0;i<(n||1);i++) pickups.push({st:{id:TRO.ITEM[r.k],n:1},x:r.x+20+i*12,y:r.y-12,vx:0,vy:0,t:0,delay:60,mag:0,b:0}); player.x=r.x-70; player.y=r.y-player.h-1; return {k:r.k,x:r.x,y:r.y}; };
+// Weapon moves (docs/combat.md "Weapon moves"): every kind of weapon has one big move of its own, on Z, with a cooldown.
+// On touch, tap the weapon's slot again. The slot fills up from dark while it recovers.
+const WMV={ cd:{}, el:null, last:'', n:{},
+  K:{ sword:{name:'Whirlwind',t:7,say:'spin and hit everything around you'},
+      spear:{name:'Lunge',t:6,say:'dash straight through enemies, untouchable'},
+      dagger:{name:'Shadow step',t:7,say:'appear behind the nearest enemy and stab'},
+      sling:{name:'Stone rain',t:9,say:'stones fall where you aim'},
+      staff:{name:'Gravity well',t:10,say:'pull monsters together, then blast them'} } };
+const wmKind=()=>{ const s=itSel(), d=s&&Items.def(s); return d&&WMV.K[d.kind]?d.kind:null; };
+// an attack that runs its own step(a,dt) instead of the weapon's swing
+function wmAct(T,o,step){ const st=itSel(); player.face=mx<player.x+3?-1:1; const aim=cbAim(); CB.buf=0; CB.atk=Object.assign({kind:'sword',it:st,s:Items.stats(st),t:0,T,idx:0,aim,a0:aim,a1:aim,from:rig.a,ang:aim,prev:aim,hit:new Set(),ext:0,spin:null,fired:true,face:player.face,step},o); return CB.atk; }
+{ const a0=cbAttack; cbAttack=function(dt){ const a=CB.atk; if(!a||!a.step) return a0.apply(this,arguments); a.t+=dt; player.face=a.face; a.step(a,dt); if(a.t>=a.T&&CB.atk===a){ CB.atk=null; CB.cd=.12; } }; }
+const wmMid=()=>[player.x+player.w/2,player.y+player.h/2];
+const WM_DO={
+  sword(){ const a=wmAct(.72,{},(a,dt)=>{ const p=a.ang; a.ang+=dt*21; a.r=(a.r||0)+dt*21; if(a.r>6.28){ a.r-=6.28; a.hit.clear(); cbSnd('cb_slash',.6,player.x+3,player.y+8,{pitch:1+.12*Math.random()}); }
+      for(const f of [1,-1]){ a.face=f; cbSweep(p,a.ang,3,a.s.radius+8,f); } a.face=player.face; const sh=rig.sh; if(sh) for(const q of [-.23,-.12,0]){ const t=L2W(rig.shL.x+Math.sin(a.ang+q)*(a.s.radius+5),rig.shL.y+Math.cos(a.ang+q)*(a.s.radius+5)); rig.trail.push({x:t.x,y:t.y,t:.13}); } });
+    a.s=Object.assign({},a.s,{dmg:a.s.dmg*1.15,kb:a.s.kb*.5}); cbSnd('whoosh',.6,player.x,player.y,{pitch:.9}); const [x,y]=wmMid(); cbFx({k:'ring',a:[x,y],R:a.s.radius+10,t:.22,c:a.s.tier}); return 1; },
+  spear(){ const a=wmAct(.3,{kind:'spear',ext:7},(a,dt)=>{ const dx=a.face*Math.sin(a.aim), dy=Math.cos(a.aim); player.vx=(dx||a.face*.2)*360; player.vy=clamp(dy*230,-190,200); Mobs.playerIframes(.2); CB.inv=Math.max(CB.inv,.2); cbSweep(a.aim,a.aim,2,a.s.radius+6,a.face);
+      if(Math.random()<dt*70) Mobs.puff(player.x+Math.random()*player.w,player.y+Math.random()*player.h,1,['#ffffff','#b8d8e8'],{sp:12,life:.25,glow:true}); if(a.t>=a.T){ player.vx*=.35; player.vy*=.4; } });
+    a.s=Object.assign({},a.s,{dmg:a.s.dmg*2.4,kb:a.s.kb*1.4}); a.ang=a.aim; cbSnd('cb_slash',.7,player.x,player.y,{pitch:.8}); cbSnd('whoosh',.6,player.x,player.y,{pitch:1.3}); return 1; },
+  dagger(){ const [x,y]=wmMid(), m=cbNear(x,y,120,new Set()); if(!m) return 0; const d=Math.sign(m.x+m.w/2-x)||1, fy=Math.round(m.y+m.h-player.h); let at=null;
+    for(const s of [d,-d]) for(const u of [0,-2,-5,-9,4]) if(!at){ const X=Math.round(s>0?m.x+m.w+2:m.x-player.w-2); if(boxFree(X,fy+u,player.w,player.h)) at=[X,fy+u,s]; } if(!at) return 0;
+    const c=['#3a2a58','#8a6ad0','#e0d0ff']; Mobs.puff(x,y,18,c,{sp:50,drag:2,life:.5}); player.x=at[0]; player.y=at[1]; player.vx=player.vy=0; player.face=-at[2]; Mobs.puff(player.x+3,player.y+10,14,c,{sp:40,drag:2,life:.4}); Mobs.playerIframes(.45); CB.inv=.45;
+    const a=wmAct(.22,{kind:'spear'},a=>{ a.ext=7*Math.sin(Math.min(1,a.t/a.T)*Math.PI); }); a.face=player.face=-at[2]; a.ang=a.aim=Math.PI/2; cbSnd('cb_slash',.8,player.x,player.y,{pitch:1.5}); cbStrike(m,a.s.dmg*4,a.s.kb,at[2]>0?Math.PI:0,'sword'); return 1; },
+  sling(){ const st=itSel(), s=Items.stats(st), x0=clamp(mx,player.x-190,player.x+190), t=s.tier|0; let n=0; wmAct(.5,{kind:'sling'},a=>{ a.spin=a.t*30; a.ang=Math.PI*.92+Math.sin(a.spin)*.35; });
+    WMV.rain={x:x0,y:my,t:0,n:8+t*2,s,it:st,tier:t}; cbSnd('cb_twang',.8,player.x,player.y,{pitch:.7}); return 1; },
+  staff(){ const s=Items.stats(itSel()); WMV.well={x:clamp(mx,player.x-170,player.x+170),y:my,t:.75,d:(s.dmg||1)*3.2,c:s.tier|0}; cbSnd('bst_swell',.7,mx,my,{pitch:.7}); return 1; } };
+function wmUse(){ const k=wmKind(); if(!k||CB.dead||paused||(CB.atk&&CB.atk.step)||Inventory.isOpen()) return false; if(WMV.cd[k]>0||!WM_DO[k]()){ cbSnd('tick',.3,player.x,player.y,{pitch:.7}); return false; }
+  WMV.cd[k]=WMV.K[k].t; WMV.n[k]=(WMV.n[k]||0)+1; if(typeof FF!=='undefined'&&FF.aim) FF.aim=null; return true; }
+function wmTick(dt){ for(const k in WMV.cd) if(WMV.cd[k]>0&&(WMV.cd[k]-=dt)<=0&&k===wmKind()) cbSnd('tick',.35,player.x,player.y,{pitch:1.7});
+  const r=WMV.rain; if(r&&(r.t-=dt)<=0){ r.t=.07; const x=r.x+(Math.random()-.5)*64; let y=Math.round(r.y)-6; if(solid(x|0,y)) y=player.y|0; let k=0; while(k<120&&y>3&&!solid(x|0,y-3)){ y-=3; k+=3; } const o=r.s.shot||{};
+    cbShot({k:r.tier>2?'meteor':'stone',o:r.tier>1?{boom:13}:{},kid:1,x,y:y+1,vx:(Math.random()-.5)*20,vy:250,g:200,life:1.6,s:r.s,it:r.it,d:1.1}); if(--r.n<=0) WMV.rain=null; }
+  const w=WMV.well; if(w){ w.t-=dt; const R=78; for(const m of Mobs.list()){ if(m.dead||m.boss) continue; const q=cbMid(m), dx=w.x-q[0], dy=w.y-q[1], d=Math.hypot(dx,dy); if(d>R||d<4) continue; m.vx=dx/d*130; if(Math.abs(dy)>6) m.vy=dy/d*110; }
+    for(let i=0;i<2;i++){ const a=Math.random()*6.28, d=20+Math.random()*50; Mobs.puff(w.x+Math.cos(a)*d,w.y+Math.sin(a)*d,1,['#b89aff','#7ad8ff','#ffffff'],{sp:4,life:.3,glow:true}); }
+    if(w.t<=0){ WMV.well=null; cbFx({k:'ring',a:[w.x,w.y],R:46,t:.22,c:w.c}); shake=Math.max(shake,4); hitstop=Math.max(hitstop,.06); cbSnd('blast',.5,w.x,w.y,{pitch:1.3}); Mobs.puff(w.x,w.y,24,['#ffffff','#b89aff','#7ad8ff'],{sp:120,drag:2,life:.5,glow:true}); wbArea(w.x,w.y,42,w.d); } }
+  wmShow(); }
+// the recovering part of the slot is dark
+function wmShow(){ const k=wmKind(), f=k&&WMV.cd[k]>0?Math.ceil(WMV.cd[k]/WMV.K[k].t*16):0, key=hsel+':'+f; if(key===WMV.last) return; WMV.last=key; const s=document.querySelectorAll('.h2 .hs')[hsel]; if(!s) return;
+  if(!WMV.el){ WMV.el=document.createElement('div'); WMV.el.style.cssText='position:absolute;left:8%;right:8%;bottom:8%;background:rgba(10,6,16,.62);pointer-events:none'; } if(WMV.el.parentNode!==s) s.appendChild(WMV.el); WMV.el.style.height=f*84/16+'%'; }
+Mobs.hooks.tick.push(wmTick);
+Keys.define('move',['KeyZ'],'Weapon move','Actions');
+addEventListener('keydown',e=>{ if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&Keys.is('move',e.code)&&!/INPUT|TEXTAREA/.test((document.activeElement||{}).tagName||'')&&wmKind()) wmUse(); });
+{ const s0=itemsSelect; itemsSelect=function(i){ const same=i===hsel; const r=s0.apply(this,arguments); if(same&&matchMedia('(pointer:coarse)').matches&&wmKind()) wmUse(); return r; };
+  const h0=Items.hint; Items.hint=function(st){ const d=st&&Items.def(st), m=d&&WMV.K[d.kind], h=h0.apply(this,arguments); return m?(h?h+' · ':'')+Keys.label('move')+' '+m.name.toLowerCase():h; }; }
+for(const id in Items.DEFS){ const d=Items.DEFS[id], m=WMV.K[d.kind]; if(m&&!d._wm){ d._wm=1; const t=m.name+': '+m.say+'.'; try{ const p=Object.getOwnPropertyDescriptor(d,'desc'); if(p&&p.get) Object.defineProperty(d,'desc',{configurable:true,enumerable:true,get(){ return (p.get.call(d)||'')+' '+t; },set(v){ if(p.set) p.set.call(d,v); }}); else d.desc=(d.desc||'')+' '+t; }catch(_){} } }
+window.__move=()=>{ WMV.cd={}; return wmUse(); };
 // @@FIGHTS end
 // @@WATERLOOK begin
 // ---- water look glue (tools/patch_water.py, module tools/water_look.js): biome style per column, entities that
