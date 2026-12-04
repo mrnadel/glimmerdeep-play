@@ -42629,8 +42629,10 @@ function sheet(sc,kinds){ sc=sc||4; kinds=kinds||Object.keys(SPEC); const rows=[
   let y=pad; for(const [name,a] of rows){ let x=pad; const rh=Math.max(...a.map(q=>q.h)); g.fillStyle='#cfd6df'; g.font=`${Math.max(10,sc*2)}px monospace`; g.fillText(name,x*sc,(y+lab-2)*sc); y+=lab;
     for(const q of a){ g.drawImage(q.n,x*sc,(y+rh-q.h)*sc,q.w*sc,q.h*sc); x+=q.w+pad; } y+=rh+pad; } return c; }
 // shapes as plain pixels [x,y,colour,glows, ...] around (0,0) on the ground: for paintings on a wall (boss lairs)
-function art(S,vec){ const G=grid(VN,VN+8), o=[]; vec.forEach((L,i)=>vstamp(G,S,i,L,VO,VO+60)); for(let y=0;y<G.h;y++) for(let x=0;x<G.w;x++){ const c=gget(G,x,y); if(c){ o.push(x-VO,y-VO-60,c.c,c.e); continue; } if(gget(G,x-1,y)||gget(G,x+1,y)||gget(G,x,y-1)||gget(G,x,y+1)) o.push(x-VO,y-VO-60,S.out,0); } return o; }
-window.Creatures2={ SPEC, art, prism, limb, has:k=>!!SPEC[k], anim, frame, sheet, clear:()=>CACHE.clear(), mix, oob:()=>OOB };
+function art(S,vec){ const J={}; let o; while(!(o=artStep(S,vec,J))); return o; }
+// one layer a call, then the pixels
+function artStep(S,vec,J){ const G=J.G||(J.G=grid(VN,VN+8)), o=[], i=J.i|0; J.i=i+1; if(i<vec.length){ vstamp(G,S,i,vec[i],VO,VO+60); return null; } for(let y=0;y<G.h;y++) for(let x=0;x<G.w;x++){ const c=gget(G,x,y); if(c){ o.push(x-VO,y-VO-60,c.c,c.e); continue; } if(gget(G,x-1,y)||gget(G,x+1,y)||gget(G,x,y-1)||gget(G,x,y+1)) o.push(x-VO,y-VO-60,S.out,0); } return o; }
+window.Creatures2={ SPEC, art, artStep, prism, limb, has:k=>!!SPEC[k], anim, frame, sheet, clear:()=>CACHE.clear(), mix, oob:()=>OOB };
 })();
 /* @@CREATURES2 end */
 </script>
@@ -66404,16 +66406,19 @@ function blSeal(r){ const w=r.w+12, h=r.h+6, hw=w>>1, sd=r.x*.37; let n=0;
 function blLamps(r){ for(const d of r.w>180?[-74,74,-30,30]:[-38,38]){ const x=r.x+d; let y=r.y-30; while(y>r.y-110&&!solid(x,y-1)) y--; if(solid(x,y-1)) csLamp(x,y,Math.abs(d)>50?14:9); } }
 const blKey=r=>r.k+'@'+r.x+','+r.y;
 // what goes where: the heart in the middle, the rest to the sides while there is floor and height for it
-function blPlan(r){ const P=BLR_P[r.k], S=csSpace(r.x,r.y-8,r.x-(r.w>>1)-5,r.x+(r.w>>1)+5,150), jobs=[]; if(!S) return jobs; jobs.push(()=>blWall(r,S)); jobs.push(()=>blLamps(r)); const used=[];
+function blPlan(r){ const P=BLR_P[r.k], S=csSpace(r.x,r.y-8,r.x-(r.w>>1)-5,r.x+(r.w>>1)+5,150), jobs=[]; if(!S) return jobs; for(let x=S.x0;x<=S.x1;x+=40) jobs.push(()=>blWall(r,S,x,Math.min(S.x1,x+39))); jobs.push(()=>blLamps(r)); const used=[];
   const fit=(p,x)=>{ const a=x-p[0]/2, b=x+p[0]/2; if(a<S.x0-8||b>S.x1+8||used.some(u=>a<u[1]&&b>u[0])) return 0; let f=0; for(let q=a+4;q<b-4;q+=3) f=Math.max(f,S.f(q)); const m=p[0]*.3, h=Math.min(S.f(x-m)-S.c(x-m),S.f(x+m)-S.c(x+m)); return h>p[1]*.95?f:0; };
   const put=(i,x,flip)=>{ const f=fit(P[i],x); if(!f) return 0; used.push([x-P[i][0]/2-5,x+P[i][0]/2+5]); jobs.push(()=>blPaint(r.k,i,x,f,flip)); return 1; };
   for(const d of [0,-14,14,-28,28]) if(put(0,r.x+d)) break;
   const seq=[1,2,1,2]; let n=0; for(let d=18;d<r.w/2+20;d+=6) for(const s of [-1,1]) if(put(seq[n%4],r.x+s*d,s<0)||put(seq[(n+1)%4],r.x+s*d,s<0)) n++;
   return jobs; }
-function blWall(r,S){ const f=BLR_W[r.k]; for(let x=S.x0;x<=S.x1;x++) for(let y=S.c(x)-3;y<=S.f(x)+3;y++) if(y>r.y-r.h-10) csBack(x,y,hex(f(x,y)),.42+.1*Math.min(1,(y-S.c(x))/40)); markDirty(S.x0,Math.max(1,r.y-150),S.x1,Math.min(H-2,r.y+60)); }
-function blPaint(k,i,x,y,flip){ const key=k+i, A=BLR.art[key]||(BLR.art[key]=Creatures2.art(BLR_S,BLR_P[k][i][2]())); let x0=1e9, x1=0, y0=1e9;
+function blWall(r,S,a,b){ const f=BLR_W[r.k]; for(let x=a;x<=b;x++) for(let y=S.c(x)-3;y<=S.f(x)+3;y++) if(y>r.y-r.h-10) csBack(x,y,hex(f(x,y)),.42+.1*Math.min(1,(y-S.c(x))/40)); markDirty(a,Math.max(1,r.y-150),b,Math.min(H-2,r.y+60)); }
+// a piece's art, one layer a call (1: ready). blWarm makes it all behind the loading screen of a new world
+function blArt(k,i){ const key=k+i; if(BLR.art[key]) return 1; const J=BLR.J&&BLR.J.key===key?BLR.J:(BLR.J={key,v:BLR_P[k][i][2]()}), A=Creatures2.artStep(BLR_S,J.v,J); if(A){ BLR.art[key]=A; BLR.J=null; } return 0; }
+function blWarm(){ if(BLR.done.length) return true; const t=performance.now(); for(const k in BLR_P) for(let i=0;i<BLR_P[k].length;i++) while(!blArt(k,i)) if(performance.now()-t>12) return false; return true; }
+function blPaint(k,i,x,y,flip){ if(!blArt(k,i)) return 1; const A=BLR.art[k+i]; let x0=1e9, x1=0, y0=1e9;
   for(let q=0;q<A.length;q+=4){ const X=x+(flip?-A[q]:A[q]), Y=y+A[q+1]; csBack(X,Y,hex(A[q+2]),A[q+3]?1:.5); x0=Math.min(x0,X); x1=Math.max(x1,X); y0=Math.min(y0,Y); } markDirty(Math.max(1,x0-1),Math.max(1,y0-1),Math.min(W-2,x1+1),Math.min(H-2,y+3)); }
-function blJob(){ const j=BLR.q[0]; j.f.shift()(); if(!j.f.length) BLR.q.shift(); }
+function blJob(){ const j=BLR.q[0]; const f=j.f.shift(); if(f()===1) j.f.unshift(f); /* 1: not finished */ if(!j.f.length) BLR.q.shift(); }
 function blTick(dt){ if(lrCalm()) return; if(BLR.q.length){ if(!arOnScreen(BLR.q[0].r.x,BLR.q[0].r.y)) blJob(); return; }
   if((BLR.t-=dt)>0) return; BLR.t=1; if(BST.scanMask!==mask||BST.gen) return;
   for(const r of BST.recs) if(r.sealed!==mask&&blIsHall(r)&&BLR.done.includes(blKey(r))&&!arOnScreen(r.x,r.y)){ blSeal(r); r.sealed=mask; return; }
@@ -82033,6 +82038,7 @@ function sstWarm(done){
       const tE=performance.now()+40; let tr=TWq&&TWq.size>0; if(!tr) for(const q of treeIdx) if(q.wres&&!q.mat){ tr=true; break; }   // trees still drawn by the worker
       if(sD<2||tr){ do{ streamFrame(true); }while(STREAM.lastMs>=9&&performance.now()<tE); if(STREAM.lastMs<9&&!tr) sD++; else sD=0; busy=busy||(tr?'trees':'stream'); }
       if(typeof DepthLook!=='undefined'&&DL_ON&&!DepthLook.prebake(40)) busy='rock';                    // rock and wall textures
+      if(typeof blWarm==='function'&&!blWarm()) busy=busy||'lairs';                                      // the boss lairs' art
       if(typeof FG!=='undefined'&&FG.jobs.length&&(!FG.mapNear||el<3000)) busy=FG.jobs[0].name;        // the world map: all of it, or on huge worlds what is near (the rest is painted in small slices)
       if(window.GL2D&&GL2D.on&&GL2D.why==='compiling') busy='shaders'; }catch(e){ console.warn('[warm]',e); }
     if(busy) why[busy]=(why[busy]||0)+1;
