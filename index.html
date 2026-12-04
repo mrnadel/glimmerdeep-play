@@ -76486,7 +76486,7 @@ function render(){
   const Sd=S*dpr; let ox=Math.round((Math.random()-.5)*jcShk())*Sd/2, oy=Math.round((Math.random()-.5)*jcShk())*Sd/2; csShift(Sd); /*camsmooth*/
   const WT=()=>ctx.setTransform(1,0,0,1,ox-CX*Sd,oy-CY*Sd), VT=()=>ctx.setTransform(1,0,0,1,ox,oy);
   VT();
-  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); bd2Far(ctx,Sd,ox,oy); wxSky(ctx,Sd); /*camsmooth_2*/ dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/ clSky(Sd,ox,oy,CX,CY); /* @@CAVELIGHT sky */
+  ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false; ctx.drawImage(backC,0,0,VW*Sd,VH*Sd); bd2Far(ctx,Sd,ox,oy); moonSky(ctx,Sd); wxSky(ctx,Sd); /*camsmooth_2*/ dsShimmer(ctx,Sd); if(BD2.on) bd2Near(ctx,Sd); ox+=CSM.sx; oy+=CSM.sy; VT(); /*camsmooth: from here the world layers carry the sub-pixel offset*/ clSky(Sd,ox,oy,CX,CY); /* @@CAVELIGHT sky */
   if(L2) ftsLightOK()&&stgLight()&&Lighting2.compute({gridRects:l6Take(),gridMove:l6Mv(),ox:LX0,oy:LY0,skyWin:lhole,skyWinVer:L2HV,holeRects:l6Holes(),room:lroom,shell:L2SHELL,mask:lmask,PASS,glass:GLASS,sky:ldSky(),day:daylight01(),lights:collectLights(pal),time,tod,rain:weather.rain,terrainVersion:lver,world:L2WORLD(),fullBright:DBG.bright,ambient:dpAmb,view:[((CX-LX0)>>1)-4,((CY-LY0)>>1)-4,((CX-LX0+VW)>>1)+4,((CY-LY0+VH)>>1)+4]}); else computeLight(pal);
   // light multiplies only the world layer; the sky keeps its own colours
   ldHaze(Sd);
@@ -77295,7 +77295,7 @@ function snaFrame(dt){ if(typeof Weather2==='undefined') return; const t0=perfor
   if(dt>0){ const sn=(+Weather2.state().snow||0)*(Weather2.big?4:1), day=daylight01(), rime=WND.cold;   // rime: hoarfrost, a thin white on everything
     const wc=BIO.on&&typeof Biomes!=='undefined'?Biomes.weights(clamp(Math.round(camX+VW/2),0,W-1),SNA_W2):[1,0,0,0,0];
     for(let k=0;k<5;k++){ if(k===2&&BIO.on){ L[k]=1; continue; }
-      if(rime>.3&&k!==4&&sn<=.04){ L[k]+=clamp(.55-L[k],-dt/90,dt/22); continue; }
+      if(rime>.3&&k!==4&&sn<=.04){ L[k]+=clamp(.72-L[k],-dt/90,dt/22); continue; }
       if(sn>.04&&k!==4&&wc[k]>.15) L[k]=Math.min(1,L[k]+sn*wc[k]*SNA_GAIN*dt);
       else if(L[k]>0) L[k]=Math.max(0,L[k]-SNA_MELT[k]*(.45+.55*day)*dt); } }
   let lmax=0; for(let k=0;k<5;k++) if(L[k]>lmax) lmax=L[k];
@@ -83106,7 +83106,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   w.put=w.target; w.putS=!!w.storm;
   // the edge of a front in view: rain on one side, dry on the other
   let wet=L.rain; WND.edge=false; WND.here=1; if(!w.hand){ const a=Wind.mix(w,camX,'rain'), b=Wind.mix(w,camX+VW,'rain'); wet=Math.max(a,b,wet); if(wet>.05&&Math.abs(a-b)>.05){ WND.wet=wet; WND.here=L.rain/wet; WND.edge=true; } }
-  Weather2.local=WND.edge||WND.roofs.length?wndRainAt:null; Weather2.big=L.snow>.1&&L.wind<.3; WND.petal=clamp(1.3-5*Math.max(weather.rain,L.snow,L.hush,L.quiet,WND.gloom),0,1);
+  Weather2.local=WND.edge||WND.roofs.length?wndRainAt:null; Weather2.big=L.snow>.1&&L.wind<.3; WND.petal=clamp(1.3-5*Math.max(weather.rain,L.snow,L.hush,L.quiet,L.fog,L.cold,WND.gloom),0,1);
   const bw=bioWeather(wet); bw.snow=Math.max(bw.snow,L.snow*(1-(bw.desert||0))*(1-(bw.jungle||0))); if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; }
   const o=evWeather({rain:bw.rain,snow:bw.snow,storm:L.storm>.5&&bw.rain>.3?1:0,wind:L.wind*(w.dir||1),
     fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+L.fog+WND.rage*bw.snow*.6+(+window.__forceFog||0),ambient:mixc(pal.bot,pal.far,.5)});
@@ -83217,9 +83217,9 @@ function wxPane(Sd){ if(weather.rain<.25) return; ctx.globalCompositeOperation='
 // ---- the weather of the deep: one kind per layer (layerAt 1-4), now and then, stranger further down. c: colours, v: speed, w: wobble, n: how many
 // size: w h of one bit; band: they drift together as a cloud; lane: they run in long streams; splash: where they hit the floor
 const WX_DEEP=[null,
-  {name:'spore drift',c:['#8ee8a0','#b8ffc8','#e8ffd0'],v:[9,-1],w:4,n:130,size:[1,1],band:1,l:[.25,.6,.3],snd:['chime',.05,.55]},
-  {name:'warm wind',c:['#ffd88a','#ffc060','#fff2c8'],v:[64,0],w:2,n:54,size:[9,1],lane:1,l:[.6,.42,.2],hum:true},
-  {name:'ember storm',c:['#ffe49a','#fff4d0','#ff9a3c'],v:[44,-40],w:9,n:64,size:[2,2],l:[.95,.4,.12],snd:['rustle',.1,.5]},
+  {name:'spore drift',c:['#4ee078','#86f8a0','#c8ff9a'],v:[9,-1],w:4,n:130,size:[1,1],band:1,l:[.25,.6,.3],snd:['chime',.05,.55]},
+  {name:'warm wind',c:['#ffd88a','#ffc060','#fff2c8'],v:[64,0],w:2,n:44,size:[1,1],lane:1,l:[.6,.42,.2],hum:true},
+  {name:'ember storm',c:['#ffe49a','#fff4d0','#ff9a3c'],v:[44,-40],w:9,n:90,size:[1,2],l:[.95,.4,.12],snd:['rustle',.1,.5]},
   {name:'glowing rain',c:['#8ad8ff','#c8f0ff','#5aa0f0'],v:[0,92],w:0,n:110,size:[1,5],splash:1,l:[.22,.5,.85],snd:['bubble',.05,1.7]}];
 function wxDeep(dt){ const D=WX.deep, L=wxUnder()?layerAt(player.x|0,player.y|0):0;
   if(L) D.t-=dt; if(D.t<=0){ D.on=!D.on&&L>0; D.k=D.on?L:D.k; D.t=D.on?45+Math.random()*30:80+Math.random()*90; } D.off=D.on&&L!==D.k?(D.off||0)+dt:0; if(D.off>(L?5:1)){ D.on=false; D.t=30; D.off=0; }   // you left its layer
@@ -83236,7 +83236,7 @@ const WX_N4=[[1,0],[-1,0],[0,1],[0,-1]], wxIn=(D,x,y)=>{ const X=x-D.x>>3, Y=y-D
 function wxDeepSound(K){ if(K.snd){ snd(K.snd[0],K.snd[1],wxView(0),player.y,{pitch:K.snd[2]*(.9+Math.random()*.2)}); return; }
   for(let k=0;k<60;k++){ const x=wxView(20), y=camY+Math.random()*VH|0; if(x>0&&x<W&&y>0&&y<H&&mask[y*W+x]===CRYS){ snd('chime',.16,x,y,{pitch:.7+Math.random()*.5}); if(VFX) VFX.emit('sparkle',x,y,{power:.6}); return; } } }   // the warm wind makes crystals hum, also those in the rock
 function wxDots(Sd){ const D=WX.deep; if(D.a<.02||!WX.dots) return; const K=WX_DEEP[D.k], P=WX.dots; if(!D.open.length) return; ctx.globalCompositeOperation='lighter';
-  for(let i=0,n=D.n|0;i<n;i++){ const x=P[i*3]|0, y=P[i*3+1]|0; if(x<0||y<0||x>=W||y>=H||mask[y*W+x]) continue; const a=D.a*Math.min(1,P[i*3+2]*2)*(.65+.35*Math.sin(P[i*3+2]*2+i)), big=i%5===0; ctx.fillStyle=K.c[i%3]; const [w,h]=K.size; if(big){ ctx.globalAlpha=a*.28; ctx.fillRect((x-1)*Sd,(y-1)*Sd,(w+2)*Sd,(h+2)*Sd); } ctx.globalAlpha=a; ctx.fillRect(x*Sd,y*Sd,w*Sd,h*Sd); }
+  for(let i=0,n=D.n|0;i<n;i++){ const x=P[i*3]|0, y=P[i*3+1]|0; if(x<0||y<0||x>=W||y>=H||mask[y*W+x]) continue; const a=D.a*Math.min(1,P[i*3+2]*2)*(.65+.35*Math.sin(P[i*3+2]*2+i)), big=i%5===0; ctx.fillStyle=K.c[i%3]; const [w,h]=K.size; if(K.lane){ for(let u=0;u<14;u++){ ctx.globalAlpha=a*.5*(1-u/14); const yy=y+Math.round(Math.sin((x-u)*.11+i)*1.6); if(wxIn(D,x-u,yy)&&!mask[yy*W+x-u]) ctx.fillRect((x-u)*Sd,yy*Sd,Sd,Sd); } continue; } if(big){ ctx.globalAlpha=a*.28; ctx.fillRect((x-1)*Sd,(y-1)*Sd,(w+2)*Sd,(h+2)*Sd); } ctx.globalAlpha=a; ctx.fillRect(x*Sd,y*Sd,w*Sd,h*Sd); }
   if(K.splash) for(let i=0,S=WX.splash;i<72;i+=3){ const u=(time-S[i+2])*4; if(u<0||u>1) continue; ctx.globalAlpha=D.a*(1-u); ctx.fillStyle='#c8f0ff'; const r=1+u*3|0; ctx.fillRect((S[i]-r|0)*Sd,(S[i+1]|0)*Sd,Sd,Sd); ctx.fillRect((S[i]+r|0)*Sd,(S[i+1]|0)*Sd,Sd,Sd); ctx.fillRect((S[i]|0)*Sd,(S[i+1]-1|0)*Sd,Sd,Sd); }
   ctx.globalAlpha=1; }
 function wxLights(L){ const c=WX.cozy, D=WX.deep; for(let i=0;i<WX.lit.length;i+=2) L.push({x:WX.lit[i],y:WX.lit[i+1],r:.16,g:.5,b:1.1,radius:34}); if(c>.02) L.push({x:player.x+3|0,y:player.y+6|0,r:.5*c,g:.3*c,b:.12*c,radius:64});
@@ -83271,6 +83271,8 @@ function wxSheet(x,l){ if(x<2||x>W-3||Math.abs(x-player.x-3)<7) return; for(let 
 function wxIceDraw(Sd){ const I=WX.ice; if(!I.length) return; const k=.35+.65*daylight01(); ctx.globalCompositeOperation='source-over'; for(let i=0;i<I.length;i+=2){ const x=I[i], y=I[i+1]; if(x<camX-1||x>camX+VW||y<camY||y>camY+VH||mask[y*W+x]!==ICE) continue; const top=!mask[(y-1)*W+x], c=hash2(x,77)>.9?[120,164,200]:top?[240,250,255]:[176,212,236]; ctx.fillStyle=`rgb(${c[0]*k|0},${c[1]*k|0},${c[2]*k|0})`; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); if(!top&&hash2(x>>1,31)>.35) ctx.fillRect(x*Sd,(y+1)*Sd,Sd,Sd); } }
 // silent snow: big soft flakes, drawn after the lighting so they show at night. They pass behind nothing and end where the ground or a roof is
 function wxFlakes(Sd){ const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); } ctx.globalAlpha=1; }
+function wxWhite(Sd){ const k=Math.max(WND.cold,WND.snow)*(wxUnder()?0:1); if(k<.1||!SNA) return; const T=SNA.topY, d=.45+.55*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${236*d|0},${244*d|0},${255*d|0})`; for(let x=Math.max(0,camX);x<Math.min(W,camX+VW);x++){ if(SNA.topC[x]!==1||!SNA.ok[x]) continue; const h=hash2(x,57); if(h>k*1.3) continue; ctx.globalAlpha=.55+.4*k; ctx.fillRect(x*Sd,T[x]*Sd,Sd,(h<.35*k?2:1)*Sd); } ctx.globalAlpha=1; }
+function wxSheets(Sd){ const k=WND.rage*weather.rain; if(k<.2||wxUnder()||!SNA) return; const T=SNA.topY, sl=clamp(Wind.at(camX+VW/2)*.5,-1,1); ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#d4e2f4'; for(let i=0,n=VW*.55*k|0;i<n;i++){ const v=230+i%5*30, t=time*v+hash2(i,61)*VH, Y=t%(VH+20)-10, q=Math.floor(t/(VH+20)), x=camX+((hash2(i,q+63)*(VW+80)-40+Y*sl)|0); if(x<0||x>=W||x<camX||x>=camX+VW||Math.min(T[x],T[Math.max(0,x-4)])<camY+Y+6||wndRainAt(x-camX)<.2) continue; ctx.globalAlpha=.2+.3*k*hash2(i,67); for(let u=0;u<3;u++) ctx.fillRect((x+Math.round(u*3*sl))*Sd,(camY+(Y|0)+u*3)*Sd,Sd,3*Sd); } ctx.globalAlpha=1; }
 // mist lies on the ground in front of things too
 function wxMist(Sd){ const m=WND.mist*(wxUnder()?0:1); if(m<.08) return; const k=.4+.6*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${206*k|0},${216*k|0},${222*k|0})`; for(let x=camX-(camX%8);x<camX+VW;x+=8){ const g=surf[clamp(x+4,0,W-1)], w=Math.sin(x*.021+time*.22)*5+Math.sin(x*.05-time*.31)*3|0; for(let b=0;b<4;b++){ ctx.globalAlpha=m*(.26-b*.055); ctx.fillRect(x*Sd,(g-12-b*11-w)*Sd,8*Sd,(12+(b?0:w))*Sd); } } ctx.globalAlpha=1; }
 
@@ -83293,9 +83295,9 @@ function wxStarDraw(Sd){ const L=WX.stars; if(!L.length) return; ctx.globalCompo
 // ---- seen coming: a front that has not reached you yet stands before the hills as a dark wall of rain
 let WX_WALL=null;
 function wxWall(){ const w=VW*2, h=VH, c=document.createElement('canvas'); c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h), d=new Uint32Array(im.data.buffer), T=[[104,116,142,96],[84,96,124,150],[66,78,106,196],[52,62,90,226],[42,50,74,244]].map(([r,g,b,a])=>(a<<24|b<<16|g<<8|r)>>>0), P=[];
-  for(let i=0;i<w/13;i++) P.push([24+i*13+hash2(i,3)*9,hash2(i,5)*h*.12,Math.min(26,9+i*4)+hash2(i,7)*7]);
+  for(let i=0;i<w/13;i++) P.push([22+i*13+hash2(i,3)*9,hash2(i,5)*h*.16,Math.min(19,6+i*3)+hash2(i,7)*9]);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const s=x-(h-y)*.4, e=clamp((s+14)/80,0,1), k=Math.floor(s/2), v=e*4.2+(hash2(k,5)-.5)*1.5*Math.min(1,e*4)+(hash2(Math.floor(s/11),9)-.5)*1.1*Math.min(1,e*4); let q=clamp(Math.round(v),0,4);
-    if(y<h*.34) for(const [a,b,r] of P){ const m=Math.hypot(x-a,(y-b)*1.25); if(m<r){ q=Math.max(q,m>r-2.2&&y>b?3:5); } } if(q) d[y*w+x]=T[q-1]; }
+    if(y<h*.34) for(const [a,b,r] of P){ const m=Math.hypot(x-a,(y-b)*1.25); if(m<r){ const l=((a-x)*.5+(b-y)*.9)/r+hash2(x>>1,y>>1)*.16; q=Math.max(q,l>.42?2:l>.12?3:l>-.2?4:5); } } if(q) d[y*w+x]=T[q-1]; }
   g.putImageData(im,0,0); return c; }
 function wxSky(g,Sd){ WX.far=0; const w=weather, L=w.fronts; if(wxUnder()) return; const m=Math.round(WND.mist*24)/24; if(m>.04){ const c=mixc(pal.bot,[196,208,214],.5), k=.35+.65*daylight01(); g.save(); g.fillStyle=`rgb(${c[0]*k|0},${c[1]*k|0},${c[2]*k|0})`; for(let b=0;b<6;b++){ g.globalAlpha=m*(.5+b*.07); g.fillRect(0,Math.round(VH*b/6)*Sd,VW*Sd,Math.ceil(VH/6)*Sd); } g.restore(); }
   if(!L||w.hand) return; for(const f of L){ const r=Wind.KINDS[f.k].rain||0; if(r<.4||f.x==null||Math.abs(f.x)>1e5) continue; const D=(camX+VW/2-f.x)*f.d; if(D<-VW*.9||D>VW*1.7) continue;
@@ -83313,7 +83315,7 @@ function wxPose(p){ if(!WX.hero||!player.onGround||WX.shake<=0&&Math.abs(WND.dra
 
 
 // ---- drawing, saving, debug
-function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxFlakes(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); ctx.restore(); }
+function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxFlakes(Sd); wxSheets(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); ctx.restore(); }
 lootDraw=extendFn(lootDraw,base=>function(Sd){ wxDraw(Sd); return base.apply(this,arguments); });
 campLights=extendFn(campLights,base=>function(L){ base(L); wxLights(L); });
 SaveSys.register('weather',{order:140,defaults:{ice:[],ponds:[]},save:()=>({v:1,ice:WX.ice.slice(),ponds:[...WX.ponds]}),load(d){ WX.mask=mask; WX.ice=(d.ice||[]).slice(); WX.ponds=new Map(d.ponds||[]); WX.stag=null; },reset(){ WX.ice=[]; WX.ponds.clear(); WX.stag=null; }});
@@ -83340,11 +83342,12 @@ function moonTint(P){ const M=MOON.q, k=MOON.k*(1-clamp(daylight01()*1.6-.4,0,1)
 // the moon itself, behind the hills: big, full, with its old scars
 function moonSprite(M){ if(M.s) return M.s; const r=Math.max(9,Math.round(VH*.115)), n=r*2+1, c=document.createElement('canvas'); c.width=c.height=n; const g=c.getContext('2d');
   for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const dx=x-r, dy=y-r; if(dx*dx+dy*dy>r*r+r*.6) continue; let t=dx+dy>r*.95?2:dx+dy>r*.45||dx*dx+dy*dy>(r-1.3)*(r-1.3)?1:0; for(const [a,b,q] of [[-.3,-.25,.3],[.25,.15,.36],[-.15,.5,.2],[.42,-.42,.16]]) if(Math.hypot(dx-a*r,dy-b*r)<q*r) t++; g.fillStyle=M.c[Math.min(3,t)]; g.fillRect(x,y,1,1); }
-  if(M.rim){ g.fillStyle=M.rim; for(let a=0;a<6.28;a+=.02) g.fillRect(Math.round(r+Math.cos(a)*r*.98),Math.round(r+Math.sin(a)*r*.98),1,1); }   // a ring of light round the dark disc
+  if(M.rim){ const ring=c.ring=document.createElement('canvas'); ring.width=ring.height=n; for(const g of [c.getContext('2d'),ring.getContext('2d')]){ g.fillStyle=M.rim; for(let a=0;a<6.28;a+=.02) g.fillRect(Math.round(r+Math.cos(a)*r*.98),Math.round(r+Math.sin(a)*r*.98),1,1); } }   // a ring of light round the dark disc
   return M.s=c; }
 // on a still night more stars come out
 function moonStars(g){ const k=Math.max(WND.quiet*.9,weather.moon==='black'?MOON.k:0)*Math.min(1,pal.star*1.5)*(1-weather.rain); if(k<.1) return; g.save(); for(let i=0;i<90;i++){ const x=hash2(i,11)*VW|0, y=hash2(i,13)*VH*.5|0, b=i%11===0; g.globalAlpha=k*(.55+.45*Math.sin(time*(.6+i%5*.25)+i)); g.fillStyle=i%4?'#e8eeff':'#ffe8c8'; g.fillRect(x,y,1,1); if(b){ g.globalAlpha*=.5; g.fillRect(x-1,y,3,1); g.fillRect(x,y-1,1,3); } } g.restore(); }
-function moonSky(g){ moonStars(g); const M=MOON.q, mu=((tod+.26)%1)/.52; if(!M||!M.c||MOON.k<.02||mu>1) return; const s=moonSprite(M), r=s.width>>1, x=Math.round(VW*(.1+.74*mu)), y=Math.round(VH*(.15-.03*Math.sin(Math.PI*mu))), a=MOON.k*(1-weather.rain*.8)*Math.min(1,pal.star*2);
+function moonSky(g,Sd){ if(!Sd) moonStars(g); const M=MOON.q, mu=((tod+.26)%1)/.52; if(!M||!M.c||MOON.k<.02||mu>1) return; const s=moonSprite(M), r=s.width>>1, x=Math.round(VW*(.1+.74*mu)), y=Math.round(VH*(.15-.03*Math.sin(Math.PI*mu))), a=MOON.k*(1-weather.rain*.8)*Math.min(1,pal.star*2);
+  if(Sd){ g.save(); g.globalCompositeOperation='lighter'; g.imageSmoothingEnabled=false; g.globalAlpha=a*(M.rim?.8:.5); g.drawImage(M.rim?s.ring:s,(x-r)*Sd,(y-r)*Sd,s.width*Sd,s.height*Sd); g.restore(); return; }   // again before the hills, as light only: their haze glows with it
   g.save(); for(const [q,v] of [[2.6,.07],[1.9,.1],[1.4,.14]]){ g.fillStyle=M.c[4]+a*v+')'; g.beginPath(); g.arc(x,y,r*q,0,7); g.fill(); } g.globalAlpha=a; g.drawImage(s,x-r,y-r); g.restore(); }
 
 // red: more creatures, quicker, and worth more
