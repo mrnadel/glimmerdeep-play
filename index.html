@@ -1794,7 +1794,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   const trashArr = [null];                         // the last trashed stack (one-level undo until the panel closes)
   const opened = Object.create(null);
 
-  const inv = (name) => name === 'trash' ? trashArr : name === 'chest' ? chests[chestId] : name === 'gear' && API.gear ? API.gear.slots : player;
+  const inv = (name) => name === 'trash' ? trashArr : name === 'chest' ? chests[chestId] : name === 'gear' && API.gear ? API.gear.slots : name === 'potion' && API.potion ? API.potion.slots : player;
   const clone = s => s ? Object.assign({}, s) : null;
   // @@SMALLFIX2 equip sound: gear worn or taken off in the gear panel
   function eqSnd(k) { try { if (root.Audio2 && root.Audio2.play) root.Audio2.play('equip', k === 'unequip' ? { vol: .75, pitch: .9 } : {}); } catch (_) {} }
@@ -1845,7 +1845,16 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   }
 
   // ---------------- slot actions ----------------
+  // the potion slot takes one potion; the rest of the stack stays on the cursor, and so does the one it held
+  function potionIn(i) {
+    const P = API.potion, old = P.slots[i];
+    if (!P.accepts(held) || (old && old.id === held.id) || (old && held.n > 1 && stackInto(player, ORDER_ALL, old))) { shake('potion', i); return; }
+    P.slots[i] = Object.assign(clone(held), { n: 1 });
+    if (held.n > 1) held.n--; else { held = old || null; heldFrom = old ? { inv: 'potion', i } : null; }
+    bump('potion', [i]);
+  }
   function placeHeld(name, i, one) {
+    if (name === 'potion') { if (held) potionIn(i); return; }
     const arr = inv(name); const s = arr[i];
     if (!held) return;
     if (name === 'gear' && !(API.gear && API.gear.accepts(i, held))) { shake(name, i); return; }
@@ -1871,6 +1880,9 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   }
   function quickMove(name, i) {
     const arr = inv(name); const s = arr[i]; if (!s) return;
+    if (name === 'potion') { const t = []; if (!stackInto(player, ORDER_ALL, s, t)) { arr[i] = null; bump('player', t); changed('move'); } else shake(name, i); return; }
+    if (name === 'player' && !chestId && API.potion && !API.potion.slots[0] && API.potion.accepts(s)) {   // Shift-click: into the empty potion slot
+      API.potion.slots[0] = Object.assign(clone(s), { n: 1 }); if (!--s.n) arr[i] = null; bump('potion', [0]); changed('move'); return; }
     if (API.gear) { // gear: shift-click wears it (no chest open), or takes it off into the pack
       const G = API.gear;
       if (name === 'gear') { const t = []; if (stackInto(player, ORDER_ALL, s, t)) { shake(name, i); return; } arr[i] = null; bump('player', t); changed('unequip'); return; }
@@ -1975,7 +1987,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     API.onDrop(st.id, st.n, st, x == null ? null : { x, y }); changed('throw'); return true;   // no point: thrown the way the player faces
   }
   // ---------------- one slot system: every item slot on screen ----------------
-  const SLOTS = '.gdinv .s,.h2 .hb .hs,.hdbin';
+  const SLOTS = '.gdinv .s,.h2 .hb .hs,.h2 .pq,.hdbin';
   const slotOf = t => { const s = t && t.closest && t.closest(SLOTS); return s ? { name: s.dataset.inv, i: +s.dataset.i, el: s } : null; };
   // what is under a screen point; the inventory's own full-screen layers do not count (they cover the on-screen hotbar)
   const under = (x, y) => document.elementsFromPoint(x, y).find(t => t !== el.root && t !== el.shade && t !== el.wrap);
@@ -1991,7 +2003,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   function goHome(from) {
     if (!held) return;
     const a = from && from.inv !== 'trash' && inv(from.inv);
-    if (a && !a[from.i] && (from.inv !== 'gear' || API.gear.accepts(from.i, held))) { a[from.i] = held; held = heldFrom = null; bump(from.inv, [from.i]); }
+    if (a && !a[from.i] && (from.inv !== 'gear' || API.gear.accepts(from.i, held)) && (from.inv !== 'potion' || (held.n === 1 && API.potion.accepts(held)))) { a[from.i] = held; held = heldFrom = null; bump(from.inv, [from.i]); }
     else returnHeld();
   }
   // a drag let go at a screen point, whatever it came from (from = null: a new stack) -> 'move' | 'trash' | 'throw' | ''
@@ -2192,7 +2204,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   function onDown(e) {
     if (!open) return;
     px = e.clientX; py = e.clientY; lastPtr = e.pointerType || '';
-    const hit = slotOf(e.target) || (held && slotAt(px, py));
+    const hit = slotOf(e.target) || slotAt(px, py);   // also the on-screen hotbar under the pack's layers
     if (!hit) { if (held && overWorld(px, py)) { if (dropHeld(e.button === 2, px, py)) changed('throw'); else { returnHeld(); changed('return'); } } return; }
     const name = hit.name, i = hit.i, arr = inv(name);
     if (name === 'trash') { if (e.button === 0 || e.button === 2) trashClick(e); return; }
@@ -2254,11 +2266,11 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
 
   function bump(name, idx) {
     if (!open || !idx || !idx.length) return;
-    const list = name === 'trash' ? [el.trash] : name === 'chest' ? el.cslots : name === 'gear' ? (API.gear && API.gear.els) : el.pslots;
+    const list = name === 'trash' ? [el.trash] : name === 'chest' ? el.cslots : name === 'gear' ? (API.gear && API.gear.els) : name === 'potion' ? API.potion.els : el.pslots;
     for (const i of idx) { const s = list && list[i]; if (!s) continue; s.classList.remove('bump'); void s.offsetWidth; s.classList.add('bump'); }
   }
   function shake(name, i) {
-    const s = (name === 'trash' ? [el.trash] : name === 'chest' ? el.cslots : name === 'gear' ? (API.gear && API.gear.els || []) : el.pslots)[i]; if (!s) return;
+    const s = (name === 'trash' ? [el.trash] : name === 'chest' ? el.cslots : name === 'gear' ? (API.gear && API.gear.els || []) : name === 'potion' ? API.potion.els : el.pslots)[i]; if (!s) return;
     s.classList.remove('shake'); void s.offsetWidth; s.classList.add('shake');
   }
   function paintSlot(s, st, src) {
@@ -3301,7 +3313,7 @@ const HEARTS = {
 
 // 3x5 pixel font for counts and key numbers (Silkscreen is 8px minimum; these stay tiny and crisp)
 const GLY={'L':'100100100100111','0':'111101101101111','1':'010110010010111','2':'111001111100111','3':'111001011001111','4':'101101111001001','5':'111100111001111','6':'111100111101111','7':'111001010010010','8':'111101111101111','9':'111101111001111','+':'000010111010000','-':'000000111000000','x':'000101010101000'};
-GLY.k='100101110101101'; GLY['.']='000000000000010'; // @@GEARPANEL3 glyphs for 3.3k
+Object.assign(GLY,{A:'010101111101101',B:'110101110101110',C:'011100100100011',D:'110101101101110',E:'111100110100111',F:'111100110100100',G:'011100101101011',H:'101101111101101',I:'111010010010111',J:'001001001101010',K:'101101110101101',M:'101111111101101',N:'110101101101101',O:'010101101101010',P:'110101110100100',Q:'010101101110011',R:'110101110101101',S:'011100010001110',T:'111010010010010',U:'101101101101111',V:'101101101101010',W:'101101111111101',X:'101101010101101',Y:'101101010010010',Z:'111001010100111'}); /* key names */ GLY.k='100101110101101'; GLY['.']='000000000000010'; // @@GEARPANEL3 glyphs for 3.3k
 const pxtCache=new Map();
 function pxText(str,col,flat){ // flat: no outline (digits on a key plate)
   const key=str+'|'+col+(flat?'|f':''); if(pxtCache.has(key)) return pxtCache.get(key);
@@ -3484,6 +3496,23 @@ html.t2on .h2 .hb::before{display:none}
 .h2 .hs.lvup{animation:h2lv .9s steps(6)}
 .h2 .hs.lvup img.i{animation:h2pop .4s steps(4) 2}
 .h2 .hs.deny{animation:h2bump2 .2s steps(2)}
+/* the potion: a small round charm on the health flask's shoulder, its key and a light per sip beside it. Not a slot of the
+   hotbar, on purpose: it must not look like one. On touch it sits above the bar (tap it) */
+.h2 .pq{position:absolute;left:calc(var(--u)*-2);bottom:calc(100% - var(--u)*2);z-index:3;width:calc(var(--u)*22);height:calc(var(--u)*22);display:none;place-items:center;pointer-events:auto;cursor:pointer;background:var(--pqd) 0 0/100% 100%;image-rendering:pixelated}
+.h2 .hb.on~.pq{display:grid}
+.h2 .pq:hover{filter:brightness(1.15)}
+.h2 .pq img.i{width:calc(var(--u)*16);height:calc(var(--u)*16);image-rendering:pixelated}
+.h2 .pq.empty img.i,.h2 .pq.empty .sp{display:none}
+.h2 .pq.dry img.i{filter:grayscale(1) brightness(.55)}
+.h2 .pq .sp{position:absolute;left:calc(100% + var(--u));bottom:calc(var(--u)*4);display:flex;gap:var(--u);padding:var(--u);background:#140c18}
+.h2 .pq .sp b{width:calc(var(--u)*3);height:calc(var(--u)*3);background:#3a2c3c}
+.h2 .pq .sp i{display:block;height:100%;width:0;background:#2f9a80}
+.h2 .pq .sp .f i{background:#6ff0c0}
+.h2 .pq .k{position:absolute;left:calc(100% + var(--u)*2);bottom:calc(var(--u)*12);box-sizing:content-box;padding:var(--u) calc(var(--u)*2);background:#e0c69c;box-shadow:0 var(--u) 0 #a98762,0 0 0 var(--u) ${P.out},0 calc(var(--u)*2) 0 ${P.out}}
+.h2 .pq.gain img.i{animation:h2pop .26s steps(3)}
+.h2 .pq.deny{animation:h2bump2 .2s steps(2)}
+html.t2on .h2 .pq{left:50%;translate:-50% 0;bottom:calc(100% + var(--u)*3);width:calc(var(--u)*28);height:calc(var(--u)*28)}
+html.t2on .h2 .pq .k{display:none}
 .h2 .flk{position:absolute;right:calc(100% - var(--u)*14);bottom:calc(var(--u)*-1);width:calc(var(--u)*${FLW});height:calc(var(--u)*${FLH});display:none;z-index:2}
 .h2 .hb.on~.flk{display:block}
 .h2 .flk.hit{animation:h2hit .5s steps(6)}
@@ -3564,7 +3593,7 @@ let root=null, el={}, K=2, statsPrev={}, toolsKey='', hotKey='', lblTimer=0, pro
 HUD2.config = { toastLife:2600, maxToasts:5, hpPerHeart:null, controls:null };
 HUD2.onAction = null; // fn(action) — 'resume' | 'controls' | 'sound' | 'newworld' | ...
 
-const DEFAULT_KEYS = [['A D','Move'],['W','Jump'],['LMB','Use item'],['1-9','Pick slot'],['Q','Drop item'],['T','Place torch'],['E','Interact'],['I','Inventory'],['N','Pass time'],['K','Rain'],['M','Mute'],['R','New world'],['Esc','Pause']];
+const DEFAULT_KEYS = [['A D','Move'],['W','Jump'],['LMB','Use item'],['1-9','Pick slot'],['Q','Drink potion'],['X','Drop item'],['T','Place torch'],['E','Interact'],['I','Inventory'],['N','Pass time'],['K','Rain'],['M','Mute'],['R','New world'],['Esc','Pause']];
 
 function scale(){
   const dpr=window.devicePixelRatio||1, dev=Math.round(window.innerWidth*dpr);
@@ -3702,6 +3731,28 @@ HUD2.showLabel = function(name, hint, col){
   el.lbl.classList.add('show'); clearTimeout(lblTimer); lblTimer=setTimeout(()=>el.lbl.classList.remove('show'),HUD2.config.labelLife||1600);
 };
 HUD2.denySlot = function(i){ const s=el.hb&&el.hb.children[i]; if(s){ s.classList.remove('deny'); void s.offsetWidth; s.classList.add('deny'); } };
+
+// ---------- potion slot ----------
+// st = the potion's stack or null, sips 0..max. Called every frame: it returns at once unless a twelfth of a sip changed.
+// HUD2.onPotion(e) fires on a press.
+// the copper ring around it, lit from the top left like the flask's
+function pqDisc(){ const c=cv(22,22), g=c.getContext('2d');
+  for(let y=0;y<22;y++) for(let x=0;x<22;x++){ const dx=x-10.5, dy=y-10.5, r=Math.hypot(dx,dy), l=-(dx+dy)/r; if(r<=10.9) rect(g,x,y,1,1,r>9.9?'#14100f':r>8?(l>.6?'#f1b056':l>-.5?'#c2712f':'#814219'):'#1e1420'); }
+  return c; }
+let pqEl=null, pqId, pqN=-1;
+HUD2.onPotion = null;
+HUD2.setPotion = function(st, sips, max){
+  const id=st?st.id:'', n=Math.floor(sips*12+1e-6); if(!root||(id===pqId&&n===pqN)||el.hb.children.length<9) return;
+  if(!pqEl){ pqEl=document.createElement('div'); pqEl.dataset.inv='potion'; pqEl.dataset.i=0; pqEl.innerHTML='<img class="i" alt="" draggable="false"><div class="sp">'+'<b><i></i></b>'.repeat(max)+'</div><img class="k" alt="">';
+    pqEl.className='pq'; pqEl.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); if(HUD2.onPotion) HUD2.onPotion(e); }); pqEl.addEventListener('contextmenu',e=>e.preventDefault()); el.hb.parentNode.appendChild(pqEl); pqEl.style.setProperty('--pqd',`url(${url(pqDisc())})`);
+    const key=()=>setPx(pqEl.lastChild,window.Keys?Keys.label('potion'):'Q','#3a2028',1); key(); if(window.Settings&&Settings.onChange) Settings.onChange(key);
+    if(window.Inventory&&Inventory.potion) Inventory.potion.els=[pqEl]; }
+  if(id!==pqId){ pqEl.classList.toggle('empty',!id); if(id) setIcon(pqEl.firstChild,anyIcon(window.Items&&Items.iconURL?Items.iconURL(id):null,'bar:'+id)||itemIcon(id)); }
+  if(pqN>=0&&Math.floor(n/12)>Math.floor(pqN/12)){ pqEl.classList.remove('gain'); void pqEl.offsetWidth; pqEl.classList.add('gain'); }
+  pqId=id; pqN=n; pqEl.classList.toggle('dry',n<12);
+  [...pqEl.children[1].children].forEach((b,i)=>{ const f=Math.max(0,Math.min(12,n-i*12)); b.className=f===12?'f':''; b.firstChild.style.width=f/12*100+'%'; });
+};
+HUD2.denyPotion = function(){ if(pqEl){ pqEl.classList.remove('deny'); void pqEl.offsetWidth; pqEl.classList.add('deny'); } };
 
 // ---------- health flask ----------
 // Left of the hotbar. Two pictures from UISys.art, full and empty; the level is where one turns into the other. Drawn only when
@@ -15507,7 +15558,8 @@ const ACTIONS=[ // [id, label, group, default codes]
   ['down','Climb down, drop through','Move',['KeyS','ArrowDown']],
   ['interact','Interact','Actions',['KeyE']],
   ['torch','Place torch','Actions',['KeyT']],
-  ['drop','Drop item (Shift: stack)','Actions',['KeyQ']],
+  ['potion','Drink potion','Actions',['KeyQ']],
+  ['drop','Drop item (Shift: stack)','Actions',['KeyX']],
   ['layer','Back walls / build layer','Actions',['KeyV']],   // @@A11Y keys
   ['browse','Create browser','Actions',['KeyB']],
   ['inventory','Inventory','Menus',['KeyI','Tab']],
@@ -23188,7 +23240,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     }
     if ((e = t.closest('.h2 .hs'))) {
       const i = [...e.parentElement.children].filter(x => x.classList.contains('hs')).indexOf(e), V = window.Inventory, s = V && V.get ? V.get(i) : null; if (!s) return null;
-      return { key: 'hot:' + i + ':' + s.id + ':' + s.n + ':' + (s.lvl || 0), html: () => Tip.item(s, { foot: [(window.ctlText||(k=>k))('<b>Click</b>: select · <b>Q</b>: drop one', '<b>Tap</b>: select · <b>More</b>: drop one')], have: false }) };
+      return { key: 'hot:' + i + ':' + s.id + ':' + s.n + ':' + (s.lvl || 0), html: () => Tip.item(s, { foot: [(window.ctlText||(k=>k))('<b>Click</b>: select · <b>'+(window.Keys?Keys.label('drop'):'X')+'</b>: drop one', '<b>Tap</b>: select · <b>More</b>: drop one')], have: false }) };
     }
     if ((e = t.closest('.cr-sl[data-k], .crb [data-k]'))) {
       const id = 'bp:' + e.dataset.k, IT = I(); if (!IT || !IT.def(id)) return null;
@@ -26178,8 +26230,8 @@ html.t2port.ipoe-trade .t2 .ctl,html.t2port.ipoe-pcraft .t2 .ctl{opacity:0;point
   function moreItems() {
     const it = [
       ['Torch', 'T', () => { const p = feetPoint(), g = G(); if (p && g) g.aim(p.x, p.y); tapKey(code('torch', 'KeyT')); }],
-      ['Drop one', 'Q', () => tapKey(code('drop', 'KeyQ'))],
-      ['Drop stack', 'Shift Q', () => tapKey(code('drop', 'KeyQ'), true)],
+      ['Drop one', 'X', () => tapKey(code('drop', 'KeyQ'))],
+      ['Drop stack', 'Shift X', () => tapKey(code('drop', 'KeyQ'), true)],
       ['Appearance', '', () => { if (window.Outfit) Outfit.open(); }],
       ['Pass time', 'N', () => { passHeld = !passHeld; const g = G(); if (g) g.keys[code('passTime', 'KeyN')] = passHeld; }, () => passHeld],
       ['Back walls', 'V', () => tapKey(code('layer', 'KeyV'))],
@@ -65606,6 +65658,35 @@ window.__elite=(k,kind)=>{ const L=layerAt(player.x|0,player.y|0), D=Bestiary.DE
 if(window.Debug&&Debug.add){ const el=document.createElement('div'); el.id='elDbg'; el.style.cssText='display:flex;gap:4px;flex-wrap:wrap;font-size:11px'; el.innerHTML='<span style="color:var(--muted)">Elites</span>'+Object.keys(EL.T).map(k=>`<button data-k="${k}">${k}</button>`).join('');
   el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('click',e=>{ const k=e.target.dataset.k; if(!k) return; e.stopPropagation(); e.target.blur(); window.__elite(k); }); Debug.add('Creatures',{type:'el',el,id:'elDbg'}); }
 // @@ELITES end
+// @@POTION begin
+// The potion slot (docs/items.md "Potion"): one potion beside the hotbar that is never used up. Q takes a sip; fighting refills it.
+// The slot is an ordinary item slot of inventory.js ('potion'), drawn by HUD2.setPotion. Embedded by tools/patch_potion.py.
+const PT={slots:[null],els:[],sips:3,max:3,cd:0,given:false,
+  REST:20,                                       // seconds for a sip without fighting (faster at a campfire or at home, like health)
+  FIGHT:{small:.34,medium:.5,large:1,boss:2.5},  // sips for beating one, earned hit by hit; twice that for an elite
+  accepts:s=>{ const d=s&&Items.def(s.id); return !!d&&d.type==='consumable'&&/tonic|potion|elixir|draught/i.test(d.name)&&ptHeal(d)>0; } };
+Inventory.potion=PT;
+const ptHeals={};
+function ptHeal(d){ if(ptHeals[d.id]==null){ let n=0; try{ d.onUse({heal:v=>{ n=v; return false; },consume(){}},{id:d.id,n:1},{pressed:true}); }catch(_){} ptHeals[d.id]=n; } return ptHeals[d.id]; }
+function ptFill(n){ const a=PT.sips|0; PT.sips=Math.min(PT.max,PT.sips+n); if((PT.sips|0)>a&&PT.slots[0]) cbSnd('bubble',.25,player.x+3,player.y+6,{pitch:1.6}); }
+function ptDrink(){ if(CB.dead||paused||PT.cd>0) return;
+  if(!PT.slots[0]) for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(PT.accepts(s)){ PT.slots[0]=Items.make(s.id); Inventory.remove(s.id,1); break; } }   // empty: takes one from the pack
+  const s=PT.slots[0]; if(!s||PT.sips<1||player.hp>=player.hpMax){ HUD2.denyPotion(); return; }
+  if(!G.heal(ptHeal(Items.def(s.id)))) return;
+  PT.sips--; PT.cd=.35; cbSnd('bubble',.6,player.x+3,player.y+6,{pitch:1.1}); }
+function ptTick(dt){ PT.cd=Math.max(0,PT.cd-dt); if(PT.sips<PT.max) ptFill(dt/PT.REST*(typeof campRegenK==='function'?campRegenK():1));
+  if(!PT.given&&time>2){ PT.given=true; if(!PT.slots[0]) PT.slots[0]=Items.make('tonic'); }
+  HUD2.setPotion(PT.slots[0],PT.sips,PT.max); }
+{ const hit0=cbOnHit; cbOnHit=function(m,dmg){ hit0.apply(this,arguments);
+    if(m.hpMax>0) ptFill(Math.max(0,dmg+Math.min(0,m.hp))/m.hpMax*(PT.FIGHT[m.boss?'boss':m.sz]||PT.FIGHT.small)*(m.el?2:1)); };
+  const wake0=cbWake; cbWake=function(){ PT.sips=PT.max; return wake0.apply(this,arguments); }; }
+HUD2.onPotion=e=>{ if(Inventory.isOpen()) Inventory.press(e); else if(e.button===0) ptDrink(); };
+Mobs.hooks.tick.push(ptTick);
+if(window.Tip&&Tip.provider) Tip.provider(t=>{ const e=t.closest&&t.closest('.h2 .pq'); if(!e) return null; const s=PT.slots[0], n=PT.sips|0;
+  return s?{key:'pq:'+s.id+n,html:()=>Tip.item(s,{have:false,cmp:false,foot:[n+' of '+PT.max+' sips. Never runs out: fighting refills it.']})}:{key:'pq',html:Tip.text('Potion','Drag a potion here')}; });
+if(typeof SaveSys!=='undefined') SaveSys.register('potion',{order:132,v:1,defaults:{id:null,sips:3,given:false},save:()=>({id:PT.slots[0]?PT.slots[0].id:null,sips:+PT.sips.toFixed(2),given:PT.given}),
+  load(d){ PT.slots[0]=d.id&&Items.def(d.id)?Items.make(d.id):null; PT.sips=clamp(+d.sips||0,0,PT.max); PT.given=!!d.given; }, reset(){ PT.slots[0]=null; PT.sips=PT.max; PT.given=false; }});
+// @@POTION end
 // @@WATERLOOK begin
 // ---- water look glue (tools/patch_water.py, module tools/water_look.js): biome style per column, entities that
 // touch water (splashes, wakes, foam), player strokes, weather, underwater state. Visual + audio only, nothing saved.
@@ -76657,6 +76738,7 @@ addEventListener('keydown',e=>{
   for(let i=0;i<(ITM?9:4);i++) if(Keys.is('slot'+(i+1),e.code)){ if(ITM) itemsSelect(i); else setWand(i); break; }
   if(Keys.is('torch',e.code)) placeTorch();
   if(ITM&&Keys.is('drop',e.code)) itemsDrop(e.ctrlKey||e.shiftKey);
+  if(ITM&&Keys.is('potion',e.code)&&!e.repeat) ptDrink();
   if(Keys.is('interact',e.code)&&!dbgTyping(e)) interact(); /* @@BUG-CHEST-E */
   if(Keys.is('newWorld',e.code)){ if(window.SaveSys&&SaveSys.ready) SaveSys.confirmNewWorld(); else setup(); }
   if(Keys.is('help',e.code)) $('help').hidden=!$('help').hidden;
