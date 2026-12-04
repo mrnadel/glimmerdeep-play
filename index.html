@@ -808,7 +808,7 @@ window.GDL=(function(){ const D=document, el=()=>D.getElementById('gdLoad'); let
   try{ hist=JSON.parse(localStorage.getItem('gd_boot')||'{}')||{}; }catch(e){}
   const save=()=>{ try{ localStorage.setItem('gd_boot',JSON.stringify(hist)); }catch(e){} };
   function bar(p,ms){ const f=el()&&el().querySelector('.gl-fill'); if(!f) return; f.style.transition='transform '+Math.max(.15,(ms||250)/1000).toFixed(2)+'s '+(ms>400?'cubic-bezier(.2,.6,.4,1)':'linear'); f.style.transform='scaleX('+Math.max(.02,Math.min(1,p)).toFixed(3)+')'; }
-  function stage(name,p,key){ const now=performance.now(); if(cur){ hist[cur]=Math.round(now-cur_t); } cur=key||name; cur_t=now;
+  function stage(name,p,key){ if(cur) arm(); const now=performance.now(); if(cur){ hist[cur]=Math.round(now-cur_t); } cur=key||name; cur_t=now;
     const e=el(); if(e){ const s=e.querySelector('.gl-s'); if(s) s.textContent=name; } bar(p,hist[cur]||600); }
   let cur_t=t0;
   const after=fn=>{ let ran=false; const go=()=>{ if(ran) return; ran=true; fn(); }; try{ requestAnimationFrame(()=>setTimeout(go,0)); }catch(e){} setTimeout(go,60); };
@@ -816,10 +816,10 @@ window.GDL=(function(){ const D=document, el=()=>D.getElementById('gdLoad'); let
   function pump(){ if(running||holds>0||!q.length) return; running=true; const fn=q.shift(); after(()=>{ try{ fn(); }catch(e){ console.error('[boot]',e); } running=false; pump(); }); }
   function done(){ if(gone) return; gone=true; if(cur){ hist[cur]=Math.round(performance.now()-cur_t); cur=null; } hist.total=Math.round(performance.now()); save();
     bar(1,150); const e=el(); if(!e) return; setTimeout(()=>{ e.classList.add('out'); setTimeout(()=>{ try{ e.remove(); }catch(_){} },700); },120); }
-  setTimeout(()=>{ if(!gone){ console.warn('[boot] loading view timed out'); done(); } },45000);
+  let wd=0; function arm(){ clearTimeout(wd); wd=setTimeout(()=>{ if(!gone){ console.warn('[boot] loading view timed out'); done(); } },45000); } arm(); // @@SMOOTHSTART 45 s without a new stage
   function hold(p,ms){ let off=false; const go=()=>{ if(off) return; off=true; holds--; pump(); }; holds++; try{ Promise.resolve(p).then(go,go); }catch(e){ go(); } setTimeout(go,ms||400); }
   return { stage, done, hold, boot(fn){ q.push(fn); pump(); }, then(fn){ q.push(fn); pump(); },
-    first(frame){ let f=true; return t=>{ if(!f) return frame(t); f=false; try{ return frame(t); } finally { done(); } }; },
+    first(frame,warm){ let f=true; return t=>{ if(!f) return frame(t); f=false; try{ return frame(t); } finally { if(warm){ try{ warm(done); }catch(e){ console.error('[boot]',e); done(); } } else done(); } }; }, /* @@SMOOTHSTART */
     get active(){ return !gone; }, hist:()=>hist };
 })();
 GDL.stage('Waking the forest',.12,'scripts');
@@ -12782,7 +12782,9 @@ function createEngine(ctx, seed, opt) {
   let renderSeed = ((seed >>> 0) || 1) * 7919;
   const nrng = () => mulberry(renderSeed++);
   let curT = 0; const now = () => Math.max(ctx.currentTime, curT);
-  function toBuf(chs, sr) { const b = ctx.createBuffer(chs.length, chs[0].length, sr || SR); for (let i = 0; i < chs.length; i++) b.getChannelData(i).set(chs[i]); return b; }
+  function toBuf(chs, sr) { if (opt.raw) return { chs, sr: sr || SR }; /* @@SMOOTHSTART in the worker: plain arrays */ const b = ctx.createBuffer(chs.length, chs[0].length, sr || SR); for (let i = 0; i < chs.length; i++) b.getChannelData(i).set(chs[i]); return b; }
+  // @@SMOOTHSTART a sound the worker already made (SUP: key -> finished arrays), else rendered here
+  const take = (key, gen, exact) => { const q = !opt.raw && opt.sup && opt.sup.get(key); if (q && q.length && (!exact || q[0].sr === SR)) { const s = q.shift(); return toBuf(s.chs, s.sr); } return gen(); };
   const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
   const F = (type, f, Q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (Q != null) b.Q.value = Q; return b; };
   const P = v => { const p = ctx.createStereoPanner(); p.pan.value = v || 0; return p; };
@@ -12806,7 +12808,7 @@ function createEngine(ctx, seed, opt) {
   }
   const conv = (buf) => { if (opt.noRev) return G(0); const c = ctx.createConvolver(); c.buffer = buf; return c; };
   const revOut = G(1); revOut.connect(pre);
-  const _ti = (global.performance || Date).now(); const hall = conv(makeIR(2.4, .02, 6500, 1000)); E.irMs = Math.round((global.performance || Date).now() - _ti); hall.connect(revOut);
+  const _ti = (global.performance || Date).now(); const hallB = take('ir', () => makeIR(2.4, .02, 6500, 1000), true), hall = conv(hallB); E.irMs = Math.round((global.performance || Date).now() - _ti); hall.connect(revOut);
   const hallIn = G(1), caveIn = G(1), roomIn = G(1); hallIn.connect(hall);
   { // cave: two cross-fed dark delay lines (flutter + long tail), fed on into the hall
     const lp = F('lowpass', 2400, .5); caveIn.connect(lp); const a = ctx.createDelay(1), b = ctx.createDelay(1); a.delayTime.value = .087; b.delayTime.value = .143;
@@ -12875,7 +12877,7 @@ function createEngine(ctx, seed, opt) {
         nburst(o, sr, rng, 0, .05, .06, .002, .012, 400); fadeEdges(o, sr, .012, .3); normalize([o], .9); return o; } },
   };
   const noteCache = new Map();
-  function getNote(inst, m) { const root = Math.round(m / 3) * 3, key = inst + root; let b = noteCache.get(key); if (!b) { b = toBuf([INST[inst].render(root, nrng())], ISR); noteCache.set(key, b); } return [b, Math.pow(2, (m - root) / 12)]; }
+  function getNote(inst, m) { const root = Math.round(m / 3) * 3, key = inst + root; let b = noteCache.get(key); if (!b) { b = take('n:' + key, () => toBuf([INST[inst].render(root, nrng())], ISR)); noteCache.set(key, b); } return [b, Math.pow(2, (m - root) / 12)]; }
   const voices = [];
   function stopVoice(v, t) { try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, .03); v.s.stop(t + .2); } catch (_) { } }
   function track(list, v, max) { const t = now(); for (let i = list.length - 1; i >= 0; i--) if (list[i].end < t) list.splice(i, 1); list.push(v); while (list.length > max) stopVoice(list.shift(), Math.max(t, v.t)); }
@@ -12943,7 +12945,7 @@ function createEngine(ctx, seed, opt) {
   function gate(k, level, n) { const g = grp(k); if (level > 1e-4) { g.zeroSince = -1; if (!g.on) { g.on = true; for (const [s, d] of g.list) s.connect(d); } }
     else { if (g.zeroSince < 0) g.zeroSince = n; if (g.on && n - g.zeroSince > 4) { g.on = false; for (const [s] of g.list) try { s.disconnect(); } catch (_) { } } } }
   E.loopMs = {};
-  function startLoop([name, dest, rate, gk]) { if (!BUF[name]) { const t0 = (global.performance || Date).now(); BUF[name] = BUFGEN[name](); E.loopMs[name] = Math.round((global.performance || Date).now() - t0); } const buf = BUF[name], s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; if (rate) s.playbackRate.value = rate; s.start(0, R() * buf.duration); if (gk) { const g = grp(gk); g.list.push([s, dest]); if (g.on) s.connect(dest); } else s.connect(dest); }
+  function startLoop([name, dest, rate, gk]) { if (!BUF[name]) { const t0 = (global.performance || Date).now(); BUF[name] = take('l:' + name, BUFGEN[name]); E.loopMs[name] = Math.round((global.performance || Date).now() - t0); } const buf = BUF[name], s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; if (rate) s.playbackRate.value = rate; s.start(0, R() * buf.duration); if (gk) { const g = grp(gk); g.list.push([s, dest]); if (g.on) s.connect(dest); } else s.connect(dest); }
   const L = {};
   // wind through grass (outdoor)
   L.windBP = F('bandpass', 500, .55); L.windG = G(0); L.windPan = P(0); loop('pink', L.windBP, 0, 'wind'); L.windBP.connect(L.windG).connect(L.windPan).connect(outdoor);
@@ -12981,7 +12983,7 @@ function createEngine(ctx, seed, opt) {
   const DRIP_NOTES = [77, 81, 84, 86, 89, 93]; // F5 A5 C6 D6 F6 A6: the cave is tuned to the score
   function pickDrip(rng) { return mtof(DRIP_NOTES[rng() * DRIP_NOTES.length | 0]) * (rng() < .3 ? 1.03 : 1); }
   const critCache = {};
-  function crit(name) { const arr = critCache[name] || (critCache[name] = []); if (arr.length < 6) { const b = toBuf([normalize([CRIT[name](nrng())], .9)[0]]); arr.push(b); return b; } return arr[R() * arr.length | 0]; }
+  function crit(name) { const arr = critCache[name] || (critCache[name] = []); if (arr.length < 6) { const b = take('c:' + name, () => toBuf([normalize([CRIT[name](nrng())], .9)[0]])); arr.push(b); return b; } return arr[R() * arr.length | 0]; }
   function critter(name, t, vol, pan, dist, bus, wet) {
     const b = crit(name), s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rr(.96, 1.04);
     const g = G(vol * (1 - dist * .6)), f = F('lowpass', 12000 * Math.pow(.15, dist)), p = P(pan); s.connect(f).connect(g).connect(p).connect(bus || outdoor);
@@ -13289,9 +13291,9 @@ function createEngine(ctx, seed, opt) {
     bq(x, bqc('bp', SR, 900, 3)); const y = Float32Array.from(x); bq(y, bqc('bp', SR, 1700, 4)); for (let i = 0; i < n; i++) x[i] = (x[i] + .6 * y[i]) * Math.sin(Math.PI * i / n); normalize([x], .35 * a); for (let i = 0; i < n && s + i < o.length; i++) o[s + i] += x[i]; }
   const sfxCache = {};
   function sfxBuf(name) { const d = SFXDEF[name]; let arr = sfxCache[name]; if (!arr) arr = sfxCache[name] = [];
-    if (arr.length < d.v) { const r = nrng(), n = Math.ceil(d.len * SR), chs = d.stereo ? [new Float32Array(n), new Float32Array(n)] : [new Float32Array(n)], sh = d.shared ? d.shared(r) : null;
+    if (arr.length < d.v) { const b = take('s:' + name, () => { const r = nrng(), n = Math.ceil(d.len * SR), chs = d.stereo ? [new Float32Array(n), new Float32Array(n)] : [new Float32Array(n)], sh = d.shared ? d.shared(r) : null;
       chs.forEach((c, ci) => { const rr2 = ci ? nrng() : r; d.gen(c, rr2, ci, sh); }); if (d.stereo && name === 'blast') { tone(chs[1], SR, 0, 1.2, 72, 30, .9, .003, .35); }
-      for (const c of chs) fadeEdges(c, SR, .0003, Math.min(.08, d.len * .3)); normalize(chs, .95); const b = toBuf(chs); arr.push(b); return [b, arr.length - 1]; }
+      for (const c of chs) fadeEdges(c, SR, .0003, Math.min(.08, d.len * .3)); normalize(chs, .95); return toBuf(chs); }); arr.push(b); return [b, arr.length - 1]; }
     let i = R() * arr.length | 0; if (i === d.lastI) i = (i + 1) % arr.length; return [arr[i], i]; }
   const sfxVoices = [], perVoices = {};
   let pick_ = { t: -9, k: 0 };
@@ -13469,7 +13471,12 @@ function createEngine(ctx, seed, opt) {
     const t0 = (global.performance || Date).now(); const todo = E._todo || (E._todo = (() => { const a = []; for (let m = 51; m <= 84; m += 3) a.push(['piano', m]); for (let m = 42; m <= 72; m += 3) a.push(['guitar', m]); for (let m = 72; m <= 96; m += 3) a.push(['kalimba', m], ['musicbox', m + 6]); for (let m = 36; m <= 48; m += 3) a.push(['bass', m]); for (const k in SFXDEF) a.push(['sfx', k]); return a; })());
     while (todo.length && (global.performance || Date).now() - t0 < budgetMs) { const [i, m] = todo.shift(); if (i === 'sfx') sfxBuf(m); else getNote(i, m); }
     return todo.length > 0; };
-  if (opt.defer) { const step = () => { if (!loopQ.length) return; const nm = loopQ[0][0]; while (loopQ.length && (BUF[loopQ[0][0]] || loopQ[0][0] === nm)) startLoop(loopQ.shift()); setTimeout(step, 30); }; setTimeout(step, 30); }
+  // @@SMOOTHSTART the worker's list: the reverb, the ambience loops, then what prewarm() renders, then more takes of short sounds
+  if (opt.raw) { E.jobs = function* () { yield ['ir', hallB]; for (const k of new Set(loopQ.map(q => q[0]))) yield ['l:' + k, BUFGEN[k]()];
+      E.prewarm(0); for (const [i, m] of E._todo) if (i !== 'sfx') yield ['n:' + i + Math.round(m / 3) * 3, getNote(i, m)[0]];
+      for (const k in SFXDEF) yield ['s:' + k, sfxBuf(k)[0]]; for (const k in CRIT) yield ['c:' + k, crit(k)];
+      for (let v = 1; v < 2; v++) { for (const k in SFXDEF) if (SFXDEF[k].v > v && SFXDEF[k].len <= .5) yield ['s:' + k, sfxBuf(k)[0]]; for (const k in CRIT) yield ['c:' + k, crit(k)]; } }; return E; }
+  if (opt.defer) { const step = () => { if (!loopQ.length) return; if (opt.busy && opt.busy()) { setTimeout(step, 100); return; } const nm = loopQ[0][0]; while (loopQ.length && (BUF[loopQ[0][0]] || loopQ[0][0] === nm)) startLoop(loopQ.shift()); setTimeout(step, 30); }; setTimeout(step, 30); }
   else while (loopQ.length) startLoop(loopQ.shift());
   E.buildMs = (global.performance || Date).now() - _t0;
   M.nextBar = (opt.startAt != null ? opt.startAt : now() + 1.2);
@@ -13479,14 +13486,28 @@ function createEngine(ctx, seed, opt) {
 
 // ---------------------------------------------------------------- public API
 const Audio2 = {}; let ctx = null, eng = null, timer = null, muted = false, warmT = null, bgOff = false;   // @@BGMUTE bgOff: silenced while the game is in the background
-Audio2.start = function () { if (window.__AUTOMATED) return;
+// @@SMOOTHSTART the worker (this script's own text) renders the sounds while the world loads. The sample rate is the one
+// this device used last time; other rates play fine too (only the reverb needs the exact one, and is made here then).
+const SUP = new Map(); let supBusy = false;
+function supStart(text) { try { if (!text || typeof Worker === 'undefined') return; let sr = 48000; try { sr = +localStorage.getItem('gd_asr') || sr; } catch (_) { }
+    const u = URL.createObjectURL(new Blob(['self.window=self;' + text + ';Audio2._work(' + sr + ',' + ((Math.random() * 2 ** 31) | 0) + ');'], { type: 'text/javascript' })), w = new Worker(u); supBusy = true;
+    const end = () => { supBusy = false; w.terminate(); URL.revokeObjectURL(u); };
+    w.onmessage = e => { const m = e.data; if (!m) return end(); let q = SUP.get(m.k); if (!q) SUP.set(m.k, q = []); q.push(m); }; w.onerror = e => { e.preventDefault(); end(); };
+  } catch (_) { supBusy = false; } }
+Audio2._work = function (sr, seed) { const N = new Proxy(function () { }, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : N, set: () => true, apply: () => N });   // every audio node
+  const c = new Proxy({ sampleRate: sr, currentTime: 0 }, { get: (t, k) => k in t ? t[k] : N });
+  for (const [k, b] of createEngine(c, seed, { raw: true }).jobs()) postMessage({ k, chs: b.chs, sr: b.sr }, b.chs.map(a => a.buffer)); postMessage(null); };
+if (typeof document !== 'undefined' && !global.__AUTOMATED) supStart(document.currentScript && document.currentScript.text);
+Audio2.prepare = function () { if (!eng) Audio2.start(true); }; // @@SMOOTHSTART build the engine while loading (silent until a click resumes it)
+Audio2.start = function (quiet) { if (window.__AUTOMATED) return;
   if (eng) { if (ctx.state !== 'running') ctx.resume(); return; }
   try { ctx = new (global.AudioContext || global.webkitAudioContext)({ latencyHint: 'playback' }); } catch (_) { return; }
-  eng = createEngine(ctx, (Math.random() * 2 ** 31) | 0, { defer: true });
+  eng = createEngine(ctx, (Math.random() * 2 ** 31) | 0, { defer: true, sup: SUP, busy: () => supBusy });
+  try { localStorage.setItem('gd_asr', ctx.sampleRate); } catch (_) { }
   eng.setMuted(muted || bgOff); for (const k in VOLS) eng.setVolume(k, VOLS[k]); if (pending) { eng.setState(pending, true); pending = null; }
   timer = setInterval(() => { if (ctx.state === 'running') eng.tick(ctx.currentTime); }, 50);
-  const warm = () => { if (eng.prewarm(6)) warmT = setTimeout(warm, 40); }; warmT = setTimeout(warm, 300);
-  if (ctx.state !== 'running') ctx.resume();
+  const warm = () => { if (supBusy) { warmT = setTimeout(warm, 200); return; } if (eng.prewarm(6)) warmT = setTimeout(warm, 40); }; warmT = setTimeout(warm, 300);
+  if (quiet !== true && ctx.state !== 'running') ctx.resume();
 };
 let pending = null;
 Audio2.setState = function (s) { if (eng) eng.setState(s); else pending = Object.assign(pending || {}, s); };
@@ -25244,7 +25265,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
         if (i < L.length) requestAnimationFrame(step); else { DBG.avail = out; DBG.availKey = key; DBG.availBusy = false; renderList(); } };
       requestAnimationFrame(step);
     }
-    ui.availScan = availScan; setTimeout(availScan, 1500); setInterval(() => { const w = window.__world && __world(); if (w && DBG.availKey && DBG.availKey !== w.W + ':' + w.H + ':' + w.gen) availScan(); }, 4000);
+    ui.availScan = availScan; setInterval(() => { const d = document.getElementById('dbg'); if (!d || d.hidden) return; /* @@SMOOTHSTART only while the debug menu is open */ const w = window.__world && __world(); if (w && DBG.availKey !== w.W + ':' + w.H + ':' + w.gen) availScan(); }, 1500);
     D.add(SEC, { id: 'evComp', type: 'row', label: 'Companions', buttons: [
       { label: 'List', onClick: () => { DBG.out = 'companions: ' + (JSON.stringify(E.companions.list()) || '[]'); } },
       { label: 'Dismiss all', onClick: () => { for (const c of E.companions.list()) E.companions.dismiss(c.uid); } },
@@ -71016,7 +71037,7 @@ async function cmpIntro(){ const L=CMP.L; if(!L) return; CMP.cine=true; Campaign
   finally{ CMP.cine=false; Campaign.cine(false); } }
 
 // ---- the menu over the live world: the game holds still, the camera drifts slowly along the island
-function cmpMenu(on){ CMP.hold=!!on; if(on){ const cx=clamp(player.x,VW*.5,W-VW*.5); CMP.cam={x:cx-VW*.5,y:0,t:0,x0:cx}; }
+function cmpMenu(on){ if(on&&window.__gdWarm) return; /* @@SMOOTHSTART warming up behind the menu */ CMP.hold=!!on; if(on){ const cx=clamp(player.x,VW*.5,W-VW*.5); CMP.cam=window.__menuOpaque?null:{x:cx-VW*.5,y:0,t:0,x0:cx}; /* the title scene hides the world: the camera stays with the player, where everything is ready */ }
   else { CMP.cam=null; updateCamera(0,true); }
   for(const k in keys) keys[k]=false; lmb=false; }
 function cmpCamHook(){ if(CMP.camHooked) return; CMP.camHooked=1; const u0=updateCamera;
@@ -77119,6 +77140,7 @@ function clPump(budget){ const T=clT(), t0=performance.now(); let n=0;
         try{ w.postMessage(j); }catch(err){ e._clMain=1; continue; }
         e._clT0=performance.now(); T.fly.set(j.id,e); T.q.splice(i,1); T.qs.delete(e.key); if(i<T.hiN) T.hiN--; continue; }
       e._clMain=1; }
+    if(e.mat==null&&!(CR.open||CR.exp)){ e._clMain=1; i++; continue; }                  // @@SMOOTHSTART 40-105 ms each: not during play
     if(n>0&&left()<=0){ i++; continue; }                                              // out of time: only hand out worker jobs
     T.q.splice(i,1); T.qs.delete(e.key); if(i<T.hiN) T.hiN--; crThumb(e); T.st.main++; n++; }
   const dt=performance.now()-t0; T.st.slices++; if(dt>T.st.maxSlice) T.st.maxSlice=dt; if(T.st.sl.length<4000) T.st.sl.push(+dt.toFixed(2));
@@ -77128,7 +77150,9 @@ function clKick(){ const T=clT(); if(!(T.q.length||T.done.length)) return;
   if(CR.open||CR.exp){ if(!T.raf) T.raf=requestAnimationFrame(()=>{ T.raf=0; clPump(5); clKick(); }); return; }
   if(T.ric) return;
   const ric=typeof requestIdleCallback==='function'?f=>requestIdleCallback(f,{timeout:1000}):f=>setTimeout(()=>f({timeRemaining:()=>4,didTimeout:false}),100);
-  T.ric=ric(d=>{ T.ric=0; const L=d.timeRemaining(); clPump(d.didTimeout?1:Math.max(1,Math.min(6,L-1))); clKick(); }); }
+  T.ric=ric(d=>{ T.ric=0; const L=d.timeRemaining(); clPump(d.didTimeout?1:Math.max(1,Math.min(6,L-1)));
+    if(!(CR.open||CR.exp)&&!T.done.length&&!T.fly.size&&T.q.every(e=>e._clMain&&e.mat==null)){ if(T.w){ try{ T.w.terminate(); }catch(_){} T.w=null; T.wState=0; } return; }   // @@SMOOTHSTART the rest waits for the menu
+    clKick(); }); }
 // pre-warm: every entry the browser shows (in its order), then the hover-row tab icons
 function clBoot(){ setTimeout(()=>{ try{ for(const c of CR_CATS) for(const e of CR.list) if(e.cat===c&&!e.hidden) clNeed(e,false);
     for(const c of CR_CATS){ const e=CR.byKey[CR_CATICON[c]]; if(e) clNeed(e,false); } clKick(); }catch(err){} },5000); }
@@ -79912,7 +79936,7 @@ if(typeof Crafting!=='undefined'&&typeof Inventory!=='undefined') Crafting.init(
 if(typeof HUD2!=='undefined'){ HUD2.init(document.body); for(const id of ['stats','bar','help','paused']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
   HUD2.onAction=a=>{ if(a==='outfit'&&typeof Outfit!=='undefined'){ setPaused(false); Outfit.open(); return; } if(a==='resume') setPaused(false); else if(a==='newworld'){ setPaused(false); setup(); } else if(a==='sound'){ stgMute(!muted); } }; }
 dbgInit(); godInit(); if(typeof SaveSys!=='undefined') SaveSys.preboot(); if(typeof GDL!=='undefined') GDL.stage('Shaping the land',.62,'land');
-(typeof GDL!=='undefined'?GDL.boot:f=>f())(()=>{ setup(); wand=3; itemsBoot(); depthBoot(); buildBar(); syncGod(); mx=player.x+40; my=player.y; smx=(mx-camX)*S; smy=(my-camY)*S; if(typeof GDL!=='undefined') GDL.stage(typeof SaveSys!=='undefined'&&SaveSys.auto?'Opening your save':'Lighting the lanterns',.93,'save'); });
+(typeof GDL!=='undefined'?GDL.boot:f=>f())(()=>{ setup(); wand=3; itemsBoot(); depthBoot(); buildBar(); syncGod(); mx=player.x+40; my=player.y; smx=(mx-camX)*S; smy=(my-camY)*S; if(typeof GDL!=='undefined') GDL.stage(typeof SaveSys!=='undefined'&&SaveSys.auto?'Opening your save':'Lighting the lanterns',.82,'save'); });
 window.__dbg=()=>{ const r=[]; for(let y=Math.floor(player.y)-2;y<=Math.floor(player.y+player.h)+1;y++){ let s=""; for(let x=Math.floor(player.x)-3;x<=Math.floor(player.x+player.w)+3;x++) s+=mask[y*W+x]?String(mask[y*W+x]%10):"."; r.push(s);} return {px:player.x,py:player.y,w:player.w,h:player.h,r}; };
 window.__houses=()=>trees.filter(t=>t.bb).map(t=>t.bb);
 window.__realTrees=()=>trees.filter(t=>!t.bb&&t.alive).map(t=>[t.x,t.y,t.h]);
@@ -79930,7 +79954,46 @@ window.__bushes=()=>[...treeLeafC.values()].map(e=>[e.comps.length,e.comps.filte
 window.__fireAt=(mat)=>{ for(let i=0;i<mask.length;i++) if(mask[i]===mat){ Fire2.ignite(i%W,(i/W)|0,3); return [i%W,(i/W)|0]; } return null; };
 window.__fire=(x,y)=>{ if(x!==undefined) Fire2.ignite(x,y,3); return {c:Fire2.count(),m:x!==undefined?mask[y*W+x]:0,st:Fire2.stats?Fire2.stats():null}; };
 window.__probe=()=>({x:player.x+player.w/2,y:player.y+player.h,S,vx:player.vx,kd:keys.KeyD,t:time,ld:lastDt,hs:hitstop,og:player.onGround,trees:trees.filter(t=>t.alive).map(t=>[t.x,t.y,t.h]),leaf:mask.filter(v=>v===13).length,trunk:mask.filter(v=>v===12).length,tc:treeCol.filter(v=>v).length,dirt:mask.filter(v=>v===1).length,house:mask.filter(v=>v>=15&&v<=19).length,sw:rig.sw.phase});
-(typeof GDL!=='undefined'?GDL.then:f=>f())(()=>{ const F0=typeof GDL!=='undefined'?GDL.first(frame):frame; if(typeof SaveSys!=='undefined') SaveSys.boot(()=>{ if(PF3.pend) worldReady(); if(window.__startNew){ window.__startNew=false; try{ if(typeof setPaused==='function') setPaused(false); setup(); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('A new world · your last one is kept as the previous world (Esc > Load & files)'); }catch(e){ console.error(e); } } requestAnimationFrame(F0); }); else requestAnimationFrame(F0); });
+// @@SMOOTHSTART begin (tools/smoothstart_game.js, docs/perf.md "Smooth start")
+// The loading view stays up until the world runs smoothly. Real frames run behind it, so shaders, textures, the terrain,
+// plants and trees around the player, and the first ticks of every system are all paid for before the player sees the
+// world. Game time moves for SST.sim seconds (systems that set themselves up on their first ticks), then it stands still.
+// Nothing can hurt the player meanwhile. Ends when nothing is left to prepare and the frames are even, or at the cap.
+// Off in automated pages (QA steps frames itself); ?warm=1 turns it on there, ?warm=0 off everywhere.
+const SST={on:false,sim:.7,cap:20000,st:null};
+function sstWarm(done){
+  let q=null; try{ q=new URLSearchParams(location.search).get('warm'); }catch(_){}
+  if(q==='0'||(window.__AUTOMATED&&q!=='1')){ done(); return; }
+  SST.on=window.__gdWarm=true; if(typeof GDL!=='undefined'&&GDL.stage) GDL.stage('Almost there',.99,'warm');
+  const nb=document.getElementById('glNew'); if(nb) nb.hidden=true;
+  if(typeof cmpMenu==='function'&&CMP.hold) cmpMenu(false);      // the title screen holds the world still: not yet
+  const t0=performance.now(), time0=time, hp=player.hp, fb=typeof FG!=='undefined'?FG.budget:0; if(fb) FG.budget=40;
+  try{ if(typeof Audio2!=='undefined'&&Audio2.prepare) Audio2.prepare(); }catch(_){}
+  try{ if(!viewAlt.pw&&viewAlt.on){ viewAlt.pw=1; viewWarm(); } }catch(_){}   // the other screen direction's light shaders
+  let prev=0, tReady=0, n=0, sD=0; const gap=[], why={};
+  const end=()=>{ SST.on=window.__gdWarm=false; if(fb) FG.budget=fb; hitstop=0; if(player.hp<hp) player.hp=hp;
+    SST.st={ms:Math.round(performance.now()-t0),ready:Math.round(tReady-t0),frames:n,why,gap:gap.map(v=>Math.round(v))};
+    if(typeof cmpMenu==='function'&&typeof Campaign!=='undefined'&&Campaign.menu.isOpen()) cmpMenu(true); done(); };
+  const step=now=>{ n++; if(typeof GDL!=='undefined'&&!GDL.active){ end(); return; }
+    const el=performance.now()-t0; let busy='', gl=false; try{ const t=glGiant(); gl=!!(t&&t.mat&&t.box&&!GLF.home); }catch(_){}                    // the giant tree builds its home on game time
+    if(time-time0<(gl?2:SST.sim)&&!paused) busy=gl?'giant':'sim'; else hitstop=1;
+    try{ // what the camera's surroundings need, with a big budget: done when a call has time to spare
+      const tE=performance.now()+40; let tr=TWq&&TWq.size>0; if(!tr) for(const q of treeIdx) if(q.wres&&!q.mat){ tr=true; break; }   // trees still drawn by the worker
+      if(sD<2||tr){ do{ streamFrame(true); }while(STREAM.lastMs>=9&&performance.now()<tE); if(STREAM.lastMs<9&&!tr) sD++; else sD=0; busy=busy||(tr?'trees':'stream'); }
+      if(typeof DepthLook!=='undefined'&&DL_ON&&!DepthLook.prebake(40)) busy='rock';                    // rock and wall textures
+      if(typeof FG!=='undefined'&&FG.jobs.length&&(!FG.mapNear||el<3000)) busy=FG.jobs[0].name;        // the world map: all of it, or on huge worlds what is near (the rest is painted in small slices)
+      if(window.GL2D&&GL2D.on&&GL2D.why==='compiling') busy='shaders'; }catch(e){ console.warn('[warm]',e); }
+    if(busy) why[busy]=(why[busy]||0)+1;
+    // even frames: the worst of the last 14 is close to their middle (so a slow phone passes at its own pace)
+    if(busy){ gap.length=0; tReady=0; } else { if(!tReady) tReady=performance.now(); else if(prev) gap.push(now-prev); if(gap.length>14) gap.shift(); }
+    prev=now; let even=false; if(gap.length>=14){ const s=gap.slice().sort((a,b)=>a-b); even=s[13]<=s[7]*1.6+5; }
+    if(even||el>SST.cap||(tReady&&performance.now()-tReady>4000)){ end(); return; }
+    requestAnimationFrame(step); };
+  requestAnimationFrame(step); }
+{ const h0=cbHarm; cbHarm=function(){ return !SST.on&&h0.apply(this,arguments); }; }
+window.__sst=()=>SST.st;
+// @@SMOOTHSTART end
+(typeof GDL!=='undefined'?GDL.then:f=>f())(()=>{ const F0=typeof GDL!=='undefined'?GDL.first(frame,sstWarm):frame; if(typeof SaveSys!=='undefined') SaveSys.boot(()=>{ if(PF3.pend) worldReady(); if(window.__startNew){ window.__startNew=false; try{ if(typeof setPaused==='function') setPaused(false); setup(); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('A new world · your last one is kept as the previous world (Esc > Load & files)'); }catch(e){ console.error(e); } } requestAnimationFrame(F0); }); else requestAnimationFrame(F0); });
 })();
 </script>
 
