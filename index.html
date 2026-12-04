@@ -60388,7 +60388,7 @@ function tlNotch(tr,ch,fin){ const id=tr.id, dep=fin?99:Math.min(ch.w-1,Math.max
 function tlChopFx(tr,x,y,side,fin){ const n=fin?14:8;
   for(let k=0;k<n;k++){ const c=Math.random()<.55?tlCss(tlFresh((Math.random()*3)|0)):tlCss(treeCol[y*W+x]||packc(MAT[TRUNK].tones[2]));
     parts.push({x:x+.5,y:y+.5-Math.random()*2,vx:-side*(35+Math.random()*95)+(Math.random()-.5)*30,vy:-40-Math.random()*90,life:.6+Math.random()*.6,max:1.2,c,bounce:true,glow:false}); }
-  if(typeof VFX!=='undefined') VFX.emit('dig_wood',x,y,{dir:side>0?0:Math.PI});
+  if(typeof VFX!=='undefined') VFX.emit('dig_wood',x,y,{dir:side>0?0:Math.PI}); hfGround(x,y);
   snd('dig_wood',1,x,y,{pitch:.78+Math.random()*.14}); snd('thud',.4,x,y,{pitch:1.6});
   hitstop=Math.max(hitstop,fin?.07:.05); shake=Math.max(shake,fin?3.2:2.3); rig.dip=.12;
   // the crown shakes, leaves rain down, sometimes a fruit drops
@@ -63854,12 +63854,12 @@ function fuToolHit(o,tool){ const K=fuK(o.k), dig=Math.sqrt(typeof ITS!=='undefi
 function fuArc(a0,a1){ if(!FU.list.length) return null; const sh=rig.sh, aim=Math.atan2((mx-sh.x)*player.face,my-sh.y), shx=rig.shL.x, shy=rig.shL.y;
   const n=Math.max(1,Math.ceil(Math.abs(a1-a0)/.04));
   for(let s=0;s<=n;s++){ const a=a0+(a1-a0)*s/n; if(Math.abs(a-aim)>.85) continue; const [dx,dy]=dirv(a);
-    for(let r=4;r<=16.5;r+=1){ const w=L2W(shx+dx*r,shy+dy*r), x=Math.floor(w.x), y=Math.floor(w.y); const o=fuNear(x,y); if(o) return o; if(solid(x,y)&&r>=8) break; } }
+    for(let r=4;r<=16.5;r+=1){ const w=L2W(shx+dx*r,shy+dy*r), x=Math.floor(w.x), y=Math.floor(w.y); const o=fuNear(x,y); if(o){ FU.hx=x; FU.hy=y; return o; } if(solid(x,y)&&r>=8) break; } }
   return null; }
 { const _ca=carveArc; carveArc=function(a0,a1){ const S=rig.sw; if(a0===S.raise) FU.swing=0;
     if(FU.swing===1) return;
     const st=typeof itSel==='function'?itSel():null, d=st&&typeof Items!=='undefined'?Items.def(st):null, tool=d&&d.kind;
-    if(tool==='pickaxe'||tool==='axe'){ const o=fuArc(a0,a1); if(o){ FU.swing=1; S.hit=true; fuToolHit(o,tool); return; } }
+    if(tool==='pickaxe'||tool==='axe'){ const o=fuArc(a0,a1); if(o){ FU.swing=1; S.hit=true; hitstop=Math.max(hitstop,.04); shake=Math.max(shake,1.6); fuToolHit(o,tool); hfObj(o,FU.hx,FU.hy); return; } }
     return _ca(a0,a1); }; }
 // the eraser wipes a piece away a few hits at a time (it still drops: it is a whole object, not front-layer pixels)
 { const _ge=godErase; godErase=function(cx,cy,rad){ if(!eraseBgOnly&&FU.list.length){ const r=rad||Math.round(GOD.size*2.2+4);
@@ -64016,10 +64016,11 @@ function fuFire(dt){ const F=typeof F2!=='undefined'&&F2; FU.fireT-=dt; const an
     if(o.burn>=life) fuBreak(o,'burn'); } }
 { const _du=drUpdate; drUpdate=function(dt){ _du(dt); const t0=performance.now(); try{ fuUpdate(dt); FU.perf.upd+=performance.now()-t0; FU.perf.n++; }catch(e){ if(!FU.err){ FU.err=String(e); console.error('furniture',e); } } }; }
 // ---- drawing: world space, before doors / villagers / the player, lit like the world
-function fuCracks(o,S){ const K=fuK(o.k); const lv=Math.min(4,Math.ceil((1-o.hp/K.hits)*4)); if(lv<=0) return null; const key='cr'+o.k+'_'+lv+'_'+(o.id%5); let c=FU.cache.get(key); if(c) return c;
+function fuCracks(o,S){ const K=fuK(o.k); const lv=Math.min(6,Math.ceil((1-o.hp/K.hits)*6)); if(lv<=0) return null; const key='cr'+o.k+'_'+lv+'_'+(o.id%5); let c=FU.cache.get(key); if(c) return c;
   c=document.createElement('canvas'); c.width=o.w; c.height=o.h; const g=c.getContext('2d'); const w=o.w, h=o.h;
-  for(let k=0;k<lv+1;k++){ let x=1+Math.floor(hash2(o.id%5*13+k,7)*(w-2)), y=Math.floor(hash2(k,o.id%5*3+1)*(h-1));
-    for(let s=0;s<4+lv;s++){ if(x>=0&&y>=0&&x<w&&y<h&&S.op[y*w+x]){ g.fillStyle='rgba(18,10,6,.85)'; g.fillRect(x,y,1,1); if(x+1<w&&S.op[y*w+x+1]){ g.fillStyle='rgba(235,200,150,.35)'; g.fillRect(x+1,y,1,1); } }
+  const big=Math.sqrt(w*h)/11, op=[]; for(let i=0;i<w*h;i++) if(S.op[i]) op.push(i);
+  if(op.length) for(let k=0;k<Math.ceil(Math.max(lv+1,lv*big*.55));k++){ const i0=op[Math.floor(hash2(o.id%5*13+k,7+k*3)*op.length)]; let x=i0%w, y=(i0/w)|0;
+    for(let s=0;s<Math.round((3+lv)*Math.max(1,big*.6));s++){ if(x>=0&&y>=0&&x<w&&y<h&&S.op[y*w+x]){ g.fillStyle='rgba(18,10,6,.85)'; g.fillRect(x,y,1,1); if(x+1<w&&S.op[y*w+x+1]){ g.fillStyle='rgba(235,200,150,.35)'; g.fillRect(x+1,y,1,1); } }
       y+=1; x+=hash2(x+s,y+k)<.33?-1:hash2(x+s,y+k)<.66?0:1; } }
   FU.cache.set(key,c); if(FU.cache.size>200) FU.cache.delete(FU.cache.keys().next().value); return c; }
 function fuFrame(o,S){ if(o.open){ const K=fuK(o.k); const os=fuSprite(o.k+'_open',false); if(os) return {c:os.frames[0],dx:((o.w-os.w)>>1)+(os.dx|0),dy:o.h-os.h+(os.dy|0)}; }
@@ -69727,7 +69728,7 @@ function mnUnitsEnd(){ const R=UBK.res; R.n=0; R.hit=0; R.m=0; R.x0=W; R.y0=H; R
     else { UBK.D.set(u.key,e); ubCrack(u,e); hitstop=Math.max(hitstop,.025); for(const i of u.px) if(mask[i]===u.m) MN.wk.push(i); } }
   UBK.sn=R.n; return R; }
 // after the region's pixel loop: feel of a damage-only swing, the too-hard tell, fallen-log sections, XP
-function mnAfter(n2,hard,ubR){ if(MN.brk&&MN.at) MN.last={cx:MN.at.cx,cy:MN.at.cy,aim:MN.at.aim,t:time}; MN.at=MN.sw=null;
+function mnAfter(n2,hard,ubR){ if(MN.brk&&MN.at) MN.last={cx:MN.at.cx,cy:MN.at.cy,aim:MN.at.aim,t:time}; const AT=MN.at; MN.at=MN.sw=null;
   const S=rig.sw, st=mnPick(), tx=rig.tip.x, ty=rig.tip.y;
   if(MN.wb.length){ const L=MN.wb; let sx=0, sy=0; const n=L.length/3; for(let k=0;k<L.length;k+=3){ sx+=L[k]; sy+=L[k+1]; } MN.wb=[]; const T=target(), k=MN.wpAim; mnWarp(L,(sx/n+.5)*(1-k)+(T.x+.5)*k,(sy/n+.5)*(1-k)+(T.y+.5)*k,MN.wbM||DIRT); }   // toward the impact (aim point)
   if(MN.wk.length){ mnWork(MN.wk); MN.wk=[]; }
@@ -69738,7 +69739,7 @@ function mnAfter(n2,hard,ubR){ if(MN.brk&&MN.at) MN.last={cx:MN.at.cx,cy:MN.at.c
       if(typeof VFX!=='undefined'){ let col; try{ col=typeof jcLC==='function'?jcLC():undefined; }catch(_){ col=undefined; } VFX.emit(soft?'dig_dirt':'dig_stone',tx,ty,{dir:Math.atan2(ty-(player.y+10),tx-(player.x+3)),power:.6,color:col}); }
       if(typeof jcImpact==='function') jcImpact(tx,ty,Math.min(6,MN.dn>>3)); } }
   if(!n2&&!MN.dn&&hard&&MN.gate){ MN.xf={x:MN.gate[0],y:MN.gate[1],t:MN.xfT}; MN.stat.deny++; }
-  if(!n2&&(MN.dn>0||(ubR&&ubR.hit))&&st&&typeof G!=='undefined'&&G.xp){ MN.hits++; G.xp(st,MN.xpHit); } }
+  if(!n2&&(MN.dn>0||(ubR&&ubR.hit))&&st&&typeof G!=='undefined'&&G.xp){ MN.hits++; G.xp(st,MN.xpHit); } hfSwing(AT); }
 // ---- "worked" pulse: damaged-but-not-broken pixels of this swing (terrain, units, fallen-log sections) -------------
 // Drawn after lighting: a dithered warm darkening whose density falls off from the chunk's centre (feathered edge,
 // ordered 4x4 dither, so it stays pixel-crisp) plus a faint diagonal shimmer band; it thins out pixel by pixel.
@@ -69864,6 +69865,46 @@ window.__mining={MN,
       if(mask[i-1]&&mask[i+1]&&mask[i-W]&&mask[i+W]) continue; const d=(x-px)**2+(y-py)**2; if(d<bd&&d>36){ bd=d; best=[x,y,mask[i]]; } } return best; },
 };
 // @@MINING end
+// @@HITFX begin
+// ---------- the hit ripple (tools/hitfx_game.js, docs/juice.md "Hit ripple"): whatever a tool strikes answers with a wave ----------
+// (dark things get a brighter wave, so it reads in caves too). A wave of light and dark rings runs out from the contact point through the struck thing's own pixels (ground, wall,
+// pillar, trunk, furniture), and its outline bulges 1 px where the wave passes. Whole pixels, its own colours, under the
+// character, lit like the rest. The struck pixels are collected once per hit; a frame only touches the few rings in motion.
+const HF={on:true, T:.4, max:4, rock:17, obj:34, hard:6, L:[], n:0, ms:0};
+const HFN=2*40+1, HF_S=new Uint8Array(HFN*HFN), HF_Q=new Int32Array(HFN*HFN), HF_LT=new Map(), HF_DK=new Map();
+function hfTone(M,c,r,g,b,k){ let s=M.get(c); if(s) return s; if(M.size>1024) M.clear(); const a=c&255, e=(c>>>8)&255, f=(c>>>16)&255;
+  s='rgb('+Math.round(a+(r-a)*k)+','+Math.round(e+(g-e)*k)+','+Math.round(f+(b-f)*k)+')'; M.set(c,s); return s; }
+// flood from (x,y) through in(x,y), at most R px away; col(x,y): packed colour. Pixels end up grouped by distance, then colour
+function hfAdd(x,y,R,inside,col,o){ if(!HF.on) return; const t0=performance.now(), N=2*R+1, S=HF_S, Q=HF_Q, B=Array.from({length:R+1},()=>new Map()); S.fill(0,0,N*N);
+  let h=0, t=0; Q[t++]=R*N+R; S[R*N+R]=1;
+  while(h<t){ const k=Q[h++], dx=k%N-R, dy=((k/N)|0)-R, d=Math.round(Math.hypot(dx,dy)), X=x+dx, Y=y+dy, c=col(X,Y)&0xf0f0f0;
+    if(c){ const l=Math.hypot(dx,dy)||1, ox=Math.round(dx/l), oy=Math.round(dy/l), out=(ox||oy)&&!inside(X+ox,Y+oy);   // an outline pixel: the wave pushes it out
+      let m=B[d].get(c); if(!m) B[d].set(c,m=[hfTone(HF_LT,c,255,240,208,.68-.4*Math.min(1,ubLum(c)/150)),hfTone(HF_DK,c,14,8,16,.42)]); m.push(X,Y,out?ox:0,out?oy:0); }
+    for(let q=0;q<4;q++){ const ex=dx+(q===0?1:q===1?-1:0), ey=dy+(q===2?1:q===3?-1:0); if(ex*ex+ey*ey>R*R) continue; const j=(ey+R)*N+ex+R; if(S[j]) continue; S[j]=1; if(inside(x+ex,y+ey)) Q[t++]=j; } }
+  if(HF.L.length>=HF.max) HF.L.shift(); HF.L.push({B,R,t:0,o:o||null,x0:o?o.x:0,y0:o?o.y:0}); HF.n++; HF.ms=performance.now()-t0; }
+// ground, rock, walls, trunks: solid things and walk-through things do not pass the wave on to each other
+const hfLeaf=m=>m===LEAF||!!(MAT[m]&&MAT[m].leafy);
+function hfGround(x,y,R){ if(x<1||y<1||x>=W-1||y>=H-1) return; const m0=mask[y*W+x]; if(!m0||hfLeaf(m0)) return; const p=PASS[m0];
+  hfAdd(x,y,mnBad(m0)?HF.hard:R||HF.rock,(X,Y)=>{ if(X<0||Y<0||X>=W||Y>=H) return false; const m=mask[Y*W+X]; return m>0&&PASS[m]===p&&!hfLeaf(m); },termAt); }
+// after a pickaxe swing (mnAfter): from the first pixel still standing along the aim
+function hfSwing(R){ if(!R||!R.mat.length) return; const ux=Math.cos(R.aim), uy=Math.sin(R.aim); let b=-1, bd=1e9;
+  for(const i of R.mat){ const m=mask[i]; if(!m||hfLeaf(m)) continue; const px=i%W+.5-R.cx, py=((i/W)|0)+.5-R.cy, a=px*ux+py*uy, d=Math.abs(a)+2.5*Math.abs(px*uy-py*ux); if(d<bd){ bd=d; b=i; } }
+  if(b<0||bd>30) for(let s=2;s<44;s++){ const x=Math.floor(R.cx+ux*s), y=Math.floor(R.cy+uy*s); if(x<1||y<1||x>=W-1||y>=H-1) break; const i=y*W+x; if(mask[i]&&!hfLeaf(mask[i])){ b=i; break; } }   // the swing broke it all: the rock behind
+  if(b>=0) hfGround(b%W,(b/W)|0); }
+// furniture, gates, ruin arches: through the object's own picture
+function hfObj(o,x,y){ const S=fuSpr(o); if(!S||o.dead) return; const f=fuFrame(o,S), c=f.c, w=c.width, h=c.height, ox=o.x+f.dx, oy=Math.round(o.y)+f.dy;
+  const D=c._hf||(c._hf=new Uint32Array(c.getContext('2d').getImageData(0,0,w,h).data.buffer)), at=(X,Y)=>{ X-=ox; Y-=oy; return X<0||Y<0||X>=w||Y>=h?0:D[Y*w+X]; };
+  let bx=0, by=0, bd=1e9; for(let k=0;k<D.length;k++) if(D[k]){ const X=ox+k%w, Y=oy+((k/w)|0), d=(X-x)**2+(Y-y)**2; if(d<bd){ bd=d; bx=X; by=Y; } }
+  if(bd<1e9) hfAdd(bx,by,Math.min(HF.obj,Math.ceil(Math.hypot(w,h))),(X,Y)=>at(X,Y)!==0,at,o); }
+// nctx, world space, before the character
+function hfDraw(){ const L=HF.L; if(!L.length) return; const g=nctx, dt=Math.min(.05,lastDt||0);
+  for(let k=L.length-1;k>=0;k--){ const q=L[k], T=HF.T*(.55+.45*q.R/HF.rock); q.t+=dt; const p=q.t/T; if(p>=1||q.o&&(q.o.dead||q.o.x!==q.x0||q.o.y!==q.y0)){ L.splice(k,1); continue; }
+    const f=Math.floor(1+(q.R+6)*(1-(1-p)*(1-p))), a=1-p*p, sx=q.o&&q.o.shake>0?Math.round(Math.sin(time*70+q.o.id)):0;
+    for(let b=Math.max(0,f-8);b<=f&&b<=q.R;b++){ const e=f-b; if(e===4||e===5) continue; const lit=e<2||e>5, A=q.B[b]; g.globalAlpha=e>5?a*.45:a;
+      for(const m of A.values()){ g.fillStyle=m[lit?0:1]; for(let j=2;j<m.length;j+=4){ const X=m[j]+sx, Y=m[j+1]; g.fillRect(X,Y,1,1); if(e<2&&(m[j+2]||m[j+3])) g.fillRect(X+m[j+2],Y+m[j+3],1,1); } } } }
+  g.globalAlpha=1; }
+window.__hitfx=HF;
+// @@HITFX end
 // @@FALLENLOG begin
 // ---------- fallen logs: a felled tree lies as a log you chop in sections (tools/fallenlog_game.js, docs/mining.md) ----------
 // Embedded in the game IIFE right after the mining block by tools/patch_mining_2.py. Hooks:
@@ -75099,7 +75140,7 @@ function render(){
   nctx.setTransform(1,0,0,1,-CX,-CY); for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,12)) drawTorchStick(t);
   drawLavaLayer(); lfDraw(); drawAmbPre(); if(typeof CaveDeco!=='undefined'){ if(CaveDeco.view) CaveDeco.view(CX,CY,CX+VW,CY+VH); CaveDeco.draw(nctx,time); cyDraw(nctx); } efDrawBack(nctx);
   // player
-  bidDrawBack(nctx); hlDrawWorld(nctx); /* @@HEARTHLOOK */ drDraw(); vlDraw(); evDraw(); trvDraw();
+  bidDrawBack(nctx); hlDrawWorld(nctx); /* @@HEARTHLOOK */ drDraw(); vlDraw(); evDraw(); trvDraw(); hfDraw(); /* hitfx */
   drawRig(); cbPreRig(); mvfDrawRig(Math.round(player.x+player.w/2),Math.round(player.y+player.h+(player.hfVy||0))); cbPostRig();
   if(typeof Mobs!=='undefined') Mobs.draw(nctx);
   if(typeof Critters!=='undefined'){ nctx.setTransform(1,0,0,1,CRX-CX,CRY-CY); Critters.draw(nctx); nctx.setTransform(1,0,0,1,-CX,-CY); } if(typeof dsDrawWorld==='function') dsDrawWorld(nctx); if(typeof jgDrawWorld==='function') jgDrawWorld(nctx); bidDrawWorld(nctx);
