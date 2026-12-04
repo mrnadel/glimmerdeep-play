@@ -49481,7 +49481,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     el('div', 'mv', r); M.panel = el('div', 'mp', r); el('div', 'mfade', r);
     if (MS() && MS().logo) M.logo = MS().logo();
     const early = () => M.armed && performance.now() - M.askT < 500;   // a double click never answers a question
-    r.addEventListener('click', e => { if (M.fall) { e.stopPropagation(); return skip(); } if (early()) return e.stopPropagation(); if (M.armed && !e.target.closest('.ask')) { e.stopPropagation(); return act('cancel'); } const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
+    r.addEventListener('click', e => { if (M.fall && !skip()) return e.stopPropagation(); if (early()) return e.stopPropagation(); if (M.armed && !e.target.closest('.ask')) { e.stopPropagation(); return act('cancel'); } const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
     // hover = selection (mouse); touch selects on press
     r.addEventListener('pointerover', e => { const x = e.target.closest('.wx'), w = x && !x.disabled ? x.previousSibling._w : null; if (w !== M.crk) { const o = M.crk; M.crk = w; for (const k of [o, w]) if (k) paint(k, k.on); }   // a hand on the delete button: the land already cracks
       const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, e.pointerType !== 'touch'); });
@@ -49528,8 +49528,8 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     else if (o.del) { const x = el('button', 'wx', c); x.type = 'button'; x.dataset.a = 'del:' + o.del; x.title = 'Delete'; x.setAttribute('aria-label', 'Delete ' + o.name); x.disabled = !C.ready; }
     return b;
   }
-  // a deleted world falls apart, its boards drop after it, and the others close the gap. A click or key doesn't wait for it
-  const skip = () => { if (performance.now() - M.askT > 500) M.fall(); };
+  // a deleted world falls apart, its boards drop after it, and the others close the gap. A click or key doesn't wait for it, and still does its thing
+  const skip = () => { if (performance.now() - M.askT < 500) return false; M.fall(); M.fall = null; return true; };   // (the second half of a double click is ignored)
   function crumble() {
     const c = M.panel.querySelector('.wc.q'), b = c && c.firstChild, w = b && b._w; if (!w || !w.pic || still) return Promise.resolve();
     const r = c.getBoundingClientRect(), q = b.querySelector('canvas').getBoundingClientRect(), f = el('div', 'wc fall', M.root); f.style.left = r.left + 'px'; f.style.top = r.top + 'px'; f.appendChild(b.cloneNode(true));
@@ -49611,7 +49611,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
   M.key = e => {
     if (!M.open) return;
     if (window.Settings && Settings.isOpen && Settings.isOpen()) return;   // Settings over the menu handles its own keys
-    e.stopImmediatePropagation(); if (M.fall) { e.preventDefault(); return skip(); }
+    e.stopImmediatePropagation(); if (M.fall && !skip()) return e.preventDefault();
     if (e.code === 'Escape') { e.preventDefault(); if (M.armed) act('cancel'); else if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); play('tick', { vol: .3 }); } else if (C.ready && M.panel.querySelector('[data-a="continue"]')) { ssSet('gd_menu_done', '1'); fadeOut(false); } return; }
     const d = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code] || 0, v = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[e.code] || 0;
     if (d || v) { e.preventDefault(); const L = items(); if (!L.length) return; const cur = M.panel.querySelector('.mi.sel') || L[0], q = b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = q(cur);
