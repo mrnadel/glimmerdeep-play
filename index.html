@@ -60446,7 +60446,8 @@ window.__campRest=()=>{ if(!CAMP.sit) return 'not seated'; const w=campCanRest()
 // cut spots, fruit (apple / acorn / pinecone). Saved as the SaveSys part 'treesloop'.
 var TL_NOSTEAL=false;   // matTree_0 (patched): a grown tree never paints over another tree's pixels
 const TL_MH=6;          // tallest leaf-pile column
-const TL_ST=[1,2.5];    // in-game days: sprout -> young tree, young -> full tree
+const TL_ST=[.4,1,1.8]; // in-game days: sprout -> small tree -> young tree -> full tree
+const TL_GH=[0,.45,.72]; // height of the small and the young tree, as a share of the full one
 const TL_BIOS=['forest','swamp','snow','autumn','bloom','weep'];
 const TL_SPR={bloom:['#7a2c78','#ee80a6','#ffc8aa'],weep:['#26285a','#6460b0','#9c92dc'],forest:['#2f6a2a','#5fb84a','#a8e070'],swamp:['#24442e','#568c45','#8cb552'],snow:['#163d38','#3c7d55','#78a868'],autumn:['#7c2c1c','#c3561e','#ea982c']};
 const TL_SAPNAME={bloom:'Bloomwood sapling',weep:'Weepwood sapling',forest:'Forest sapling',swamp:'Swamp sapling',snow:'Pine sapling',autumn:'Maple sapling'};
@@ -60484,7 +60485,7 @@ function tlItems(){ if(typeof Items==='undefined'||!Items.KINDS||Items.def('axe_
   Items.TIERS.forEach((t,ti)=>Items.register({id:'axe_'+t.id,base:'axe',name:'Axe',type:'tool',kind:'axe',tier:ti,stack:1,color:'#e0a060',
     desc:'Hold to chop. Fells a tree in a few swings and splits fallen logs into wood.',icon:g=>tlAxeIcon(g,t)}));
   for(const b of TL_BIOS) Items.register({id:'sapling_'+b,name:TL_SAPNAME[b],type:'placeable',kind:'sapling',stack:99,color:TL_SPR[b][1],
-    desc:'Plant on grass or dirt under open sky. Grows into a tree over a few days.',icon:tlSapIcon(b),onUse(G,st,inp){ if(inp.pressed) tlPlant(st); }});
+    desc:'Plant on grass or dirt under open sky. Grows into a tree in about two days.',icon:tlSapIcon(b),onUse(G,st,inp){ if(inp.pressed) tlPlant(st); }});
   Items.register({id:'apple',name:'Apple',type:'consumable',kind:'food',stack:99,color:'#e8483c',desc:'Crisp and sweet. Click to eat: heals 1 heart.',icon:tlFruitIcon('apple'),
     onUse(G,st,inp){ if(inp.pressed&&G.heal(1)){ G.consume(st,1); snd('bubble',.5,player.x+3,player.y+6,{pitch:1.3}); } }});
   Items.register({id:'acorn',name:'Acorn',type:'material',kind:'nut',stack:99,color:'#c08a44',desc:'From oaks. Two apples and two acorns brew an Orchard tonic.',icon:tlFruitIcon('acorn')});
@@ -60621,7 +60622,7 @@ function tlLogLoose(x0,y0,x1,y1){ const done=new Set();
 function tlFelled(tr,pix){ if(!tr||tr.bb) return; tlHarvMark(tr,pix); const lim=tr.y-Math.max(10,tr.h*.6); let low=false; for(const p of pix) if(p.m===TRUNK&&p.y>=lim){ low=true; break; }
   if(!low||tr.felled) return; tr.felled=1; tr._tlCh=null;
   const bio=typeof biomeAt==='function'?biomeAt(tr.x):'forest';
-  if(bio!=='desert') TL.spots.push({x:tr.x,y:tr.y,bio,day:TL.day,wait:1.2+Math.random()*1.4,fail:0});   // biomefix: no forest tree regrows in the desert if(TL.spots.length>80) TL.spots.shift();
+  if(bio!=='desert') TL.spots.push({x:tr.x,y:tr.y,bio,day:TL.day,wait:.3+Math.random()*.6,fail:0});   // biomefix: no forest tree regrows in the desert
   const tsK=tr.style&&tr.style.kind; if(Math.random()<.6) tlDrop('sapling_'+(tsK==='bloomwood'?'bloom':tsK==='weepwood'?'weep':TL_BIOS.includes(bio)&&bio!=='bloom'&&bio!=='weep'?bio:'forest'),Math.random()<.25?2:1,tr.x+(Math.random()-.5)*8,tr.y-8);
   const fk=tlFruitKind(tr); if(fk){ tlFruitInit(tr); const nf=Math.min(3,tr.fruit|0); tr.fruit=0; const lv=pix.filter(p=>p.m===LEAF); for(let k=0;k<nf&&lv.length;k++){ const p=lv[(Math.random()*lv.length)|0]; tlDrop(fk,1,p.x,p.y); } } }
 // ---------------------------------------------------------------- harvest: a tree you cut down breaks into Logs
@@ -60709,8 +60710,8 @@ function tlPilesSlow(){ for(const p of TL.piles){ const near=tlNear(p.x0,p.base[
 function tlRoomFor(x,y,h,id){ const hw=Math.round(h*.42)+4; let n=0,bad=0;
   for(let yy=Math.max(1,y-h-4);yy<=y-Math.round(h*.35);yy+=2) for(let xx=Math.max(1,x-hw);xx<=Math.min(W-2,x+hw);xx+=2){ n++; const i=yy*W+xx, m=mask[i]; if(m&&!PASS[m]) bad++; }
   if(n&&bad/n>.08) return 'space:'+(bad/n).toFixed(2);
-  for(let yy=Math.max(1,y-Math.round(h*.8));yy<y;yy++) for(let xx=x-5;xx<=x+5;xx++){ const i=yy*W+xx; if((mask[i]===TRUNK||mask[i]===BRANCH)&&treeOwn[i]&&treeOwn[i]!==id) return 'trunk'; }
-  for(const t of trees) if(t.bb&&t.alive&&x+hw>t.bb[0]&&x-hw<t.bb[1]&&y>t.bb[2]-4&&y-h<t.bb[3]) return 'house';
+  for(let yy=Math.max(1,y-Math.round(h*.8));yy<y;yy++) for(let xx=x-5;xx<=x+5;xx++){ const i=yy*W+xx; if(mask[i]===TRUNK&&treeOwn[i]&&treeOwn[i]!==id) return 'trunk'; }
+  for(const t of trees) if(t.bb&&t.alive){ const m=t.ruin?8:8+(hw>>2); if(x+m>t.bb[0]&&x-m<t.bb[1]&&y>t.bb[2]-4&&y-h<t.bb[3]) return 'house'; }   // the crown may lean over a ruin, as for generated trees
   let dark=0; for(let k=-2;k<=2;k++){ const xx=clamp(x+Math.round(k*hw*.3),1,W-2); for(let yy=y-h-3;yy>Math.max(0,y-h-140);yy--){ const m=mask[yy*W+xx]; if(m&&!PASS[m]){ dark++; break; } } }
   return dark>2?'light':null; }
 // the same test checkTreeOwned uses, without changing anything: own pixels not reached from the grounded trunk
@@ -60740,7 +60741,10 @@ function tlStyleFor(bio,seed,x){ let st=null, hMul=1;
 function tlNewSap(x,y,bio,nat){ const seed=(Math.random()*1e9)|0, S=tlStyleFor(bio,seed,x), R=GVH/270, th=Math.round((50+Math.pow(Math.random(),1.2)*44)*R*S.hMul);
   const sp={x,y,bio,seed,born:TL.day,stage:0,tid:0,nat:nat?1:0,style:S.st,th,yh:Math.max(24,Math.round(th*.5)),wait:0}; TL.saps.push(sp); return sp; }
 // grow a sapling to stage 1 (young) or 2 (full): redraw with drawTree at the new height, keep it only when it is whole
-function tlGrow(sp,stage){ const h=stage>=2?sp.th:sp.yh, prev=sp.tid?tlTree(sp.tid):null;
+// the stump a seedling grows beside has rotted away by the time it becomes a tree
+function tlRot(x,y){ for(const t of trees) if(!t.bb&&!t.giant&&t.box&&Math.abs(t.x-x)<26&&Math.abs(t.y-y)<30&&!tlStands(t)){ tlErase(t); t.alive=false; } }
+function tlGrow(sp,stage){ if(!sp.stage&&sp.nat) tlRot(sp.x,sp.y);
+  const h=stage>=3?sp.th:Math.max(18,Math.round(sp.th*TL_GH[stage])), prev=sp.tid?tlTree(sp.tid):null;
   const why=tlRoomFor(sp.x,sp.y,h,prev?prev.id:-1); if(why){ sp.why=why; return false; }
   const tr=prev||{x:sp.x,y:sp.y,h,seed:sp.seed,alive:true,grown:1,id:tlNewId(),style:sp.style?JSON.parse(JSON.stringify(sp.style)):undefined};
   if(tr.id>65000){ sp.why='ids'; return false; }
@@ -60755,7 +60759,7 @@ function tlGrow(sp,stage){ const h=stage>=2?sp.th:sp.yh, prev=sp.tid?tlTree(sp.t
   treeLeafC.delete(tr); sp.tid=tr.id; sp.stage=stage; sp.seed=tr.seed; sp.why=null; TL.stat.grow++;
   if(tlNear(tr.x,tr.y,40)){ snd('rustle',.5,tr.x,tr.y-h*.6,{pitch:1.2}); const b=tr.box; if(b) for(let k=0;k<10;k++) parts.push({x:b[0]+Math.random()*(b[2]-b[0]),y:b[1]+Math.random()*(b[3]-b[1])*.6,vx:(Math.random()-.5)*16,vy:-Math.random()*10,life:1+Math.random(),max:2,c:'#c8f0a0',glow:true}); }
   return true; }
-function tlUproot(sp,give){ sp.dead=1; if(give) tlDrop('sapling_'+sp.bio,1,sp.x,sp.y-4); snd('rustle',.5,sp.x,sp.y,{pitch:1.3}); for(let k=0;k<5;k++) parts.push({x:sp.x+.5,y:sp.y-2,vx:(Math.random()-.5)*40,vy:-20-Math.random()*30,life:.8,max:1,c:TL_SPR[sp.bio][1],leaf:true,glow:false}); }
+function tlUproot(sp,give){ sp.dead=1; if(give) tlDrop('sapling_'+(TL_BIOS.includes(sp.bio)?sp.bio:'forest'),1,sp.x,sp.y-4); snd('rustle',.5,sp.x,sp.y,{pitch:1.3}); for(let k=0;k<5;k++) parts.push({x:sp.x+.5,y:sp.y-2,vx:(Math.random()-.5)*40,vy:-20-Math.random()*30,life:.8,max:1,c:TL_SPR[sp.bio][1],leaf:true,glow:false}); }
 // where a sapling would go at the cursor: grass / dirt / mud / snow with open sky above
 function tlPlantSpot(){ const t=target(); if(t.far) return {x:t.x,y:t.y,ok:false,why:'far'}; const x=t.x; if(x<4||x>=W-4) return {x,y:t.y,ok:false};
   let y=-1; for(let yy=Math.max(1,t.y-10);yy<=Math.min(H-5,t.y+12);yy++){ const m=mask[yy*W+x]; if(m&&!PASS[m]){ y=yy; break; } } if(y<0) return {x,y:t.y,ok:false,why:'ground'};
@@ -60774,21 +60778,45 @@ function tlPlant(st){ const q=tlPlantSpot();
 function tlSapsSlow(){ let grew=false;
   for(const sp of TL.saps){ if(sp.dead) continue;
     if(!sp.stage){ const i=sp.y*W+sp.x; if(!mask[i]||PASS[mask[i]]){ tlUproot(sp,true); continue; } const a=mask[i-W]; if(a&&!PASS[a]){ tlUproot(sp,true); continue; } }
-    else { const tr=tlTree(sp.tid); if(!tr||!tr.alive||tr.felled){ sp.dead=1; continue; } if(sp.stage>=2){ sp.done=1; continue; } }
-    const age=TL.day-sp.born, want=age>=TL_ST[1]?2:age>=TL_ST[0]?1:0;
-    if(want>sp.stage&&!grew&&TL.day>=(sp.wait||0)&&tlNear(sp.x,sp.y,VW*.75)){ grew=true; if(!tlGrow(sp,want)){ sp.wait=TL.day+.15; sp.nf=(sp.nf||0)+1; if(!sp.stage&&sp.nf>40){ sp.dead=1; if(tlNear(sp.x,sp.y,8)) tlUproot(sp,false); } } } }   // a sprout that never finds room withers
+    else { const tr=tlTree(sp.tid); if(!tr||!tr.alive||tr.felled){ sp.dead=1; continue; } if(sp.stage>=3){ sp.done=1; continue; } }
+    const age=TL.day-sp.born, want=age>=TL_ST[2]?3:age>=TL_ST[1]?2:age>=TL_ST[0]?1:0;
+    if(want>sp.stage&&!grew&&TL.day>=(sp.wait||0)&&tlNear(sp.x,sp.y,VW*.75)){ grew=true; if(!tlGrow(sp,want)){ sp.wait=TL.day+.15; sp.nf=(sp.nf||0)+1; if(!sp.stage&&sp.nf>(sp.nat?12:40)){ sp.dead=1; if(sp.nat) TL.spots.push({x:sp.x,y:sp.y,bio:sp.bio,day:TL.day,wait:.3,fail:6}); if(tlNear(sp.x,sp.y,8)) tlUproot(sp,false); } } } }   // a sprout that never finds room withers
   TL.saps=TL.saps.filter(s=>!s.dead&&!s.done); }
 // natural regrowth: a cut spot left alone for a day or two may sprout a sapling of its biome a few px from the stump
-function tlSpotsSlow(){ if(!TL.spots.length||TL.saps.length>=64) return; const px=player.x+3, py=player.y+player.h;
+function tlSpotsSlow(){ if(!TL.spots.length||TL.saps.length>=tlSapMax()) return; const px=player.x+3, py=player.y+player.h;
   for(const s of TL.spots){ if(s.gone||TL.day-s.day<s.wait) continue; if(Math.hypot(px-s.x,py-s.y)<80){ s.day=Math.max(s.day,TL.day-s.wait+.1); continue; }
     if(Math.random()>.5) continue;
-    for(let k=0;k<8;k++){ const x=s.x+(Math.random()<.5?-1:1)*(7+((Math.random()*(k<4?8:22))|0)); if(x<4||x>=W-4) continue; let y=-1;
+    for(let k=0;k<8;k++){ const x=s.x+(Math.random()<.5?-1:1)*(7+((Math.random()*(k<4?8:22+Math.min(40,s.fail*3)))|0)); if(x<4||x>=W-4) continue; let y=-1;
       for(let yy=Math.max(1,s.y-12);yy<Math.min(H-5,s.y+14);yy++){ const m=mask[yy*W+x]; if(m&&!PASS[m]){ y=yy; break; } } if(y<0) continue;
       const g=mask[y*W+x]; if(!(g===DIRT||g===MUD||g===42)) continue; let clear=true; for(let yy=y-1;yy>=Math.max(0,y-40)&&clear;yy--) if(mask[yy*W+x]&&(!PASS[mask[yy*W+x]]||yy>y-14)) clear=false; if(!clear) continue;
       if(TL.saps.some(q=>Math.abs(q.x-x)<12&&Math.abs(q.y-y)<20)) continue;
+      if(tlRoomFor(x,y,50,-1)) continue;
       tlNewSap(x,y,s.bio,true); s.gone=1; TL.stat.regrow++; break; }
-    if(!s.gone){ if(++s.fail>12) s.gone=1; else s.day=TL.day-s.wait+.25; } break; }   // blocked (a log on the spot...): try again later
+    if(!s.gone){ s.fail++; if(s.fail>12&&tlWildOn()) s.gone=1; else s.day=TL.day-s.wait+.25; } break; }   // blocked (a log on the spot...): try again later, wider; the wild seedlings take over in the end
   TL.spots=TL.spots.filter(s=>!s.gone); }
+// wild seedlings: the woods slowly fill up by themselves, so the trees never run out. One seedling at a time sprouts out of
+// sight where no tree stands within the local spacing (groves close together, clearings wide), so it stops when the woods
+// are full. Not in the story: its islands are laid out by hand.
+const tlSapMax=()=>Math.max(64,Math.round(W/VW*6)), tlWildOn=()=>!(typeof CMP!=='undefined'&&CMP.on);
+// still a tree? a felled, burnt or stripped one (a stump) is not
+function tlStands(tr){ if(!tr.alive||tr.felled) return false; if(!tr.mat||!tr.box||!treeOwn) return true;
+  const b=tr.box, y1=Math.min(H-1,Math.round(tr.y-Math.max(11,tr.h*.4))); for(let y=Math.max(0,b[1]);y<=y1;y+=2) for(let x=Math.max(0,b[0]);x<=Math.min(W-1,b[2]);x+=2){ const i=y*W+x; if(treeOwn[i]===tr.id&&PASS[mask[i]]) return true; }
+  return false; }
+function tlWildY(x){ const y0=surf[x]|0; let y=-1; for(let yy=Math.max(1,y0-60);yy<=Math.min(H-5,y0+24);yy++){ const m=mask[yy*W+x]; if(m&&!PASS[m]){ y=yy; break; } }
+  if(y<0) return -1; const g=mask[y*W+x]; if(!(g===DIRT||g===MUD||g===42)) return -1;
+  for(let yy=y-1;yy>=Math.max(0,y-14);yy--) if(mask[yy*W+x]) return -1;
+  return typeof wlWet==='function'&&wlWet(x,y-2)?-1:y; }
+function tlWildSlow(force){ if(!tlWildOn()||TL.saps.length>=tlSapMax()) return false; const iv=clamp(.5*VW/W,.02,.12);   // ~38 s apart in a medium world
+  if(TL.seedT===undefined||TL.seedT>TL.day+1) TL.seedT=TL.day+iv; if(!force&&TL.day<TL.seedT) return false;
+  for(let k=0;k<10;k++){ const x=(k&1?Math.random()*W:player.x+(Math.random()-.5)*VW*5)|0; if(x<8||x>=W-8) continue;   // half of them in the land around the player
+    const bio=typeof biomeAt==='function'?biomeAt(x):'forest'; if(bio==='desert'||bio==='futuristic') continue;
+    const g=noise(x*.0032,31), gap=g<.3?110:g>.6?34:60, near=q=>Math.abs(q.x-x)<gap;
+    if(TL.saps.some(q=>!q.stage&&near(q))||TL.spots.some(near)||trees.some(t=>!t.bb&&Math.abs(t.x-x)<(t.giant?Math.max(gap,90):gap)&&tlStands(t))) continue;
+    const y=tlWildY(x); if(y<0||tlNear(x,y,16)||(typeof lfTreeOk==='function'&&!lfTreeOk({x}))) continue;
+    const own=q=>Math.abs(q.x-x)<40&&Math.abs(q.y-y)<60; if(stations.some(own)||chests.some(own)) continue;   // keeps clear of a base
+    if(tlRoomFor(x,y,50,-1)) continue;
+    tlNewSap(x,y,bio,true); TL.stat.wild=(TL.stat.wild||0)+1; TL.seedT=Math.max(TL.seedT+iv,TL.day-1); return true; }
+  return false; }
 
 // ---------------------------------------------------------------- fruit
 function tlFruitKind(tr){ if(!tr||tr.bb) return null; const k=tr.style&&tr.style.kind;
@@ -60812,10 +60840,11 @@ function tlFruitPaint(tr){ const fk=tlFruitKind(tr); if(!fk) return; tlFruitInit
       break; } } }
 
 // ---------------------------------------------------------------- per frame + drawing
-function tlClear(){ TL.saps=[]; TL.spots=[]; TL.piles=[]; TL.chunks=[]; TL.labels=[]; TL.q=[]; TL.shakes=[]; TL.lbuf=new Map(); TL.lean=null; TL.byArr=null; }
+function tlClear(){ TL.saps=[]; TL.spots=[]; TL.piles=[]; TL.chunks=[]; TL.labels=[]; TL.q=[]; TL.shakes=[]; TL.lbuf=new Map(); TL.lean=null; TL.byArr=null; TL.seedT=TL.tod=undefined; }
 function tlUpdate(dt){
   if(TL.mask!==mask){ if(TL.mask) tlClear(); TL.mask=mask; }
-  TL.day+=dt/Math.max(10,typeof stgDayLen==='function'?stgDayLen():240);
+  // resting until dawn and the pass-time key move the clock faster: trees grow along
+  let dd=dt/Math.max(10,typeof stgDayLen==='function'?stgDayLen():240); if(TL.tod!==undefined){ const d=(tod-TL.tod+1)%1; if(d>dd&&d<.03) dd=d; } TL.tod=tod; TL.day+=dd;
   if(!TL.dbg) tlDbg();
   if(!TL.gave&&typeof ITM!=='undefined'&&ITM&&typeof Inventory!=='undefined'){ TL.gave=true; let has=false; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(s&&/^axe_/.test(s.id)) has=true; } if(!has) tlGive('axe_worn',1,player.x+3,player.y); }
   for(const q of TL.q) if((q.t-=dt)<=0){ q.done=1; try{ q.fn(); }catch(_){} } if(TL.q.length) TL.q=TL.q.filter(q=>!q.done);
@@ -60826,7 +60855,7 @@ function tlUpdate(dt){
   if(TL.chunks.length) TL.chunks=TL.chunks.filter(c=>c.t<c.life);
   if(TL.lean){ const f=TL.lean.f; if(f.done) TL.lean=null; else { const len=Math.max(f.bw,f.bh), tx=f.px+Math.sin(f.ang)*len*.45-VW/2, base=player.x+player.w/2-VW/2, want=clamp(tx,base-VW*.2,base+VW*.2); cfx+=(want-cfx)*Math.min(1,dt*2.2); } }
   tlPilesFrame(dt);
-  TL.tick-=dt; if(TL.tick<=0){ TL.tick=.5; tlPilesSlow(); tlSapsSlow(); TL.tSpot-=.5; if(TL.tSpot<=0){ TL.tSpot=4; tlSpotsSlow(); } TL.tFruit-=.5; if(TL.tFruit<=0){ TL.tFruit=10; tlFruitSlow(); } }
+  TL.tick-=dt; if(TL.tick<=0){ TL.tick=.5; tlPilesSlow(); tlSapsSlow(); TL.tSpot-=.5; if(TL.tSpot<=0){ TL.tSpot=4; tlSpotsSlow(); tlWildSlow(); } TL.tFruit-=.5; if(TL.tFruit<=0){ TL.tFruit=10; tlFruitSlow(); } }
 }
 function tlDraw(){ nctx.setTransform(1,0,0,1,-camX,-camY); nctx.imageSmoothingEnabled=false;
   for(const p of TL.piles){ if(p.x0+p.len<camX-8||p.x0>camX+VW+8) continue; if(p.dirty) tlPileCanvas(p); if(p.can&&p.cy<camY+VH+8&&p.cy+p.can.height>camY-8) nctx.drawImage(p.can,p.cx,p.cy); }
