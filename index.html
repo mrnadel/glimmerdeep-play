@@ -75132,9 +75132,12 @@ function sqzStep(dt){ const p=player, S=SQZ, n=S.n, ax=(Keys.is('right')?1:0)-(K
   hfEase(dt); const lowK=1-.35*clamp((HF_STAND-S.vh)/9,0,1); S.vs+=(ax*S.dir*(S.open?S.openV:S.v)*lowK-S.vs)*Math.min(1,dt*18); S.s=clamp(S.s+S.vs*dt,0,S.len);
   let i=1; while(i<n-1&&S.L[i]<S.s) i++; const u=clamp((S.s-S.L[i-1])/Math.max(.001,S.L[i]-S.L[i-1]),0,1); let x=S.X[i-1]+(S.X[i]-S.X[i-1])*u, f=S.Y[i-1]+(S.Y[i]-S.Y[i-1])*u;
   if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ const k=u>.5?i:i-1; x=S.X[k]; f=S.Y[k]; if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ sqzEnd(); return false; } }   // grazes a corner between two points; or the rock changed
-  const T=Math.min(S.R[i-1],S.R[i]), st=clamp((T-S.vh)*Math.min(1,dt*16),-90*dt,60*dt); S.vh+=st;
+  const T=Math.min(S.R[i-1],S.R[i]), st=clamp((T-S.vh)*Math.min(1,dt*16),-90*dt,(p.sqzD?110:60)*dt); S.vh+=st;
   let h=clamp(Math.ceil(S.vh-.15),HF_LOW,HF_STAND); while(h>HF_LOW&&!boxFree(x,f-h,p.w,h)) h--;
-  S.vh=Math.min(S.vh,h+.85); p.x=x; p.h=h; p.y=f-h; p.crouch=h<HF_STAND; p.hfT=h; p.hfUpT=0; p.hfCrA=clamp((HF_STAND-S.vh)/(HF_STAND-HF_LOW),0,1);
+  S.vh=Math.min(S.vh,h+.85);
+  // on a wall there is room below: under a ledge the legs hang down and he keeps climbing; he only ducks where the floor is close
+  let d=0; while(d<HF_STAND-h&&boxFree(x,f+d,p.w,1)) d++; p.sqzD=d; const full=h+d;
+  p.x=x; p.h=full; p.y=f-h; p.crouch=full<HF_STAND; p.hfT=full; p.hfUpT=0; p.hfCrA=full>=HF_STAND?0:clamp((HF_STAND-S.vh-d)/(HF_STAND-HF_LOW),0,1);
   p.vy=0; p.vx=S.dir*S.vs; p.onGround=true; p.coyote=.1; p.airJumps=1;
   if(S.s>=S.len){ sqzEnd(); p.onGround=true; p.vx=S.dir*S.v*.8; } else if(S.s<=0&&S.vs<0){ sqzEnd(); S.cd=.2; }
   return true; }
