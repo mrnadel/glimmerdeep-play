@@ -1908,6 +1908,19 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     } else { G.slots[k] = s; arr[i] = old; }
     bump('gear', [k]); bump(name, [i]); changed('equip'); return true;
   }
+  // @@PLACING a placeable carried out over the open world: the stack goes home and the game shows its ghost (placing_game.js)
+  const canPlace = s => { const d = s && typeof API.onPlace === 'function' && IT() && IT().def(s.id); return !!d && d.type === 'placeable'; };
+  function pull() {
+    if (!canPlace(held) || (drag && !drag.moved) || !overWorld(px, py)) return false;
+    const h = held, f = heldFrom; let i = -1;
+    if (f && f.inv === 'player' && !player[f.i]) { player[f.i] = h; i = f.i; }
+    else { const t = [], left = stackInto(player, ORDER_ALL, h, t); if (left) { h.n = left; return false; } i = t[0]; }
+    const how = drag ? 'drag' : 'carry'; held = heldFrom = drag = null; changed('place'); API.onPlace(i, how); return true;
+  }
+  function placeAt(name, i) {   // double-click: close the pack with the piece in hand
+    if (name !== 'player' || held || !open || !canPlace(player[i])) return false;
+    close(); API.onPlace(i, 'hand'); return true;
+  }
   let lastTap = null, lastPtr = '';
   // ---------------- trash + drop ----------------
   const snd = (n, o) => { try { if (root.Audio2) root.Audio2.play(n, o); } catch (_) {} };
@@ -2156,7 +2169,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       R.addEventListener(t, e => { e.stopPropagation(); if (t === 'contextmenu' || t === 'wheel') e.preventDefault(); }, { passive: false });
     }
     R.addEventListener('pointerdown', onDown);
-    R.addEventListener('dblclick', e => { if (lastPtr === 'touch') return; const s = e.target.closest && e.target.closest('.s'); if (s && wearAt(s.dataset.inv, +s.dataset.i)) { e.preventDefault(); drag = null; } }); // @@DBLWEAR
+    R.addEventListener('dblclick', e => { if (lastPtr === 'touch') return; const s = e.target.closest && e.target.closest('.s'); if (s && (wearAt(s.dataset.inv, +s.dataset.i) || placeAt(s.dataset.inv, +s.dataset.i))) { e.preventDefault(); drag = null; } }); // @@DBLWEAR
     R.addEventListener('pointerover', e => { const s = e.target.closest && e.target.closest('.s'); hover = s ? s : null; updateTip(e); });
     R.addEventListener('pointerout', e => { if (!e.relatedTarget || !R.contains(e.relatedTarget)) { hover = null; updateTip(e); } });
     addEventListener('pointermove', onMove, true);
@@ -2203,13 +2216,13 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     changed('pick');
     if (e.pointerType === 'touch' && !e.shiftKey) {   // @@DBLWEAR double-tap: the 2nd tap put the stack back, then wear it
       const now = performance.now();
-      if (lastTap && lastTap.name === name && lastTap.i === i && now - lastTap.t < 450 && !held) { lastTap = null; wearAt(name, i); } else lastTap = { name, i, t: now };
+      if (lastTap && lastTap.name === name && lastTap.i === i && now - lastTap.t < 450 && !held) { lastTap = null; if (!wearAt(name, i)) placeAt(name, i); } else lastTap = { name, i, t: now };
     }
   }
   function onMove(e) {
     px = e.clientX; py = e.clientY;
     if (drag && !drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
-    if (held) carry();
+    if (held && !pull()) carry();
     if (open) updateTip(e);
   }
   function onUp(e) {
@@ -2403,7 +2416,9 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       const touched = [], left = stackInto(player, ORDER_ALL, t, touched); if (left === t.n) return false;
       if (left) t.n = left; else trashArr[0] = null; changed('untrash'); bump('player', touched); return !left; },
     binURL: () => binURL || (binURL = binIcon()),
-    slotAt, press: onDown,
+    slotAt, press: onDown, overWorld,
+    pullSlot(i, x, y) { if (!canPlace(player[i]) || !overWorld(x, y)) return false; API.onPlace(i, 'drag'); return true; },   // @@PLACING hotbar drag
+    regrab(i, dragging, x, y) { px = x; py = y; if (held || !pickUp('player', i, false)) return; drag = dragging ? { x, y, name: 'player', i, moved: true } : null; changed('pick'); },
     lift(st, x, y) { lifted = st || null; if (st) { px = x; py = y; } if (lifted && el.held.style.display === 'block') carry(); else render(); },
     drop(src, x, y) {   // let a lifted stack go: src = {inv, i} (a slot) or a new stack
       lifted = null; if (held) returnHeld();
@@ -2412,7 +2427,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
       render(); return ''; },
     dropSlot(name, i, one, x, y) { return dropSlot(name || 'player', i, one, x, y); },
     gearSwap(i, k) { const g = API.gear; const s = player[i]; if (!g || !s || !g.accepts(k, s)) return false; player[i] = g.slots[k]; g.slots[k] = s; changed('equip'); return true; },
-    onChange: null, onDrop: null, onChestOpen: null,
+    onChange: null, onDrop: null, onChestOpen: null, onPlace: null,
   };
   root.Inventory = API;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -22830,6 +22845,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     // 4. one short flavour line
     const ds = splitDesc(d.desc, all), fl = flavourOf(ds.fl);
     if (fl) h += `<span class="fl">${esc(fl)}</span>`;
+    if (opt.place && d.type === 'placeable') h += `<span class="us">${(window.ctlText || (k => k))('Drag it into the world to place', 'Double-tap to place')}</span>`;   // @@PLACING
     // 5. hints (Alt or the setting): usage, stock, footer keys
     if (hintsOn()) {
       const us = ds.us.slice();
@@ -22881,7 +22897,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       const s = invStack(e); if (!s) return null; const V = window.Inventory;
       if (V && V.heldItem && V.heldItem()) return null;
       const foot = (window.ctlText||(k=>k))(null, ['<b>Tap</b>: pick up · put down', '<b>Hand</b> button: quick-move, split, drop']) /* @@UIFIX2 UI-018 */ || (e.dataset.inv === 'chest' ? ['<b>Shift-click</b>: take', '<b>Right-click</b>: split'] : e.dataset.inv === 'gear' ? ['<b>Shift-click</b>: take off'] : [chestId != null ? '<b>Shift-click</b>: store' : '<b>Shift-click</b>: quick-move', '<b>Right-click</b>: split · <b>1-9</b>: to hotbar']);
-      return { key: 'inv:' + e.dataset.inv + e.dataset.i + ':' + s.id + ':' + s.n + ':' + (s.lvl || 0) + ':' + Math.round(s.xp || 0), html: () => Tip.item(s, { foot, have: e.dataset.inv !== 'player' }) };
+      return { key: 'inv:' + e.dataset.inv + e.dataset.i + ':' + s.id + ':' + s.n + ':' + (s.lvl || 0) + ':' + Math.round(s.xp || 0), html: () => Tip.item(s, { foot, place: true, have: e.dataset.inv !== 'player' }) };
     }
     if ((e = t.closest('.h2 .hs'))) {
       const i = [...e.parentElement.children].filter(x => x.classList.contains('hs')).indexOf(e), V = window.Inventory, s = V && V.get ? V.get(i) : null; if (!s) return null;
@@ -48079,6 +48095,7 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
     caveS: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEcAAABFCAMAAAAvpgsmAAAAXVBMVEUAAACaVSnxxnqTzC07dSTL7kVZOxahjJVmUWIYQxLsr1/jl0svIjIVDBN+aHcOCg0jGSVopy5jSGw/IBGsYi7ShEC/cDTChjpLOkl+RCI8K0JROlqQXSUVDxRdMBms3QHDAAAAH3RSTlMA////////////////////////////////////////R0mdFQAABctJREFUeNqlmA2bmjoQhWWxXZTEAQNUYMn//5n3nJkEwY9teztPXUTJ65mPTJIeDr8xMTv8o8nHx5n2DyATUg+08f+pslHnMwDGiWEc6vrvYEo46/Chy5w44obv+u9QbesPB196o3wYY5AQ4FdHiws+jwDxpn5D8t63R+/LsvRezkbBowFWBFEObmIgNnadiXrG/ICVx1Y5x+ORFB+SdTGoHAmjkghTUc8kYuAXrSxPRz+Ip7BAnPdReuPEUPBNHKmK7GFP8sqBlvJ0Onl/8r/UQ5B+/uRlVE4siq6ORVfEQVHqbL+tUQ9QC8fK8ng8nVpVRor/8h0iH0Mf1UYdGWIcQAkWtp6WQC20aIRKD8gRr9Op9DVC38aoPxfXq0a8KKAmO5eiTs7Rk4OfxkiGG7H2+B5AkQWmjPRGSeAOAAW96QrYCNBROZ7BYZRaP3pyxLceYxvaspqYCuSgYBUUYqQoWjygfDE4DEzr+R2ex3jXLO5223JIYqBCV4RxDLLQP4kaodNJEwUQxPq2Jl6FONgN5pZlT4InAf+C+oQr5Rx8qxgaOIVnsRhlmlwFu5keQJs7qOsghwz8alQOk+R/lMw1vqy7gkGllgmMhq8mYdwqTKgk9sWCeAMmiYMKKpn+jjWruRE4VBnHNbJyDAWxYtlHXS5LUVj9oHCtpH0XTQ0M4VUpTWX5cnfTHDJGkS8JiYMIfSFlEBTFQqzKG5XTSNUIRayUK0xBA8bHuIQtB4FGeCK/MkyzSOKIuA3nes0cKhrZAKx6dIJ9+SNA1JkxsIty3Nau2ZoUosicIc7KQem1/tj5cPdKnwOIPj1TCHJriMTKB920RWw8IryTQ0E7OdedJc+YtjAmPewynGxJTpMm1a1y7+RcUaLkjExZyPHBTP8KYUHQZBXTuAmpegehgYNmpM3XGhAmRI+e4Ydx1HnlVA0GV/KKMyVzIsOHzvYxOeZ/eg2RcTiPHvI0PUESpzdOcky+lEN9inGLPvciNNOW4yQvKrnh//JRO3HmbJ595VS6NOy0nO1B1mWw7jjZJU2kaQd6inG6YAL3Z22zOV+YokxVyJx5nv+Aw4SFRdiPEgcdo9BwKaeZ/5iDPsSqS36hfrB+L8VrzvWRky7z3GAPgSCPmeORsICpohz0d3Jm/cl5/g0H3T4W6/os8AydO3FEMfboPG046dO9nmLP8UVkf89hzpzrtKHsOYzPI0fo18q5riPmLeSB07ziDImjE0Id2HP40fop7jIH0QhbTpf1GOf6LcfSmfW84WjPeKHnunLm33BsOVaSu2f4NceawjecpMjq55kzG8e94wxPHGifnzjqkWHecsKGYzWkid5y0nzJcl7ka6PHOuu82rec7juO23Hme94TJ2PQfzC/XnHkdtNatPa8BeX3udXaitp3zxzGR7df9y5/l5Su0wYjt4mc5zijjzXkTFaLW84LNXySfj1yRurh8uem5h3ovoJgPwPhz34V3MdEseFyB+1IGuPkmtB/6ol7TtFz/4EY41EN0VOQdkuRq5SDcVyF5X6Wrfse+wYW4aSeP4L2KxrlkPPxwQNGsXLy8qqOYcPs0ryXB9tQbra3G8d1P0a/bOeQt9/YJmBQ9dJkcTJVEzF8iAe7TXxqWxfXrdjlUl0eLIPwVjT1XABrHi6yHtzW2Dng1GKCFrl8Z9XFEgpMfx5025L2GzhwFnocypte5Ozz8/Py+QqDTpcfq2ueL/JGQZiuOsZaNy56NsL5hJlFxIH7vOmf+7xKHB3Hk2KwkyrkfIw0FWQ+gaOYSmlqzcpZuJWtMAmGfh1nnGG9dybeNcZpbs+cxaLuduOU02040+3z4vLJ67bhZL+k0rDhTdftOUxVvlcdWmuIkjlnFNMDNcy9tZ+Oh7CVo+dhNd3p2U836py7c8wvBI/ledPds43rQypFzDULcxKkYWG9ceKvIKx7bBbGTrvwotiMO8gY7xbkzy2uA4Ny9vaX/9W0jvsP7xcpEEdUugAAAAAASUVORK5CYII=',
     corner: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABLBAMAAAAhV9zaAAAAIVBMVEUAAABopy42DDYYQxKTzC07dSTL7kWQXSUVDBPChjpZOxYaN2abAAAAC3RSTlMA/////////////312fdUAAANTSURBVHjajZYxiONGGIU/z4zRVMcuIbCXQDKYO7h0AnNwTYgIKq50Y9KEkHJLsymiJWGZEMPKkAOXKdMbDnNcE3ChPtlguC1SHD5BEq4IwW4CYyTLKaS95BJLyhRSoaf3/nn/+zXqAIC2RKAtzlK7vjo+jkGHoX/oqQAg9kY8stouOakHFauXI/TFcyCO/wuSgB6/YP+m98vt5cnyrR/cJ+HiANPFCoqERIDPgKsloP9JqECnMMO7rQQmzYF7wJeL15kugAHBR5+ZO3eAFEAnN8XFMSg0QJfkVoGZD/J9serH5MnuG99atF0QO1W9qvIVv/7ObJjRpbNXPPOBuFfAQgkwQNYZQD7oMesOB52j9QYfdCyKFFQgQPRgjqi2up1M9us3joBr1ubnKOBBJLQFMgYYQA6ZwjR7DIRnx53Vd4wBwWRSFGm3NP69yW/AlmyOolgfTT7FhRZxDkXKAEB1p2zDALqggigCvoUIFCjolv5sQW5+7F/RK+472E7/NjO4BiAEwIfl56SCMlenFUhBAPQIAoB9oCjV8fBumAKyxCCYPc08JCQ48B1gRxWfUMj7IExGNp9XgtEXXwO4y9FNCvrwYWrY9IqUkbcALFXUnavkZJRdIWZzhSDzCF5LWzUVwsHqydtw5GNw0TiUBzJuETAnq1rnagchA6T0uWshev8QSOcrYAiyD8Dl6SGmqRBmCCwSv2Z0BfBOmharVc4W4NCgC32uUrpp8RxkUs+Ul716tCS39XLIAsQAdjVMCryRyMFkO2StnHda3iXXYa2cs/YPgSGFqI7JWTD0KKDOpur7lGVPwA+aQG7DHFPT3FdM4k+yp/UfVAQQF2CywLMNoPj7DkNxV5laJgU50604exbFDXIaCQX1LpU17XIfea+lcJCvBqMe5NOHRpBDQmiaQYwhZEmbnMK+2wRSAIFjEzccdaK6dJjoJjkXGs4nW6aNNVn0lIRtsxwGKVt259LlqNHMDoA+82Sy+6BNzlPIFjPd2tmQtnX5r0P3AJOOsfWjUq3xcfywESBBFy+d+DhpD11Oa1RkGYbGBgcQ2FamlvSWKVBsWkEqaPGobIt90Z4C9Nmtpp+5au8/5ap1d/Z/mImFB61RYfywHYM+bZfDnTRx/AUMsxuR+AfEmgAAAABJRU5ErkJggg==',
     lantern: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAApBAMAAAAyvZ/9AAAAHlBMVEUAAAD26pPGljz5+Gaqey7Zr1BFLg0VDBN9VBvy3yhtJvvfAAAACnRSTlMA////////////fokUVgAAAW9JREFUeNpNkTtrG0EUhb+5s3gkF9mRgp12WZzCkCrCruwmuI1xa9SkTiORRsZ/wKhTSJVU/glOkc4uBYKQkEcRCOhhZHAghVaxHDySpXWh3ZUGpvjunLnnci4AZm2vBoAAvPZffK4CaIB22a2vNJM347u6nGVKYHaQktv/VfvhABSAOf75+P1CeVu0C4dqctGA6Tevd/5+SahiLnPfg90WCJgecC9m3vPInu9B17oGgrHJAAZUbXIWRwUhDCg4b9ovnXslpjqEP3r3Ue+lL/GGP77LjZSpkp26x2RUiCNQ/r8uwicbf4UwwLcI5Y8iutSJVTtCT7e2/+ef8+R3PlhtCW+jmR5/0GOGDQTHDaecWhwIvMMCUdwAARdkhmlm2JR6WVkAolcwSykADiVJyYT+sDhRqgka3lxdrN4N+pvPWvN/XtrYA3m6EaHCQWO+B1Mp0inUs61UoZ75uXF7eTL1LVqilTC/yApzsqx0cyEPAotsSav14vEAAAAASUVORK5CYII=',
+    vine: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACoAAAAmBAMAAABALxQTAAAAG1BMVEUAAADR8UxrRx6k2C1rqC6udzOFvzBMhygVDBPsHHT2AAAACXRSTlMA//////////83ApvUAAABg0lEQVR42m2TvUvDQBjGf7le7HURdBAR1EPcBD/IIuLg4NBJXARHJwcnN+sgHIolbu6O4v/g0CGjmxldLEf/AUWXozbRIWmStr7LvTz33MPzfpwHhNBiPNTWzFw4CglUw0LXEFZuPFSDALEjo9V5U3IvqUGqrBi8VBTuWYwBsGnJVWCTmM7rJ0sVbhavJF+2RC8BNpMUkv1Rbo0YwBW6sn7BHQKszmsyOCNpqYb+AfBBGSc77OOBWvPeQWj/hbbt7UbQyTysgH8IyrIBEAqAXzRnT00MKd8BRDK3Up/qQwofTGfO3CFwboLcaK2s7ajlNt9AaNIYuZehvoObPmIho7Uy3aYBF6wbfRKvFxX7BiB5uzo2B73lHL1tAtDm0TipC27WlaR/DEbDNgJweaemDLhrXel68cIhwcuhEOc/WAC191xwu13FSZZuFwptiGqK4UTkUHVmNu1NzBh+q/swPD4GcTrONZooYRx1o2plFvgr47oIaP6z8KchTCpox2SokZ/xB3yZcRm4KdQUAAAAAElFTkSuQmCC',
     sprig: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAC4AAAAuBAMAAACllzYEAAAAHlBMVEUAAAA0bSGLxS1bnC4XQBG85zhVOBWMWCK6gDUVDBOt+0UKAAAACnRSTlMA////////////fokUVgAAAedJREFUeNp9kT9ok0EYh5/cfcnXW2IyVNpBKM3URT4sTlLoEJBKBHFxk0wGjMMJtZkKwSkFhyOYyueia8miILh0iOgmxQy1xEUDFWItyOegZ5p/Dgo2yeFvfO7H8957F+N0lLGaEKuJjfFaY78gnybaHeQ/GGZfJYY/WnvI45+Iv4IQ+XjnASKCxPxsiEAZUFsGQ6vhrVzg5odm1yDUVgi51ynDUGYvsZ9/UwYQxlAKV/m6c9CO9zb9Yn9gCLpGvkivJ7/3Do+Kc7ub2/Zb6+jdcud4oy8oFW4n280EVMxJ8hpIGEAMCNELxScfY6lU5OtdGDQXcxI4eH9YvjebtvFfeHPn24y+pD8JAJ87Np8A0Oe8LNLfawpA3wDIR1CqP4cslIkBRgPKUvX1zEwZ+t7YoxGi0un58OFaiBKnuIUKPZ71esaOvzOE9YtvR9GgKcex8q6mDiJmPk/0a439rjjDrcLE6MaeJA4WMeEPCDibZ5JnCYANJv4dlcNbtXqqD95KHab61LzhSaUz3ff0fRkE09zaYHhF4cijxUzGMRfBKOHikf5zOrFAmHqpHfZqZnlNGYdnFF127ssIl1+z7uT4wsn9wl2x4FqX6vUllwfZdPrxsE5OW7u46gydYxeX3PfXuKMM/8tvHCCfdKuxPh0AAAAASUVORK5CYII=',
   };
   const cv = (w, h) => { const c = D.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -49592,7 +49609,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     if (d.touch && !d.drag) { if (far > 9) { clearTimeout(d.timer); d = null; } return; }   // moved before the hold: a swipe, not a drag
     if (d.touch) e.preventDefault();
     e.stopImmediatePropagation();
-    if (d.drag) INV().lift(d.st, e.clientX, e.clientY);
+    if (d.drag) { if (!d.make && INV().pullSlot(d.i, e.clientX, e.clientY)) end(false); else INV().lift(d.st, e.clientX, e.clientY); }   // @@PLACING
     else if (d.has && far > MOVE && !lift(e.clientX, e.clientY)) d = null;
   }, true);
   const up = e => {
@@ -49621,11 +49638,11 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
 // [Gear] [Chest] [Pack] (the dock hides there). Walnut + brass, icons first, body text size only.
 //   - header: a "Craft" plate, the stations as icons (hand always lit; workbench / furnace lit when in reach),
 //     a collapse button. The dock collapses by itself when the three panels do not fit the screen; the choice is kept.
-//   - a grid of recipe tiles, craftable first: craftable = brass ring + full colour, missing ingredients = dim,
-//     needs a station that is not in reach = grey with that station's icon in the corner.
-//   - hover (touch: long-press): the result, then each ingredient as icon + have/need (red when short), the station.
-//   - click = craft 1, Shift+click = craft as many as you can; the result flies into the pack slot it landed in
-//     (uimotion arc + landing squash); counts update live while the dock is open.
+//   - a grid of small slots, craftable first: full colour = craftable, dim = ingredients missing, grey + station icon = station missing.
+//   - a card shows one recipe: name, ingredients in sockets (red when short), what it is, Craft and Craft-all buttons. It follows
+//     the mouse over the grid and goes back to the last clicked recipe, so the buttons can be reached.
+//   - click a slot = craft 1, Shift+click = as many as you can (touch: the first tap shows it, the next one crafts). The result flies
+//     into the pack slot it landed in; counts update live.
 //   CraftDock.near = () => ['workbench', ...]    set by the game glue (nearStations)
 //   CraftDock.key(stations)   the C key: open the inventory with the dock (or close it)
 //   CraftDock.craft(id, all)  the same as a click (tests)        CraftDock.collapse(bool)  CraftDock.off = true
@@ -49633,7 +49650,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
   'use strict';
   const CD = window.CraftDock = { off: false, near: null };
   const STN = { workbench: 'Workbench', furnace: 'Furnace', campfire: 'Campfire' };
-  let el = null, open = false, sig = '', pollT = 0, userCol = null, autoCol = false, stations = new Set(), tab = 'all', canOnly = true;
+  let el = null, open = false, sig = '', pollT = 0, userCol = null, autoCol = false, stations = new Set(), tab = 'all', canOnly = true, pin = null, shownId = null;
   try { const v = localStorage.getItem('gd_cdock'); if (v === '0' || v === '1') userCol = v === '1'; } catch (_) {}
   try { tab = localStorage.getItem('gd_cdock_tab') || 'all'; canOnly = localStorage.getItem('gd_cdock_can') !== '0'; } catch (_) {}
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
@@ -49669,7 +49686,7 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
       furnace: spr(['oooooooo', 'o444444o', 'o4oooo4o', 'o4oZFo4o', 'o3oFfo3o', 'o3oooo3o', 'o333333o', 'oooooooo'], { o, 3: '#615a6e', 4: '#9a95b0', Z: '#ffb640', F: '#ec6a22', f: '#a8321c' }),
       campfire: spr(['...ZZ...', '..ZFZ...', '..ZFfZ..', '.ZFffZ..', 'o.ZFfZ.o', 'ooWWWWoo', 'oWWooWWo', 'oooooooo'], { o, W: '#7a5030', Z: '#ffb640', F: '#ec6a22', f: '#fff0a0' }),
       check: spr(['.......o', '......oy', 'o....oyo', 'yo..oyo.', 'oyooyo..', '.oyyo...', '..oo....', '........'], { o, y: '#9be27a' }),
-      star: spr(['...oo...', '...yy...', 'ooyyyyoo', '.oyyyyo.', '..yyyy..', '.oyooyo.', '.yo..oy.', '........'], { o, y: '#ffc850' }),
+      star: spr(['......o......', '.....oHo.....', '.....oyo.....', '....oHyyo....', 'ooooHyyyyoooo', 'oHHHyyyyyyyzo', '.oHyyyyyyyzo.', '..oyyyyyyzo..', '..oyyyyyyzo..', '..oyyyozyzo..', '.oyyoo.oozzo.', '.ooo.....ooo.'], { o, y: '#eaa84e', H: '#ffd892', z: '#bd763e' }),
       hammer: spr(['.oooooo.', 'oHHHHHHo', 'oHHHHHHo', '.oooWoo.', '....oWo.', '....oWo.', '....oWo.', '.....oo.'], { o, H: '#a9b2c0', W: '#a87442' }),
     };
     return ICON;
@@ -49688,37 +49705,60 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
 .gdinv .cdock .cd-st i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:center/calc(var(--u)*8) calc(var(--u)*8) no-repeat;image-rendering:pixelated;opacity:.3;filter:grayscale(1)}
 .gdinv .cdock .cd-st i.on{opacity:1;filter:none}
 .gdinv .cdock .cd-x{${F('btn')}background:none;font:inherit;color:inherit;cursor:pointer;padding:0 calc(var(--u)*2);min-width:calc(var(--u)*10);line-height:1.2}
-.gdinv .cdock .hd>span{font-size:0!important;gap:0!important;padding:0 calc(var(--u)*2)!important}
-.gdinv .cdock .cd-tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--u);margin:0 0 calc(var(--u)*3)}
-.gdinv .cdock .cd-tab{height:calc(var(--u)*14);${F('btn')}background:none;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;opacity:.6}
-.gdinv .cdock .cd-tab i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:center/100% 100% no-repeat;image-rendering:pixelated}
-.gdinv .cdock .cd-tab:hover{opacity:1}
-.gdinv .cdock .cd-tab.on,.gdinv .cdock .cd-can.on{border:0 solid;border-image:var(--ui-img-slotOn) 4 fill / calc(var(--u)*4) stretch;background:none;opacity:1}
-.gdinv .cdock .cd-tab.none{opacity:.25}
-.gdinv .cdock .cd-can{${F('btn')}background:none;cursor:pointer;width:calc(var(--u)*12);height:calc(var(--u)*12);padding:0;display:flex;align-items:center;justify-content:center;opacity:.6}
-.gdinv .cdock .cd-can i{width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-chk) center/100% 100% no-repeat;image-rendering:pixelated}
+
+/* the toolbar: one tray; the open tab has the gold outline, the others are just their icon */
+.gdinv .cdock .cd-tabs{display:grid;grid-template-columns:repeat(5,calc(var(--u)*18));justify-content:space-between;gap:var(--u) 0;margin:0 0 calc(var(--u)*3)}
+.gdinv .cdock .cd-tab,.gdinv .cdock .cd-can{width:calc(var(--u)*18);height:calc(var(--u)*18);padding:0;border:0 solid transparent;background:none;cursor:pointer;display:grid;place-items:center;flex:none}
+.gdinv .cdock .cd-tab i{width:calc(var(--u)*16);height:calc(var(--u)*16);background:center/100% 100% no-repeat;image-rendering:pixelated;opacity:.62}
+.gdinv .cdock .cd-tab[data-t="all"] i{width:calc(var(--u)*13);height:calc(var(--u)*12)}
+.gdinv .cdock .cd-tab:hover i,.gdinv .cdock .cd-tab.on i{opacity:1}
+.gdinv .cdock .cd-tab:hover:not(.on){border-image:var(--ui-img-slot) 4 fill / calc(var(--u)*4) stretch}
+.gdinv .cdock .cd-tab.on{border-image:var(--ui-img-slotOn) 4 fill / calc(var(--u)*4) stretch}
+.gdinv .cdock .cd-tab.none:not(.on) i{opacity:.2;filter:grayscale(1)}
+.gdinv .cdock .cd-can{border-image:var(--ui-img-btn) 3 fill / calc(var(--u)*3) stretch}
+.gdinv .cdock .cd-can:hover{border-image-source:var(--ui-img-btnH)}
+.gdinv .cdock .cd-can i{width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-chk) center/100% 100% no-repeat;image-rendering:pixelated;opacity:.25;filter:grayscale(1)}
+.gdinv .cdock .cd-can.on i{opacity:1;filter:none}
 .gdinv .cdock .cd-none{grid-column:1/-1;color:#c4ae90;text-align:center;padding:calc(var(--u)*6) 0;opacity:.8}
-.gdinv .cdock.col .cd-tabs,.gdinv .cdock.col .cd-can{display:none}
-/* compact rows: the result square, then tiny ingredient chips (icon + amount, red when short); the name is the tooltip */
-.gdinv .cdock .cd-g{display:grid;grid-template-columns:max-content;gap:calc(var(--u)*2);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:calc(var(--u)*2) var(--u) calc(var(--u)*2) calc(var(--u)*2);min-height:0}
-.gdinv .cdock .cd-t{position:relative;display:flex;align-items:center;gap:calc(var(--u)*3);cursor:pointer;box-sizing:border-box}
-.gdinv .cdock .cd-sq{position:relative;flex:none;width:var(--slot);height:var(--slot);${F('slot')}background:none;box-sizing:border-box}
-.gdinv .cdock .cd-sq i.ic{position:absolute;left:50%;top:50%;width:var(--isz);height:var(--isz);transform:translate(-50%,-50%);background:center/100% 100% no-repeat;image-rendering:pixelated}
-.gdinv .cdock .cd-sq b{position:absolute;right:calc(var(--u)*-1);bottom:calc(var(--u)*-2);font-weight:400;color:#f6ecd8;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out};pointer-events:none}
-.gdinv .cdock .cd-ch{display:flex;flex-wrap:wrap;align-content:center;gap:var(--u) calc(var(--u)*3);width:calc(var(--u)*58)}
-.gdinv .cdock .cd-ch s{display:inline-flex;align-items:center;gap:var(--u);text-decoration:none;color:#e9dcc2;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out}}
-.gdinv .cdock .cd-ch s i{flex:none;width:var(--gci,calc(var(--u)*8));height:var(--gci,calc(var(--u)*8));background:center/100% 100% no-repeat;image-rendering:pixelated}
-.gdinv .cdock .cd-ch s.no{color:#ff8a6e}
+.gdinv .cdock.col .cd-tabs,.gdinv .cdock.col .cd-can,.gdinv .cdock.col .cd-c{display:none}
+/* recipes: a grid of small slots */
+.gdinv .cdock{--cs:calc(var(--u)*22)}
+.gdinv .cdock .cd-g{display:grid;grid-template-columns:repeat(5,var(--cs));gap:var(--u);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scroll-snap-type:y mandatory;min-height:0;align-content:start}
+.gdinv .cdock.col .cd-g{grid-template-columns:var(--cs)}
+.gdinv .cdock .cd-t{position:relative;cursor:pointer;scroll-snap-align:start}
+.gdinv .cdock .cd-sq{display:block;position:relative;width:var(--cs);height:var(--cs);${F('slot')}background:none;box-sizing:border-box}
+.gdinv .cdock .cd-t.sel .cd-sq{border-image-source:var(--ui-img-slotOn)!important}
+.gdinv .cdock .cd-sq i.ic{position:absolute;left:50%;top:50%;width:calc(var(--u)*16);height:calc(var(--u)*16);transform:translate(-50%,-50%);background:center/100% 100% no-repeat;image-rendering:pixelated}
+.gdinv .cdock .cd-sq b{position:absolute;right:calc(var(--u)*2);bottom:0;font-weight:400;color:#f6ecd8;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out};pointer-events:none}
+/* the card */
+.gdinv .cdock .cd-c{box-sizing:border-box;flex:none;display:flex;flex-direction:column;gap:calc(var(--u)*2);min-height:0;min-width:0;padding:calc(var(--u)*4) calc(var(--u)*5) calc(var(--u)*5);border:0 solid;border-image:var(--ui-img-well) 3 fill / calc(var(--u)*3) stretch;margin-bottom:calc(var(--u)*3)}
+.gdinv .cdock .cd-n{flex:none;color:var(--t-title);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:var(--ui-ts)}
+.gdinv .cdock .cd-n em{font-style:normal;color:var(--t-dim)}
+.gdinv .cdock .cd-ch{flex:none;display:flex;align-items:center;gap:var(--u)}
+.gdinv .cdock .cd-ch s{position:relative;text-decoration:none;width:calc(var(--u)*20);height:calc(var(--u)*20);border:0 solid;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch;display:grid;place-items:center;color:var(--t-text)}
+.gdinv .cdock .cd-ch s i{width:calc(var(--u)*16);height:calc(var(--u)*16);background:center/100% 100% no-repeat;image-rendering:pixelated}
+.gdinv .cdock .cd-ch s b{position:absolute;right:var(--u);bottom:0;font-weight:400;text-shadow:0 var(--u) 0 ${out},var(--u) 0 0 ${out},calc(var(--u)*-1) 0 0 ${out},0 calc(var(--u)*-1) 0 ${out}}
+.gdinv .cdock .cd-ch s.no{border-image-source:var(--ui-img-slotBin);color:#ff8a6e}
+.gdinv .cdock .cd-ch s.no i{opacity:.5}
+.gdinv .cdock .cd-ch s.at{border:0;border-image:none;width:calc(var(--u)*14);margin-left:auto}
+.gdinv .cdock .cd-ch s.at i{width:calc(var(--u)*8);height:calc(var(--u)*8)}
+.gdinv .cdock .cd-d{flex:0 1 auto;min-height:0;overflow:hidden;color:var(--t-dim);white-space:normal}
+.gdinv .cdock .cd-d span{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.gdinv .cdock .cd-bt{flex:none;display:flex;gap:calc(var(--u)*2);margin-top:auto}
+.gdinv .cdock .cd-bt button{height:calc(var(--u)*15);padding:0 calc(var(--u)*5) var(--u);border:0 solid;border-image:var(--ui-img-btn) 3 fill / calc(var(--u)*3) stretch;background:none;font:inherit;color:var(--t-label);cursor:pointer;text-shadow:var(--ui-ts);white-space:nowrap}
+.gdinv .cdock .cd-bt button:hover{border-image-source:var(--ui-img-btnH)}
+.gdinv .cdock .cd-bt button:active{border-image-source:var(--ui-img-btnD)}
+.gdinv .cdock .cd-bt .cd-go{flex:1;border-image-source:var(--ui-img-pri);color:#fff2d2}
+.gdinv .cdock .cd-bt .cd-go:hover{border-image-source:var(--ui-img-priH)}
+.gdinv .cdock .cd-bt .cd-go:active{border-image-source:var(--ui-img-priD)}
+.gdinv .cdock .cd-bt button:disabled{border-image-source:var(--ui-img-well);color:var(--t-dim);cursor:default}
 .gdinv .cdock .cd-t:hover .cd-sq{filter:brightness(1.25)}
-.gdinv .cdock .cd-t:hover .cd-ch{filter:brightness(1.2)}
 .gdinv .cdock .cd-t.miss i.ic{opacity:.42}
-.gdinv .cdock .cd-t.miss .cd-ch{opacity:.75}
 .gdinv .cdock .cd-t.stn i.ic{opacity:.3;filter:grayscale(1)}
-.gdinv .cdock .cd-t.stn .cd-ch{opacity:.55}
 .gdinv .cdock .cd-t.stn .cd-sq::after{content:'';position:absolute;left:calc(var(--u)*-1);top:calc(var(--u)*-1);width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-si) center/100% 100% no-repeat;image-rendering:pixelated}
 .gdinv .cdock .cd-t.pop i.ic{animation:umLand .2s steps(1,end)}
 /* collapsed: an icon strip (the craftable squares only, click still crafts) under a hammer button */
-.gdinv .cdock.col .cd-st,.gdinv .cdock.col .hd>span,.gdinv .cdock.col .cd-ch{display:none}
+.gdinv .cdock.col .cd-st,.gdinv .cdock.col .hd>span{display:none}
 .gdinv .cdock.col .hd{justify-content:center}
 .gdinv .cdock.col .cd-x{display:flex;align-items:center;gap:var(--u);padding:0 calc(var(--u)*2)}
 .gdinv .cdock.col .cd-x::before{content:'';width:calc(var(--u)*8);height:calc(var(--u)*8);background:var(--cd-ham) center/100% 100% no-repeat;image-rendering:pixelated}
@@ -49736,15 +49776,19 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     style(); const ic = icons();
     const P = document.createElement('div'); P.className = 'pnl cdock'; wrap.insertBefore(P, wrap.firstChild);
     P.style.setProperty('--cd-ham', `url(${ic.hammer})`); P.style.setProperty('--cd-chk', `url(${ic.check})`);
-    P.innerHTML = `<div class="hd"><span>Craft</span><div class="cd-st"><i data-s="hand" title="By hand" class="on" style="background-image:url(${ic.hand})"></i><i data-s="workbench" title="Workbench" style="background-image:url(${ic.workbench})"></i><i data-s="furnace" title="Furnace" style="background-image:url(${ic.furnace})"></i></div><button type="button" class="cd-can" data-tip="Can craft"><i></i></button><button type="button" class="cd-x" title="Collapse">&lt;</button></div><div class="cd-tabs">${TABS.map(([k, n]) => `<button type="button" class="cd-tab" data-t="${k}" data-tip="${n}"><i></i></button>`).join('')}</div><div class="cd-g"></div>`;
-    el = { P, g: P.querySelector('.cd-g'), x: P.querySelector('.cd-x'), st: P.querySelector('.cd-st'), tabs: P.querySelector('.cd-tabs'), can: P.querySelector('.cd-can') };
-    el.tabs.addEventListener('click', e => { const b = e.target.closest('.cd-tab'); if (!b) return; e.stopPropagation(); tab = b.dataset.t; lsSet('gd_cdock_tab', tab); el.g.scrollTop = 0; render(); });
+    P.innerHTML = `<div class="hd"><span>Craft</span><div class="cd-st"><i data-s="hand" title="By hand" class="on" style="background-image:url(${ic.hand})"></i><i data-s="workbench" title="Workbench" style="background-image:url(${ic.workbench})"></i><i data-s="furnace" title="Furnace" style="background-image:url(${ic.furnace})"></i></div><button type="button" class="cd-can" data-tip="Can craft"><i></i></button><button type="button" class="cd-x" title="Collapse">&lt;</button></div><div class="cd-tabs">${TABS.map(([k, n]) => `<button type="button" class="cd-tab" data-t="${k}" data-tip="${n}"><i></i></button>`).join('')}</div><div class="cd-c"></div><div class="cd-g"></div>`;
+    el = { P, c: P.querySelector('.cd-c'), g: P.querySelector('.cd-g'), x: P.querySelector('.cd-x'), st: P.querySelector('.cd-st'), tabs: P.querySelector('.cd-tabs'), can: P.querySelector('.cd-can') };
+    el.tabs.addEventListener('click', e => { const b = e.target.closest('.cd-tab'); if (!b) return; e.stopPropagation(); tab = b.dataset.t; lsSet('gd_cdock_tab', tab); el.g.scrollTop = 0; pin = shownId = null; render(); });
     el.can.addEventListener('click', e => { e.stopPropagation(); canOnly = !canOnly; lsSet('gd_cdock_can', canOnly ? '1' : '0'); render(); });
     for (const b of [el.can, ...el.tabs.children]) b.addEventListener('pointerdown', e => e.stopPropagation());
     el.x.addEventListener('click', e => { e.stopPropagation(); CD.collapse(!P.classList.contains('col'), true); });
-    el.g.addEventListener('click', e => { const t = e.target.closest('.cd-t'); if (!t) return; e.stopPropagation(); CD.craft(t.dataset.r, e.shiftKey, t); });
+    el.g.addEventListener('click', e => { const t = e.target.closest('.cd-t'); if (!t) return; e.stopPropagation(); const id = t.dataset.r, first = e.pointerType === 'touch' && pin !== id && !P.classList.contains('col'); pin = id; card(id); if (!first) CD.craft(id, e.shiftKey, t); });
+    el.g.addEventListener('pointerover', e => { const t = e.pointerType === 'mouse' && e.target.closest('.cd-t'); if (t) card(t.dataset.r); });
+    el.g.addEventListener('pointerleave', () => card(pin));
+    el.c.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); CD.craft(shownId, b.classList.contains('cd-max'), el.g.querySelector(`.cd-t[data-r="${CSS.escape(shownId)}"]`) || el.c); });
+    el.c.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); });
     el.g.addEventListener('pointerdown', e => { if (e.target.closest('.cd-t')) e.stopPropagation(); });
-    if (window.Tip && Tip.provider) Tip.provider(t => { const q = t && t.closest && t.closest('.gdinv .cdock .cd-t'); if (q) return { key: 'cd:' + q.dataset.r + ':' + sig, html: tipHTML(q.dataset.r) };
+    if (window.Tip && Tip.provider) Tip.provider(t => { const q = t && t.closest && t.closest('.gdinv .cdock.col .cd-t'); if (q) return { key: 'cd:' + q.dataset.r + ':' + sig, html: tipHTML(q.dataset.r) };
       const b = t && t.closest && t.closest('.gdinv .cdock [data-tip]'); return b ? { key: 'cdb:' + b.dataset.tip + canOnly, html: Tip.text ? Tip.text(b.dataset.tip + (b.classList.contains('cd-can') ? (canOnly ? ': on' : ': off') : '')) : esc(b.dataset.tip) } : null; });
     return true;
   }
@@ -49756,6 +49800,18 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     if (r.station) h += `<div class="cd-tl ${st ? 'cd-ok' : 'cd-no'}"><i style="background-image:url(${ic[r.station]})"></i>${esc(STN[r.station] || r.station)}${st ? '' : ' nearby'}</div>`;
     h += `<div class="cd-dim">${st && n > 0 ? 'Click: craft · Shift: x' + n : st ? 'Missing items' : 'Needs a station'}</div>`;
     return h;
+  }
+  // the card: one recipe in full
+  const descOf = id => { try { const d = window.Items && Items.def(id); if (d && d.desc) return d.desc; } catch (_) {} const it = (I() && I().ITEMS && I().ITEMS[id]) || (C() && C().ITEMS && C().ITEMS[id]); return (it && it.desc) || ''; };
+  function card(id) {
+    const r = R(id); shownId = r ? id : null; for (const t of el.g.children) t.classList.toggle('sel', t.dataset.r === shownId);
+    el.c.style.visibility = r ? '' : 'hidden'; if (!r) { el.c._h = el.c.innerHTML = ''; return; }
+    const s = state(r), n = maxTimes(r), ic = icons(), need = Object.keys(r.needs).map(k => { const hv = have(k), nd = r.needs[k]; return `<s class="${hv >= nd ? '' : 'no'}" data-tip="${esc(nameOf(k))} ${hv}/${nd}"><i style="background-image:url(${iconOf(k)})"></i><b>${nd}</b></s>`; }).join('');
+    const h = `<div class="cd-n">${esc(r.name || nameOf(r.gives.item))}${r.gives.count > 1 ? ` <em>x${r.gives.count}</em>` : ''}</div><div class="cd-ch">${need}${r.station ? `<s class="at" data-tip="${esc(STN[r.station] || r.station)}"><i style="background-image:url(${ic[r.station]})${s === 2 ? ';filter:grayscale(1);opacity:.4' : ''}"></i></s>` : ''}</div><div class="cd-d"><span>${esc(descOf(r.gives.item))}</span></div>`
+      + `<div class="cd-bt"><button type="button" class="cd-go"${s ? ' disabled' : ''}>${s === 2 ? esc(STN[r.station] || 'Station') : s ? 'Missing' : 'Craft'}</button>${!s && n > 1 ? `<button type="button" class="cd-max" data-tip="Craft all">x${n}</button>` : ''}</div>`;
+    if (el.c._h === h) return; el.c._h = h; el.c.innerHTML = h;
+    const d = el.c.querySelector('.cd-d'), sp = d.firstChild, lh = parseFloat(getComputedStyle(sp).lineHeight) || 12, L = Math.floor((d.clientHeight + 1) / lh);   // whole lines only
+    if (L > 0) sp.style.webkitLineClamp = L; else d.style.display = 'none';
   }
   function signature() { if (!C()) return ''; const ids = new Set(); for (const r of C().RECIPES) for (const k in r.needs) ids.add(k); return [...ids].map(have).join(',') + '|' + [...stations].join(','); }
   function render() {
@@ -49769,9 +49825,10 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
       const u = k === 'all' ? ic.star : f ? iconOf(f.r.gives.item) : ''; if (b._u !== u) { b._u = u; b.firstChild.style.backgroundImage = u ? `url(${u})` : 'none'; } }
     el.can.classList.toggle('on', canOnly);
     const L = all.filter(q => (tab === 'all' || q.t === tab) && shown(q)).sort((a, b) => a.s - b.s || a.k - b.k);
-    if (!L.length) { el.g.innerHTML = `<div class="cd-none">${canOnly ? 'Nothing yet' : 'Empty'}</div>`; return; }
-    const chips = r => Object.keys(r.needs).map(k => `<s${have(k) >= r.needs[k] ? '' : ' class="no"'}><i style="background-image:url(${iconOf(k)})"></i>${r.needs[k]}</s>`).join('');
-    el.g.innerHTML = L.map(({ r, s }) => `<div class="cd-t ${['ok', 'miss', 'stn'][s]}" data-r="${esc(r.id)}"${s === 2 ? ` style="--cd-si:url(${ic[r.station] || ''})"` : ''}><span class="cd-sq"><i class="ic" style="background-image:url(${iconOf(r.gives.item)})"></i>${r.gives.count > 1 ? '<b>' + r.gives.count + '</b>' : ''}</span><span class="cd-ch">${chips(r)}</span></div>`).join('');
+    el.P.classList.toggle('empty', !L.length);
+    if (!L.length) { el.g.innerHTML = `<div class="cd-none">${canOnly ? 'Nothing yet' : 'Empty'}</div>`; card(null); return; }
+    el.g.innerHTML = L.map(({ r, s }) => `<div class="cd-t ${['ok', 'miss', 'stn'][s]}" data-r="${esc(r.id)}"${s === 2 ? ` style="--cd-si:url(${ic[r.station] || ''})"` : ''}><span class="cd-sq"><i class="ic" style="background-image:url(${iconOf(r.gives.item)})"></i>${r.gives.count > 1 ? '<b>' + r.gives.count + '</b>' : ''}</span></div>`).join('');
+    if (!pin || !R(pin)) pin = L[0].r.id; card(shownId && R(shownId) ? shownId : pin);
   }
   function fit() {   // collapse by itself when [craft][pack][gear] do not fit the screen
     if (!el) return; const P = el.P, wrap = P.parentNode; if (!wrap) return;
@@ -49832,7 +49889,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
   function sync() {
     const root = document.querySelector('.gdinv'), on = !CD.off && !!(root && root.classList.contains('open'));
     if (on === open) return; open = on;
-    if (on) { if (!mount()) return; stations = nearNow(); render(); requestAnimationFrame(fit); clearTimeout(pollT); pollT = setTimeout(poll, 250); }
+    if (on) { if (!mount()) return; stations = nearNow(); pin = shownId = null; render(); requestAnimationFrame(() => { fit(); el.c._h = ''; card(shownId); }); clearTimeout(pollT); pollT = setTimeout(poll, 250); }
     else clearTimeout(pollT);
   }
   CD.key = function (st) {
@@ -50387,7 +50444,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
   const SWORD = ['', '.............##.', '............###.', '...........###..', '..........###...', '.........###....', '........###.....', '..##...###......', '...##.###.......', '....####........', '.....##.........', '....#.##........', '...##..##.......', '..##............', '..#.............', ''];
 
   // the canvas at the column's top left corner (HUD px): its size, and how much of its width lies over the column
-  const HG = { w: 150, h: 190, in: 60, lw: 270, lh: 230, lx: 40 };   // lw, lh: the canvas with its light, which starts lx further left
+  const HG = { w: 150, h: 190, in: 60 };
 
   // ------------------------------------------------------------------ CSS
   // gear slots by place: 0 head, 1 body, 2 feet, 3 back, 4 5 charms, 6 shield; .hand = what he holds (the selected hotbar slot)
@@ -50406,7 +50463,8 @@ ${W}{display:block;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ip
 ${S} .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
 ${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};${root.UISys.frame(0)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.45);pointer-events:auto}
 ${W} > .iphang{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};width:${u(HG.w)};height:${u(HG.h)};image-rendering:pixelated;pointer-events:none;z-index:1}
-${W} > .iphang.light{right:calc(var(--ipw) - ${u(HG.in + HG.lw - HG.lx - HG.w)});width:${u(HG.lw)};height:${u(HG.lh)};mix-blend-mode:color-dodge}
+${W} > .iphang.wide{right:calc(var(--ipw) - ${u(140)});width:${u(230)};height:${u(230)}}
+${W} > .iphang.right{width:${u(230)};height:${u(230)};right:${u(-90)};}
 html.t2port body .gdinv .iphang,html:not(.ipoe) .iphang{display:none}
 ${W} > .pnl.gp,${W} > .pnl.ipk{position:absolute;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
 
@@ -50450,12 +50508,24 @@ ${S} .ipk .hrow > .grid{display:contents}
 ${W} > .pnl.cdock{position:absolute;right:var(--ipw);top:0;bottom:auto;height:min(100%,var(--iph,100%));max-height:none;margin:0;align-self:stretch;${panel};padding:${u(6)} ${u(5)} ${u(5)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.4)}
 ${S} .cdock .cd-g{max-height:none;flex:1 1 auto;align-content:start}
 ${W}.ipoe-cdb > .pnl.cdock{right:0;left:auto;width:var(--ipw);top:var(--ipgp);bottom:0;height:auto;${bare};
-  display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:${u(4)};padding:${u(9)} ${u(10)} ${u(9)}}
-${W}.ipoe-cdb > .pnl.cdock > .hd{grid-column:1;grid-row:1;margin:0;min-height:${u(14)};justify-content:flex-start}
-${W}.ipoe-cdb > .pnl.cdock > .cd-tabs{grid-column:2;grid-row:1;display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;align-self:center}
-${W}.ipoe-cdb > .pnl.cdock > .cd-g{grid-column:1/-1;grid-row:2;grid-template-columns:repeat(auto-fill,minmax(calc(var(--slot) + ${u(61)}),1fr));gap:${u(2)} ${u(4)};padding:0}
+  display:grid;grid-template:"hd tb tb cn" auto "cd cd gr gr" minmax(0,1fr) / ${u(58)} minmax(0,1fr) calc(var(--cdn)*(var(--cs) + var(--u)) - ${u(18)}) ${u(18)};gap:${u(3)} ${u(4)};padding:${u(8)} ${u(11)} ${u(11)}}
+${W}.ipoe-cdb > .pnl.cdock > .hd{display:contents}
+${W}.ipoe-cdb > .pnl.cdock > .hd > span{grid-area:hd;align-self:center}
+${W}.ipoe-cdb > .pnl.cdock > .hd > .cd-can{grid-area:cn}
+${W}.ipoe-cdb > .pnl.cdock > .cd-tabs{grid-area:tb;grid-template-columns:repeat(10,minmax(0,${u(18)}));margin:0}
+${W}.ipoe-cdb > .pnl.cdock .cd-tab{width:auto}
+${W}.ipoe-cdb > .pnl.cdock > .cd-c{grid-area:cd;margin:0}
+${W}.ipoe-cdb > .pnl.cdock > .cd-g{grid-area:gr;grid-template-columns:repeat(var(--cdn),var(--cs));max-height:calc(round(down,100% + var(--u),var(--cs) + var(--u)) - var(--u))!important;padding:0}
+${W}.ipoe-cdb .cdock .cd-st{display:none!important}
+${W}.ipoe-cdb > .pnl.cdock.empty > .cd-g{grid-column:1/-1;display:block}
+/* a narrow column: no title, the tabs take its place. A low one (phones): the card without its frame */
+${W}.ipoe-cdb.ipoe-nar > .pnl.cdock{grid-template-areas:"tb tb tb cn" "cd cd gr gr"}
+${W}.ipoe-cdb.ipoe-nar > .pnl.cdock > .hd > span{display:none!important}
+${W}.ipoe-cdb.ipoe-low > .pnl.cdock{row-gap:${u(2)};padding-top:${u(7)};padding-bottom:${u(10)}}
+${W}.ipoe-cdb.ipoe-low .cdock .cd-c{border-image:none;padding:0;gap:${u(1)}}
 ${W}.ipoe-cdb .cdock .cd-x{display:none}
-${W}.ipoe-cdb .cdock.col .cd-can,${W}.ipoe-cdb .cdock.col .cd-ch,${W}.ipoe-cdb .cdock.col .cd-st{display:flex}
+${W}.ipoe-cdb .cdock.col .cd-can,${W}.ipoe-cdb .cdock.col .cd-tabs{display:grid}
+${W}.ipoe-cdb .cdock.col .cd-c{display:flex}
 ${W}.ipoe-cdb .cdock.col .hd>span{display:inline-flex}
 
 /* ---- a chest / a trader's offers: the middle of the screen (place() sets --cux) ---- */
@@ -50590,7 +50660,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
         const ipw = Math.ceil(w + 20 * u + 2), h = (gp ? gp.offsetHeight : 0) + pk.offsetHeight;
         return { ipw, h, gh: gp ? gp.offsetHeight : 0, ph: pk.offsetHeight };
       };
-      const room = q => 1.2 * (16 * q.ik / d + 6 * u) + 42 * u;   // @@CENTERUI one row of recipes + the header
+      const room = q => 82 * u;   // @@CENTERUI the toolbar and the recipe card
       for (const tall of T ? [0] : [1, 0]) if (!pick) for (const q of C) { if (tall && q.flat) continue;
         m = apply(q); if (m.h + (tall ? room(q) : 0) <= Hm && m.ipw <= (P ? W : share * W)) { pick = q; break; } }
       if (!pick) { pick = C[C.length - 1]; m = apply(pick); }   // nothing fits: the smallest (the column scrolls nowhere, it just runs off)
@@ -50600,12 +50670,14 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       wrapEl.classList.toggle('ipoe-noc', P && !IP.pcraft);
       const dkOn = !!dk && !IP.craftSide && !(H.classList.contains('t2port') && mid()) && getComputedStyle(dk).display !== 'none';
       const cdb = dkOn && !(P && !IP.pcraft) && Hh - gpH >= room(pick);   // a whole row of tiles + the header, else beside
+      wrapEl.classList.toggle('ipoe-nar', ipw / u < 270); wrapEl.classList.toggle('ipoe-low', (Hh - gpH) / u < 98);
+      wrapEl.style.setProperty('--cdn', Math.max(3, Math.floor((ipw / u - 22 - (ipw / u < 270 ? 88 : 102)) / 23)));   // recipes in a row
       wrapEl.classList.toggle('ipoe-cdb', cdb); wrapEl.style.setProperty('--ipgp', gpH + 'px'); H.style.setProperty('--ipgpx', gpH + 'px'); IP.cdb = cdb; IP.gpH = gpH;
       H.classList.toggle('ipoe-pcraft', P && cdb && open());
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (cdb ? Hh : gpH) + 'px');
       IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
-      edge = dk && !cdb && dk.offsetWidth ? 0 : 87; if (key) { key = ''; paint(); }   // a craft dock beside the column is lit too
+      carve(ipw, m.gh, dl);
       t2(ipw);
       repan();
     } finally { laying = false; }
@@ -50703,7 +50775,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const X = new Float32Array(N + 1), Y = new Float32Array(N + 1), PX = new Float32Array(N + 1), PY = new Float32Array(N + 1);
   const LEN = i => i === N ? 22 : LINK, MASS = i => i === 0 ? 0 : i === N ? .12 : i === N - 1 ? .5 : 1;   // MASS: 1 / weight, 0 = fixed
   const leaves = [], LEAF = [['.##.##.', '#aa#ab#', '#aaabb#', '.#abc#.', '..#b#..', '...#...'], ['..####.', '.#aabb#', '#aabbc#', '.##bc#.', '...##..'], ['.......', '.#####.', '#aaabb#', '.#bcc#.', '..###..']];
-  let hc = null, hg = null, lg = null, edge = 87, art = null, raf = 0, gustT = 0, last = 0, lit = 0, vine = 0, vineV = 0, key = '', mx = 0, my = 0, mt = 0;
+  let hc = null, hg = null, lg = null, ug = null, rg = null, marks = null, lkey = '', art = null, raf = 0, gustT = 0, last = 0, lit = 0, vine = 0, vineV = 0, key = '', mx = 0, my = 0, mt = 0;
   function reset() { for (let i = 0; i <= N; i++) { X[i] = PX[i] = HOOK[0]; Y[i] = PY[i] = HOOK[1] + (i < N ? i * LINK : (N - 1) * LINK + 22); } vine = vineV = 0; leaves.length = 0; }
   // a sprite turned by whole pixels (three shears), so it stays as crisp as the painting. Each angle is drawn once and kept.
   function turner(src, px, py, step) {
@@ -50723,18 +50795,72 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     };
   }
   function draw1(rows, pal) { const c = cv(rows[0].length, rows.length), g = c.getContext('2d'); rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) if (pal[r[x]]) R(g, x, y, 1, 1, pal[r[x]]); }); return c; }
+  // ---- its light. Nothing is tinted: the art itself is repainted, one pixel at a time, from hand-picked tones. An edge that faces
+  // the flame steps up its colour's ramp, an edge that faces away steps down, and flat areas hardly change.
+  const GREEN = ['#0f2d0e', '#184312', '#3b7524', '#68a72e', '#93cc2d', '#cbee45', '#f4f08c', '#fff6c8'], BROWN = ['#3a2410', '#593b16', '#905d25', '#c2863a', '#e8b45c', '#f9dc90', '#fff2c8'];
+  const CUT = ['#281a23', '#37262f', '#563936', '#86573c', '#c58a4c'], CUTLO = ['#21151d', '#2f2029', '#452e32', '#6a4537', '#a06c40'];   // the carving in the panel: nearly the panel's own colour until light falls on it
+  const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), lum = c => { const [r, g, b] = rgb(c); return r * .3 + g * .59 + b * .11; };
+  const IVY = c => { const [r, g, b] = rgb(c); if (r + g + b < 80) return null; const q = r > g ? BROWN : GREEN, L = lum(c); let i = 1; for (let k = 1; k < q.length; k++) if (Math.abs(lum(q[k]) - L) < Math.abs(lum(q[i]) - L)) i = k; return [-1, 0, 1, 2, 3].map(k => k ? q[Math.min(q.length - 1, i + k)] : c); };
+  const CARVED = c => IVY(c) && (lum(c) < 110 ? CUTLO : CUT);
+  const abgr = c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; };
+  // a picture that can be relit: for each pixel its colours at light level -1..3 (0 = as painted); outlines stay as they are
+  function relief(src, ramp) {
+    const w = src.width, h = src.height, q = src.getContext('2d').getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h), carved = ramp === CARVED;
+    for (let i = 0; i < w * h; i++) {
+      if (!d[i * 4 + 3]) continue; const c = '#' + [0, 1, 2].map(k => d[i * 4 + k].toString(16).padStart(2, '0')).join('');
+      if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; }
+      T[i] = at[c]; base[i] = T[i] ? pal[T[i]][1] : carved ? abgr(CUT[0]) : abgr(c);
+    }
+    const c = cv(w, h), g = c.getContext('2d'), o = g.createImageData(w, h), px = new Uint32Array(o.data.buffer); px.set(base); g.putImageData(o, 0, 0);
+    return { wash: carved ? .42 : .7, w, h, T, pal, base, c, g, o, px };
+  }
+  const reach = (dx, dy, s) => s / (1 + (dx * dx + dy * dy) / 3800);   // how bright it is there, 0..1
+  function relight(a, lx, ly, s) {
+    const { w, h, T, pal, base, px } = a;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const t = T[i]; if (!t) continue;
+      const dx = lx - x, dy = ly - y, b = reach(dx, dy, s); if (b < .18) { px[i] = base[i]; continue; }
+      const ax = Math.abs(dx), ay = Math.abs(dy), sx = ax > ay * .4 ? Math.sign(dx) : 0, sy = ay > ax * .4 ? Math.sign(dy) : 0;
+      const u = x + sx, v = y + sy, u2 = x - sx, v2 = y - sy, lo = (p, q) => p < 0 || q < 0 || p >= w || q >= h || !T[q * w + p];
+      px[i] = pal[t][1 + (lo(u, v) ? Math.min(3, Math.round(b * 3.9)) : lo(u2, v2) ? (b > .3 ? -1 : 0) : b > a.wash ? 1 : 0)];
+    }
+    a.g.putImageData(a.o, 0, 0);
+  }
+  // where the slots are (HUD px from the canvas's corner). Measured when the opening animation is over
+  function measure() {
+    const r = hc.getBoundingClientRect(), k = HG.w / (r.width || 1); marks = [];
+    for (const e of wrapEl.querySelectorAll('.gp .s, .ipk .s')) { const q = e.getBoundingClientRect(), x = (q.left - r.left) * k, y = (q.top - r.top) * k; if (q.width && x < 215 && y < 230) marks.push([x, y, q.width * k, q.height * k, !!e.closest('.gp')]); }
+  }
+  function shine(s) {
+    const lx = Math.round(X[N]), ly = Math.round(Y[N]), K = lg.K, z = v => Math.round(v * K); if (!marks && lit > .75) measure();
+    const kk = lx + ',' + ly + ',' + s + ',' + !!marks; if (kk === lkey) return; lkey = kk;
+    relight(art.ivy, lx - IVX, ly, s);
+    ug.clearRect(0, 0, 230, 230); lg.clearRect(0, 0, 230 * K, 230 * K);
+    const V = art.vine, m = wrapEl && art.spot;
+    if (m) { relight(V, lx - m[0], ly - m[1], s); ug.drawImage(V.c, m[0], m[1]); }
+    // the beam's bevel: broken highlights, longer near the flame, and a second edge behind its groove
+    for (let y = 18; y < 228; y++) {
+      const b = reach(lx - 92, ly - y, s) + ((y * 7 + (y >> 2) * 5) % 9 - 4) * .022, c = b > .8 ? '#f9f2d2' : b > .6 ? '#f3d28a' : b > .42 ? '#ecb366' : null;
+      if (c) { R(ug, 92, y, 1, 1, c); if (b > .62) R(ug, 93, y, 1, 1, '#df9248'); if (b > .5) R(ug, 97, y, 1, 1, b > .7 ? '#df9248' : '#c87839'); }
+    }
+    // slots: the sides that face the flame shine, and the ones beside the hero throw a short hard shadow
+    for (const [x, y, w, h, gear] of marks || []) {
+      const cx = x + w / 2, cy = y + h / 2, b = reach(lx - x, ly - cy, s); if (b < .2) continue;
+      const a = b > .5 ? .85 : b > .32 ? .6 : .35, up = ly < cy - h * .4, dn = ly > cy + h * .4, n = Math.max(1, z(1)), L = z(x), T = z(y), W = z(x + w) - L, Q = z(y + h) - T;
+      lg.fillStyle = `rgba(255,220,150,${a})`; lg.fillRect(L, T + 3 * n, n, Q - 6 * n);
+      if (up || dn) lg.fillRect(L + 3 * n, up ? T : T + Q - n, Math.round(W * (b > .32 ? .6 : .35)), n);
+      if (gear && b > .25) { ug.fillStyle = '#21151d'; ug.fillRect(Math.round(x) + 2, Math.round(y) + (up ? 2 : dn ? -2 : 1), Math.round(w), Math.round(h) - (up || dn ? 0 : 2)); }
+    }
+  }
   function loadArt() {
     const A = root.UISys.art, im = k => new Promise(ok => { const i = new Image(); i.onload = () => { const c = cv(i.width, i.height); c.getContext('2d').drawImage(i, 0, 0); ok(c); }; i.src = A[k]; });
-    return Promise.all([im('corner'), im('lantern')]).then(([ivy, lan]) => {
+    return Promise.all([im('corner'), im('lantern'), im('vine')]).then(([ivy, lan, vn]) => {
       const off = cv(lan.width, lan.height), g = off.getContext('2d'); g.drawImage(lan, 0, 0);   // the same lantern before it lights up
       const q = g.getImageData(0, 0, off.width, off.height), p = q.data;
       for (let i = 0; i < p.length; i += 4) if (p[i] > 235 && p[i + 1] > 215) { const top = (i / 4 / off.width | 0) < 20; p[i] = top ? 217 : 125; p[i + 1] = top ? 175 : 84; p[i + 2] = top ? 80 : 27; }
       g.putImageData(q, 0, 0);
       const M = { '#': '#150c13', a: '#d9af50', b: '#c6963c', c: '#7d541b' }, st = Math.PI / 36;
-      // the light: flat steps of a warm colour. The canvas is blended with color-dodge, so it multiplies what is under it
-      const glow = cv(240, 240), q2 = glow.getContext('2d');
-      for (let j = 0; j < 240; j += 2) for (let i = 0; i < 240; i += 2) { const d = Math.hypot(i - 119, j - 119) / 118, b = Math.ceil((1 - d) * 8) / 8; if (b > 0) { q2.fillStyle = `rgba(170,162,104,${(Math.pow(b, 1.25) * .95).toFixed(3)})`; q2.fillRect(i, j, 2, 2); } }
-      art = { ivy, glow, on: turner(lan, 12, 2, st), off: turner(off, 12, 2, st),
+      art = { ivy: relief(ivy, IVY), vine: relief(vn, CARVED), on: turner(lan, 12, 2, st), off: turner(off, 12, 2, st),
         ring: turner(draw1(['.###.', '#aab#', '#a#b#', '#a#b#', '#a#c#', '#bcc#', '.###.'], M), 2, 3, st * 2), bar: turner(draw1(['###', '#a#', '#a#', '#b#', '#b#', '#c#', '###'], M), 1, 3, st * 2),
         leaf: LEAF.map(r => draw1(r, { '#': '#17410f', a: '#caee45', b: '#8bc52d', c: '#3b7524' })) };
     });
@@ -50756,27 +50882,25 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const la = Math.atan2(X[N] - X[N - 1], Y[N] - Y[N - 1]), glow = lit < .3 ? 0 : lit < .4 ? 1 : lit < .5 ? 3 : 2;
     let k = glow + '|' + Math.round(la * 36 / Math.PI); for (let i = 0; i <= N; i++) k += ',' + Math.round(X[i]) + ',' + Math.round(Y[i]);
     k += '|' + Math.round(vine * 2); for (const f of leaves) k += ';' + Math.round(f.x) + ',' + Math.round(f.y);
-    if (k === key) return; key = k; IP.stats.hangDraws = (IP.stats.hangDraws || 0) + 1;
+    k += lit > .75 && !marks ? '*' : ''; if (k === key) return; key = k; IP.stats.hangDraws = (IP.stats.hangDraws || 0) + 1;
     const g = hg; g.clearRect(0, 0, HG.w, HG.h);
-    if (glow) {   // a haze in the air, left of the column
-      const x = Math.round(X[N]), y = Math.round(Y[N]); g.fillStyle = 'rgba(255,196,84,.09)';
-      for (const r of [14, 21, 28]) { const q = r + glow * 2; for (let j = -q; j <= q; j += 2) { const w = Math.round(Math.sqrt(q * q - j * j) / 2) * 2, e = Math.min(x + w, edge); if (e > x - w) g.fillRect(x - w, y + j, e - x + w, 2); } }
-    }
     for (let i = 1; i < N; i++) (i % 2 ? art.bar : art.ring)(g, (X[i] + X[i - 1]) / 2, (Y[i] + Y[i - 1]) / 2, Math.atan2(X[i] - X[i - 1], Y[i] - Y[i - 1]));
     (glow ? art.on : art.off)(g, X[N - 1], Y[N - 1], la);
-    ivy(g); shine(glow, la);
+    shine([0, .5, 1, 1.25][glow]); ivy(g);
     for (const f of leaves) if (f.t > 0) g.drawImage(art.leaf[(f.t * 4 + f.p | 0) % 3], Math.round(f.x), Math.round(f.y));
   }
-  // the light falls on the column (right of `edge`) and on the ivy, not on the world behind them
-  function shine(glow, la) {
-    const g = lg; g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(-HG.lx, 0, HG.lw, HG.lh); if (!glow) return;
-    g.fillStyle = '#000'; g.fillRect(edge || -HG.lx, 0, HG.lw, HG.lh); ivy(g);
-    g.globalCompositeOperation = 'source-in'; g.globalAlpha = [0, .5, .85, 1][glow]; g.drawImage(art.glow, Math.round(X[N]) - 120, Math.round(Y[N]) - 120);
-    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1; art.on(g, X[N - 1], Y[N - 1], la);
-  }
   function ivy(g) {   // its hanging end bends in whole pixels, more the lower it is
-    const v = art.ivy;
+    const v = art.ivy.c;
     for (let y = 0, y0 = 0, s0 = 0; y <= v.height; y++) { const s = y < 32 ? 0 : Math.round(vine * Math.pow((y - 32) / (v.height - 32), 1.4)); if (s !== s0 || y === v.height) { if (y > y0) g.drawImage(v, 0, y0, v.width, y - y0, IVX + s0, y0, v.width, y - y0); y0 = y; s0 = s; } }
+  }
+  // the carving sits in the lower corners beside the gear, when there is room for it
+  function carve(ipw, gh, dl) {
+    if (!art || !hc) return; const u = U(), V = art.vine, side = dl ? (ipw - dl.offsetWidth) / 2 / u - 9 : 0, K = Math.max(1, Math.round(u * dprOf()));
+    art.spot = side >= 34 && gh / u >= V.h + 30 ? [100, Math.round(gh / u) - V.h - 24] : null;
+    if (lg.K !== K) { lg.K = K; lg.canvas.width = lg.canvas.height = 230 * K; }
+    rg.clearRect(0, 0, 230, 230);
+    if (art.spot) { relight(V, 0, 0, 0); rg.save(); rg.translate(140 - (art.spot[0] - 90), art.spot[1]); rg.scale(-1, 1); rg.drawImage(V.c, 0, 0); rg.restore(); }
+    marks = null; lkey = key = ''; paint();
   }
   const live = () => open() && IP.on() && !port();
   let acc = 0;
@@ -50785,7 +50909,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const dt = Math.min(.05, (now - last) / 1000); last = now; lit += dt;
     const t0 = performance.now(); for (acc += dt; acc >= REST; acc -= REST) step(REST);
     paint(); IP.stats.hangMs = Math.max((IP.stats.hangMs || 0) * .97, performance.now() - t0);
-    let e = Math.abs(vine) + Math.abs(vineV) / 8 + leaves.length + (lit < .6 ? 1 : 0); for (let i = 1; i <= N; i++) e = Math.max(e, Math.abs(X[i] - HOOK[0]), Math.abs(X[i] - PX[i]) * 20);
+    let e = Math.abs(vine) + Math.abs(vineV) / 8 + leaves.length + (lit < .9 ? 1 : 0); for (let i = 1; i <= N; i++) e = Math.max(e, Math.abs(X[i] - HOOK[0]), Math.abs(X[i] - PX[i]) * 20);
     if (e > .5) raf = requestAnimationFrame(tick); else { clearTimeout(gustT); gustT = setTimeout(() => { if (live()) { push(-26 - Math.random() * 22); vineV -= 14; wake(); } }, 3000 + Math.random() * 4000); }   // a draught
   }
   function wake() { clearTimeout(gustT); if (!raf && art) { last = performance.now(); raf = requestAnimationFrame(tick); } }
@@ -50798,9 +50922,11 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function hang(on) {
     on = on && IP.on(); if (on === hung) return; hung = on;
     if (!on) { removeEventListener('pointermove', knock); clearTimeout(gustT); return; }
-    if (!hc) { hc = cv(HG.w, HG.h); hc.className = 'iphang'; hg = hc.getContext('2d'); const l = cv(HG.lw, HG.lh); l.className = 'iphang light'; lg = l.getContext('2d'); lg.translate(HG.lx, 0); document.querySelector('.gdinv .wrap').append(hc, l); }
+    if (!hc) { hc = cv(HG.w, HG.h); hc.className = 'iphang hang'; hg = hc.getContext('2d'); 
+      const w = document.querySelector('.gdinv .wrap'), mk = (n, c) => { const e = cv(230, 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; return (n ? w.append(e) : w.prepend(e), e.getContext('2d')); };
+      ug = mk(0, 'wide'); rg = mk(0, 'right'); lg = mk(1, 'wide'); w.append(hc); }   // under the slots: the carving and the beam; over them: their lit rims
     if (!art) { loadArt().then(() => { if (hung) { hung = false; hang(true); } }); return; }
-    reset(); key = ''; acc = 0;
+    reset(); key = lkey = ''; marks = null; acc = 0; lay();
     if (rm()) { lit = 9; paint(); return; }
     lit = 0; for (let i = 1; i <= N; i++) { const t = i / N; X[i] += 16 * Math.sin(t * 2.4); Y[i] -= 12 * t * t; PX[i] = X[i]; PY[i] = Y[i]; }   // it trails behind the sliding column, the chain slack
     push(-230, 0); vineV = -50;
@@ -59288,9 +59414,6 @@ function campMoonWater(ctx,Sd){ if(typeof Fluids==='undefined'||!Fluids.count||!
       break; } } }
 // screen overlay (world transform, source-over): placement ghost, the hold-to-rest ring
 function campOver(Sd){
-  try{ if(ITM&&!paused){ const st=itSel(), d=st&&Items.def(st); if(d&&d.kind==='camp'&&!itBusy()){ const q=campPlaceQ(st.id); if(q){ const P=q.P;
-      ctx.globalAlpha=q.ok?.55:.4; for(let r=0;r<P.h;r++) for(let c=0;c<P.w;c++){ const ch=P.rows[r][c]; if(ch==='.') continue; ctx.fillStyle=q.ok?P.pal[ch]:'#ff6a5a'; ctx.fillRect((q.x0+c)*Sd,(q.yb-P.h+r)*Sd,Sd,Sd); }
-      ctx.globalAlpha=1; } } } }catch(e){}
   if(CAMP.sit&&CAMP.holdT>.12&&!CAMP.rest&&CAMP.armed){ const k=Math.min(1,CAMP.holdT), x=campPX(), y=player.y-6+campSitShift();
     for(let a=0;a<k*Math.PI*2;a+=.25){ ctx.fillStyle='#ffe7b0'; ctx.globalAlpha=.85; ctx.fillRect(Math.round(x+Math.sin(a)*4)*Sd,Math.round(y-Math.cos(a)*4)*Sd,Sd,Sd); } ctx.globalAlpha=1; }
 }
@@ -63078,13 +63201,7 @@ function fuUseItem(G,it,inp,kind){ if(!inp.pressed) return; const t=target(), p=
   if(!p.ok){ if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel(Items.name(it),p.why,'#ff7a62'); } fuSnd('tick',.4,t.x,t.y,{pitch:.7}); return; }
   if(fuPlace(p)) G.consume(it,1); }
 function fuGhostKind(){ if(typeof itSel!=='function'||typeof Items==='undefined') return null; const st=itSel(), d=st&&Items.def(st); return d&&d.fuKind||null; }
-function fuDrawGhost(Sd){ const k=fuGhostKind(); if(!k) return; const t=target(), p=fuPlan(k,t.x,t.y), S=fuSprite(k,fuK(k).plat); if(!S) return;
-  const col=p.ok?'rgba(150,255,160,':'rgba(255,110,90,', x=p.x*Sd, y=p.y*Sd, w=p.w*Sd, h=p.h*Sd;
-  ctx.save(); ctx.imageSmoothingEnabled=false; ctx.globalAlpha=.55; ctx.drawImage(S.frames[0],x+(S.dx|0)*Sd,y+(S.dy|0)*Sd,S.frames[0].width*Sd,S.frames[0].height*Sd); ctx.globalAlpha=1;
-  ctx.fillStyle=col+'.18)'; ctx.fillRect(x,y,w,h); ctx.fillStyle=col+'.85)'; ctx.fillRect(x,y,w,Sd); ctx.fillRect(x,y+h-Sd,w,Sd); ctx.fillRect(x,y,Sd,h); ctx.fillRect(x+w-Sd,y,Sd,h);
-  if(!p.ok&&p.why){ ctx.font=(window.Typo?Typo.px(ctx.canvas):Math.round(4*Sd))+'px Silkscreen, monospace'; ctx.textAlign='center'; const tw=ctx.measureText(p.why).width+4*Sd, cx=x+w/2, ty=y-3*Sd;
-    ctx.fillStyle='rgba(12,10,22,.82)'; ctx.fillRect(cx-tw/2,ty-5*Sd,tw,7*Sd); ctx.fillStyle='#ff9a82'; ctx.fillText(p.why,cx,ty); }
-  ctx.restore(); }
+function fuDrawGhost(Sd){}   // plDraw (placing_game.js) draws the piece; the slope tool adds its cut and fill here
 // ---- items, recipes, icons, Create picker (the Create picker already lists every PROPS row; new decor and the biome
 //      variants were added to PROPS above, and the picker stamps through stampProp, so it makes objects too)
 function fuIcon(kind){ return g=>{ let S=fuSprite(kind,false); if(!S) return; const P=S.P; S=P; const sc=Math.min(1,14/Math.max(S.w,S.h)), w=Math.max(1,Math.round(S.w*sc)), h=Math.max(1,Math.round(S.h*sc)), ox=(16-w)>>1, oy=15-h-((14-h)>>2);
@@ -72556,6 +72673,82 @@ window.__gearLookSheet=(o)=>{ o=o||{}; if(!glOk()) return 'no gear';
   gearPre(0); p.hp=K.hp; p.hpMax=K.hpMax; GearLook.hp.applied=hpA; R3D.forced=wasF; paused=wasP; R3D.ctl&&R3D.ctl.reset&&R3D.ctl.reset();
   return err||{w:cv.width,h:cv.height}; };
 // @@GEARLOOK-GLUE end
+// @@PLACING begin  (tools/placing_game.js, embedded in the game IIFE by tools/patch_placing.py; docs/items.md "Placing from the pack")
+// A placeable goes from the pack straight into the world, no hotbar slot needed:
+//  - drag it out of a panel: over the world it turns into its ghost; let go and it drops into place (back over a panel: a stack again);
+//  - double-click / double-tap it: the pack closes and it is in your hand, each click places one; right-click or Esc puts it away.
+// While PL.on, itSel() is this stack, so every item keeps its own ghost, rules and onUse. inventory.js calls Inventory.onPlace.
+var PL={on:false,i:-1,id:'',n:0,grab:null,fz:null,fall:null,fx:null,far:false,click:-9,combo:0,last:-9};
+const PL_NEAR={rope:1,torch:1,ladder:1,grapple:1};   // these keep the normal reach
+function plGet(){ let s=Inventory.get(PL.i); if(s&&s.id===PL.id) return s;
+  for(let j=0;j<Inventory.HOT+Inventory.PACK;j++){ s=Inventory.get(j); if(s&&s.id===PL.id){ PL.i=j; return s; } }
+  PL.on=false; PL.grab=PL.fz=PL.fall=null; return Inventory.get(hsel); }
+function plStart(i,grab){ const st=Inventory.get(i); if(!st) return; const d=Items.def(st);
+  PL.i=i; PL.id=st.id; PL.n=Inventory.count(st.id); PL.grab=grab||null; PL.fz=PL.fall=null; PL.far=!(PL_NEAR[d.kind]||PL_NEAR[st.id]); PL.on=true; itemsApply(true);
+  itPlay('pickup',{vol:.3,pitch:1.5});
+  HUD2.showLabel(Items.name(st),grab&&grab.drag?'let go to place':(window.ctlText||(k=>k))('click to place · right-click: put away','tap to place'),Items.rarity(st).col); }
+function plEnd(){ if(!PL.on) return; PL.on=false; PL.grab=PL.fz=PL.fall=null; itemsApply(true); }
+// the magnet: a floor piece drops to the ground under the cursor and slides to the nearest column where it fits. Only redone
+// when the aim moves or every .2 s; at most 17 tries, and one when the spot under the cursor is good
+function plFits(){ const st=Inventory.get(PL.i), d=st&&Items.def(st); if(!d) return null;
+  if(d.kind==='camp') return ()=>{ const q=campPlaceQ(st.id); return !!q&&q.ok; };
+  if(d.kind==='sapling') return ()=>tlPlantSpot().ok;
+  if(d.fuKind&&!/^(wall|ceiling)$/.test(fuK(d.fuKind).place)) return ()=>fuPlan(d.fuKind,PL.fz.x,PL.fz.y).ok;
+  return null; }
+function plMagnet(o){ const m=PL.mag; if(m&&m.x===o.x&&m.y===o.y&&m.id===PL.id&&time-m.t<.2) return {x:m.rx,y:m.ry,far:false};
+  const M=PL.mag={x:o.x,y:o.y,id:PL.id,t:time,rx:o.x,ry:o.y}, fit=plFits();
+  if(fit){ for(let k=0;k<=16;k++){ const x=o.x+(k&1?1:-1)*((k+1)>>1)*3; if(x<2||x>=W-2) continue; let y=o.y;
+      if(!solid(x,y)){ const e=Math.min(H-3,y+110); while(y<e&&!solid(x,y+1)) y++; }
+      PL.fz={x,y}; if(fit()){ M.rx=x; M.ry=y; break; } } PL.fz=null; }
+  return {x:M.rx,y:M.ry,far:false}; }
+// more reach while placing, and the aim stays put while a piece is falling
+{ const _t=target; target=function(){ if(PL.fz) return {x:PL.fz.x,y:PL.fz.y,far:false}; if(!PL.on||!PL.far) return _t();
+    const h=handPos(), dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy), r=REACH()*2.5, k=d>r?r/d:1, o={x:Math.round(h.x+dx*k),y:Math.round(h.y+dy*k),far:d>r};
+    return d>r?o:plMagnet(o); }; }
+if(typeof HUD2!=='undefined'&&HUD2.denySlot){ const _d=HUD2.denySlot; HUD2.denySlot=function(i){ if(!PL.on) return _d.call(HUD2,i); }; }   // the piece is not in the selected slot
+// where a camp piece or furniture will land, with its picture; null = another kind (it draws its own ghost)
+function plPiece(st){ const d=Items.def(st), t=target();
+  if(d.kind==='camp'){ const q=campPlaceQ(st.id); return q&&isFinite(q.yb)?{ok:q.ok,why:q.why,drop:1,x:q.x0,y:q.yb-q.P.h,w:q.P.w,h:q.P.h,img:ckSpr(st.id,''),dx:0,dy:0}:null; }
+  if(d.fuKind){ const K=fuK(d.fuKind); const p=fuPlan(d.fuKind,t.x,t.y), S=fuSprite(d.fuKind,K.plat); return S&&{ok:p.ok,why:p.why,drop:K.place!=='wall'&&K.place!=='ceiling',x:p.x,y:p.y,w:p.w,h:p.h,img:S.frames[0],dx:S.dx|0,dy:S.dy|0}; }
+  return null; }
+// each update, instead of the item's own use: a piece that stands on the floor falls first, then the item's own rules place it
+function plUse(st,dt){
+  if(PL.fall){ const f=PL.fall; f.t+=dt; if(f.t<f.dur) return true; PL.fall=null; Items.use(G,st,{held:false,pressed:true,dt}); PL.fz=null; plTick(); return true; }
+  if(!lmb&&!lmbPressed) return true;
+  if(!lmbPressed){ Items.use(G,st,{held:true,pressed:false,dt}); PL.click=time; plTick(); return true; }
+  PL.click=time;
+  const p=plPiece(st); PL.at=p||Object.assign({w:8,h:8},{x:target().x-4,y:target().y-6});
+  if(!p||!p.ok||!p.drop){ Items.use(G,st,{held:lmb,pressed:true,dt}); plTick(); return true; }
+  const t=target(); PL.fz={x:t.x,y:t.y}; PL.fall=Object.assign(p,{t:0,dur:.15}); itPlay('swing',{vol:.25,pitch:1.5}); return true; }
+// one fewer in the pack after a click: it was placed
+function plTick(){ const n=Inventory.count(PL.id); if(n>=PL.n){ PL.n=n; return; } PL.n=n; if(time-PL.click>.6||!PL.at) return;
+  const a=PL.at, cx=a.x+a.w/2, yb=a.y+a.h; PL.combo=time-PL.last<2.5?Math.min(7,PL.combo+1):0; PL.last=time;
+  PL.fx={x:a.x,y:a.y,w:a.w,h:a.h,t:time}; itPlay('pickup',{vol:.4,pitch:1+PL.combo*.1}); itSparkle(cx,yb-2,6,['#fff4d0','#ffd47e'],34);
+  if(n<=0||!PL.on||(PL.grab&&PL.grab.drag===0)) plEnd(); else HUD2.showLabel(Items.def(PL.id).name,n+' left',null); }
+const PL_RED=new WeakMap();   // sprite -> the same in red
+function plRed(im){ let c=PL_RED.get(im); if(!c){ c=document.createElement('canvas'); c.width=im.width; c.height=im.height; const g=c.getContext('2d'); g.drawImage(im,0,0); g.globalCompositeOperation='source-atop'; g.globalAlpha=.6; g.fillStyle='#ff5c50'; g.fillRect(0,0,c.width,c.height); PL_RED.set(im,c); } return c; }
+// the ghost, from the pack and from the hotbar: the piece itself hovering over its landing spot (called by itemsDraw)
+function plDraw(Sd,st,d){ const f=PL.fall, put=(p,im,up)=>ctx.drawImage(im,(p.x+p.dx)*Sd,(p.y+p.dy-up)*Sd,im.width*Sd,im.height*Sd);
+  if(f){ const u=Math.min(1,f.t/f.dur); ctx.globalAlpha=1; put(f,f.img,Math.round(8*(1-u*u))); }
+  else if(d&&d.type==='placeable'&&(d.kind==='camp'||d.fuKind)&&!itBusy()&&!paused){ const p=plPiece(st);
+    if(p){ const up=p.ok&&p.drop?3+(Math.sin(time*5)>0?1:0):0;
+      if(up){ ctx.globalAlpha=.4; ctx.fillStyle='#07060c'; ctx.fillRect((p.x+1)*Sd,(p.y+p.h-1)*Sd,(p.w-2)*Sd,Sd); }
+      ctx.globalAlpha=p.ok?.95:.6; put(p,p.ok?p.img:plRed(p.img),up);
+      ckBrackets(Sd,p.x-1,p.y-up-1,p.x+p.w+1,p.y+p.h+1,p.ok?'#ffe9a8':'#ff6a5a',.9); if(!p.ok&&p.why) ckLabel(Sd,p.x+p.w/2,p.y+p.h+4,p.why,'#ff9a82'); ctx.globalAlpha=1; } }
+  const q=PL.fx; if(q){ const u=(time-q.t)/.28; if(u>=1||u<0) PL.fx=null; else { const g=Math.round(u*5); ckBrackets(Sd,q.x-g,q.y-g,q.x+q.w+g,q.y+q.h+g,'#ffe9a8',1-u); ctx.globalAlpha=1; } } }
+// pointer: grab = {drag:1} button held, {drag:0} let go (one piece, then done), {drag:null} a stack carried without a button
+addEventListener('pointermove',e=>{ if(!PL.on) return; const g=PL.grab; if(!g) return;
+  if(g.drag===null&&!Inventory.isOpen()){ PL.grab=null; return; }
+  if(g.drag!==0&&!PL.fall&&!Inventory.overWorld(e.clientX,e.clientY)){ const i=PL.i; plGet(); if(PL.on){ plEnd(); Inventory.regrab(i,!!g.drag,e.clientX,e.clientY); } return; }
+  if(g.drag) pos(e); },true);
+addEventListener('pointerup',e=>{ if(e.button!==0||!PL.on||!PL.grab||!PL.grab.drag) return; PL.grab.drag=0; if(paused) return; pos(e); lmbPressed=true; },true);
+addEventListener('pointercancel',()=>{ if(PL.on&&PL.grab&&PL.grab.drag) plEnd(); },true);
+addEventListener('pointerdown',e=>{ if(PL.on&&e.button===2&&e.target===cv&&!paused){ e.preventDefault(); e.stopImmediatePropagation(); itPlay('ui_click',{vol:.4,pitch:.8}); plEnd(); } },true);
+addEventListener('keydown',e=>{ if(PL.on&&e.code==='Escape'&&!paused){ e.preventDefault(); e.stopImmediatePropagation(); plEnd(); } },true);
+if(typeof Inventory!=='undefined') Inventory.onPlace=(i,how)=>plStart(i,how==='hand'?null:{drag:how==='drag'?1:null});
+window.__placing=()=>({on:PL.on,id:PL.id,n:PL.n,i:PL.i,grab:PL.grab,fall:!!PL.fall});
+window.__placingHero=()=>[(player.x+player.w/2-camX)*S,(player.y+player.h/2-camY)*S];
+// @@PLACING end
 // @@INVMOVE begin  (tools/invmove_game.js, embedded in the game IIFE by tools/patch_invmove.py; docs/ui.md "Play with the inventory open")
 // The world keeps running while the inventory, a chest, the trader or the craft dock is open (PoE2 / Terraria style):
 //  - movement, jump, climb, roll, dash and fast-fall keep working (imMoveBlock: only the Wardrobe or a focused text
@@ -76147,7 +76340,7 @@ WANDS.push({name:'Hand',hint:'',color:'rgba(0,0,0,0)'}); // wand 4: holding a no
 const PLACE_MAT={dirt:DIRT,stone:STONE,deep:DEEP,log:LOG,plank:PLANK,brick:BRICK,glass:GLASS,ruin:RUIN,leaf:LEAF};
 const itCam=()=>[typeof camX!=='undefined'?camX:0,typeof camY!=='undefined'?camY:0];
 const itPlay=(n,o)=>{ if(typeof Audio2!=='undefined') Audio2.play(n,o); };
-const itSel=()=>ITM?Inventory.get(hsel):null;
+const itSel=()=>ITM?(PL.on?plGet():Inventory.get(hsel)):null; /* @@PLACING */
 const itDef=st=>st?Items.def(st):null;
 const itBusy=()=>imWorldBlock(); /*@@INVMOVE world clicks with the inventory open*/
 const itPanel=()=>Inventory.isOpen()||(typeof Crafting!=='undefined'&&Crafting.isOpen());
@@ -76291,11 +76484,11 @@ function itemsApply(force){
   if(typeof crOnSelect==='function') crOnSelect();
   syncGod(); Inventory.setSelected(hsel); itemsBar();
 }
-function itemsSelect(i,quiet){ i=((i%9)+9)%9; const same=i===hsel; hsel=i; try{ localStorage.setItem('gd_hsel',String(i)); }catch(_){} itemsApply(true);
+function itemsSelect(i,quiet){ plEnd(); i=((i%9)+9)%9; const same=i===hsel; hsel=i; try{ localStorage.setItem('gd_hsel',String(i)); }catch(_){} itemsApply(true);
   const st=itSel(); if(st) HUD2.showLabel(Items.name(st),Items.hint(st),Items.rarity(st).col); else HUD2.showLabel('Empty hand','',null);
   if(!quiet&&!same){ if(typeof Audio2!=='undefined') Audio2.play('ui_click',{vol:.6,pitch:1+i*.04}); else sfx(660+i*60,.05,'sine',.03); } }
 function itemsWheel(e){ if(typeof crWheel==='function'&&crWheel(e)) return; const st=itSel(); if(st&&Items.usesWheel(st)&&!e.shiftKey){ Items.wheel(G,st,e.deltaY); return; } itemsSelect(hsel+(e.deltaY>0?1:-1)); }
-function itemsDrop(all){ const st=Inventory.take(hsel,all?null:1); if(!st) return; itDrop(st,player.x+player.w/2+player.face*5,player.y+7,{thrown:true}); itPlay('swing',{vol:.5}); }
+function itemsDrop(all){ plEnd(); const st=Inventory.take(hsel,all?null:1); if(!st) return; itDrop(st,player.x+player.w/2+player.face*5,player.y+7,{thrown:true}); itPlay('swing',{vol:.5}); }
 // called first thing in useWand (every update): bookkeeping, then the selected item's hook
 function itemsUse(dt){
   placeCd=Math.max(0,placeCd-dt);
@@ -76303,6 +76496,7 @@ function itemsUse(dt){
   torchCount=Inventory.count('torch'); torchSync=torchCount;
   itPickups(dt); itMotesTick(dt);
   const st=itSel(); if(st!==hcurRef||(st&&st.id!==hcurId)) itemsApply(true);
+  if(PL.on&&st&&!itBusy()){ plTick(); if(PL.on) plUse(st,dt); return true; }   // @@PLACING
   if(!st||itBusy()||(!lmb&&!lmbPressed)) return true;
   Items.use(G,st,{held:lmb||!!keys.Mouse0,pressed:lmbPressed,dt});
   return true;
@@ -76319,6 +76513,7 @@ function itemsDraw(){
       for(const k of q.all){ const x=k%W,y=(k/W)|0; for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const nk=(y+oy)*W+x+ox; if(!set.has(nk)) ctx.fillRect((x+ox)*Sd,(y+oy)*Sd,Sd,Sd); } } } }
     else if(d.trvGhost){ d.trvGhost(ctx,Sd); }
     else if(d.type==='placeable'&&d.kind==='prop'){ const q=itPropAt(st); if(q) Crafting.previewGhost(ctx,Sd,q.x,q.y,st.id,q.ok,q.ok?'':q.why); } }
+  plDraw(Sd,st,d);
   itMotesDraw(Sd); if(typeof crGhost==='function') crGhost(); if(typeof tlHud==='function') tlHud(Sd);
   ctx.restore();
 }
