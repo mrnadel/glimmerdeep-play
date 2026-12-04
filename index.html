@@ -55971,7 +55971,7 @@ function placeOneRuin(){
   if(typeof BIO!=='undefined') for(const p of BIO.pools) for(let x=Math.max(0,p.x0-6);x<=Math.min(W-1,p.x1+6);x++) busy[x]=1;  // biomes: ruins keep off the pools
   if(typeof lfBusyMark==='function') lfBusyMark(busy);
   if(typeof cvUsed==='function'){ const u=[]; cvUsed(u); for(const [a,b] of u) for(let x=Math.max(0,a-30);x<=Math.min(W-1,b+30);x++) busy[x]=1; } // @@CAVEREACH-2 ruins keep off cave mouths/sinkholes (settleGround eases the ground up to 70 px out and roofed them over)
-  let best=[0,0], cur=-1; for(let x=0;x<=W;x++){ if(x<W&&!busy[x]){ if(cur<0) cur=x; } else if(cur>=0){ if(x-cur>best[1]-best[0]) best=[cur,x]; cur=-1; } }
+  ruinGround(busy); let best=[0,0], cur=-1; for(let x=0;x<=W;x++){ if(x<W&&!busy[x]){ if(cur<0) cur=x; } else if(cur>=0){ if(x-cur>best[1]-best[0]) best=[cur,x]; cur=-1; } }
   const gap=best[1]-best[0]; if(gap<50) return;
   const types=['arch','shrine','colonnade','tower','wall'], type=dfRuinType(types[(rnd()*types.length)|0]); /* @@DBGFEAT */
   const r=generateRuin({type,w:Math.min(gap-10,60+(rnd()*70|0)),h:50+(rnd()*45|0),decay:TG.ruinDecay>=0?TG.ruinDecay:.35+rnd()*.4,moss:bioRuinMoss(best[0]+(gap>>1),.4+rnd()*.5)},rnd);
@@ -79364,6 +79364,9 @@ function bnMake(kind,x,r,s){ const b=bnBio(x); return generateBones({kind,s,look
 // no tall plants in front of them (the crag dressing resets that list, so it is filled again after it)
 function bnCalm(a,b){ for(let x=a;x<b;x+=12) (LF.calm=LF.calm||[]).push([x,Math.min(b,x+11),surf[Math.min(b,x+6)]]); }
 if(typeof scrDress==='function'){ const _sd=scrDress; scrDress=function(){ _sd(); for(const t of trees) if(bnKind(t)) bnCalm(t.bb[0]+2,t.bb[1]-2); }; }
+// skeletons and stone ruins need real earth: no bridges, fallen logs, balancing rocks or thin roofs over a cave, and not the edge of a cliff
+function ruinGround(busy){ for(let x=1;x<W-1;x++){ let n=0; for(let y=surf[x]+1;y<=surf[x]+24&&y<H;y++){ const m=mask[y*W+x]; if(m&&!PASS[m]&&m!==LOG) n++; } if(n<21){ busy[x]=1; continue; }
+    if(Math.abs(surf[Math.min(W-1,x+4)]-surf[Math.max(0,x-4)])>13) for(let k=Math.max(0,x-5);k<=Math.min(W-1,x+5);k++) busy[k]=1; } }
 // laid into the ground as it is: nothing is flattened, what is under the surface is a fossil, feet over a dip reach down to it
 const BN_ROLE={K:BN_TOP,k:BN_SIDE,F:BP_BEAM,Z:BN_BRZ,M:LEAF};
 function bnStamp(q,x0,gy){ const w=q.w, h=q.h; x0=clamp(Math.round(x0),2,W-w-2); let g=gy;
@@ -79383,10 +79386,11 @@ function bnPlace(){ const r=bnRng((WSEED|0)^0x60BE5), SX=W/VW, Q=[], at=[], busy
   if(typeof LF!=='undefined') for(const q of LF.list) if(q.kind==='lake'||q.kind==='gatehill') mark(q.x0,q.x1); if(typeof JG!=='undefined'&&JG.sites) for(const t of JG.sites) mark(t.x0-12,t.x0+t.w+12);
   const u=[]; if(typeof cvUsed==='function') cvUsed(u); for(const [a,b] of u) mark(a-8,b+8);
   for(const [size,per] of [[3,.75],[2,.4],[1,.7]]){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===size), bag=[]; for(let j=Math.max(1,Math.round(SX*per*TG.ruinCount));j>0;j--){ if(!bag.length) bag.push(...ks); Q.push(bag.splice((r()*bag.length)|0,1)[0]); } }
+  ruinGround(busy);
   const nBig=Math.max(1,Math.round(SX*.25*TG.ruinCount)); let big=0, ruin=0; for(const kind of Q){ const sz=BONE_KINDS[kind].size; if(sz===3&&big>=nBig) continue; if(sz<3&&!ruin){ ruin=1; placeOneRuin(); const t=trees[trees.length-1]; if(t&&t.ruin) mark(t.bb[0]-8,t.bb[1]+8); }   /* a stone ruin gets its spot before the smaller skeletons */ const home=BN_HOME[kind], size=BONE_KINDS[kind].size, K0=BONE_KINDS[kind].s; let best=null;
-    for(let t=0;t<400;t++){ const x=(30+r()*(W-60))|0, b=bnBio(x), w=(size===3?225:size===2?120:74)*[1,.85,.7,.58,.5][(t/80)|0]|0, a=x-(w>>1); if(b==='futuristic'||(home&&!home.includes(b))||a<20||a+w>W-20) continue;
-      let lo=1e9, hi=-1, ok=true; for(let q=a;q<a+w;q+=4){ if(busy[q]){ ok=false; break; } const s=surf[q]; if(s<lo) lo=s; if(s>hi) hi=s; } if(!ok||hi-lo>(size===3?w*.16:size===2?12:8)) continue;
-      let near=1e9; for(const p of at) near=Math.min(near,Math.abs(p-x)); const sc=(hi-lo)*2+((t/80)|0)*(size===3?45:20)+Math.max(0,1-near/(VW*1.2))*70; if(!best||sc<best.sc) best={x,w,sc}; }
+    const N=Math.ceil(W/12); for(let t=0;t<N*5;t++){ const x=(30+(t%N+r())*(W-60)/N)|0, b=bnBio(x), w=(size===3?225:size===2?120:74)*[1,.85,.7,.58,.5][(t/N)|0]|0, a=x-(w>>1); if(b==='futuristic'||(home&&!home.includes(b))||a<20||a+w>W-20) continue;
+      let lo=1e9, hi=-1, ok=true; for(let q=a;q<a+w;q+=4){ if(busy[q]){ ok=false; break; } const s=surf[q]; if(s<lo) lo=s; if(s>hi) hi=s; } if(!ok||hi-lo>(size===3?w*.2:size===2?14:8)) continue;
+      let near=1e9; for(const p of at) near=Math.min(near,Math.abs(p-x)); const sc=(hi-lo)*2+((t/N)|0)*(size===3?45:20)+Math.max(0,1-near/(VW*1.2))*70; if(!best||sc<best.sc) best={x,w,sc}; }
     if(!best) continue; let q=bnMake(kind,best.x,r); for(let t=0;t<5&&q.w>best.w;t++) q=bnMake(kind,best.x,r,Math.max(K0[0]*.85,q.s*.95*best.w/q.w)); if(q.w>best.w+30) continue;
     const z=bnStamp(q,best.x-(q.w>>1)); mark(z.x0-10,z.x1+10); at.push(best.x); n++; if(size===3) big++; }
   return n; }
