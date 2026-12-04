@@ -77692,9 +77692,10 @@ var CALM={on:false,z:[],K:{},
   ROOM:[0,.6,1,1,1], CHEST:[.5,.8,1,1,1]};
 TG.calm=.6;
 function calmStart(){ CALM.on=false; CALM.z=[]; CALM.K={}; const nS=W/VW, load=typeof SaveSys!=='undefined'&&SaveSys.loading||typeof SV!=='undefined'&&SV.pre;
+  if(!load&&!(TG.calm>0)&&!('calm' in TGR.pin)) TG.calm=.6;   // a world from before, loaded earlier, must not switch it off for new ones
   if(!load&&TG.force&&TG.force.length) TG.calm=0;   // Debug > Features > New: the forced feature gets all the ground
   CALM.isle=typeof cmpOn==='function'&&cmpOn()&&CMP.ch<3; if(CALM.isle){ CALM.on=true; CALM.K={house:1,ruin:1,bone:1,land:1,scene:1}; return; }   // story islands 1 and 2: their surface is designed, only the ground follows these rules
-  if(!(TG.calm>0)||nS<4||typeof cmpOn==='function'&&cmpOn()||TG.onlyBiome==='futuristic') return; CALM.on=true;
+  if(!(TG.calm>0)||nS<1.9||typeof cmpOn==='function'&&cmpOn()||TG.onlyBiome==='futuristic') return; CALM.on=true;
   const r=bkRng(W,H,WSEED+4242), F=['house','ruin','bone','land','scene']; for(let i=4;i>0;i--){ const j=(r()*(i+1))|0; [F[i],F[j]]=[F[j],F[i]]; }
   F.forEach((k,i)=>CALM.K[k]=CALM.MIX[i]); CALM.K.house=Math.max(.5,CALM.K.house); CALM.K.land=Math.max(.4,CALM.K.land);   // villagers and some landforms everywhere
   // places and quiet stretches take turns; of 16 tries the one closest to the wanted share
