@@ -16551,8 +16551,8 @@ window.Settings=Settings; window.Keys=Keys;
     staff: {
       label: 'Blast Staff', wand: 1, hint: 'click · blast',
       base: { cooldown: .45, blast: 0 },
-      scale(s, m, l) { s.cooldown /= (1 + (m - 1) * .5) * (1 + .04 * (l - 1)); s.blast += Math.round((m - 1) * 5) + Math.floor((l - 1) / 3); },
-      rows: s => [['Cooldown', s.cooldown.toFixed(2) + 's'], ['Blast radius', '+' + s.blast]],
+      scale(s, m, l) { const t = Math.max(0, TIERS.findIndex(T => T.m === m)); s.cooldown = [1.3, 1, .72, .5, .3][t] / (1 + .04 * (l - 1)); s.dmg = [2.5, 4.5, 8, 14, 24][t] * (1 + .06 * (l - 1)); s.n = [1, 1, 1, 2, 3][t]; s.blast += Math.round((m - 1) * 5) + Math.floor((l - 1) / 3); },
+      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Cooldown', s.cooldown.toFixed(2) + 's'], ['Blast radius', '+' + s.blast]].concat(s.n > 1 ? [['Power', s.n === 2 ? 'Fires two bolts' : 'Fires three bolts']] : []),
       onUse(G, it, inp, s) { if ((inp.held || inp.pressed) && G.blast(s)) G.xp(it, 2); },
     },
     eraser: {
@@ -20560,26 +20560,48 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 
   // ------------------------------------------------------------------ weapon kinds (stats scale with tier m and level l)
   // cooldown = seconds per attack (Swift affix shortens it), radius = reach in art px from the shoulder (Wide lengthens it)
+  // Power by tier (docs/combat.md "Tiers"): a worn weapon is slow and plain, each tier is clearly faster and stronger and has a
+  // power of its own (SHOT), an ancient one is absurd. COOL = seconds per attack.
+  const DMG = [1, 1.6, 2.8, 5, 10];
+  const COOL = { sword: [.72, .56, .42, .31, .22], spear: [.95, .76, .58, .42, .3], sling: [1.5, 1.15, .85, .6, .34], bow: [1.9, 1.45, 1.05, .72, .4], dagger: [.42, .33, .26, .19, .13] };
+  // a shot: k look, n how many, fan radians between them, d damage share of the weapon's, v speed and life (blades only), third = only
+  // the third swing of a combo. Powers: bounce times, pierce enemies, home turn speed, boom radius px, chain lightning jumps, split shards, star = a star falls
+  const SHOT = {
+    sling: [{ k: 'stone' }, { say: 'Stones skip off the ground', k: 'stone', bounce: 2 }, { say: 'Throws two skipping stones', k: 'stone', n: 2, fan: .16, bounce: 2, d: .8 },
+      { say: 'Three crystals hunt enemies and shatter', k: 'gem', n: 3, fan: .5, home: 5, split: 3, d: .7 }, { say: 'Five meteors hunt enemies and explode', k: 'meteor', n: 5, fan: .42, home: 7, boom: 26, d: .6 }],
+    bow: [{ k: 'arrow' }, { say: 'Arrows pierce an enemy', k: 'arrow', pierce: 1 }, { say: 'Shoots two piercing arrows', k: 'arrow', n: 2, fan: .09, pierce: 2, d: .8 },
+      { say: 'Three light arrows hunt enemies', k: 'arrow', n: 3, fan: .36, pierce: 3, home: 5, d: .75 }, { say: 'Five sun arrows, each calls down a star', k: 'arrow', n: 5, fan: .3, pierce: 5, home: 6, star: 1, d: .6 }],
+    sword: [null, { say: 'Third slash throws a wind blade', k: 'wave', third: 1, v: 190, life: .34, pierce: 1, d: .6 }, { say: 'Every slash throws a wind blade', k: 'wave', v: 210, life: .42, pierce: 3, d: .5 },
+      { say: 'Wind blades strike with lightning', k: 'wave', v: 240, life: .5, pierce: 4, chain: 2, d: .55 }, { say: 'Three blades of light and a lightning storm', k: 'wave', n: 3, fan: .34, v: 300, life: .6, pierce: 9, chain: 4, d: .55 }],
+    spear: [null, { say: 'Thrusts send out a gust', k: 'lance', v: 230, life: .2, pierce: 1, d: .5 }, { say: 'Thrusts send out a piercing lance', k: 'lance', v: 260, life: .38, pierce: 4, d: .6 },
+      { say: 'The lance strikes with lightning', k: 'lance', v: 300, life: .5, pierce: 6, chain: 3, d: 1 }, { say: 'Three lances of light that explode', k: 'lance', n: 3, fan: .2, v: 360, life: .6, pierce: 9, boom: 24, d: 1 }],
+    dagger: [null, { say: 'Third stab throws a knife', k: 'knife', third: 1, v: 210, life: .5, d: .8 }, { say: 'Every stab throws a knife', k: 'knife', v: 230, life: .55, d: .6 },
+      { say: 'Throws two knives that hunt enemies', k: 'knife', n: 2, fan: .4, v: 250, life: .8, home: 8, d: .6 }, { say: 'Throws four knives that hunt enemies', k: 'knife', n: 4, fan: .4, v: 300, life: 1, home: 10, pierce: 2, chain: 1, d: .55 }],
+  };
+  const tierOf = m => { let t = 0; TIERS.forEach((T, i) => { if (m >= T.m - 1e-6) t = i; }); return t; };
+  // called by every weapon's scale(): damage, speed and the tier's power
+  function power(kind, s, m, l) { const t = tierOf(m); s.dmg *= DMG[t] * (1 + .06 * (l - 1)); s.cooldown = COOL[kind][t] / (1 + .02 * (l - 1)); s.shot = SHOT[kind][t]; s.tier = t; return t; }
+  const special = (s, rows) => { if (s.shot && s.shot.say) rows.push(['Power', s.shot.say]); return rows; };
   const WEAPONS = {
     sword: {
       label: 'Sword', hint: 'click · slash (combo of 3)', xpLabel: 'hit',
       base: { dmg: 1, radius: 14, cooldown: .34, kb: 1 },
-      scale(s, m, l) { s.dmg *= m * (1 + .06 * (l - 1)); s.radius *= (1 + .1 * (m - 1)) * (1 + .01 * (l - 1)); s.cooldown /= (1 + .22 * (m - 1)) * (1 + .02 * (l - 1)); s.kb *= 1 + .3 * (m - 1); },
-      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Reach', Math.round(s.radius) + ' px'], ['Speed', (1 / s.cooldown).toFixed(1) + '/s'], ['Knockback', Math.round(s.kb * 100) + '%']],
+      scale(s, m, l) { const t = power('sword', s, m, l); s.radius = [13, 14, 16, 18, 21][t] * (1 + .01 * (l - 1)); s.kb *= 1 + .25 * t; },
+      rows: s => special(s, [['Damage', Math.round(s.dmg * 10)], ['Reach', Math.round(s.radius) + ' px'], ['Speed', (1 / s.cooldown).toFixed(1) + '/s'], ['Knockback', Math.round(s.kb * 100) + '%']]),
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'sword'); },
     },
     spear: {
       label: 'Spear', hint: 'click · long poke', xpLabel: 'hit',
       base: { dmg: 1.25, radius: 23, cooldown: .5, kb: 1.35 },
-      scale(s, m, l) { s.dmg *= m * (1 + .06 * (l - 1)); s.radius *= (1 + .08 * (m - 1)) * (1 + .01 * (l - 1)); s.cooldown /= (1 + .2 * (m - 1)) * (1 + .02 * (l - 1)); s.kb *= 1 + .3 * (m - 1); },
-      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Reach', Math.round(s.radius) + ' px'], ['Speed', (1 / s.cooldown).toFixed(1) + '/s'], ['Knockback', Math.round(s.kb * 100) + '%']],
+      scale(s, m, l) { const t = power('spear', s, m, l); s.radius = [22, 24, 26, 29, 33][t] * (1 + .01 * (l - 1)); s.kb *= 1 + .25 * t; },
+      rows: s => special(s, [['Damage', Math.round(s.dmg * 10)], ['Reach', Math.round(s.radius) + ' px'], ['Speed', (1 / s.cooldown).toFixed(1) + '/s'], ['Knockback', Math.round(s.kb * 100) + '%']]),
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'spear'); },
     },
     sling: {
       label: 'Sling', hint: 'click · throw a stone', xpLabel: 'hit',
-      base: { dmg: .9, radius: 210, cooldown: .62, kb: .75 },
-      scale(s, m, l) { s.dmg *= m * (1 + .06 * (l - 1)); s.radius *= (1 + .12 * (m - 1)) * (1 + .01 * (l - 1)); s.cooldown /= (1 + .2 * (m - 1)) * (1 + .02 * (l - 1)); s.kb *= 1 + .25 * (m - 1); },
-      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s']],
+      base: { dmg: 1.2, radius: 210, cooldown: .62, kb: .75 },
+      scale(s, m, l) { const t = power('sling', s, m, l); s.radius = [180, 205, 240, 290, 350][t] * (1 + .01 * (l - 1)); s.kb *= 1 + .2 * t; },
+      rows: s => special(s, [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s']]),
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'sling'); },
     },
   };
@@ -20722,7 +20744,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 
   // attack phases as fractions of the weapon's cooldown
   const TIMING = { sword: { wind: .24, sweep: .3 }, spear: { wind: .3, thrust: .16, hold: .16 }, sling: { wind: .5 }, combo: .32 };
-  root.Combat = { WEAPONS, RECIPES, LOOT_ITEMS, TIMING, weaponKind, drawHeld, loot, num, tick, drawNums, installRecipes, nums };
+  root.Combat = { WEAPONS, SHOT, power, special, RECIPES, LOOT_ITEMS, TIMING, weaponKind, drawHeld, loot, num, tick, drawNums, installRecipes, nums };
 })(typeof window !== 'undefined' ? window : globalThis);
 /* @@COMBAT end */
 </script>
@@ -22566,7 +22588,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     'radius': ['{v} dig radius', 'pow', 0, 6], 'cooldown': ['One blast every {v}', 'dur', 1, 2], 'blast radius': ['{v} blast radius', 'mag', 0, 1],
     'size': ['Wipes {v} px', 'pow', 0, 1], 'brush': ['Paints {v} px', 'pow', 0, 1],
     'damage': ['{v} damage', 'dmg', 0, 1], 'reach': ['{v} reach', 'pow', 0, 3], 'speed': ['{v} attacks/s', 'pow', 0, 2], 'knockback': ['{v} knockback', 'pow', 0, 6],
-    'throw speed': ['Throws at {v} px/s', 'pow', 0, 6],
+    'power': ['{v}', 'mag', 0, 0], 'throw speed': ['Throws at {v} px/s', 'pow', 0, 6],
     'flight time': ['Flight for {v}', 'dur', 0, 1], 'climb': ['Climbs at {v}', 'move', 0, 6], 'refuel': ['Refills in {v}', 'dur', 1, 2],
     'light radius': ['{v} light radius', 'light', 0, 1], 'jump height': ['{v} jump height', 'move', 0, 1], 'glide fall speed': ['Glides down at {v}', 'move', 1, 1],
     'bonus ore': ['{v} chance of bonus ore', 'mag', 0, 1], 'fall damage': ['Takes {v} fall damage', 'def', 0, 2],
@@ -52941,15 +52963,16 @@ function bd2Fg(ctx,Sd){ if(!BD2.on||!BD2.P0) return; Backdrop2.drawFg(ctx,Sd,bd2
 // VIS-009: top of the dark base band per world column. Under a landform's cap, slab or arch surf[] is the formation's
 // top, so there the band starts below the deepest open air (no mask, no back wall) under the rock instead, and the
 // backdrop scenery shows through. Only in pedestal / overhang / arch / hoodoo spans and only under rock: holes the player digs keep the band.
-function ovCol(x,g){ let t=g+8;
-  if(OVL[x]&&g>=0&&g<H&&mask[g*W+x]){ let d=-1, run=0; const ye=Math.min(H,g+160);
-    for(let y=g;y<ye;y++){ const i=y*W+x; if(mask[i]){ if(++run>40) break; } else { run=0; if(!bg[i]) d=y; } }
+// Under a bridge deck (Timber platform 39, Stone ledge 58, a canyon's rope bridge) surf[] is the deck: same rule, posts count as air.
+function ovCol(x,g){ let t=g+8; const m=g>=0&&g<H?mask[g*W+x]:0, dk=OVL[x]===2||m===39||m===58;
+  if(g>=0&&(dk||OVL[x]&&m)){ let d=-1, run=0; const ye=Math.min(H,g+160), cap=dk?3:40;
+    for(let y=g;y<ye;y++){ const i=y*W+x; if(mask[i]&&!(dk&&PASS[mask[i]])){ if(++run>cap) break; } else { run=0; if(!bg[i]) d=y; } }
     if(d+1>t) t=d+1; }
   OVG[x]=g; OVB[x]=t; return t; }
 function ovDirty(a,b){ if(!OVG) return; for(let x=Math.max(0,a-1);x<=Math.min(W-1,b+1);x++) OVG[x]=-32768; }
 function ovBandRow(){ const ll=typeof LF!=='undefined'?LF.list:null;
   if(!OVB||OVB.length!==W||OVM!==mask||OVLL!==ll){ OVB=new Int16Array(W); OVG=new Int16Array(W).fill(-32768); OVL=new Uint8Array(W); OVM=mask; OVLL=ll;
-    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires||r.scene)) for(let x=Math.max(0,r.x0-6);x<=Math.min(W-1,r.x1+6);x++) OVL[x]=1; }
+    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires||r.scene||r.bridge)){ const rp=r.bridge==='rope', e=rp?0:6; for(let x=Math.max(0,r.x0-e);x<=Math.min(W-1,r.x1+e);x++) OVL[x]=rp?2:1; } }
   if(!OVS||OVS.length<VW+1) OVS=new Int16Array(VW+1);
   for(let k=0;k<8;k++){ OVR=OVR>=VW?0:OVR+1; OVG[clamp(OVR+camX,0,W-1)]=-32768; }   // rolling re-check
   for(let x=0;x<=VW;x++){ const wx=clamp(x+camX,0,W-1), g=surf[wx]; OVS[x]=OVG[wx]===g?OVB[wx]:ovCol(wx,g); } }
@@ -57485,7 +57508,7 @@ window.__trinkets=()=>({gauge:document.documentElement.classList.contains('gd-ga
 // Attacks (sword combo / spear poke / sling stones), hit feel (hitstop, flash, knockback, shake, numbers, sparks, sounds),
 // player damage (i-frames, knockback, red pulse), death + soft respawn (start or the bed you rested at), peaceful / god mode,
 // enemy loot, debug row, probes. State uses `var` so an early call is harmless.
-var CB={atk:null,want:null,buf:0,combo:0,comboT:0,cd:0,proj:[],inv:0,vig:0,lastHp:null,dead:null,bed:null,given:false,boot:false,
+var CB={atk:null,want:null,buf:0,combo:0,comboT:0,cd:0,proj:[],fx:[],inv:0,vig:0,lastHp:null,dead:null,bed:null,given:false,boot:false,
   um:0,dm:0,cm:0,n:0,hist:[],kills:0,hits:0};
 function cbOk(){ return typeof Combat!=='undefined'&&Combat&&typeof Mobs!=='undefined'; }
 const cbSnd=(n,v,x,y,o)=>{ try{ snd(n,v,x,y,o); }catch(_){} };
@@ -57535,13 +57558,13 @@ function cbAttack(dt){
   const a=CB.atk, s=a.s, T=a.T; a.t+=dt; const k=Math.min(1,a.t/T), f=a.face; player.face=f;
   if(a.kind==='sword'){ const TW=Combat.TIMING.sword.wind, TS=Combat.TIMING.sword.sweep;
     if(k<TW) a.ang=a.from+(a.a0-a.from)*cbEo(k/TW);
-    else if(k<TW+TS){ if(a.prev==null){ a.prev=a.a0; cbSnd('cb_slash',.6,player.x+3,player.y+8,{pitch:[1,1.12,.86][a.idx]}); if(a.idx===2&&player.onGround) player.vx+=f*45; }
+    else if(k<TW+TS){ if(a.prev==null){ a.prev=a.a0; cbWave(a); cbSnd('cb_slash',.6,player.x+3,player.y+8,{pitch:[1,1.12,.86][a.idx]}); if(a.idx===2&&player.onGround) player.vx+=f*45; }
       a.ang=a.a0+(a.a1-a.a0)*cbEi((k-TW)/TS); cbSweep(a.prev,a.ang,3,s.radius,f); a.prev=a.ang;
       const tip=L2W(rig.shL.x+Math.sin(a.ang)*(s.radius-2),rig.shL.y+Math.cos(a.ang)*(s.radius-2)); rig.trail.push({x:tip.x,y:tip.y,t:.12}); }
     else { a.ang=a.a1+(a.aim-a.a1)*cbEo((k-TW-TS)/(1-TW-TS))*.55; CB.comboT=Combat.TIMING.combo; } }
   else if(a.kind==='spear'){ const P=Combat.TIMING.spear, t1=P.wind, t2=t1+P.thrust, t3=t2+P.hold; a.ang=a.aim;
     if(k<t1) a.ext=-3*cbEo(k/t1);
-    else if(k<t2){ if(!a.fired){ a.fired=true; cbSnd('cb_slash',.5,player.x+3,player.y+8,{pitch:1.3}); } a.ext=-3+10*cbEo((k-t1)/P.thrust); cbSweep(a.aim,a.aim,4,4+(s.radius-4)*Math.min(1,(k-t1)/P.thrust),f); }
+    else if(k<t2){ if(!a.fired){ a.fired=true; cbWave(a); cbSnd('cb_slash',.5,player.x+3,player.y+8,{pitch:1.3}); } a.ext=-3+10*cbEo((k-t1)/P.thrust); cbSweep(a.aim,a.aim,4,4+(s.radius-4)*Math.min(1,(k-t1)/P.thrust),f); }
     else if(k<t3){ a.ext=7; cbSweep(a.aim,a.aim,4,s.radius,f); }
     else a.ext=7*(1-cbEo((k-t3)/(1-t3))); }
   else { const W0=Combat.TIMING.sling.wind;
@@ -57552,20 +57575,64 @@ function cbAttack(dt){
 function cbThrow(a){
   const h=rig.hand||{x:player.x+3,y:player.y+6}, sp=a.s.radius, g=300*GVH/270, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1;
   const t=Math.min(.9,Math.max(.12,d/sp)); let vx=dx/t, vy=dy/t-g*t/2; const v=Math.hypot(vx,vy); if(v>sp*1.25){ vx*=sp*1.25/v; vy*=sp*1.25/v; }
-  CB.proj.push({x:h.x,y:h.y,vx,vy,g,life:2.2,s:a.s,it:a.it,hit:new Set()});
+  cbVolley(a.s.shot||{k:'stone'},h.x,h.y,vx,vy,g,a.s,a.it);
   cbSnd('cb_twang',.55,h.x,h.y); cbXp(a.it,.3);
 }
+// ---- shots (Combat.SHOT): stones, arrows, blades and what they do when they land. At most CB_MAX fly at once.
+const CB_MAX=60;
+function cbShot(p){ if(CB.proj.length<CB_MAX) CB.proj.push(Object.assign({g:0,life:1,d:1,b:0,pc:0,hit:new Set()},p)); }
+function cbVolley(o,x,y,vx,vy,g,s,it){ const n=o.n||1;
+  for(let i=0;i<n;i++){ const a=o.home&&vy>-Math.abs(vx)&&vx?-Math.sign(vx)*i*o.fan*.6:(i-(n-1)/2)*(o.fan||0), /* hunting shots rise first, so none hit the ground at his feet */ c=Math.cos(a), q=Math.sin(a); cbShot({k:o.k,o,x,y,vx:vx*c-vy*q,vy:vx*q+vy*c,g,life:o.life||2.2,s,it,d:o.d||1,b:o.bounce|0,pc:o.pierce|0}); } }
+// the blade a sword, spear or dagger throws from tier 1 on
+function cbWave(a){ const o=a.s.shot, sh=rig.sh; if(!o||!o.v||!sh||(o.third&&a.idx!==2)) return; const dx=a.face*Math.sin(a.aim), dy=Math.cos(a.aim); cbVolley(o,sh.x+dx*7,sh.y+dy*7,dx*o.v,dy*o.v,0,a.s,a.it); }
+function cbFx(f){ if(CB.fx.length<24) CB.fx.push(f); }
+const cbMid=m=>[m.x+m.w/2,m.y+m.h/2];
+function cbNear(x,y,R,skip){ let b=null, bd=R*R; for(const m of Mobs.list()){ if(m.dead||m.under||m.hidden||skip.has(m.id)) continue; const q=cbMid(m), d=(q[0]-x)**2+(q[1]-y)**2; if(d<bd){ bd=d; b=m; } } return b; }
+const cbSrc=p=>p.k==='wave'||p.k==='knife'?'sword':p.k==='lance'?'spear':'sling';
+function cbZap(p,m,dmg,ang){ return Mobs.hitMob(m,dmg,Math.sign(Math.cos(ang))||1,.5,{src:cbSrc(p),iframe:.02,ang}); }
+function cbSpent(p,m){   // p touches m: true when the shot is used up
+  if(m.iframe>0) return false; p.hit.add(m.id);
+  const o=p.o||{}, ang=Math.atan2(p.vy,p.vx), q=cbMid(m), r=Mobs.hitMob(m,p.s.dmg*p.d,Math.sign(p.vx)||1,p.s.kb,{src:cbSrc(p),iframe:.1,ang}); if(!r) return true;
+  if(!m.dead&&m.iframe<=.11) m.iframe=0;   // the rest of a volley lands too
+  if(time-(CB.hsT||-9)>.18||r.killed){ CB.hsT=time; hitstop=Math.max(hitstop,r.killed?.07:.045); shake=Math.max(shake,r.killed?1.8:1.1); }   // one freeze per volley
+  cbXp(p.it,(1.5+(r.killed?3:0))/(o.n||1));
+  if(o.boom) cbBoom(p,p.x,p.y);
+  if(o.chain){ const seen=new Set([m.id]); let a=q; for(let i=0;i<o.chain;i++){ const t=cbNear(a[0],a[1],80,seen); if(!t) break; seen.add(t.id); const b=cbMid(t); cbFx({k:'bolt',a,b,t:.16,c:p.s.tier}); cbZap(p,t,p.s.dmg*p.d*.6,Math.atan2(b[1]-a[1],b[0]-a[0])); a=b; } if(seen.size>1) cbSnd('cb_hit',.4,q[0],q[1],{pitch:1.7}); }
+  if(o.split&&!p.kid) for(let i=0;i<o.split;i++){ const a=ang+Math.PI*2*(i+.5)/o.split; cbShot({k:'shard',o:{home:9},kid:1,x:q[0],y:q[1],vx:Math.cos(a)*150,vy:Math.sin(a)*150,life:.6,s:p.s,it:p.it,d:p.d*.4,hit:new Set([m.id])}); }
+  if(o.star&&!p.kid){ let y=q[1]; while(y>q[1]-110&&y>2&&!solid(q[0]|0,(y-4)|0)) y-=4; cbShot({k:'star',o:{boom:20},kid:1,x:q[0],y,vx:0,vy:330,life:.6,s:p.s,it:p.it,d:p.d*.8}); }
+  return p.pc--<=0; }
+function cbBoom(p,x,y){ const R=p.o.boom; cbFx({k:'ring',a:[x,y],R,t:.22,c:p.s.tier}); cbSnd('cb_hit',.6,x,y,{pitch:.6});
+  if(typeof VFX!=='undefined') VFX.emit('hit_spark',x,y,{dir:-Math.PI/2,power:1.6,color:'#ffd27a'});
+  for(const m of Mobs.list().slice()){ if(m.dead||m.iframe>0||p.hit.has(m.id)) continue; const q=cbMid(m); if(Math.hypot(q[0]-x,q[1]-y)<R+m.w/2) cbZap(p,m,p.s.dmg*p.d*.6,Math.atan2(q[1]-y,q[0]-x)); } }
 function cbProj(dt){
-  for(const p of CB.proj){ p.life-=dt; const n=Math.max(1,Math.ceil(Math.hypot(p.vx,p.vy)*dt/1.5));
-    for(let i=0;i<n&&p.life>0;i++){ p.vy+=p.g*dt/n; p.x+=p.vx*dt/n; p.y+=p.vy*dt/n;
+  for(const p of CB.proj){ p.life-=dt; p.age=(p.age||0)+dt; const o=p.o||{};
+    if(o.home&&p.age>(p.kid?.06:.11)){ const t=cbNear(p.x,p.y,120,p.hit); if(t){ const q=cbMid(t), v=Math.hypot(p.vx,p.vy), a=Math.atan2(p.vy,p.vx), w=Math.atan2(q[1]-p.y,q[0]-p.x), d=Math.atan2(Math.sin(w-a),Math.cos(w-a)), b=a+Math.max(-o.home*dt*2,Math.min(o.home*dt*2,d)); p.vx=Math.cos(b)*v; p.vy=Math.sin(b)*v; p.g=0; } }
+    const n=Math.max(1,Math.ceil(Math.hypot(p.vx,p.vy)*dt/1.5));
+    for(let i=0;i<n&&p.life>0;i++){ const x0=p.x, y0=p.y; p.vy+=p.g*dt/n; p.x+=p.vx*dt/n; p.y+=p.vy*dt/n;
       if(p.x<0||p.x>=W||p.y>=H){ p.life=0; break; }
-      if(p.y>=0&&solid(p.x|0,p.y|0)){ p.life=0; if(typeof VFX!=='undefined') VFX.emit('dig_stone',p.x,p.y,{power:.25}); cbSnd('dig_stone',.3,p.x,p.y,{pitch:1.5}); break; }
-      for(const m of Mobs.list()){ if(m.dead||p.hit.has(m.id)) continue; { const B=Mobs.box?Mobs.box(m):[m.x,m.y,m.x+m.w,m.y+m.h]; if(p.x<B[0]-1||p.x>B[2]+1||p.y<B[1]-1||p.y>B[3]+1) continue; }
-        p.hit.add(m.id); const dir=Math.sign(p.vx)||1, r=Mobs.hitMob(m,p.s.dmg,dir,p.s.kb,{src:'sling',iframe:.1,ang:Math.atan2(p.vy,p.vx)});
-        if(r){ hitstop=Math.max(hitstop,r.killed?.07:.045); shake=Math.max(shake,r.killed?1.8:1.1); cbXp(p.it,1.5+(r.killed?3:0)); }
-        p.life=0; break; } } }
+      if(p.y>=0&&solid(p.x|0,p.y|0)){
+        if(p.b>0){ p.b--; if(solid(x0|0,p.y|0)) p.vy*=-.75; else p.vx*=-.75; p.x=x0; p.y=y0; p.hit.clear(); cbSnd('dig_stone',.25,p.x,p.y,{pitch:1.8}); continue; }
+        p.life=0; if(o.boom) cbBoom(p,x0,y0); else if(p.k==='stone'||p.k==='arrow'){ if(typeof VFX!=='undefined') VFX.emit('dig_stone',p.x,p.y,{power:.25}); cbSnd('dig_stone',.3,p.x,p.y,{pitch:1.5}); } break; }
+      let m=null; for(const q of Mobs.list()){ if(q.dead||p.hit.has(q.id)) continue; const B=Mobs.box?Mobs.box(q):[q.x,q.y,q.x+q.w,q.y+q.h], w=p.k==='wave'?5:1; if(p.x<B[0]-w||p.x>B[2]+w||p.y<B[1]-w||p.y>B[3]+w) continue; m=q; break; }
+      if(m&&cbSpent(p,m)) p.life=0; } }
   if(CB.proj.some(p=>p.life<=0)) CB.proj=CB.proj.filter(p=>p.life>0);
+  if(CB.fx.length){ for(const f of CB.fx) f.t-=dt; CB.fx=CB.fx.filter(f=>f.t>0); }
 }
+// how they look: whole art pixels in the tier's metal colours
+function cbShots(Sd){ const M=Items.TIERS, put=(x,y,c,w)=>{ ctx.fillStyle=c; ctx.fillRect(Math.floor(x)*Sd,Math.floor(y)*Sd,(w||1)*Sd,(w||1)*Sd); };
+  for(const p of CB.proj){ const C=M[p.s.tier|0].metal, v=Math.hypot(p.vx,p.vy)||1, ux=p.vx/v, uy=p.vy/v, x=p.x, y=p.y, hot=p.k==='meteor'||p.k==='star';
+    if(p.k==='stone'||!p.k){ put(x-1,y-1,'#2a2430',3); put(x,y,'#a8a2b0'); put(x-1,y-1,'#d8d2de'); continue; }
+    if(p.k==='wave'){ ctx.globalAlpha=Math.min(1,p.life*6); for(let k=-7;k<=7;k++){ const b=k*k*.09; put(x-uy*k-ux*b,y+ux*k-uy*b,C[2]); if(k>-6&&k<6) put(x-uy*k-ux*(b+1.4),y+ux*k-uy*(b+1.4),C[1]); } ctx.globalAlpha=1; continue; }
+    if(p.k==='arrow'||p.k==='lance'||p.k==='knife'){ const L=p.k==='lance'?13:p.k==='arrow'?8:4, wood=p.k==='arrow'&&p.s.tier<3; for(let i=L;i>=0;i--) put(x-ux*i,y-uy*i,i<2?C[2]:wood?'#9a643b':C[1]); if(p.k==='arrow') for(const q of [-1,1]) put(x-ux*L-uy*q,y-uy*L+ux*q,'#f4ead0'); if(p.k==='lance') for(const q of [-1,1]) put(x-ux*3-uy*q,y-uy*3+ux*q,C[1]); continue; }
+    for(let i=hot?6:4;i>0;i--){ ctx.globalAlpha=.75-i*.1; put(x-ux*i*2,y-uy*i*2,hot?(i>3?'#e0503e':'#ffa04a'):C[1],hot&&i<4?2:1); } ctx.globalAlpha=1;
+    if(p.k==='meteor'){ put(x-2,y-2,'#c8482e',4); put(x-1,y-1,'#ffc850',2); put(x-1,y-1,'#fff3c0'); } else { put(x-1,y,C[2],1); put(x+1,y,C[2]); put(x,y-1,C[2]); put(x,y+1,C[1]); put(x,y,'#ffffff'); } }
+  for(const f of CB.fx){ const C=M[f.c|0].metal; if(f.k==='ring'){ const k=1-f.t/.22, r=f.R*(.35+.65*k), n=Math.ceil(r*5); ctx.globalAlpha=1-k*k; for(let i=0;i<n;i++){ const a=i/n*6.2832; put(f.a[0]+Math.cos(a)*r,f.a[1]+Math.sin(a)*r,i%3?'#ffc850':'#fff3c0',k<.5?2:1); } }
+    else { const dx=f.b[0]-f.a[0], dy=f.b[1]-f.a[1], d=Math.hypot(dx,dy)||1, n=Math.ceil(d); for(let i=0;i<=n;i++){ const j=((i*.22+f.t*40)%2<1?1:-1)*2.2*Math.sin(i/n*3.14); put(f.a[0]+dx*i/n-dy/d*j,f.a[1]+dy*i/n+dx/d*j,i%4?C[2]:'#ffffff'); } } ctx.globalAlpha=1; }
+}
+// ---- the staff: more bolts and harder blasts by tier (s.n, s.dmg from tools/items.js)
+function cbStaff(){ const o=G.blast; G.blast=s=>{ const n0=projs.length; if(!o(s)) return false; const p=projs[n0]; if(!p) return true; p.dm=s.dmg;
+    for(let i=1;i<(s.n||1);i++){ const a=(i%2?1:-1)*Math.ceil(i/2)*.16, c=Math.cos(a), q=Math.sin(a); projs.push(Object.assign({},p,{vx:p.vx*c-p.vy*q,vy:p.vx*q+p.vy*c})); } return true; }; }
+if(typeof explode==='function'){ const o=explode; explode=function(x,y,rk){ for(const p of projs) if(p.dm&&Math.abs(p.x-x)<2&&Math.abs(p.y-y)<2){ Mobs.hit(x,y,Math.round(18*GVH/270)+(rk|0),p.dm,Math.sign(x-player.x)||1); break; } return o.apply(this,arguments); }; }
 // ---- rig hooks: arm angle during an attack, and the weapon in the hand
 function cbRig(){ const a=CB.atk; if(!a) return; rig.a=a.ang; rig.ta=a.ang; }
 function cbHeld(put,fhx,fhy,tdx,tdy){ if(!cbOk()) return false; const st=itSel(); if(!st||!Combat.weaponKind(st)) return false;
@@ -57637,7 +57704,7 @@ function cbPostRig(){ nctx.globalAlpha=1; }
 let cbVigC=null;
 function cbDraw(Sd,VT,WT){
   if(!cbOk()) return; const t0=performance.now();
-  for(const p of CB.proj){ ctx.fillStyle='#2a2430'; ctx.fillRect(((p.x|0)-1)*Sd,((p.y|0)-1)*Sd,3*Sd,3*Sd); ctx.fillStyle='#a8a2b0'; ctx.fillRect((p.x|0)*Sd,(p.y|0)*Sd,Sd,Sd); ctx.fillStyle='#d8d2de'; ctx.fillRect(((p.x|0)-1)*Sd,((p.y|0)-1)*Sd,Sd,Sd); }
+  if(CB.proj.length||CB.fx.length) cbShots(Sd);
   Combat.drawNums(ctx,Sd);
   const fade=cbFade();
   if(CB.vig>0||fade>0){ VT(); const w=cv.width, h=cv.height;
@@ -57661,7 +57728,7 @@ function cbDbgSpawn(kind,layer){
 }
 function cbBoot(){
   CB.boot=true;
-  if(typeof G!=='undefined'&&G&&!G.combat) G.combat=cbUse;
+  if(typeof G!=='undefined'&&G&&!G.combat){ G.combat=cbUse; if(G.blast) cbStaff(); }
   Mobs.cfg.onHit=cbOnHit;
   if(typeof Items!=='undefined'&&typeof Inventory!=='undefined') Items.installInto(Inventory);
   if(typeof Crafting!=='undefined') Combat.installRecipes(Crafting);
@@ -63435,6 +63502,8 @@ function lfVines(x0,x1,yMin,yMax,bio,dens){ for(let x=x0;x<=x1;x++){ if(x<1||x>=
     if(hash2(x,903)>(dens||.45)) continue; const L=3+((hash2(x,904)*(bio===2?5:10))|0);
     for(let k=1;k<=L;k++){ const i=(y+k)*W+x; if(mask[i]||y+k>=yMax-2) break; mask[i]=bio===2?ICE:LEAF; treeCol[i]=bio===2?0:LF_VC[(k+((hash2(x,905)*4)|0))%4]; if(bio!==2&&k%4===2&&hash2(x,y+k)<.5&&!mask[i+1]){ mask[i+1]=LEAF; treeCol[i+1]=LF_VC[3]; } } } }
 // ---- detail pass (after caves, biomes, depth) ---- (pools, rock, overhangs, holes, bridges, shafts)
+// the rock wall behind a canyon, from row y0 down to its floor, also in the undercuts beside the ledge lips
+function lfCanWall(r,y0){ for(let x=r.x0+1;x<r.x1;x++) for(let y=y0;y<=r.floor&&y<H-4;y++){ const i=y*W+x; if(!mask[i]&&!bg[i]) bg[i]=y<y0+10?1:2; } }
 function lfSetAir(x,y){ if(x<0||y<0||x>=W||y>=H-3) return; const i=y*W+x; mask[i]=0; bg[i]=0; treeCol[i]=0; }
 function lfSeal(p){ let yMax=p.lvl; for(let x=p.x0;x<=p.x1;x++) yMax=Math.max(yMax,lfS(x)); yMax+=8;
   for(let x=Math.max(1,p.x0-7);x<=Math.min(W-2,p.x1+7);x++) for(let y=p.lvl;y<=Math.min(H-5,yMax);y++){ if(x>=p.x0&&x<=p.x1&&y<surf[x]) continue; const i=y*W+x; if(!mask[i]||PASS[mask[i]]){ mask[i]=y<surf[x]+3?DIRT:STONE; treeCol[i]=0; } }
@@ -63535,7 +63604,7 @@ function lfCarve(){ const t0=performance.now();
       surf[s.x0-1]=Math.min(surf[s.x0-1],s.top+1); surf[s.x1+1]=Math.min(surf[s.x1+1],s.top+1); lfZone(s.x0-1,s.top+1,s.top+3); lfZone(s.x1+1,s.top+1,s.top+3);
       if(w>=9) for(let y=s.top+3;y<s.top+6;y++){ lfSetAir(s.x0,y); lfSetAir(s.x1,y); } }
     // canyon: a rock wall behind the cut below the rim line (a canyon is not a window to the sky), then the bridge
-    if(r.kind==='canyon'){ const rim=Math.max(lfS(r.x0),lfS(r.x1))+6; for(let x=r.x0+1;x<r.x1;x++) for(let y=rim;y<surf[x]&&y<H-4;y++){ const i=y*W+x; if(!mask[i]&&!bg[i]) bg[i]=y<rim+10?1:2; } }
+    if(r.kind==='canyon') lfCanWall(r,Math.max(lfS(r.x0),lfS(r.x1))+6);
     // canyon: a natural rock bridge or a fallen log from rim to rim
     if(r.bridge){ const a=r.x0, b=r.x1, ya=lfS(a), yb=lfS(b);
       if(r.bridge==='rock'){ const hx=a+Math.round((b-a)*(.3+.4*hash2(a,4517))); /* @@CAVESFIX-8 a crack in the bridge: the gorge under it is not sealed (GEN-012) */
@@ -63860,6 +63929,8 @@ try{ if(typeof SaveSys!=='undefined'&&SaveSys.register) SaveSys.register('landfo
   load:d=>{ if(!d||!d.list){ lfOldSave(); return; } LF.old=false; LF.fog=d.fog&&d.fog.length===W?Int16Array.from(d.fog):null; LF.list=d.list; LF.disc=d.disc||{}; LF.shores=d.shores||[]; LF.calm=d.calm||[]; LF.dark=new Set(); for(const r of LF.list) if(r.dark) for(const j of r.dark) LF.dark.add(j);
     LFZ0=d.z0&&d.z0.length===W?Int16Array.from(d.z0):null; LFZ1=d.z1&&d.z1.length===W?Int16Array.from(d.z1):null; LFZK=d.zk&&d.zk.length===W?Uint8Array.from(d.zk):null; if(!LFZ0||!LFZ1||!LFZK) LFZ0=LFZ1=LFZK=null;
     if(BIO&&BIO.pools){ BIO.pools=BIO.pools.filter(p=>!p.lf); for(const r of LF.list) for(const p of r.pools||[]) BIO.pools.push(Object.assign({lf:1},p)); }
+    // saves from before lfCanWall: complete the wall below its own top row (read at the canyon's middle)
+    for(const r of LF.list) if(r.kind==='canyon'&&r.floor<H){ const m=(r.x0+r.x1)>>1; let y=Math.max(0,r.top); while(y<r.floor&&!(bg[y*W+m]===1||bg[y*W+m]===2)) y++; lfCanWall(r,y); }
     try{ lfFalls(); }catch(e){} lfIcons(); lfFoliageHook(); try{ markDirty(Math.max(0,camX-64),Math.max(0,camY-64),Math.min(W-1,camX+VW+64),Math.min(H-1,camY+VH+64)); }catch(e){} },
   reset:()=>{ lfOldSave(); }}); }catch(e){ console.warn('landforms save part',e); }
 
@@ -71036,8 +71107,8 @@ function ffDaggerInit(){ if(typeof Items==='undefined'||typeof Combat==='undefin
   const I=Items;
   const D={ label:'Dagger', hint:'click · quick stabs (combo of 3) · backstabs crit', xpLabel:'hit',
     base:{dmg:.62,radius:10,cooldown:.2,kb:.55},
-    scale(s,m,l){ s.dmg*=m*(1+.06*(l-1)); s.radius*=(1+.06*(m-1))*(1+.01*(l-1)); s.cooldown/=(1+.18*(m-1))*(1+.02*(l-1)); s.kb*=1+.2*(m-1); },
-    rows:s=>[['Damage',Math.round(s.dmg*10)],['Reach',Math.round(s.radius)+' px'],['Speed',(1/s.cooldown).toFixed(1)+'/s'],['Backstab','x2']],
+    scale(s,m,l){ const t=Combat.power('dagger',s,m,l); s.radius=[10,10.5,11,12,13.5][t]*(1+.01*(l-1)); s.kb*=1+.15*t; },
+    rows:s=>Combat.special(s,[['Damage',Math.round(s.dmg*10)],['Reach',Math.round(s.radius)+' px'],['Speed',(1/s.cooldown).toFixed(1)+'/s'],['Backstab','x2']]),
     onUse(G,it,inp,s){ if(G.combat) G.combat(it,inp,s,'dagger'); } };
   Combat.WEAPONS.dagger=D; I.KINDS.dagger=D;
   const icon=M=>g=>{ // a short blade from the bottom-left to the top-right
