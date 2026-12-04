@@ -56042,6 +56042,7 @@ SaveSys.bind({
   endLoad(info,st){ window.TerrainVer++; /* @@TV: a load replaced mask/bg/surf (the start-up reuse path runs no generate) */
     const T=SaveSys.stats.steps||(SaveSys.stats.steps={}); let t0=performance.now();
     if(st&&st.fallback) svPlacePlayer(st);
+    if(typeof colTopUpd==='function') colTopUpd(0,W-1); /* @@LOADTOPS the saved ground, not the generated one */
     dirty=null; if(typeof worldReady==='function') worldReady(); else { shade(0,0,W-1,H-1); T.shade=performance.now()-t0; t0=performance.now(); critPopulate(); } T.ready=performance.now()-t0;
     treeLeafC.clear(); for(const t of trees) t._ckM=null;
     // items: the torch item is the torch count; sync both so the per-frame torch sync sees no change
