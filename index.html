@@ -61080,7 +61080,7 @@ function tipGlue(){ if(typeof Tip==='undefined'||tipGlue.done) return; tipGlue.d
     if(typeof Inventory!=='undefined'&&Inventory.isOpen&&Inventory.isOpen()) return null;
     const x=mx, y=my; if(!(x>=0&&y>=0&&x<W&&y<H)) return null;
     // ground piles
-    if(typeof pickups!=='undefined') for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-x)<8&&Math.abs(p.y-7-y)<9){ const st=p.st;
+    if(typeof pickups!=='undefined') for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-x)<9&&Math.abs(p.y-10-y)<10){ const st=p.st;
       return {key:'pile:'+st.id+':'+st.n, inst:st, html:()=>Tip.item(st,{n:st.n,foot:['Walk over it to pick it up']})}; } }
     // villagers
     if(typeof VL!=='undefined'&&VL.list) for(const v of VL.list){ if(x>=v.x-2&&x<=v.x+8&&y>=v.y-2&&y<=v.y+22){ const P=typeof Villagers!=='undefined'&&Villagers.PROFS&&Villagers.PROFS[v.rec.prof];
@@ -63387,12 +63387,12 @@ function ifxPileFrame(){
   let hit=null;
   const FX=typeof ItemFX!=='undefined'?ItemFX:null;
   if(FX&&FX.overWorld&&!paused&&!lmb&&!(typeof mapOpen!=='undefined'&&mapOpen)&&!(typeof Inventory!=='undefined'&&Inventory.isOpen&&Inventory.isOpen())&&mx>=0&&my>=0&&mx<W&&my<H)
-    for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-mx)<8&&Math.abs(p.y-7-my)<9){ hit=p; break; } }
+    for(const p of pickups){ if(p.dead||p.free) continue; if(Math.abs(p.x-mx)<9&&Math.abs(p.y-10-my)<10){ hit=p; break; } }
   if(hit!==ifxPile.p){ ifxPile.p=hit; if(hit&&FX) FX.tick(); }
 }
 function ifxPileHv(p){ return p===ifxPile.p&&!(p.pop>0)?1:0; }
 // probe: the piles' screen points and the hovered one (tests)
-window.__ifxPiles=()=>({hover:ifxPile.p?ifxPile.p.st.id:null, piles:pickups.filter(p=>!p.dead&&!p.free).map(p=>({id:p.st.id,sx:(p.x-camX)*S,sy:(p.y-7-camY)*S}))});
+window.__ifxPiles=()=>({hover:ifxPile.p?ifxPile.p.st.id:null, piles:pickups.filter(p=>!p.dead&&!p.free).map(p=>({id:p.st.id,sx:(p.x-camX)*S,sy:(p.y-10-camY)*S}))});
 // @@ITEMFX-GLUE end
 // @@LANDFORMS begin
 // ---------- landforms (tools/landforms_game.js): rare, data-driven surface features ----------
@@ -79323,13 +79323,13 @@ if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@GLOWBACK end
 // @@LOOTFX begin
 // ---------- loot look (tools/lootfx_game.js, docs/juice.md "Loot look"): ground items, neon style (reference: Neon Abyss 2) ----------
-// Every item is its hotbar / pack thumbnail (lootIcon), smaller, with a thin neon outline in its rarity colour, a glow of flat
+// Every item is its hotbar / pack thumbnail (lootIcon), one game pixel per picture pixel, with a thin neon outline in its rarity colour, a glow of flat
 // pixel steps that hugs its shape (one step = whole game pixels, never a gradient), and a few square sparks above it. Rarer = more glow and sparks; Epic stands on a short beam,
 // Legendary goes all out (lootBeam, lootGlints). Items in flight leave ghosts. Drawn by itemsDraw(): after the screen effects, so nothing
 // tints the colours, and with the interpolated camera, so nothing shakes while walking.
 // Cheap: two sprites per item kind, baked once; only what is on screen is drawn; nothing is allocated per frame.
 // T: glow strength, width of the glow's steps in game px (inner to outer, the last one is a checker), sparks, light r,g,b,radius | C: outline, bloom, hot colour
-const LOOTFX={on:true,maxFx:24,maxLight:3,n:0,m:0,V:[],L:[],Q:[],spr:new Map(),png:{},dot:{},M:7,B:16,K:.65,
+const LOOTFX={on:true,maxFx:24,maxLight:3,n:0,m:0,V:[],L:[],Q:[],spr:new Map(),png:{},dot:{},M:7,B:16,
   T:[[.3,[1,1],1,null],[.42,[1,1,1],2,null],[.56,[1,1,1],3,[.2,.8,1.9,30]],[.62,[1,2,1],5,[1.4,.4,2.3,44]],[.72,[2,2,1],18,[3.4,1.2,.15,84]]],
   C:[[null,'150,215,255','205,240,255'],['164,190,138','120,150,100','214,226,196'],['40,205,255','0,140,255','190,240,255'],['225,80,255','170,30,255','250,190,255'],['255,150,10','255,80,0','255,225,70']],
   STD:['#e4dccc','#8fdc6a','#6ab4ff','#c690ff','#ffc850']};
@@ -79392,11 +79392,11 @@ function lootPut(s,sy,w,h,X,Y,Z){ const R=LOOTFX.Sd, G=GB, X1=X+w*Z, Y1=Y+h*Z, g
   const P=(a,b,c,d)=>{ a=Math.max(a,X); b=Math.max(b,Y); c=Math.min(c,X1); d=Math.min(d,Y1); if(c-a>.01&&d-b>.01) ctx.drawImage(s,(a-X)/Z,sy+(b-Y)/Z,(c-a)/Z,(d-b)/Z,a,b,c-a,d-b); };
   P(X,Y,X1,gy0); P(X,gy1,X1,Y1); P(X,gy0,gx0,gy1); P(gx1,gy0,X1,gy1);
   if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3){ const y=G.runs[k+1]*R; if(y+R<=Y) continue; if(y>=Y1) break; if(G.runs[k]*R<X1&&G.runs[k+2]*R>X) P(G.runs[k]*R,y,G.runs[k+2]*R,y+R); } }
-// called by itemsDraw() (the transform is at the camera). q = screen pixels per thumbnail pixel: whole, so thumbnails stay crisp. Positions are whole screen pixels, all parts of an item share them
-function lootDraw(Sd,x0,y0){ const F=LOOTFX, V=F.V, dt=lastDt||0, M=F.M, B=F.B, q=Math.max(1,Math.round(Sd*F.K)), Z=Math.max(1,Math.round(Sd)), k0=q/Z, wd=Math.round(B*q/Sd), lite=window.MobPerf&&MobPerf.on; let n=0; F.n=0; F.L.length=0; F.Sd=Sd; F.cuts=0; F.big=0;
+// called by itemsDraw() (the transform is at the camera). One thumbnail pixel = one game pixel (Sd screen pixels), and items at rest sit on the world's pixel grid; in flight they move smoothly
+function lootDraw(Sd,x0,y0){ const F=LOOTFX, V=F.V, dt=lastDt||0, M=F.M, B=F.B, q=Sd, Z=Sd, k0=1, wd=B, lite=window.MobPerf&&MobPerf.on; let n=0; F.n=0; F.L.length=0; F.Sd=Sd; F.cuts=0; F.big=0;
   for(let i=0;i<pickups.length;i++){ const p=pickups[i]; if(p.dead||p.x<x0-34||p.x>x0+VW+34||p.y<y0-30||p.y>y0+VH+130) continue;
     if(p._jr==null) p._jr=jcRar(p.st); const rest=!p.free&&p.vy===0, bob=rest?3+Math.sin(time*2.4+p.b)*1.2:0; p._lf=(p._lf||0)+(bob-(p._lf||0))*Math.min(1,dt*9);
-    const hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0; p._ix=Math.round((p.x+.5)*Sd-B/2*q); p._iy=Math.round(((rest?p.y|0:p.y)+1-p._lf-hop-ifxPileHv(p))*Sd)-B*q; V[n++]=p; }
+    const hop=p.pop>0?Math.sin(Math.min(1,p.pop*4)*Math.PI)*3:0; const X=p.x+.5-B/2, Y=(rest?p.y|0:p.y)+1-p._lf-hop-ifxPileHv(p)-B; p._ix=rest?Math.round(X)*Sd:Math.round(X*Sd); p._iy=rest?Math.round(Y)*Sd:Math.round(Y*Sd); V[n++]=p; }
   F.m=n; if(!n) return;
   if(F.on){ ctx.imageSmoothingEnabled=false;   // light shafts and glows, in whole game pixels (Z)
     for(let i=0;i<n&&F.n<F.maxFx;i++){ const p=V[i], r=p._jr, A=lootSpr(p.st.id,r,k0), rest=!p.free&&p.vy===0; F.n++;
