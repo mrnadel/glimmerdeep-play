@@ -52534,7 +52534,7 @@ let surf,farTop,nearTop,forestTop;
 let islands=[],trees=[],torches=[],parts=[],projs=[],flashes=[],flies=[],clouds=[],stars=[],shoot=null;
 let dirty=null, glimmer=0;
 const player={hp:10,hpMax:10,hurtT:0,x:0,y:0,w:6,h:21,vx:0,vy:0,onGround:false,coyote:0,face:1,anim:0};
-let tod=.30, wand=0, cd=0, time=0, shake=0, torchCount=6, muted=false;
+let tod=.30, wand=0, cd=0, time=0, shake=0, torchCount=0, muted=false;
 const keys={}; let lmb=false,lmbPressed=false,jumpPressed=false,mx=0,my=0;
 
 let HOLEWIN=null, holeVer=0, HQB=[1e9,1e9,-1,-1], HOLEQ=[], HOLEQF=true; /*perfarch4: boxes of changed hole cells*/ window.TerrainVer=window.TerrainVer||0; /*perfhaze: global terrain version, see docs/perf.md*/ let terrainVer=0, wat32=null, watBase=null, watImg=null; const watC=document.createElement('canvas'), watX=watC.getContext('2d',{willReadFrequently:true});
@@ -52711,13 +52711,13 @@ function generate(){
   let px=clamp(single?Math.max(SPAWN.x,house.x1+10):SPAWN.x,0,W-8);
   for(let k=0;k<40&&trees.some(t=>t.bb&&px>t.bb[0]-4&&px<t.bb[1]+4);k++) px=clamp(px+12,0,W-8);
   try{ px=gqSpawnFix(px); }catch(e){}
-  SPAWN.x=px; player.x=px; player.y=surf[px]-player.h-1; player.vx=player.vy=0; SPAWN.y=player.y; polSpawnGifts(); campGifts();
+  SPAWN.x=px; player.x=px; player.y=surf[px]-player.h-1; player.vx=player.vy=0; SPAWN.y=player.y; polSpawnGifts();
   updateCamera(0,true);
   flies=[]; for(let k=0;k<14;k++) flies.push({x:camX+rnd()*VW,y:camY+VH*.3+rnd()*VH*.15,p:rnd()*9,vx:0,vy:0});
   tm('player');
   genAmb();
   fallers=[]; if(typeof bodies!=='undefined') bodies=[]; leafInit();
-  parts=[]; projs=[]; flashes=[]; glimmer=0; torchCount=6; fire=F2?new Uint8Array(1):new Uint8Array(N); fireList=[];
+  parts=[]; projs=[]; flashes=[]; glimmer=0; fire=F2?new Uint8Array(1):new Uint8Array(N); fireList=[];
   simInit(); if(F2){ Fire2.init(SWW,SWH); if(Fire2.origin) Fire2.origin(SX0,SY0); FW=null; }
   if(typeof Fluids!=='undefined'){ Fluids.init(SWW,SWH); if(Fluids.origin) Fluids.origin(SX0,SY0); wat32=new Uint32Array(SWW*SWH); watBase=new Uint32Array(SWW*SWH); }
   if(typeof Mobs!=='undefined') Mobs.init(W,H,Math.random);
@@ -56980,7 +56980,7 @@ if(typeof Inventory!=='undefined'&&Inventory.save) SaveSys.register('inventory',
   load(d){ d=Object.assign({},d); d.player=svFixStacks(d.player); if(d.chests){ const c={}; for(const k in d.chests) c[k]=svFixStacks(d.chests[k]); d.chests=c; }
     Inventory.load(d);
     if(typeof Items!=='undefined'&&Items.make&&Inventory.addStack){ const have=new Set((d.player||[]).filter(Boolean).map(st=>String(st.id).split('_')[0]));
-      for(const id of ['pickaxe_worn','staff_worn','eraser_worn','brush_worn']) if(!have.has(id.split('_')[0])){ try{ Inventory.addStack(Items.make(id)); }catch(e){} } } } });
+      for(const id of ['pickaxe_worn']) if(!have.has(id.split('_')[0])){ try{ Inventory.addStack(Items.make(id)); }catch(e){} } } } });
 SaveSys.register('misc',{order:60, defaults:{glimmer:0,torchCount:0,wand:0},
   save:()=>({glimmer:typeof glimmer!=='undefined'?glimmer:0,torchCount:typeof torchCount!=='undefined'?torchCount:0,wand:typeof wand!=='undefined'?wand:0}),
   load(d){ if(typeof glimmer!=='undefined') glimmer=d.glimmer|0;
@@ -57409,8 +57409,8 @@ function polSpawnGifts(){ POLV=null;
         for(let x=x0-2;x<x0+P.w+2;x++) for(let y=g;y<g+2;y++){ const i=y*W+x; if(mask[i]===DIRT){ mask[i]=STONE; treeCol[i]=0; } }
         const rr=stampProp('chest',x0,g);
         if(rr){ const id='chest@'+x0+','+g; chests.push({id,...rr,starter:true});
-          for(const [it,n] of [['torch',8],['plank',4],['ladder',6],['tonic',2],['glimmer',3]]) try{ Inventory.addToChest(id,it,n); }catch(_){}   // onramp: no copper pickaxe, few planks (chop a tree)
-          if(typeof Items!=='undefined'&&Items.make){ const jp=Items.def('jetpack')&&Items.make('jetpack'); if(jp) try{ Inventory.addToChest(id,jp); }catch(_){} } } } }
+          for(const [it,n] of [['torch',4],['ladder',6]]) try{ Inventory.addToChest(id,it,n); }catch(_){}   // docs/goals.md "Starting kit"
+ } } }
     // glimmer vein: starts at the surface 18-40 px on the other side of spawn and dips into the ground
     const side=chests.some(c=>c.starter&&c.x>sx)?-1:1;
     for(const d of [22,28,34,18,40,48,-22,-28,-34,-40,-48]){ const sd=d>0?side:-side, vx=sx+sd*Math.abs(d); if(!clear(vx-6,vx+6)||chests.some(c=>c.starter&&vx>c.x-10&&vx<c.x+c.w+10)) continue;
@@ -58657,9 +58657,6 @@ function cbUpdate(dt){
   CB.vig=Math.max(0,CB.vig-dt*1.8); CB.inv=Math.max(0,CB.inv-dt); CB.buf-=dt; CB.cd-=dt; CB.comboT-=dt;
   Combat.tick(dt);
   if(CB.dead) cbDeath(dt);
-  // the first time a world has the combat patch, a worn sword appears in the pack
-  if(!CB.given&&time>2&&ITM){ CB.given=true; let has=false; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i); if(s&&Combat.weaponKind(s)) has=true; }
-    if(!has){ const it=Items.make('sword_worn'); const left=Inventory.addStack(it); if(left) itDrop(it,player.x+3,player.y+5); HUD2.toast('A worn sword · select it and click to slash',Items.iconURL('sword_worn')); } }
   const st=ITM?itSel():null, kind=st&&Combat.weaponKind(st), w=CB.want; CB.want=null;
   if(!kind||itBusy()||CB.dead){ CB.atk=null; }
   else { if(CB.atk&&CB.atk.it!==st) CB.atk=null;
@@ -59808,8 +59805,6 @@ function campRetro(){ const t0=performance.now(); CAMP.stats={}; CAMP.spots=[]; 
     if(!given&&CAMP.retroGift!==false) setTimeout(()=>{ try{ if(typeof Inventory!=='undefined'){ Inventory.add('camp_kit',1); if(typeof HUD2!=='undefined') HUD2.say('Someone left you a camp kit (check your pack)'); } }catch(e){} },2500);
   }catch(e){ console.warn('camp retro',e); }
   CAMP.ms=+(performance.now()-t0).toFixed(1); }
-// the starter chest gets a camp kit
-function campGifts(){ try{ const c=chests.find(q=>q.starter); if(c&&typeof Inventory!=='undefined'&&Inventory.addToChest) Inventory.addToChest(c.id,'camp_kit',1); }catch(e){} }
 // wildflowers on scenic tops (deterministic, through the foliage biome hook)
 function campFoliageHook(){ if(typeof Foliage==='undefined'||(Foliage.biomePlants&&Foliage.biomePlants.__camp)) return;
   const prev=Foliage.biomePlants, KN=[['daisy','daisy'],['tulip','red'],['tulip','yellow'],['bell','blue'],['bell','pink']];
@@ -71033,7 +71028,7 @@ var CX={marked:0,blocked:0,legacy:0,arenaReset:0,log:[]};
 function cxRec(id){ try{ id=String(id); return chests.find(q=>q.id===id)||null; }catch(_){ return null; } }
 function cxMark(c,why){ if(!c||c.pl) return; c.pl=1; CX.marked++; CX.log.push([why,c.id]); if(CX.log.length>20) CX.log.shift(); }
 // may the first-open bonus roll k ('ri' tool, 'rg' gauge) run for chest id? A yes is written on the record (saved)
-function cxRoll(id,k){ const c=cxRec(id); if(!c) return true; if(c.pl){ CX.blocked++; return false; } if(c[k]) return false; c[k]=1; return true; }
+function cxRoll(id,k){ const c=cxRec(id); if(!c) return true; if(c.pl||c.starter){ CX.blocked++; return false; } if(c[k]) return false; c[k]=1; return true; }
 // a placement call: every chest record it adds is a placed chest
 function cxWrapPlace(fn,why,when){ return function(){ let a=null, n0=0; try{ a=chests; n0=chests.length; }catch(_){}
   const r=fn.apply(this,arguments);
@@ -74339,14 +74334,11 @@ function shPose(){ const S=SHD, P=Shields.pose||(Shields.pose={}); P.x=Math.roun
 { const o=r3dDraw; r3dDraw=function(){ if(SHD.up) R3D.ta=-2.2; o(); }; }   // any tool points back over his shoulder
 { const o=cbPreRig; cbPreRig=function(){ if(SHD.up||SHD.calmT>0) return; o(); }; }   // a blocked hit is not a wound: no blinking
 { const o=mvfGlow; mvfGlow=function(Sd){ o(Sd); if(!ffFast()&&(FF.ring.length||FF.refl.length||FF.stun.size)) ffDraw(Sd); }; }
-// ---- keys list, touch button, the first shield
+// ---- keys list, touch button
 Keys.define('parry',['KeyL'],'Shield / parry','Actions');   // keeps the player's own key
 { const o=window.ffCtl; window.ffCtl=L=>{ const a=o(L).filter(r=>!shDef()||!/^Parry/.test(r[1])); if(shDef()) a.push(['RMB / '+L('parry'),'Shield: hold to block, time it to parry']); return a; }; }
 { const o=ffTouch; let b=null; ffTouch=function(){ o(); if(!(window.Touch2&&Touch2.on)) return;
   if(!b||!b.isConnected) b=ffTouchBtn('bSh','Shield',['.ooooooo.','owwwwwwwo','owwwowwwo','owooooowo','owwwowwwo','.owwowwo.','.owwwwwo.','..owwwo..','...ooo...'],'parry',30,236); if(b) b.style.display=shDef()?'':'none'; }; }
-{ const o=cbUpdate; cbUpdate=function(dt){ o(dt); if(!SHD.given&&time>3&&ITM&&typeof Shields!=='undefined'&&Shields.slot>=0){ SHD.given=true; const G=Gear.slots;   // once per world: an oak shield, worn
-  if(!G[Shields.slot]){ G[Shields.slot]=Items.make('oak_shield')||{id:'oak_shield',n:1}; if(typeof HUD2!=='undefined') HUD2.say('A shield: right click to block, time it to parry'); } } }; }
-if(typeof SaveSys!=='undefined') SaveSys.register('shield',{order:131,save:()=>({given:SHD.given}),load(d){ SHD.given=!!(d&&d.given); },reset(){ SHD.given=false; }});
 window.__shield=()=>({worn:(shDef()||{}).id,up:SHD.up,t:+SHD.t.toFixed(2),fresh:SHD.fresh,load:SHD.load,ride:SHD.ride&&{v:SHD.ride.v|0,slope:+SHD.ride.slope.toFixed(2)},disc:SHD.disc&&{x:SHD.disc.x|0,y:SHD.disc.y|0,back:SHD.disc.back,n:SHD.disc.n},breath:!!SHD.breath,n:Object.assign({},SHD.n),hp:player.hp,pose:Shields.pose});
 // @@SHIELDS-GLUE end
 // @@WLICONS begin
@@ -77195,14 +77187,6 @@ window.__cam=()=>({camX,camY,W,H,VW,VH});
 window.__holes=()=>{ let a=0,b=0; if(HOLEWIN) for(let i=0;i<HOLEWIN.length;i++) a+=HOLEWIN[i]; if(lhole) for(let i=0;i<lhole.length;i++) b+=lhole[i]; return {world:a,win:b,holeVer,LX0,LY0}; };
 window.__giant=()=>{ const t=trees.find(t=>t.giant&&t.alive); if(!t) return null; const col=[]; for(let yy=t.y;yy>t.y-t.h-10;yy-=12){ let tr=0,lf=0,any=0; for(let xx=t.x-10;xx<=t.x+10;xx++){ const v=mask[yy*W+xx]; if(v===12||v===25) tr++; else if(v===13) lf++; if(treeOwn&&treeOwn[yy*W+xx]===t.id) any++; } col.push([yy,tr,lf,any]); } return {x:t.x,y:t.y,h:t.h,box:t.box,id:t.id,style:t.style&&t.style.kind,col}; };
 window.__regen=(seed)=>{ TG.lock=true; TG.seed=seed; TG.keepPlayer=false; regen(); };
-setTimeout(function jetGift(){ try{ if(/silent|test/i.test(location.search)||/_(test|base)/.test(location.pathname)) return; if(localStorage.getItem('gd_jet_gift')) return;
-  if(typeof Inventory==='undefined'||typeof Gear==='undefined'){ setTimeout(jetGift,1500); return; }
-  if(!Inventory.count('jetpack')&&!Gear.has('jetpack')){ const left=Inventory.add('jetpack',1); if(!left&&typeof HUD2!=='undefined') HUD2.toast('A Jetpack was added to your pack · wear it in the Gear panel (I)'); }
-  localStorage.setItem('gd_jet_gift','1'); }catch(_){} },4000);
-setTimeout(function gliderGift(){ try{ if(/silent|test/i.test(location.search)||/_(test|base)/.test(location.pathname)) return; if(localStorage.getItem('gd_glider_gift')) return;
-  if(typeof Inventory==='undefined'||typeof Gear==='undefined'||!Gear.DEFS.glider){ setTimeout(gliderGift,1500); return; }
-  if(!Inventory.count('glider')&&!Gear.has('glider')){ const left=Inventory.add('glider',1); if(!left&&typeof HUD2!=='undefined') HUD2.toast('A Glider was added to your pack · wear it in the Gear panel (I), then hold Space while falling'); }
-  localStorage.setItem('gd_glider_gift','1'); }catch(_){} },5500);
 window.__lumAt=(x,y)=>{ try{ return Lighting2.lum(x-LX0,y-LY0); }catch(e){ return -1; } };
 window.__world=()=>({fmax:WSTAT.fmax,parts:WSTAT.parts,readyParts:WSTAT.ready,W,H,VW,VH,camX,camY,gen:WSTAT.genMs,ready:WSTAT.regenMs,tiles:shadedTiles,trees:treesBuilt,treeCount:treeIdx.length,stream:{...STREAM},strips:stripF?stripF.reduce((a,v)=>a+v,0):0,ring:[RCW,RCH],light:[LX0,LY0,LWW,LWH],sim:[SX0,SY0,SWW,SWH],crit:[CRX,CRY,CRW,CRH]});
 window.__tp=window.__tp||((x,y)=>teleport(x,y)); window.__teleport=(x,y)=>teleport(x,y);
@@ -77728,7 +77712,7 @@ function itDebug(){
 function itemsBoot(){
   if(!ITM) return;
   Items.installInto(Inventory); if(typeof Crafting!=='undefined') Items.installRecipes(Crafting);
-  for(const id of ['pickaxe_worn','staff_worn','eraser_worn','brush_worn']) Inventory.addStack(Items.make(id));
+  Inventory.addStack(Items.make('pickaxe_worn'));   // the axe comes from tlUpdate; the rest is crafted
   Inventory.onChange=()=>{ itemsApply(false); itemsBar(); };
   Inventory.onDrop=(id,n,st,at)=>{ const cx=player.x+player.w/2; let dir=player.face||1; if(at&&at.x!=null){ dir=at.x/S+itCam()[0]<cx?-1:1; } itDrop(st||{id,n},cx+dir*5,player.y+7,{thrown:true,dir}); if(at) itPlay('swing',{vol:.5}); }; // at: the screen point it was released over
   Inventory.onChestOpen=itChestLoot;
