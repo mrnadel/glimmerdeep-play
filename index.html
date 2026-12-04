@@ -20945,14 +20945,14 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     g.imageSmoothingEnabled = false; g.drawImage(src, sx, sy, 26, 32, 0, 0, 26, 32); g.restore();
     if (lamp()) warm(g);
   }
-  // the inventory's lantern hangs on his left: edges on that side catch its light, the far ones fall dark. His own colours, repainted
+  // the inventory's lantern hangs on his left: that side of him is warmer and brighter, its edge most
   const lamp = () => !!(root.InvPoe && InvPoe.lantern && InvPoe.lantern() && InvPoe.on() && !document.documentElement.classList.contains('t2port'));
   function warm(g) {
     const im = g.getImageData(0, 0, 26, 32), d = im.data, on = new Uint8Array(26 * 32); const A = i => i >= 0 && i < on.length && d[i * 4 + 3] === 255;
     for (let i = 0; i < on.length; i++) on[i] = A(i) && (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 200 || (A(i - 1) && A(i + 1) && A(i - 26) && A(i + 26))) ? 1 : 0;   // not his dark outline
     for (let y = 0, i = 0; y < 32; y++) for (let x = 0; x < 26; x++, i++) {
-      if (!on[i]) continue; const k = i * 4, L = !x || !on[i - 1], R = x === 25 || !on[i + 1]; if (L === R) continue;
-      const t = L ? .42 : .22, c = L ? [255, 190, 96] : [40, 22, 44]; for (let j = 0; j < 3; j++) d[k + j] += (c[j] - d[k + j]) * t;
+      const k = i * 4; if (!d[k + 3]) continue;
+      const t = Math.max(0, 1 - x / 20), e = on[i] && (!x || !on[i - 1]) ? .12 : 0, m = [1 + .2 * t + e, .95 + .11 * t + e, .88 - .06 * t + e / 2]; for (let j = 0; j < 3; j++) d[k + j] *= m[j];
     }
     g.putImageData(im, 0, 0);
   }
@@ -51653,8 +51653,7 @@ ${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--ip
 ${S}.warm:not(.open) .wrap{visibility:visible;opacity:.004;transition:none}
 ${W} > .iphang{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};width:${u(HG.w)};height:${u(HG.h)};image-rendering:pixelated;pointer-events:none;z-index:1}
 ${W} > .iphang.wide{right:calc(var(--ipw) - ${u(140)});width:${u(230)};height:${u(230)}}
-${W} > .iplan{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};margin:0 ${u(HG.w - 27)} 0 0;width:${u(27)};height:${u(42)};padding:0;border:0;background:none;outline:0;cursor:pointer;pointer-events:auto;z-index:2;appearance:none;-webkit-tap-highlight-color:transparent}
-${W} > .iplan:focus-visible{outline:var(--u) solid ${C.gold}}
+${W} > .iplan{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};margin:0 ${u(HG.w - 27)} 0 0;width:${u(27)};height:${u(42)};padding:0;border:0;background:none;outline:none!important;box-shadow:none!important;cursor:pointer;pointer-events:auto;z-index:2;appearance:none;-webkit-tap-highlight-color:transparent}
 ${S}:not(.open) .iplan{visibility:hidden}
 ${W}:not(.ipoe-cdb) > .iplan{pointer-events:none}   /* the crafting is under the lantern there */
 html.t2port body .gdinv .iphang,html:not(.ipoe) .iphang,html.t2port body .gdinv .iplan,html:not(.ipoe) .iplan{display:none}
@@ -52016,29 +52015,47 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const GREEN = ['#0f2d0e', '#184312', '#3b7524', '#68a72e', '#93cc2d', '#cbee45', '#f2d45c', '#ffd98a'], BROWN = ['#3a2410', '#593b16', '#905d25', '#c2863a', '#eda44a', '#ffc46c', '#ffe0a0'];
   const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), lum = c => { const [r, g, b] = rgb(c); return r * .3 + g * .59 + b * .11; };
   const IVY = c => { const [r, g, b] = rgb(c); if (r + g + b < 80) return null; const q = r > g ? BROWN : GREEN, L = lum(c); let i = 1; for (let k = 1; k < q.length; k++) if (Math.abs(lum(q[k]) - L) < Math.abs(lum(q[i]) - L)) i = k; return [-1, 0, 1, 2, 3].map(k => k ? q[Math.min(q.length - 1, i + k)] : c); };
-  // the hero's alcove: its wood turns golden, its stone warm. The cave wall behind (more blue than red) is flat and far: no edges there
-  const WOOD = ['#2a150a', '#3f2011', '#5d3019', '#7e4422', '#ac622e', '#d28440', '#ecaf5f', '#ffce86'], ROCK = ['#150f14', '#231925', '#33232c', '#4e3236', '#70463e', '#8e5c48', '#b07a56'];
-  const CAVE = c => { const [r, g, b] = rgb(c); if (r + g + b < 90) return null; const q = r > b * 1.4 ? WOOD : ROCK, L = lum(c); let i = 1; for (let k = 1; k < q.length; k++) if (Math.abs(lum(q[k]) - L) < Math.abs(lum(q[i]) - L)) i = k; return [-1, 0, 1, 2, 3].map(k => k ? q[Math.max(0, Math.min(q.length - 1, i + k))] : c); };
+  // the hero's alcove: every colour in the firelight, from the far dark side (0) to right beside the flame (GLOW). Wood turns golden,
+  // the cave warm; what the light does not reach falls back a little, so the light has something to stand out from
+  const GLOW = 14, WARM = { wood: [[.8, .76, .8], [1.38, 1.3, 1.05]], rock: [[.74, .73, .8], [1.95, 1.5, .5]] };
+  function firelit(src) {
+    const w = src.width, h = src.height, d = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, T = new Uint8Array(w * h), base = new Uint32Array(w * h), tab = [], at = new Map();
+    for (let i = 0; i < w * h; i++) {
+      if (!d[i * 4 + 3]) continue; const p = [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]], c = base[i] = (255 << 24 | p[2] << 16 | p[1] << 8 | p[0]) >>> 0;
+      if (p[0] + p[1] + p[2] < 60) continue;   // the outline stays
+      if (!at.has(c)) { const [lo, hi] = p[0] > p[2] * 1.4 ? WARM.wood : WARM.rock; at.set(c, at.size + 1); for (let k = 0; k <= GLOW; k++) { const t = k / GLOW, q = p.map((v, j) => Math.min(255, Math.round(v * (lo[j] + (hi[j] - lo[j]) * t)))); tab[at.size * (GLOW + 1) + k] = (255 << 24 | q[2] << 16 | q[1] << 8 | q[0]) >>> 0; } }
+      T[i] = at.get(c);
+    }
+    const c = cv(w, h), g = c.getContext('2d', { willReadFrequently: true }), o = g.createImageData(w, h); return { w, h, T, base, tab, c, g, o, px: new Uint32Array(o.data.buffer) };
+  }
+  function firelight({ w, h, T, base, tab, g, o, px }, lx, ly, s) {
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
+      const t = T[i]; if (!t || !s) { px[i] = base[i]; continue; }
+      const dx = lx - x, dy = ly - y, edge = x && !T[i - 1] ? 2 : 0;   // the side that faces the lantern
+      px[i] = tab[t * (GLOW + 1) + Math.min(GLOW, Math.round(GLOW * Math.min(1, s * 1.15 / (1 + (dx * dx + dy * dy) / 3400))) + edge)];
+    }
+    g.putImageData(o, 0, 0);
+  }
   const abgr = c => { const n = parseInt(c.slice(1), 16); return (255 << 24 | (n & 255) << 16 | (n & 0xff00) | n >> 16) >>> 0; };
   // a picture that can be relit: for each pixel its colours at light level -1..3 (0 = as painted); outlines stay as they are
   function relief(src, ramp) {
-    const w = src.width, h = src.height, q = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h), lit = [0];
+    const w = src.width, h = src.height, q = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = q.data, T = new Uint8Array(w * h), pal = [null], at = {}, base = new Uint32Array(w * h);
     for (let i = 0; i < w * h; i++) {
       if (!d[i * 4 + 3]) continue; const c = '#' + [0, 1, 2].map(k => d[i * 4 + k].toString(16).padStart(2, '0')).join('');
-      if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; if (l) lit.push(rgb(c)[2] > rgb(c)[0] ? 0 : lum(c)); }
+      if (!(c in at)) { const l = ramp(c); at[c] = l ? pal.push(l.map(abgr)) - 1 : 0; }
       T[i] = at[c]; base[i] = T[i] ? pal[T[i]][1] : abgr(c);
     }
     const c = cv(w, h), g = c.getContext('2d', { willReadFrequently: true }), o = g.createImageData(w, h), px = new Uint32Array(o.data.buffer); px.set(base); g.putImageData(o, 0, 0);
-    return { lum: ramp === CAVE ? lit : null, w, h, T, pal, base, c, g, o, px };
+    return { w, h, T, pal, base, c, g, o, px };
   }
   const reach = (dx, dy, s) => s / (1 + (dx * dx + dy * dy) / 3800);   // how bright it is there, 0..1
   function relight(a, lx, ly, s) {
-    const { w, h, T, pal, base, px, lum: B } = a;   // B: carved art, where a lighter tone is a raised edge
+    const { w, h, T, pal, base, px } = a;
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
       const t = T[i]; if (!t) continue;
       const dx = lx - x, dy = ly - y, b = reach(dx, dy, s); if (b < .18) { px[i] = base[i]; continue; }
       const ax = Math.abs(dx), ay = Math.abs(dy), sx = ax > ay * .4 ? Math.sign(dx) : 0, sy = ay > ax * .4 ? Math.sign(dy) : 0;
-      const u = x + sx, v = y + sy, u2 = x - sx, v2 = y - sy, lo = (p, q) => p < 0 || q < 0 || p >= w || q >= h || !T[q * w + p] || (B && B[T[q * w + p]] < B[t] - 14);
+      const u = x + sx, v = y + sy, u2 = x - sx, v2 = y - sy, lo = (p, q) => p < 0 || q < 0 || p >= w || q >= h || !T[q * w + p];
       px[i] = pal[t][1 + (lo(u, v) ? Math.min(3, Math.round(b * 3.9)) : lo(u2, v2) ? (b > .3 ? -1 : 0) : b > .7 ? 1 : 0)];
     }
     a.g.putImageData(a.o, 0, 0);
@@ -52048,20 +52065,21 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const lx = Math.round(X[N] / 2) * 2, ly = Math.round(Y[N] / 2) * 2, K = lg.K, z = v => Math.round(v * K);
     const kk = lx + ',' + ly + ',' + s + ',' + !!marks; if (kk === lkey || (lkey && !still && now - litT < 80)) return; lkey = kk; litT = now;   // the light moves 12 times a second
     relight(art.ivy, lx - IVX, ly, s);
-    if (cave && cave.a) { relight(cave.a, lx - cave.x, ly - cave.y, s * 1.15); cg.drawImage(cave.a.c, 0, 0); }
+    if (cave && cave.a) { firelight(cave.a, lx - cave.x, ly - cave.y, s); cg.drawImage(cave.a.c, 0, 0); }
     ug.clearRect(0, 0, 230, 230); const F = [];
-    // the beam's bevel: broken highlights, longer near the flame, and a second edge behind its groove
+    // the beam's bevel: one clean edge, brightest beside the flame
     for (let y = 18; y < 228; y++) {
-      const b = reach(lx - 92, ly - y, s) + ((y * 7 + (y >> 2) * 5) % 9 - 4) * .022, c = b > .8 ? '#ffe2a4' : b > .6 ? '#ffbe64' : b > .42 ? '#f29a48' : null;
-      if (c) { R(ug, 92, y, 1, 1, c); if (b > .62) R(ug, 93, y, 1, 1, '#df9248'); if (b > .5) R(ug, 97, y, 1, 1, b > .7 ? '#df9248' : '#c87839'); }
+      const b = reach(lx - 92, ly - y, s), c = b > .85 ? '#ffd898' : b > .68 ? '#ffc070' : b > .52 ? '#f5a654' : b > .4 ? '#ea9648' : null;
+      if (c) R(ug, 92, y, 1, 1, c);
     }
-    // slots: the sides that face the flame shine, and the ones beside the hero throw a short hard shadow
-    for (const [x, y, w, h, gear] of marks || []) {
-      const cx = x + w / 2, cy = y + h / 2, b = reach(lx - x, ly - cy, s); if (b < .2) continue;
-      const a = b > .5 ? .85 : b > .32 ? .6 : .35, up = ly < cy - h * .4, dn = ly > cy + h * .4, n = Math.max(1, z(1)), L = z(x), T = z(y), W = z(x + w) - L, Q = z(y + h) - T;
-      F.push([a, L, T + 3 * n, n, Q - 6 * n]);
-      if (up || dn) F.push([a, L + 3 * n, up ? T : T + Q - n, Math.round(W * (b > .32 ? .6 : .35)), n]);
-      if (gear && b > .25) { ug.fillStyle = '#21151d'; ug.fillRect(Math.round(x) + 2, Math.round(y) + (up ? 2 : dn ? -2 : 1), Math.round(w), Math.round(h) - (up || dn ? 0 : 2)); }
+    // slots: the edges that face the flame catch its light, fading away from it
+    for (const [x, y, w, h] of marks || []) {
+      const cy = y + h / 2, up = ly < cy, n = Math.max(1, z(1)), L = z(x), T = z(y), W = z(x + w) - L, Q = z(y + h) - T, al = (px, py) => Math.round(Math.max(0, reach(lx - px, ly - py, s) - .12) * 9) / 12;
+      for (let k = 0; k < 4; k++) {
+        const a = al(x, y + h * (k + .5) / 4), b = al(x + w * (k + .5) / 4, up ? y : y + h), e = (Q - 6 * n) / 4, f = (W - 6 * n) / 4;
+        if (a) F.push([a, L, Math.round(T + 3 * n + e * k), n, Math.round(T + 3 * n + e * (k + 1)) - Math.round(T + 3 * n + e * k)]);
+        if (b) F.push([b, Math.round(L + 3 * n + f * k), up ? T : T + Q - n, Math.round(L + 3 * n + f * (k + 1)) - Math.round(L + 3 * n + f * k), n]);
+      }
     }
     const q = K + F.join(';'); if (q !== rims) { rims = q; lg.clearRect(0, 0, 230 * K, 230 * K); for (const [a, x, y, w, h] of F) { lg.fillStyle = `rgba(255,182,92,${a})`; lg.fillRect(x, y, w, h); } }
   }
@@ -52152,7 +52170,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     else if (m.t === 'close') { on = false; clearTimeout(timer); clearTimeout(gustT); gustT = 0; }
     else if (m.t === 'cave') {   // the hero's alcove: which picture, and where it is
       const c = cave = m; cg.canvas.width = m.w; cg.canvas.height = m.h;
-      fetch(m.url).then(r => r.blob()).then(b => createImageBitmap(b)).then(i => { if (c !== cave) return; const p = cv(i.width, i.height); p.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); c.a = relief(p, CAVE); redraw(); });
+      fetch(m.url).then(r => r.blob()).then(b => createImageBitmap(b)).then(i => { if (c !== cave) return; const p = cv(i.width, i.height); p.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); c.a = firelit(p); redraw(); });
     }
     else if (m.t === 'marks') { marks = m.marks; redraw(); }
     else if (m.t === 'knock') knock(m);
@@ -52169,7 +52187,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     const w = document.querySelector('.gdinv .wrap'), mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
     const C = [mk(0, 'wide'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h), cc = cv(96, 93)];   // under the slots: the beam; over them: their lit rims
     w.querySelector('.gpv').prepend(cc); cc.className = 'cave';
-    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.dataset.tip = dark ? 'Light the lantern' : 'Put out the lantern'; btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
+    btn = document.createElement('button'); btn.type = 'button'; btn.tabIndex = -1; btn.className = 'iplan'; btn.setAttribute('aria-hidden', 'true');   // nothing is ever drawn around the lantern: no tooltip, no focus box. And it must not keep the keyboard (Space is jump)
+    btn.onclick = e => { e.stopPropagation(); btn.blur(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
     let ready; loading = new Promise(f => { ready = f; });
     const got = m => {
       if (m.t === 'pos') { btn.style.transform = `translate(calc(var(--u)*${m.x - 13}),calc(var(--u)*${m.y - 22}))`; IP.stats.hangDraws = m.draws; IP.stats.hangMs = m.ms; }
@@ -52192,7 +52211,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function measure(wait) {
     clearTimeout(markT); markT = setTimeout(() => {
       if (!hung || !wrapEl) return; const r = hc.getBoundingClientRect(), k = HG.w / (r.width || 1), marks = []; box = { l: r.left, t: r.top, k };
-      for (const e of wrapEl.querySelectorAll('.gp .s, .ipk .s')) { const q = e.getBoundingClientRect(), x = (q.left - r.left) * k, y = (q.top - r.top) * k; if (q.width && x < 215 && y < 230) marks.push([x, y, q.width * k, q.height * k, !!e.closest('.gp')]); }
+      for (const e of wrapEl.querySelectorAll('.gp .s, .ipk .s')) { const q = e.getBoundingClientRect(), x = (q.left - r.left) * k, y = (q.top - r.top) * k; if (q.width && x < 215 && y < 230) marks.push([x, y, q.width * k, q.height * k]); }
       LT({ t: 'marks', marks });
     }, wait);
   }
@@ -52201,7 +52220,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     mx = x; my = y; mt = now; if (!old && y > 0 && y < HG.h && Math.max(x, m.ox) > 0 && Math.min(x, m.ox) < HG.w) LT(m);
   }
   function flip() {   // a click puts it out or lights it (remembered)
-    dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {} LT({ t: 'flip', dark }); btn.dataset.tip = dark ? 'Light the lantern' : 'Put out the lantern';
+    dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {} LT({ t: 'flip', dark });
     try { root.Audio2 && Audio2.play(dark ? 'lamp_off' : 'lamp_on'); } catch (_) {}
   }
   // everything the first opening needs, done in idle time after the game has started: art, crafting list, layout, and one
@@ -61262,7 +61281,7 @@ function tlGrow(sp,stage){ if(!sp.stage&&sp.nat) tlRot(sp.x,sp.y);
   treeLeafC.delete(tr); sp.tid=tr.id; sp.stage=stage; sp.seed=tr.seed; sp.why=null; TL.stat.grow++;
   if(tlNear(tr.x,tr.y,40)){ snd('rustle',.5,tr.x,tr.y-h*.6,{pitch:1.2}); const b=tr.box; if(b) for(let k=0;k<10;k++) parts.push({x:b[0]+Math.random()*(b[2]-b[0]),y:b[1]+Math.random()*(b[3]-b[1])*.6,vx:(Math.random()-.5)*16,vy:-Math.random()*10,life:1+Math.random(),max:2,c:'#c8f0a0',glow:true}); }
   return true; }
-function tlUproot(sp,give){ sp.dead=1; if(give) tlDrop('sapling_'+(TL_BIOS.includes(sp.bio)?sp.bio:'forest'),1,sp.x,sp.y-4); snd('rustle',.5,sp.x,sp.y,{pitch:1.3}); for(let k=0;k<5;k++) parts.push({x:sp.x+.5,y:sp.y-2,vx:(Math.random()-.5)*40,vy:-20-Math.random()*30,life:.8,max:1,c:TL_SPR[sp.bio][1],leaf:true,glow:false}); }
+function tlUproot(sp,give){ sp.dead=1; if(give) tlDrop('sapling_'+(TL_BIOS.includes(sp.bio)?sp.bio:'forest'),1,sp.x,sp.y-4); snd('rustle',.5,sp.x,sp.y,{pitch:1.3}); for(let k=0;k<5;k++) parts.push({x:sp.x+.5,y:sp.y-2,vx:(Math.random()-.5)*40,vy:-20-Math.random()*30,life:.8,max:1,c:(TL_SPR[sp.bio]||TL_SPR.forest)[1],leaf:true,glow:false}); }
 // where a sapling would go at the cursor: grass / dirt / mud / snow with open sky above
 function tlPlantSpot(){ const t=target(); if(t.far) return {x:t.x,y:t.y,ok:false,why:'far'}; const x=t.x; if(x<4||x>=W-4) return {x,y:t.y,ok:false};
   let y=-1; for(let yy=Math.max(1,t.y-10);yy<=Math.min(H-5,t.y+12);yy++){ const m=mask[yy*W+x]; if(m&&!PASS[m]){ y=yy; break; } } if(y<0) return {x,y:t.y,ok:false,why:'ground'};
