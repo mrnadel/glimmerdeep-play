@@ -18555,7 +18555,7 @@ SaveSys.orphanNames=()=>Object.keys(orphans);
 // @@CAMPAIGN what you carry between islands (each island is its own save): carry(names) gathers those parts of this world,
 // uncarry(o) loads them into the world now open
 SaveSys.carry=names=>{ const o={}; for(const p of PARTS) if(names.includes(p.name)) try{ o[p.name]={v:p.v,d:p.save()}; }catch(e){ console.warn('[save] carry',p.name,e); } return o; };
-SaveSys.uncarry=o=>{ if(!o) return 0; let n=0; for(const p of PARTS){ const c=o[p.name]; if(c&&loadPart(p,c.d,{carry:1},{[p.name]:c.v})) n++; } return n; };
+SaveSys.uncarry=o=>{ if(!o) return 0; let n=0; for(const p of PARTS){ const c=o[p.name]; if(c&&loadPart(p,p.name==='inventory'?Object.assign({},c.d,{chests:p.save().chests}):c.d,{carry:1},{[p.name]:c.v})) n++; } return n; };   // the chests belong to the island
 SaveSys.bind=function(h){ host=h; };
 SaveSys.dims=null;            // [W,H] the game's setup() uses instead of the screen size while a save is applied
 SaveSys.ready=false;
@@ -42126,8 +42126,8 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     placeCap(); cap.el.classList.add('on'); hudT = 0; return true;
   };
   function placeCap() {
-    if (!cap.el) return; let b = innerHeight - 8; const bar = document.querySelector('.h2 .bar');
-    if (bar) { const r = bar.getBoundingClientRect(); if (r.height) b = Math.min(b, r.top); }
+    if (!cap.el) return; let b = innerHeight - 8;
+    for (const q of ['.h2 .bar', '.h2 .bot']) { const e = document.querySelector(q), r = e && e.getBoundingClientRect(); if (r && r.height) b = Math.min(b, r.top); }
     const u = (window.HUD2 && HUD2.u) || 2; cap.el.style.bottom = Math.round(innerHeight - b + 24 * u) + 'px';
   }
   function capTick(dt) { if (!cap.on) return; cap.t += dt; if (cap.t > cap.sec) { cap.on = false; cap.el.classList.remove('on'); hudT = 0; } }
@@ -57559,7 +57559,7 @@ function svFixMats(){ const R=SaveSys.REMAP.mats||{}, ok=new Uint8Array(256), to
 function svPlacePlayer(st){ if(!st.samePlace&&st.spawn){ player.x=st.spawn[0]; player.y=st.spawn[1]; }
   player.x=Math.max(0,Math.min(W-player.w-1,+player.x||0)); player.y=Math.max(0,Math.min(H-player.h-2,+player.y||0)); player.vx=player.vy=0;
   if(typeof boxFree==='function'&&!boxFree(player.x,player.y,player.w,player.h)){ if(typeof teleport==='function') teleport(player.x,player.y+player.h); else if(st.spawn){ player.x=st.spawn[0]; player.y=st.spawn[1]; } } }
-function svTG(src){ const o={}, t=src||TG; for(const k of Object.keys(t).sort()) if(k!=='lock'&&k!=='liveNow'&&k!=='keepPlayer'&&k!=='seed') o[k]=t[k]; return JSON.stringify(o); }
+function svTG(src){ const o={}, t=src||TG; for(const k of Object.keys(t).sort()) if(k!=='lock'&&k!=='liveNow'&&k!=='keepPlayer'&&k!=='seed'&&k!=='worldW'&&k!=='worldH') o[k]=t[k]; return JSON.stringify(o); }
 SaveSys.register('world',{order:0,
   save:()=>({W,H,seed:WSEED,wid:svWid(),fp:svFp(),TG:SaveSys.plain(TG),
     mask,bg,bgCol,treeCol,surf,surf0,treeOwn,treeClu,treeBk,treeLeaf,
@@ -79155,7 +79155,7 @@ function ftsFrame(now){
     if(n>=FTS.MAXT){ FTS.acc=0; FTS.st.drop++; break; }
     if(FTS.pend) ftsB();
     if(n){ jumpPressed=false; lmbPressed=false; }
-    ftsPre(); lastDt=FTS.STEP; update(hitstop>0?0:FTS.STEP); hitstop=Math.max(0,hitstop-FTS.STEP);
+    ftsPre(); lastDt=FTS.STEP; update(hitstop>0?0:FTS.STEP); hitstop=Math.max(0,hitstop-FTS.STEP); if(typeof cmpFrame==='function') cmpFrame(FTS.STEP);
     dirty=null; if(!mapOpen){ wfA(FTS.STEP); FTS.pend=true; } ftsPost();
     FTS.acc-=FTS.STEP; n++; FTS.st.ticks++;
   }
