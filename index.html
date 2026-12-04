@@ -20572,10 +20572,10 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'spear'); },
     },
     sling: {
-      label: 'Sling', hint: 'click · throw a stone (ammo: Stone)', xpLabel: 'hit',
+      label: 'Sling', hint: 'click · throw a stone', xpLabel: 'hit',
       base: { dmg: .9, radius: 210, cooldown: .62, kb: .75 },
       scale(s, m, l) { s.dmg *= m * (1 + .06 * (l - 1)); s.radius *= (1 + .12 * (m - 1)) * (1 + .01 * (l - 1)); s.cooldown /= (1 + .2 * (m - 1)) * (1 + .02 * (l - 1)); s.kb *= 1 + .25 * (m - 1); },
-      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s'], ['Ammo', 'Stone']],
+      rows: s => [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s']],
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'sling'); },
     },
   };
@@ -20622,7 +20622,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
   const DESC = {
     sword: 'Click to slash in an arc. Keep clicking for a three-hit combo; the third swing hits hardest.',
     spear: 'Click to thrust far ahead. Slower than a sword, reaches twice as far and pushes harder.',
-    sling: 'Click to throw a stone in an arc toward the cursor. Uses one Stone from your pack per throw.',
+    sling: 'Click to throw a stone in an arc toward the cursor. Never runs out.',
   };
   for (const k of ['sword', 'spear', 'sling']) TIERS.forEach((t, ti) => I.register({
     id: k + '_' + t.id, base: k, name: NAMES[k], type: 'weapon', kind: k, tier: ti, stack: 1, color: COL[k], desc: DESC[k], icon: ICON[k](t.metal),
@@ -22562,7 +22562,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     'radius': ['{v} dig radius', 'pow', 0, 6], 'cooldown': ['One blast every {v}', 'dur', 1, 2], 'blast radius': ['{v} blast radius', 'mag', 0, 1],
     'size': ['Wipes {v} px', 'pow', 0, 1], 'brush': ['Paints {v} px', 'pow', 0, 1],
     'damage': ['{v} damage', 'dmg', 0, 1], 'reach': ['{v} reach', 'pow', 0, 3], 'speed': ['{v} attacks/s', 'pow', 0, 2], 'knockback': ['{v} knockback', 'pow', 0, 6],
-    'throw speed': ['Throws at {v} px/s', 'pow', 0, 6], 'ammo': ['Uses {v} as ammo', 'dur', 0, 3],
+    'throw speed': ['Throws at {v} px/s', 'pow', 0, 6],
     'flight time': ['Flight for {v}', 'dur', 0, 1], 'climb': ['Climbs at {v}', 'move', 0, 6], 'refuel': ['Refills in {v}', 'dur', 1, 2],
     'light radius': ['{v} light radius', 'light', 0, 1], 'jump height': ['{v} jump height', 'move', 0, 1], 'glide fall speed': ['Glides down at {v}', 'move', 1, 1],
     'bonus ore': ['{v} chance of bonus ore', 'mag', 0, 1], 'fall damage': ['Takes {v} fall damage', 'def', 0, 2],
@@ -57460,8 +57460,6 @@ function cbAim(){ const sh=rig.sh||{x:player.x+3,y:player.y+8}; return Math.atan
 const cbEo=t=>1-(1-t)*(1-t), cbEi=t=>t*t*(3-2*t);
 function cbStart(w){
   const s=w.s, k=w.kind; player.face=mx<player.x+3?-1:1; const aim=cbAim();
-  if(k==='sling'&&(typeof Inventory==='undefined'||Inventory.count('stone')<1)){ CB.cd=.45; CB.buf=0;
-    if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel('No stones','dig stone for ammo','#ff7a62'); } cbSnd('tick',.5,player.x,player.y,{pitch:.7}); return; }
   const idx=k==='sword'?(CB.comboT>0&&CB.combo<2?CB.combo+1:0):0; CB.combo=idx;
   const T=s.cooldown*(idx===2?1.3:1);
   const A=k==='sword'?[[aim+1.5,aim-1.3],[aim-1.2,aim+1.5],[aim+2.3,aim-1.6]][idx]:[aim,aim];
@@ -57507,7 +57505,6 @@ function cbAttack(dt){
   if(a.t>=T){ CB.atk=null; if(a.kind==='sword'){ CB.comboT=Combat.TIMING.combo; if(a.idx===2){ CB.cd=.22; CB.comboT=0; CB.combo=0; } } }
 }
 function cbThrow(a){
-  if(typeof Inventory!=='undefined') Inventory.remove('stone',1);
   const h=rig.hand||{x:player.x+3,y:player.y+6}, sp=a.s.radius, g=300*GVH/270, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1;
   const t=Math.min(.9,Math.max(.12,d/sp)); let vx=dx/t, vy=dy/t-g*t/2; const v=Math.hypot(vx,vy); if(v>sp*1.25){ vx*=sp*1.25/v; vy*=sp*1.25/v; }
   CB.proj.push({x:h.x,y:h.y,vx,vy,g,life:2.2,s:a.s,it:a.it,hit:new Set()});
@@ -57636,7 +57633,7 @@ function cbBoot(){
   const gb=g.querySelector('#cbGod'); const gl=()=>{ gb.classList.toggle('on',!!DBG.god); gb.textContent=DBG.god?'God mode: on':'God mode'; }; gl();
   gb.addEventListener('click',e=>{ e.stopPropagation(); DBG.god=!DBG.god; gl(); e.target.blur(); });
   g.querySelector('#cbGive').addEventListener('click',e=>{ e.stopPropagation(); for(const k of ['sword','spear','sling']){ const t=['worn','copper','iron','glimmer','ancient'][+(g.querySelector('#cbLayer').value)>0?+g.querySelector('#cbLayer').value:0]; const it=Items.make(k+'_'+t); const left=Inventory.addStack(it); if(left) itDrop(it,player.x+3,player.y+5); }
-    const left=Inventory.add('stone',30); e.target.blur(); });
+    e.target.blur(); });
   g.querySelector('#cbClear').addEventListener('click',e=>{ e.stopPropagation(); Mobs.clear(); e.target.blur(); });
 }
 if(typeof SaveSys!=='undefined') SaveSys.register('combat',{order:130,
