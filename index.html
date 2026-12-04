@@ -49131,6 +49131,8 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 //   MenuScene.island(pic, on, t, out)    a TW x TH picture cut into a floating piece of land (TW+4 x TH+4); on = chosen: gold edge, twinkles
 //   MenuScene.par(x, y)                  the far parts of the title picture follow the pointer
 //   MenuScene.warp(w, x, y)              w.pic seen from the side (its near things slide against the far ones)
+//   MenuScene.cracks(g, u)               cracks over a piece of land, u 0..1 = how far they have spread
+//   MenuScene.crumble(parent, o)         a piece of land cracks, shakes and falls apart (a deleted world); resolves when the last piece lets go
 //   MenuScene.frames                     data URLs of the 9x9 button frames: wood, gold, brass, red (border-image, slice 4)
 (function () {
   'use strict';
@@ -49144,6 +49146,12 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   addEventListener('resize', () => { if (sc) MS.start(par); });
   const frame = (o, b, d, f) => { const c = mk(9, 9), g = c.getContext('2d'); ['..ooooo..', '.obbbbbo.', 'obbfffbbo', 'obfffffbo', 'obfffffbo', 'obfffffbo', 'obdfffdbo', '.odddddo.', '..ooooo..'].forEach((r, y) => [...r].forEach((k, x) => { if (k !== '.') { g.fillStyle = { o, b, d, f }[k]; g.fillRect(x, y, 1, 1); } })); return c.toDataURL(); };
   MS.frames = { wood: frame('#1a1012', '#7a4a28', '#4e2e1c', '#2e1c1a'), gold: frame('#1a1012', '#fff0b4', '#b8742e', '#f0b44e'), brass: frame('#1a1012', '#a8723f', '#6a4129', '#1a1012'), red: frame('#1a1012', '#ff9a7a', '#8a2c24', '#c23c2c') };
+  // the delete button of a world: a pebble of the same land, with the same gold and dark edge (17x17)
+  const pebble = (edge, hi, f, lo, ink) => { const c = mk(17, 17), g = c.getContext('2d'), dot = (k, x, y, w, h) => { g.fillStyle = k; g.fillRect(x, y, w || 1, h || 1); };
+    for (const [r, k] of [[8.6, edge], [7.5, '#1a1012'], [6.5, f]]) for (let y = 0; y < 17; y++) for (let x = 0; x < 17; x++) if (Math.hypot(x - 8, y - 8) <= r) dot(k === f ? (Math.hypot(x - 8, y - 9.2) > 6.4 ? hi : Math.hypot(x - 8, y - 6.6) > 6.2 ? lo : f) : k, x, y);
+    for (const [k, o] of [['#1a1012', 1], [ink, 0]]) for (let i = 0; i < 6; i++) { dot(k, 5 + i, 5 + i + o, 2, 1); dot(k, 10 - i, 5 + i + o, 2, 1); }
+    return c.toDataURL(); };
+  MS.frames.x = pebble('#ffd47e', '#a8663a', '#6e3d26', '#472619', '#ffe9b8'); MS.frames.xh = pebble('#fff6d0', '#ff8a66', '#c8402e', '#8a241f', '#fffbe8');
 
   MS.logo = function () {
     const { c: base, m, w, h: GH, pad, top, iX } = GDPix.logo(), CW = base.width, CH = base.height;
@@ -49183,7 +49191,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     pg.drawImage(pic, 0, 0);
     pg.drawImage(IC.s, 0, 0); if (!on) { pg.fillStyle = 'rgba(26,16,44,.22)'; pg.fillRect(0, 0, TW, TH); } pg.globalCompositeOperation = 'destination-in'; pg.drawImage(IC.m, 0, 0);
     g.clearRect(0, 0, c.width, c.height); g.drawImage(outline(on ? '#ffd47e' : '-'), 0, 0); g.drawImage(p, 2, 2);
-    if (on && !reduce) [[10, 9], [82, 14], [90, 44], [6, 40], [48, 5]].forEach(([x, y], i) => { const k = (t + i * 3) % 14; if (k > 2) return; g.fillStyle = '#fffbe8'; const r = k === 1 ? 2 : 1; g.fillRect(x - r, y, 2 * r + 1, 1); g.fillRect(x, y - r, 1, 2 * r + 1); });
+    if (on && !reduce && t >= 0) [[10, 9], [82, 14], [90, 44], [6, 40], [48, 5]].forEach(([x, y], i) => { const k = (t + i * 3) % 14; if (k > 2) return; g.fillStyle = '#fffbe8'; const r = k === 1 ? 2 : 1; g.fillRect(x - r, y, 2 * r + 1, 1); g.fillRect(x, y - r, 1, 2 * r + 1); });
     return c;
   };
   const AT = [[16, 92], [226, 72], [62, 150], [150, 152], [282, 148], [226, 72]]; let whole = null;   // corners in the title picture: the meadow, the tree, the waterfall, the lake, the amber cave
@@ -49198,6 +49206,37 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     if (!wp) { wp = mk(TW, TH); wo = wp.getContext('2d', { willReadFrequently: true }).createImageData(TW, TH); } const o = new Uint32Array(wo.data.buffer), s = w.px, D1 = w.own ? NEAR : LAND;
     for (let j = 0, i = 0; j < TH; j++) for (let k = 0; k < TW; k++, i++) { const n = D1[i], e = EDGE[i], u = Math.round(x * e * (4 - 8 * n)), v = Math.round(y * e * (2 - 3 * n)); o[i] = s[Math.max(0, Math.min(TH - 1, j - v)) * TW + Math.max(0, Math.min(TW - 1, k - u))]; }
     wp.getContext('2d').putImageData(wo, 0, 0); return wp; };
+
+  // ------------------------------------------------------------------ a world falls apart
+  // BR: the land (with its edge) broken into ~50 pieces once: at = piece of each px, cr = crack px [x, y, when], P = the pieces
+  let BR = null; const IW = TW + 4, IH = TH + 4;
+  const broken = () => { if (BR) return BR; const R = rng(0x51f3), S = [], at = new Uint8Array(IW * IH), cr = [];
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 8; i++) S.push({ x: (i + .5 + (R() - .5) * .8 + (j & 1) * .3) * IW / 8, y: (j + .5 + (R() - .5) * .8) * IH / 7, r: R() });
+    for (let y = 0, n = 0; y < IH; y++) for (let x = 0; x < IW; x++, n++) { let b = 1e9; for (let k = 0; k < S.length; k++) { const d = Math.hypot(x - S[k].x, (y - S[k].y) * 1.15); if (d < b) { b = d; at[n] = k; } } }
+    for (let y = 2; y < IH - 2; y++) for (let x = 2; x < IW - 2; x++) { const n = y * IW + x; if (inside(x - 2, y - 2) && (at[n] !== at[n + 1] || at[n] !== at[n + IW])) cr.push([x, y, Math.min(.98, Math.hypot(x - 62, y - 50) / 74 + S[at[n]].r * .25)]); }
+    return BR = { S, at, cr }; };
+  MS.cracks = (g, u) => { g.fillStyle = '#1a1012'; for (const [x, y, t] of broken().cr) if (t < u) g.fillRect(x, y, 1, 1); };
+  // o: pic (96x76), x, y (css px of the land on screen), boards [{el, at}] that fall with it, snd(name, opts), end(resolve) to cut it short
+  MS.crumble = (p, o) => new Promise(res => {
+    const z = GDPix.size(), A = z.s / z.dpr, c = mk(z.W + 2, z.H + 2), g = c.getContext('2d'), isl = MS.island(o.pic, true, -1), B = broken(), R = rng(77), X = Math.floor(o.x / A + .01), Y = Math.floor(o.y / A + .01);
+    c.style.cssText = 'position:absolute;pointer-events:none;left:' + (o.x - X * A) + 'px;top:' + (o.y - Y * A) + 'px;width:' + c.width * A + 'px;height:' + c.height * A + 'px'; p.appendChild(c);
+    const cut = mk(IW, IH), cg = cut.getContext('2d'); cg.drawImage(isl, 0, 0); MS.cracks(cg, 1); const px = cg.getImageData(0, 0, IW, IH), GO = .72, bits = [];
+    const P = B.S.map((s, k) => { const q = mk(IW, IH), d = new ImageData(IW, IH), a = new Uint32Array(px.data.buffer), b = new Uint32Array(d.data.buffer); let any = 0, col = 0; for (let n = 0; n < a.length; n++) if (B.at[n] === k && a[n]) { b[n] = a[n]; any++; if (any % 9 === 1) col = n; }
+      q.getContext('2d').putImageData(d, 0, 0); return any ? { q, s, c: 'rgb(' + px.data[col * 4] + ',' + px.data[col * 4 + 1] + ',' + px.data[col * 4 + 2] + ')', t: GO + (1 - s.y / IH) * .5 + s.r * .14, vx: (s.x - IW / 2) * .7 + (s.r - .5) * 26, vy: -18 - s.r * 34 } : null; }).filter(Boolean);
+    const last = Math.max(...P.map(q => q.t)), t0 = performance.now(); let lt = 0, sn = 0; if (o.end) o.end(res);
+    const crumb = (x, y, k, v) => bits.push({ x, y, k, vx: (R() - .5) * v, vy: -R() * v * .7, s: R() < .35 ? 2 : 1 });
+    const loop = now => { const T = (now - t0) / 1000, dt = Math.min(.05, T - lt); lt = T; g.clearRect(0, 0, c.width, c.height);
+      const beat = [0, .24, .48, GO, GO + .2, GO + .42]; if (sn < beat.length && T >= beat[sn]) { if (o.snd) o.snd(sn); sn++; }
+      const u = Math.min(1, T / .6), st = Math.floor(u * 4) / 4 + .12, q8 = Math.floor(T * 24), sh = T < GO ? (q8 & 1 ? 1 : -1) * (u > .6 ? 2 : u > .05 ? 1 : 0) : 0;   // it cracks in jumps, shaking harder each time
+      if (T < GO) { g.drawImage(isl, X + sh, Y); g.save(); g.translate(X + sh, Y); MS.cracks(g, st + .1); g.restore(); if (R() < .5) { const x = 12 + R() * 76 | 0; crumb(X + x, Y + SHAPE[x][1], R() < .5 ? '#6e3d26' : '#472619', 14); } }
+      else for (const q of P) { const a = T - q.t; if (a < 0) { g.drawImage(q.q, X + (q8 + q.s.r * 9 | 0) % 2, Y); continue; }
+        if (!q.off) { q.off = 1; for (let i = 0; i < 5; i++) crumb(X + q.s.x, Y + q.s.y, i & 1 ? q.c : '#c8a078', 70); }
+        const y = Math.round(Y + q.vy * a + 330 * a * a); if (y < c.height) g.drawImage(q.q, Math.round(X + q.vx * a), y); }
+      for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.vy += 420 * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.y > c.height) { bits.splice(i, 1); continue; } g.fillStyle = b.k; g.fillRect(Math.round(b.x), Math.round(b.y), b.s, b.s); }
+      for (const b of o.boards || []) { const a = T - GO - b.at; b.el.style.transform = 'translate(' + (a < 0 ? sh : 0) * A + 'px,' + (a < 0 ? 0 : Math.round(-22 * a + 330 * a * a) * A) + 'px)'; }
+      if (T > last + .12) res();
+      if (T < last + 1.2) requestAnimationFrame(loop); else { c.remove(); if (o.gone) o.gone(); } };
+    requestAnimationFrame(loop); });
 })();
 /* @@MAINMENU end */
 </script>
@@ -49325,10 +49364,13 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 #gdMenu .wb.sel canvas{transform:translateY(calc(var(--a)*-3))}
 #gdMenu .wb.sel .nm>b{color:#ffd47e}
 #gdMenu .mi:active:not(:disabled){transform:translateY(var(--a))}
-#gdMenu .wx{position:absolute;right:calc(var(--a)*4);top:calc(var(--a)*3);min-width:calc(var(--lh) + var(--a));padding:0 calc(var(--a)*2);background:#2e1c1a;color:#d8b8a0;box-shadow:0 0 0 var(--a) #1a1012;visibility:hidden}
+#gdMenu .wx{position:absolute;right:calc(var(--a)*-2);top:calc(var(--a)*-4);width:calc(var(--a)*17);height:calc(var(--a)*17);background:var(--f-x) 0 0/100% 100%;image-rendering:pixelated;visibility:hidden}
+#gdMenu .wx::before{content:'';position:absolute;inset:0 0 calc(var(--a)*-5) calc(var(--a)*-5)}
+#gdMenu .wx:active{transform:translateY(var(--a))}
+#gdMenu .fall{position:absolute;pointer-events:none;will-change:transform}
 #gdMenu .wc:hover .wx,#gdMenu .wb.sel+.wx{visibility:visible}
 #gdMenu .mt2 img{display:block;width:calc(var(--a)*16);height:calc(var(--a)*16);image-rendering:pixelated}
-#gdMenu .wx:hover{background:#a83a2c;color:#fff0e0}
+#gdMenu .wx:hover,#gdMenu .wx:focus-visible{background-image:var(--f-xh)}
 #gdMenu .bw{display:flex;flex-wrap:wrap;justify-content:center;gap:calc(var(--a)*6)}
 #gdMenu .bn{position:relative;display:block;width:calc(var(--a)*220);border:calc(var(--a)*4) solid transparent!important;border-image:var(--f-brass) 4 fill / calc(var(--a)*4) stretch!important;image-rendering:pixelated;box-sizing:border-box}
 #gdMenu .bn.sel{border-image-source:var(--f-gold)!important;transform:translateY(calc(var(--a)*-2))}
@@ -49423,7 +49465,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     P.style.setProperty('--bh', 0); for (const e of K) free -= Math.ceil(e.offsetHeight / A - .01);
     const bh = P.querySelector('.bw') ? Math.max(30, Math.min(60, Math.floor((free - 4 * K.length) / two))) : 0, n = K.length, gap = Math.max(1, Math.min(14, Math.floor((free - bh * two) / (n + 1)))); P.style.setProperty('--bh', bh); P.style.setProperty('--by', Math.round((bh - 81) * .85));
     K.forEach((e, i) => { e.style.marginTop = (i ? gap : Math.max(0, Math.floor((free - bh * two - gap * (n - 1)) / 2))) * A + 'px'; });
-    GDPix.snap(P.querySelectorAll('.pq>span,.pq>b,.pq>i,.qa b,.bt>*,.mld span,.wx>span'));
+    GDPix.snap(P.querySelectorAll('.pq>span,.pq>b,.pq>i,.qa b,.bt>*,.mld span'));
   }
   function build() {
     if (M.root) return M.root;
@@ -49432,9 +49474,10 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     el('div', 'mv', r); M.panel = el('div', 'mp', r); el('div', 'mfade', r);
     if (MS() && MS().logo) M.logo = MS().logo();
     const early = () => M.armed && performance.now() - M.askT < 500;   // a double click never answers a question
-    r.addEventListener('click', e => { if (early()) return e.stopPropagation(); if (M.armed && !e.target.closest('.ask')) { e.stopPropagation(); return act('cancel'); } const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
+    r.addEventListener('click', e => { if (M.fall) { e.stopPropagation(); return skip(); } if (early()) return e.stopPropagation(); if (M.armed && !e.target.closest('.ask')) { e.stopPropagation(); return act('cancel'); } const b = e.target.closest('button'); if (!b || b.disabled) return; e.stopPropagation(); if (b.classList.contains('mi')) select(b, false); act(b.dataset.a, b); });
     // hover = selection (mouse); touch selects on press
-    r.addEventListener('pointerover', e => { const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, e.pointerType !== 'touch'); });
+    r.addEventListener('pointerover', e => { const x = e.target.closest('.wx'), w = x && !x.disabled ? x.previousSibling._w : null; if (w !== M.crk) { const o = M.crk; M.crk = w; for (const k of [o, w]) if (k) paint(k, k.on); }   // a hand on the delete button: the land already cracks
+      const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, e.pointerType !== 'touch'); });
     r.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') { G.px = e.clientX; G.py = e.clientY; } }, { passive: true }); r.addEventListener('pointerleave', () => { G.px = -1; });
     r.addEventListener('pointerdown', e => { const b = e.target.closest('.mi'); if (b && !b.disabled && !early() && (!M.armed || b.closest('.ask'))) select(b, false); });
     r.addEventListener('wheel', e => { if (M.ws && !e.deltaX) M.ws.scrollLeft += e.deltaY; }, { passive: true });   // more worlds than fit: the wheel moves the row
@@ -49451,7 +49494,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
   const icon = (n, p) => { const i = el('img', '', p); i.alt = ''; i.src = GDPix.ART[n]; };
   function btn(parent, a, label, ic) { const b = el('button', 'mi mt2 pq', parent); b.type = 'button'; b.dataset.a = a; if (ic) icon(ic, b); el('span', big(), b, label); return b; }
   const playtime = s => { s = s | 0; if (s < 60) return s ? '< 1 min' : ''; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? h + 'h ' + m + 'm' : m + ' min'; };
-  function paint(w, on) { w.on = on; if (w.pic) MS().island(w.vx || w.vy ? MS().warp(w, w.vx, w.vy) : w.pic, on, M.t | 0, w.cv); }
+  function paint(w, on) { w.on = on; if (w.pic) MS().island(w.vx || w.vy ? MS().warp(w, w.vx, w.vy) : w.pic, on, M.t | 0, w.cv); if (w.pic && M.crk === w) MS().cracks(w.cv.getContext('2d'), .42); }
   // parallax: the chosen button looks at the pointer (or sways by itself without one), the others settle back; the title
   // picture's far parts follow the pointer too. ~30 times a second, whole art pixels, styles are only touched on a change
   const still = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })(), G = { x: 0, y: 0, px: -1, py: -1, last: 0, raf: 0 };
@@ -49475,9 +49518,22 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (o.thumb) { const im = new Image(); im.onload = () => { if (im.width === X.TW) { w.own = true; w.pic = im; paint(w, w.on); } else own(); }; im.src = o.thumb; } else own();
     const n = el('span', 'pq nm', b); el('b', big(), n, o.name); el('i', '', n, o.info); el('span', big(), el('span', 'pq go', b), o.go);
     if (o.del && M.armed === o.del) { c.classList.add('q'); b.disabled = true; ask(el('div', 'ask', c), ['Delete', o.name + '?'], 'del:' + o.del, 'Delete', 'Keep it'); }
-    else if (o.del) { const x = el('button', 'wx', c); x.type = 'button'; x.dataset.a = 'del:' + o.del; x.title = 'Delete'; x.setAttribute('aria-label', 'Delete ' + o.name); x.disabled = !C.ready; el('span', '', x, 'x'); }
+    else if (o.del) { const x = el('button', 'wx', c); x.type = 'button'; x.dataset.a = 'del:' + o.del; x.title = 'Delete'; x.setAttribute('aria-label', 'Delete ' + o.name); x.disabled = !C.ready; }
     return b;
   }
+  // a deleted world falls apart, its boards drop after it, and the others close the gap. A click or key doesn't wait for it
+  const skip = () => { if (performance.now() - M.askT > 500) M.fall(); };
+  function crumble() {
+    const c = M.panel.querySelector('.wc.q'), b = c && c.firstChild, w = b && b._w; if (!w || !w.pic || still) return Promise.resolve();
+    const r = c.getBoundingClientRect(), q = b.querySelector('canvas').getBoundingClientRect(), f = el('div', 'wc fall', M.root); f.style.left = r.left + 'px'; f.style.top = r.top + 'px'; f.appendChild(b.cloneNode(true));
+    c.style.visibility = 'hidden'; M.panel.classList.remove('asking'); M.askT = performance.now();
+    const SND = [['dig_stone', .5, .8], ['dig_stone', .6, .7], ['dig_stone', .7, .6], ['thud', .8, .7], ['dig_stone', .6, .5], ['dig_stone', .4, .6]];
+    return MS().crumble(M.root, { pic: w.pic, x: q.left, y: q.top, boards: [...f.querySelectorAll('.pq')].map((e, i) => ({ el: e, at: i ? .06 : .2 })), snd: n => play(SND[n][0], { vol: SND[n][1], pitch: SND[n][2] }), end: res => { M.fall = res; }, gone: () => f.remove() }).then(() => { M.fall = null; });
+  }
+  // render, and whatever stood elsewhere before walks to its new place, in whole art px
+  function glide() {
+    const L = () => new Map([...M.panel.querySelectorAll('.wc,.bw,.mb,.mlogo')].map(e => [e.firstChild && e.firstChild._w ? e.firstChild.dataset.a : e.className, e])), o = new Map([...L()].map(([k, e]) => [k, e.getBoundingClientRect()])); render(); if (still || !M.open) return;
+    const z = GDPix.size(), A = z.s / z.dpr; for (const [k, e] of L()) { const a = o.get(k), r = e.getBoundingClientRect(), x = a ? Math.round((a.left - r.left) / A) : 0, y = a ? Math.round((a.top - r.top) / A) : 0, n = Math.max(Math.abs(x), Math.abs(y)); if (n) e.animate([{ transform: 'translate(' + x * A + 'px,' + y * A + 'px)' }, { transform: 'none' }], { duration: 260, easing: 'steps(' + n + ')' }); } }
   // a question over a whole card; the safe answer is chosen first
   function ask(box, lines, a, yes, no) {
     const q = el('div', 'qa', box); q.setAttribute('role', 'alertdialog'); const t = el('div', '', q); for (const l of lines) el('b', big(), t, l);
@@ -49540,15 +49596,15 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
     if (a === 'prev' || a === 'good') { ssSet('gd_menu_done', '1'); fadeOut(false); if (window.SaveSys) (a === 'prev' ? SaveSys.load('auto.prev') : SaveSys.restoreGood()).then(ok => { if (ok && host.resume) host.resume(); }); return; }
     if (a.startsWith('slot:')) return C.go(a.slice(5));
     if (a.startsWith('new:')) return C.go(a.slice(4), { fresh: true });
-    if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; M.askT = performance.now(); return render(); } M.armed = null;
+    if (a.startsWith('del:')) { const p = a.slice(4); if (M.armed !== p) { M.armed = p; M.askT = performance.now(); return render(); } M.armed = null; const fall = crumble();
       C.wipe(p).then(() => { C.setSlot(p, null); lsSet(DB + '.meta.' + p, null); if (p === C.profile) { lsSet(PK, null); if (host.noAutosave) host.noAutosave(); ssSet('gd_menu_done', null); C.gone = p; C.hadSave = false; }
-        render(); });   // no reload: the deleted world stays loaded but unsaved behind the menu until another one opens
+        return fall; }).then(glide);   // no reload: the deleted world stays loaded but unsaved behind the menu until another one opens
       return; }
   }
   M.key = e => {
     if (!M.open) return;
     if (window.Settings && Settings.isOpen && Settings.isOpen()) return;   // Settings over the menu handles its own keys
-    e.stopImmediatePropagation();
+    e.stopImmediatePropagation(); if (M.fall) { e.preventDefault(); return skip(); }
     if (e.code === 'Escape') { e.preventDefault(); if (M.armed) act('cancel'); else if (M.sub !== 'main' && M.sub !== 'busy') { M.sub = 'main'; M.armed = null; render(); play('tick', { vol: .3 }); } else if (C.ready && M.panel.querySelector('[data-a="continue"]')) { ssSet('gd_menu_done', '1'); fadeOut(false); } return; }
     const d = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code] || 0, v = { ArrowUp: -1, KeyW: -1, ArrowDown: 1, KeyS: 1 }[e.code] || 0;
     if (d || v) { e.preventDefault(); const L = items(); if (!L.length) return; const cur = M.panel.querySelector('.mi.sel') || L[0], q = b => { const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, [cx, cy] = q(cur);
