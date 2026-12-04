@@ -7443,11 +7443,12 @@ const Critters={
     // things perched on/next to the blast lose their footing next frame via the solid() checks
   },
   draw(g){
-    const put=(spr,x,y,face,a)=>{ if(!spr) return; const c=face<0?spr.L:spr.R, ax=face<0?spr.w-1-spr.ax:spr.ax; if(a<1) g.globalAlpha=a; g.drawImage(c,Math.round(x)-ax,Math.round(y)-spr.ay); if(a<1) g.globalAlpha=1; };
+    const H=this.hot; let cur=null;   // hot: the one E would catch has a ring (tools/pickglow_game.js)
+    const put=(spr,x,y,face,a)=>{ if(!spr) return; const c=face<0?spr.L:spr.R, ax=face<0?spr.w-1-spr.ax:spr.ax; if(H&&cur===H.id){ g.globalAlpha=H.a*a; g.drawImage(H.of(c),Math.round(x)-ax-1,Math.round(y)-spr.ay-1); g.globalAlpha=1; } if(a<1) g.globalAlpha=a; g.drawImage(c,Math.round(x)-ax,Math.round(y)-spr.ay); if(a<1) g.globalAlpha=1; };
     const S=SPRITES;
     for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade));
       if(e.type==='rabbit'){ const b=S.burrow.hole; if(solid(lastCtx,e.home,e.homeY)&&!wetAt(e.home,e.homeY)) put(b,e.home,e.homeY+1,1,1); } }
-    for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade)); if(a<=0) continue;
+    for(const e of list){ const a=Math.min(1,e.alpha)*(e.fade==null?1:Math.max(0,e.fade)); if(a<=0) continue; cur=e;
       if(e.ko!=null){ const s=koSprite(e); if(s){ g.globalAlpha=a; g.drawImage(s.U,Math.round(e.x)-s.ax,Math.round(e.y)-s.h+1); g.globalAlpha=1; } continue; }
       switch(e.type){
         case 'bird': { const f=birdFrame(e); put(birdSprite(e,f),e.x,e.y-(e.lift||0)+(e.state==='fly'?2:0),e.face,a); break; }
@@ -7480,7 +7481,7 @@ const Critters={
         if(a>.6){ g.globalAlpha=(a-.6)*1.5; g.fillStyle='#d8ff70'; g.fillRect((bx-(e.face<0?-1:1))*Sd,by*Sd,Sd,Sd); } }
       else if(e.type==='moth'){ const spr=SPRITES.moth[mothFrame(e)], a=Math.min(1,e.alpha);
         g.globalCompositeOperation='lighter'; halo(e.x+.5,e.y+.5,7,'rgba(110,240,225,.45)',a*.8);
-        g.globalCompositeOperation='source-over'; g.globalAlpha=a; const c=e.face<0?spr.L:spr.R; g.drawImage(c,(Math.round(e.x)-spr.ax)*Sd,(Math.round(e.y)-spr.ay)*Sd,spr.w*Sd,spr.h*Sd); }
+        g.globalCompositeOperation='source-over'; g.globalAlpha=a; const c=e.face<0?spr.L:spr.R, H=this.hot; if(H&&H.id===e){ g.globalAlpha=H.a*a; g.drawImage(H.of(c),(Math.round(e.x)-spr.ax-1)*Sd,(Math.round(e.y)-spr.ay-1)*Sd,(spr.w+2)*Sd,(spr.h+2)*Sd); g.globalAlpha=a; } g.drawImage(c,(Math.round(e.x)-spr.ax)*Sd,(Math.round(e.y)-spr.ay)*Sd,spr.w*Sd,spr.h*Sd); }
       else if(e.type==='bat'&&night>.05||e.type==='bat'&&e.roost){
         // ember eyes: a faint glint so roosting bats are spotted in the dark
         const f=batFrame(e); if(f==='hang2') continue; const spr=SPRITES.bat[f]; let ox, oy;
@@ -56693,7 +56694,7 @@ function drawLeaves_0(back){
       if(cp.amp){ const g=Math.max(0,Math.sin(time*.45-cp.x*.02)); const v=Math.sin(time*cp.sp+cp.ph)*.75+g*g*.9;
         dx=Math.round(v*cp.amp*wind); dy=cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0; }
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
-      lcDraw(cp,cp.x+dx,cp.y+dy); }
+      cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
   }
 }
 
@@ -74698,6 +74699,9 @@ function rtUpdate(dt){ const F=RTF; if(F.shine>0) F.shine-=dt; F.scan-=dt;
   for(let i=F.mote.length-1;i>=0;i--){ const m=F.mote[i]; m.l-=dt; m.p+=dt*2; m.x+=(m.vx+(m.s?0:Math.sin(m.p)*6))*dt; m.y+=m.vy*dt; if(m.l<=0) F.mote.splice(i,1); } }
 function rtPic(id){ const A=RT_ART[id]; if(A[2]) return A[2]; const c=document.createElement('canvas'); c.width=A[0][1].length+2; c.height=A[0].length+2; const g=c.getContext('2d'), put=(x,y,v)=>{ g.fillStyle=v; g.fillRect(x+1,y+1,1,1); };
   A[0].forEach((r,y)=>{ for(let x=0;x<r.length;x++) if(A[1][r[x]]) for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]) put(x+a,y+b,'#1e1418'); }); A[0].forEach((r,y)=>{ for(let x=0;x<r.length;x++) if(A[1][r[x]]) put(x,y,A[1][r[x]]); }); return (A[2]=c); }
+// fruit i of a rare tree as it hangs right now: its picture and where that goes
+function rtSpot(t,i){ const e=treeLeafC.get(t), q=e&&e._tlS&&e._tlS[i]; if(!q) return null; const st=t.style.rt==='star', c=rtPic(t.style.rt==='moon'&&!rtNight()?'bud':rtOf(t).fruit), sw=st?0:Math.round(Math.sin(time*1.1+i*1.9+t.x)*1.2+(q.cp.ov||0));
+  return {c,sw,x:q.x+sw-(c.width>>1),y:Math.round(q.y-c.height/2)+(st?Math.round(Math.sin(time*1.7)*1.4):0)}; }
 function rtDraw(Sd){ const F=RTF; if(!F.vis.length&&!F.mote.length) return; const px=(x,y,c,a)=>{ ctx.globalAlpha=a; ctx.fillStyle=c; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,Sd,Sd); }, day=daylight01();
   for(const t of F.vis){ const k=t.style.rt, b=t.box;
     if(k==='honey'&&day>.5&&weather.rain<.3) for(let i=0;i<3;i++){ const u=time*(.7+i*.2)+i*2.1+t.x, x=t.x+Math.sin(u)*(b[2]-b[0])*.4, y=b[1]+(t.y-b[1])*.5+Math.sin(u*2.3)*9; px(x,y,'#ffd24a',1); px(x+1,y,'#2a1a10',1); if((time*14+i|0)&1) px(x,y-1,'#f4fbff',.8); }
@@ -74705,9 +74709,9 @@ function rtDraw(Sd){ const F=RTF; if(!F.vis.length&&!F.mote.length) return; cons
           const v=Math.sin(time*(.8+i*.13)+i*2.4)*(day>.5?.35:.5)+(day>.5?.3:.5); if(v<.15) continue; const x=c.x+lx+(c.ov||0), y=c.y+ly; px(x,y,'#fff6c0',Math.min(1,v+.2)); if(v>.55) for(const [a,d] of [[1,0],[-1,0],[0,1],[0,-1]]) px(x+a,y+d,'#ffd24a',v-.2); }
     }
     const e=treeLeafC.get(t), f=e&&e._tlC===e.comps&&e._tlS||[], bits=f.length?tlFruitBits(t):0, id=k==='moon'&&!rtNight()?'bud':RT[k].fruit, c=rtPic(id); ctx.globalAlpha=1;
-    for(let i=0;i<f.length;i++){ const q=f[i]; if(!q||!(bits>>i&1)) continue; const st=k==='star', sw=st?0:Math.round(Math.sin(time*1.1+i*1.9+t.x)*1.2+(q.cp.ov||0)), y=Math.round(q.y-c.height/2)+(st?Math.round(Math.sin(time*1.7)*1.4):0);
-      if(!st){ ctx.fillStyle=k==='ember'?'#3a2a30':k==='moon'?'#8fb8dc':'#9a5a14'; for(let v=q.top-1;v<=y+1;v++) ctx.fillRect((q.x+Math.round(sw*(v-q.top)/Math.max(1,y-q.top)))*Sd,v*Sd,Sd,Sd); }
-      ctx.drawImage(c,(q.x+sw-(c.width>>1))*Sd,y*Sd,c.width*Sd,c.height*Sd); } }
+    for(let i=0;i<f.length;i++){ if(!(bits>>i&1)) continue; const q=f[i], o=rtSpot(t,i); if(!o) continue;
+      if(k!=='star'){ ctx.fillStyle=k==='ember'?'#3a2a30':k==='moon'?'#8fb8dc':'#9a5a14'; for(let v=q.top-1;v<=o.y+1;v++) ctx.fillRect((q.x+Math.round(o.sw*(v-q.top)/Math.max(1,o.y-q.top)))*Sd,v*Sd,Sd,Sd); }
+      ctx.drawImage(c,o.x*Sd,o.y*Sd,c.width*Sd,c.height*Sd); } }
   for(const m of F.mote) px(m.x,m.y,m.c,Math.min(1,m.l)); ctx.globalAlpha=1; }
 const RT_L={ember:[1.5,.62,.2,62,.4],moon:[.5,.8,1.1,70,.55],star:[2,1.55,.75,92,.295]};
 function rtLights(L){ for(const t of RTF.vis){ const k=t.style.rt, q=RT_L[k]; if(!q||k==='moon'&&!rtNight()||k==='star'&&t.fruit===0) continue; const o=t._rl||(t._rl={}); o.x=k==='star'?rtEye(t)[0]:t.x; o.y=k==='star'?rtEye(t)[1]:Math.round(t.y-t.h*q[4]); o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); }
@@ -74717,6 +74721,30 @@ function rtLights(L){ for(const t of RTF.vis){ const k=t.style.rt, q=RT_L[k]; if
 window.__rareTree=(k,dx)=>{ const x=Math.round(player.x+(dx||40)), s=tlNewSap(x,surf[x],k,false); if(!RT[k].sap){ s.style=rtStyle(k); } const ok=tlGrow(s,3); s.dead=1; return ok||s.why; };
 window.__rareTrees=()=>trees.filter(rtOf).map(t=>[t.style.rt,t.x,t.h]);
 // @@RARETREES end
+// @@PICKGLOW begin
+// The thing E would pick has a soft light outline (docs/natural.md "Juice"). Plants light up their own outline colour, everything
+// else gets a 1 px ring around its sprite. Runs after the rare trees (tools/patch_pickglow.py). Nothing runs while there is no target.
+var PG={id:null,t:null,k:0,p:null,pal:null,hp:null,q:-1,ring:new WeakMap(),fr:{},C:'#fff0c4',of:c=>pgRing(c)};
+// a sprite's ring: the empty pixels around its shape (2 px wider and higher than the sprite)
+function pgRing(c){ let r=PG.ring.get(c); if(r) return r; const w=c.width, h=c.height; r=document.createElement('canvas'); r.width=w+2; r.height=h+2; const t=document.createElement('canvas'); t.width=w; t.height=h;
+  const q=t.getContext('2d',{willReadFrequently:true}), g=r.getContext('2d'); q.drawImage(c,0,0); const d=q.getImageData(0,0,w,h).data, on=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&d[(y*w+x)*4+3]>100; g.fillStyle=PG.C;
+  for(let y=-1;y<=h;y++) for(let x=-1;x<=w;x++) if(!on(x,y)&&(on(x-1,y)||on(x+1,y)||on(x,y-1)||on(x,y+1))) g.fillRect(x+1,y+1,1,1);
+  PG.ring.set(c,r); return r; }
+function pgFruit(fk){ let c=PG.fr[fk]; if(!c){ const A=TL_FART[fk]; c=PG.fr[fk]=document.createElement('canvas'); c.width=4; c.height=A.length; const g=c.getContext('2d'); A.forEach((r,y)=>{ for(let x=0;x<4;x++) if(r[x]!=='.'&&r[x]) g.fillRect(x,y,1,1); }); } return c; }
+function pgPlant(p){ if(PG.p===p) return; if(PG.p&&PG.p.pal===PG.hp) PG.p.pal=PG.pal; PG.p=p; PG.q=-1; PG.hp=null; if(p) PG.pal=p.pal; }
+function pgFrame(dt){ const t=!REACHING.on&&WPR.txt&&NAT.last&&NAT.last.k!=='spore'&&WPR.txt.endsWith(NAT.last.say)?NAT.last:null, id=t&&(t.k==='tree'?t.tr:t.p||t.hd||t.e), s=t&&t.k==='tree'?t.slot:-1;
+  if(id!==PG.id||s!==PG.s){ PG.id=id; PG.s=s; PG.k=0; } PG.t=t; if(t) PG.k=Math.min(1,PG.k+dt*7); const a=PG.a=t?PG.k*(.5+.1*Math.sin(time*3.2)):0;
+  pgPlant(t&&t.k==='plant'?t.p:null); if(PG.p){ const q=Math.round(a*6); if(q!==PG.q){ PG.q=q; const P=PG.pal, n=P.slice(), m=(v,c,s)=>Math.round(((v>>>s)&255)+(c-((v>>>s)&255))*q/8)<<s; n[0]=(0xff000000|m(P[0],255,0)|m(P[0],240,8)|m(P[0],196,16))>>>0; PG.p.pal=PG.hp=n; } }
+  if(typeof Critters!=='undefined') Critters.hot=t&&t.k==='catch'?PG:null; }
+// fruit and island decor, over the world (animals draw theirs in Critters.draw)
+function pgDraw(Sd){ const t=PG.t; if(!t||!PG.a||t.k!=='tree'&&t.k!=='hl') return; let c, x, y;
+  if(t.k==='hl'){ const d=t.hd; c=HearthLook.spr[d.k](d.v); x=Math.round(d.x-c.width/2); y=surf[d.x]-c.height+(d.k==='flowers'?1:0); }
+  else if(rtOf(t.tr)){ const q=rtSpot(t.tr,t.slot); if(!q) return; c=q.c; x=q.x; y=q.y; }
+  else { const e=treeLeafC.get(t.tr), s=e&&e._tlS&&e._tlS[t.slot]; if(!s) return; c=pgFruit(t.fk); x=s.x-2+(s.cp.dx||0); y=s.y-2+(s.cp.dy||0); }
+  const r=pgRing(c); ctx.globalAlpha=PG.a; ctx.drawImage(r,(x-1)*Sd,(y-1)*Sd,r.width*Sd,r.height*Sd); ctx.globalAlpha=1; }
+{ const u0=natUpdate; natUpdate=function(dt){ u0(dt); pgFrame(dt); }; const l0=lootDraw; lootDraw=function(Sd){ const v=l0.apply(this,arguments); pgDraw(Sd); return v; };
+  const m0=natMark; natMark=function(p){ if(p===PG.p) pgPlant(null); return m0(p); }; }   // picked: its own colours first
+// @@PICKGLOW end
 // @@SHIELDS-GLUE begin
 // Shields: block and parry (docs/combat.md "Shields"). Runs in the game script between the @@SHIELDS-GLUE markers
 // (tools/patch_shields.py), after fastfeel and reach. Items and art: tools/shields.js.
