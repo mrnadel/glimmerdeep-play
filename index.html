@@ -18214,7 +18214,7 @@ MIGRATE[1]=s=>s;
 // The live game (/ or /index.html) autosaves and loads on start. Other pages on the same origin (agents' *_test.html
 // copies) keep their own database and only do it with ?save=1, so test pages never load each other's worlds.
 const LOC=typeof location!=='undefined'?location:{pathname:'/',search:''};
-const LIVE=/^\/(index\.html)?$/.test(LOC.pathname);
+const LIVE=/^\/(glimmerdeep-play\/)?(index\.html)?$/.test(LOC.pathname);
 // ?silent=1 is how agents load the live page for tests: no autosave/autoload there either (add &save=1 to test saving)
 SaveSys.auto=(LIVE&&!/[?&]silent=1(&|$)/.test(LOC.search||''))||/[?&]save=1(&|$)/.test(LOC.search||'');
 const DB=LIVE?'glimmerdeep':'glimmerdeep:'+LOC.pathname, STORE='saves';
@@ -49269,7 +49269,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
 (function () {
   'use strict';
   const D = document, R = D.documentElement, LOC = location;
-  const LIVE = /^\/(index\.html)?$/.test(LOC.pathname);
+  const LIVE = /^\/(glimmerdeep-play\/)?(index\.html)?$/.test(LOC.pathname);
   const DB = LIVE ? 'glimmerdeep' : 'glimmerdeep:' + LOC.pathname;   // the same name tools/save.js uses
   const PK = DB + '.profile', SK = DB + '.slots';
   const Q = (() => { try { return new URLSearchParams(LOC.search); } catch (e) { return new URLSearchParams(''); } })();
