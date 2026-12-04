@@ -57918,7 +57918,7 @@ function cbUpdate(dt){
   cbProj(dt);
 }
 // ---- drawing: projectiles, damage numbers (world), red pulse + death fade (screen). Called after drawVignette with WT() set.
-function cbFlick(){ if(!cbOk()||CB.dead) return false; const t=Math.max(CB.inv,Mobs.playerIframes()); return t>0&&((time*14)|0)%2===0; }
+function cbFlick(){ if(!cbOk()||CB.dead) return false; if(CB.inv<=0&&typeof FF!=='undefined'&&time-FF.rollAt<FF.rollInv+.05) return false; /* a roll doesn't blink */ const t=Math.max(CB.inv,Mobs.playerIframes()); return t>0&&((time*14)|0)%2===0; }
 function cbPreRig(){ if(cbFlick()) nctx.globalAlpha=.35; }
 function cbPostRig(){ nctx.globalAlpha=1; }
 let cbVigC=null;
@@ -71428,7 +71428,7 @@ function ffAtkRecovering(a){ const k=a.t/a.T; if(a.kind==='sword') return k>Comb
 // ---- roll: i-frames, through enemies, a short cooldown, jump keeps the speed ----------------------------------------------
 function ffRollOk(){ const p=player; return !mvfMode()&&!mvfSwim()&&!p.crouch&&!(p.hfCrA>.5)&&(p.onGround||p.coyote>0||FF.airRoll>0); }
 function ffRollStart(ax){ const p=player, air=!p.onGround&&p.coyote<=0, d=ax||p.face||1;
-  FF.req.roll=0; FF.roll={t:0,dir:d,air}; FF.rollCdT=FF.rollCd; if(air){ FF.airRoll--; FF.stats.airRolls++; } FF.stats.rolls++;
+  FF.req.roll=0; FF.rollAt=time; FF.roll={t:0,dir:d,air}; FF.rollCdT=FF.rollCd; if(air){ FF.airRoll--; FF.stats.airRolls++; } FF.stats.rolls++;
   if(typeof CB!=='undefined'&&CB.atk){ CB.atk=null; FF.stats.cancels++; }
   if(FF.parry){ FF.parry=null; }
   p.face=d; MVF.slide=false; MVF.wjT=0; mvfFold('roll');
@@ -71437,7 +71437,7 @@ function ffRollStart(ax){ const p=player, air=!p.onGround&&p.coyote<=0, d=ax||p.
   if(typeof R3D!=='undefined'&&R3D.ctl&&R3D.ctl.play) try{ R3D.ctl.play('land'); }catch(_){}
   if(!air&&typeof VFX!=='undefined') VFX.emit('dust_step',p.x+p.w/2-d*2,p.y+p.h,{dir:d>0?Math.PI:0,power:1.2}); }
 function ffRollPhys(dt){ const R=FF.roll, p=player; R.t+=dt; const k=Math.min(1,R.t/FF.rollT);
-  p.vx=R.dir*(FF.rollV+(FF.rollEnd-FF.rollV)*k*k);
+  p.vx=R.dir*(FF.rollV+(FF.rollEnd-FF.rollV)*k*k)*(typeof trvWadeK==='function'?trvWadeK():1);
   if(R.air&&p.vy<0) p.vy*=.9;
   if(p.onGround&&typeof VFX!=='undefined'&&Math.random()<dt*14) VFX.emit('dust_step',p.x+p.w/2,p.y+p.h,{dir:R.dir>0?Math.PI:0,power:.7});
   if(R.t>=FF.rollT) ffRollEnd(false); }
@@ -71675,6 +71675,7 @@ function ffZoomSet(z){ if(typeof cv==='undefined'||!cv) return; const v=z>0.001?
 
 // ---- rig: roll tuck + 90-degree steps (pixel-exact in both renderers), slam stretch, afterimages ---------------------------------
 if(typeof mvfFrame==='function'){ const o=mvfFrame; mvfFrame=function(CF){ if(ffFast()&&(FF.roll||FF.aim)&&typeof CHAR_FRAMES!=='undefined'){ const F=CHAR_FRAMES; return (FF.roll?(F.land&&F.land[0]):(F.jump[1]||F.jump[0]))||CF; } return o(CF); }; }
+function ffRollA(){ return ffFast()&&FF.roll&&FF.roll.t<FF.rollT*.96?ffRollQ()%4*(FF.roll.dir||1)*Math.PI/2:0; } // how far the rolling sprite is turned (xray rim)
 function ffRollQ(){ const R=FF.roll; if(!R) return 0; return Math.min(3,Math.floor(R.t/FF.rollT*4))+1; }
 if(typeof mvfDrawRig==='function'){ const o=mvfDrawRig; mvfDrawRig=function(x,y){ if(!ffFast()||!FF.roll||FF.roll.t>=FF.rollT*.96) { if(ffFast()&&(FF.slam||FF.bashT>0)) ffGhost(x,y,0); return o(x,y); }
   const q=ffRollQ()%4, f=FF.roll.dir||1, hh=Math.round(player.h/2); ffGhost(x,y,q*f);
@@ -73344,7 +73345,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   else if(jumpPressed&&p.airJumps>0&&!DBG.fly){ p.airJumps--; p.vy=-165*Math.sqrt(GVH/270); if(typeof Audio2!=='undefined') Audio2.play('jump',{pitch:1.25}); else sfx(420,.08,'square',.02,700); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:.7}); for(let k=0;k<8;k++) parts.push({x:p.x+p.w/2,y:p.y+p.h,vx:(Math.random()-.5)*60,vy:20+Math.random()*30,life:.35,max:.35,c:'#e8f4ff',glow:true}); }
   mvfPostJump(dt);
   const held=Keys.is('jump'); const wet=typeof Fluids!=='undefined'&&Fluids.count()?Fluids.playerBuoyancy(p.x,p.y,p.w,p.h):0, sub=trvWade(wet); /* wade */
-  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*GVH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,wet); trvPhys(dt,ax,sp,wet); mvfPhys(dt,ax,sp,wet);
+  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*GVH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,wet); trvPhys(dt,ax,sp,wet); mvfPhys(dt,ax,sp,sub);
   const wasG=p.onGround, preVy=p.vy;
   useWand(dt); if(DBG.fly){ p.vx=ax*110; p.vy=((keys.KeyS?1:0)-(keys.KeyW||keys.Space?1:0))*110; p.x=clamp(p.x+p.vx*dt,0,W-p.w); p.y=clamp(p.y+p.vy*dt,0,H-p.h); p.onGround=false; } else if(!trvMove(dt)) movePlayer(dt); const cuS=!wasG&&p.onGround?cuLand(preVy):0; /* @@CUSHION */ mvfAfter(dt,wasG,preVy*(1-.3*cuS)); if(!wasG&&p.onGround&&preVy>120){ rig.landT=.12; polLand(preVy); if(typeof Audio2!=='undefined') Audio2.play('land',{vol:1-.7*cuS}); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:clamp(preVy/250,.5,1.6)}); }
   if(typeof Audio2!=='undefined'&&p.onGround&&Math.abs(p.vx)>20){ p.strideT=(p.strideT||0)-dt; if(p.strideT<=0){ p.strideT=Math.abs(p.vx)>60?.24:.32; const fm=mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]; mvfStep(fm,p); } }
@@ -73571,7 +73572,7 @@ function xrayFol(CX,CY){
 }
 // entity alpha inside rect -> XRA (w x h)
 function xrRaster(e,r0,r1,w,h){ XRA.fill(0,0,w*h);
-  if(e.k==='player'){ const dq=typeof trvDiveQ==='function'?trvDiveQ():0; /* (swimdive) the sprite is drawn turned about the body centre: sample it the same way */
+  if(e.k==='player'){ const dq=(typeof trvDiveQ==='function'?trvDiveQ():0)||(typeof ffRollA==='function'?ffRollA():0); /* (swimdive) the sprite is drawn turned about the body centre: sample it the same way */
     if(dq){ const cs=Math.cos(dq), sn=Math.sin(dq), px=RCX, py=RCY-Math.round(player.h/2); for(let y=0;y<h;y++){ const dy=r1+y-e.oy-py+.5; for(let x=0;x<w;x++){ const dx=r0+x-e.ox-px+.5, rx=Math.floor(px+dx*cs+dy*sn), ry=Math.floor(py-dx*sn+dy*cs); if(rx>=0&&ry>=0&&rx<RIGW&&ry<RIGH&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
     for(let y=0;y<h;y++){ const ry=r1+y-e.oy; if(ry<0||ry>=RIGH) continue; for(let x=0;x<w;x++){ const rx=r0+x-e.ox; if(rx>=0&&rx<RIGW&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
   const r2=r0+w, r3=r1+h;
