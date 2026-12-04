@@ -58044,7 +58044,7 @@ function hfHop(s){ const p=player; if(p.crouch||!p.onGround||p.vy<0||(typeof DBG
       if(typeof Audio2!=='undefined') Audio2.play('jump',{vol:.3,pitch:1.45}); return true; } }
   return false; }
 // sprite-only easing after a step up/down (the hitbox already snapped): hfVy px, decays in ~80 ms
-function hfEase(dt){ const p=player, cu=typeof cuEase==='function'?cuEase(dt):0; if(p.hfVy&&p.hfCu) p.hfVy-=p.hfCu; hfEase0(dt); p.hfCu=cu; if(cu) p.hfVy=(p.hfVy||0)+cu; }   // cushion: spring offset on soft ground
+function hfEase(dt){ const p=player, cu=(typeof cuEase==='function'?cuEase(dt):0)+(typeof sdEase==='function'?sdEase(dt):0); if(p.hfVy&&p.hfCu) p.hfVy-=p.hfCu; hfEase0(dt); p.hfCu=cu; if(cu) p.hfVy=(p.hfVy||0)+cu; }   // cushion: spring offset on soft ground
 function hfEase0(dt){ const p=player; if(p.hfVy){ p.hfVy*=Math.exp(-dt/(.028+.02*SLO.c)); if(Math.abs(p.hfVy)<.35) p.hfVy=0; } if(p.hfHopT) p.hfHopT=Math.max(0,p.hfHopT-dt); }
 // crouched body frame from any (sheet or outfit-composed) frame: head block low and forward, torso hunched behind, boots folded
 const hfCrCache=new WeakMap();
@@ -76647,7 +76647,7 @@ function render(){
   const CX=camX, CY=camY, inV=(x,y,m)=>x>CX-m&&x<CX+VW+m&&y>CY-m&&y<CY+VH+m;
   const wlUW=typeof WaterLook!=='undefined'&&WaterLook.under>.05&&!(WaterLook.wobOK&&WaterLook.wobOK()); /*@@GPUWATER wob*/ if(window.GL2D&&GL2D.natFrame) GL2D.natFrame(!wlUW); // perfarch6: nat in GL2D's FBO this frame (the lit pass samples it)
   nctx.setTransform(1,0,0,1,0,0); nctx.clearRect(0,0,VW,VH); nctx.setTransform(1,0,0,1,-CX,-CY);
-  drawLeaves(true); nctx.setTransform(1,0,0,1,0,0); blitRing(nctx,terrC,1,0,0); ldRim(CX,CY); hfDrawG(CX,CY); /* hitfx */ snaDraw(CX,CY); cuDraw(CX,CY); /* @@CUSHION */ drawLeaves(false); drawFallers(); tlDraw(); nctx.setTransform(1,0,0,1,-CX,-CY); drawBodies();
+  drawLeaves(true); nctx.setTransform(1,0,0,1,0,0); blitRing(nctx,terrC,1,0,0); ldRim(CX,CY); hfDrawG(CX,CY); /* hitfx */ snaDraw(CX,CY); cuDraw(CX,CY); /* @@CUSHION */ sdDraw(CX,CY); /* @@SPRINGDECK */ drawLeaves(false); drawFallers(); tlDraw(); nctx.setTransform(1,0,0,1,-CX,-CY); drawBodies();
   if(typeof Fluids!=='undefined'&&Fluids.count()&&wat32&&Fluids.bbox){
     // water: compose only the part of the sim window that holds water and is on screen
     const bb=Fluids.bbox();
@@ -83151,6 +83151,99 @@ function cuBedCol(x,y,dep){ const h=cuHold(x), v=cuJig(x), o=clamp(Math.round(v+
   let c=termAt(x,y), s=0; for(let j=1;j<=n;j++){ const e=j<n?termAt(x,y+Math.max(1,Math.floor(j*dep/n))):0; if(e===c) continue; nctx.fillStyle=unpackCss(c); nctx.fillRect(x,y+o+s,1,j-s); c=e; s=j; } }
 window.__cushion=(o)=>{ if(o) Object.assign(CU,o); return {on:CU.on,n:CU.q.length,last:CU.last,soft:cuSoft(),up:+CU.up.toFixed(2),hfVy:+(player.hfVy||0).toFixed(2)}; };
 // @@CUSHION end
+// @@SPRINGDECK begin
+// ---------- SPRINGY BRIDGES (tools/springdeck_game.js, patch_springdeck.py; docs/bridges.md "Springy decks") ----------
+// A plank deck (timber platform) that hangs free dips under the hero, bounces on landings and jumps, and waves run along it.
+// Each free stretch is a damped string on 3 px nodes. Drawing only: the mask, the hitbox and jump heights never change.
+// Nothing is simulated or drawn while he is off the bridges and the last one has settled. (Villagers and creatures fall through plank decks, so only he moves them.)
+var SD={on:true,c:260,s:.22,q:.01375,damp:4.2,walk:.3,hit:.5,maxL:320,max:4,live:[],og:false,vy:0,o:0,ms:0};
+const SD_H=3, SD_UP=15, SD_DN=10;
+function sdDeck(x,y){ const i=y*W+x; return mask[i]===39&&!treeCol[i]&&mask[i-W]!==39; }
+// top deck row of column x nearest to row y, or -1
+function sdTop(x,y,r){ if(x<1||x>=W-1||y<24||y>H-24) return -1; for(let k=0;k<=r;k++){ if(sdDeck(x,y+k)) return y+k; if(k&&sdDeck(x,y-k)) return y-k; } return -1; }
+// how far column x can sink: 0 on a post, a pier or the ground
+function sdRoom(x,y){ let r=y; while(mask[r*W+x]===39&&r<y+8) r++; let n=0; while(n<7&&(mask[(r+n)*W+x]===32||mask[(r+n)*W+x]===SWOOD)) n++; if(n>=6) return 0;
+  for(let k=1;k<SD_UP;k++) if(mask[(y-k)*W+x]===LAMP) return 0;   // a lantern's glow does not move
+  n=0; while(n<9&&!solid(x,r+n)) n++; return n; }
+// the free deck through (x,y): columns a..b with their top rows; a new one takes over the motion of the one it replaces
+function sdSpan(x,y){ const y0=sdTop(x,y,3); if(y0<0) return null; const L=[], R=[]; let yy=y0;
+  for(let k=x-1;k>0&&L.length<SD.maxL;k--){ yy=sdTop(k,yy,DECK_STEP); if(yy<0) break; L.push(yy); } yy=y0;
+  for(let k=x+1;k<W&&R.length<SD.maxL;k++){ yy=sdTop(k,yy,DECK_STEP); if(yy<0) break; R.push(yy); }
+  const a=x-L.length, n=L.length+R.length+1; if(n<10) return null; const top=new Int16Array(n), room=new Uint8Array(n); let beam=0;
+  for(let i=0;i<n;i++){ const t=top[i]=i<L.length?L[L.length-1-i]:i===L.length?y0:R[i-L.length-1]; room[i]=i===0||i===n-1?0:sdRoom(a+i,t); let r=t; while(mask[r*W+a+i]===39&&r<t+8) r++; if(mask[r*W+a+i]===32) beam++; }
+  const N=Math.floor((n-1)/SD_H)+2, u=new Float32Array(N), v=new Float32Array(N), f=new Float32Array(N), m=new Uint8Array(N), s=new Float32Array(N);
+  for(let i=0;i<N;i++){ let q=99; for(let k=-1;k<=1;k++){ const j=i*SD_H+k; q=Math.min(q,j<0||j>=n?0:room[j]); } m[i]=i===0||i===N-1?0:q; }
+  // a short stretch between two posts still gives a little; a timber stringer under the planks makes the deck stiffer
+  for(let i=0;i<N;){ if(!m[i]){ i++; continue; } let j=i; while(j<N&&m[j]) j++; const len=(j-i+1)*SD_H, k=Math.max(SD.s,4.4/len)*(beam>n*.6?.7:1); for(;i<j;i++) s[i]=k; }
+  const off=new Int8Array(n), rail=new Int8Array(n); return {a,b:a+n-1,n,N,top,u,v,f,m,s,off,rail,t:0,load:0,chg:1,still:0,lx:-1,img:null}; }
+function sdSame(S){ for(let i=0;i<S.n;i++) if(!sdDeck(S.a+i,S.top[i])) return false; return true; }
+function sdFind(x,y,r){ for(const S of SD.live) if(x>=S.a&&x<=S.b&&Math.abs(S.top[x-S.a]-y)<=r) return S; return null; }
+function sdGet(x,y){ let S=sdFind(x,y,4); if(S||SD.live.length>=SD.max) return S; S=sdSpan(x,y); if(S) SD.live.push(S); return S; }
+// weight w with the feet at (x,y); kick: speed (px/s) given to the planks under them
+function sdLoad(x,y,w,kick){ if(y<24||y>H-24||x<1||x>=W-1) return; const r=Math.round(y); if(sdTop(Math.floor(x),r,2)<0) return; const S=sdGet(Math.floor(x),r); if(!S) return; S.load=1;
+  const g=(x-S.a)/SD_H, i0=Math.max(1,Math.ceil(g-2)), i1=Math.min(S.N-2,Math.floor(g+2)); let sum=0; for(let i=i0;i<=i1;i++) sum+=1-Math.abs(i-g)/2; if(sum<=0) return;
+  for(let i=i0;i<=i1;i++){ const k=(1-Math.abs(i-g)/2)/sum; S.f[i]+=w*k; }
+  if(kick) S.kick=1; if(kick) for(let i=1;i<S.N-1;i++){ const d=Math.abs(i-g)*SD_H; if(d<21&&S.m[i]) S.v[i]+=kick*(.5+.5*Math.cos(d/21*Math.PI))*Math.min(1,S.s[i]/SD.s); } }
+function sdStep(S,h){ const N=S.N,u=S.u,v=S.v,f=S.f,m=S.m,s=S.s, c2=SD.c*SD.c, k=SD.q*SD.q*c2, q=c2/(SD_H*SD_H), d=Math.exp(-SD.damp*h);
+  for(let i=1;i<N-1;i++){ if(!m[i]) continue; v[i]=(v[i]+(q*(u[i-1]+u[i+1]-2*u[i])-k*u[i]+f[i]*s[i]*c2/SD_H)*h)*d; }
+  for(let i=1;i<N-1;i++){ if(!m[i]) continue; let w=u[i]+v[i]*h; if(w>m[i]){ w=m[i]; v[i]*=-.2; } else if(w<-5){ w=-5; v[i]*=-.2; } u[i]=w; } }
+// whole-pixel offsets: every plank moves as one piece, the ropes follow the smooth curve. A plank near the edge between two
+// pixels keeps its place, so nothing flickers while he stands still
+function sdPx(v,o){ return Math.abs(v-o)>.7?Math.round(v):o; }
+function sdOffs(S){ const n=S.n, top=S.top, u=S.u, at=i=>{ const g=i/SD_H, j=Math.min(S.N-2,g|0), t=g-j; return u[j]*(1-t)+u[j+1]*t; };
+  for(let a=0;a<n;){ let b=a; while(b+1<n&&top[b+1]===top[a]&&b-a<8) b++; const o=sdPx(at((a+b)/2),S.off[a]); if(o!==S.off[a]) S.chg=1;
+    for(let i=a;i<=b;i++){ S.off[i]=o; const q=sdPx(at(i),S.rail[i]); if(q!==S.rail[i]){ S.rail[i]=q; S.chg=1; } } a=b+1; } }
+// once per update (hfEase): runs the decks, returns the hero's sprite offset
+function sdEase(dt){ if(!SD.on) return 0; const t0=performance.now(), p=player, fx=p.x+p.w/2, fy=p.y+p.h, land=p.onGround&&!SD.og, jump=!p.onGround&&SD.og;
+  for(const S of SD.live){ S.f.fill(0); S.load=0; }
+  if(p.onGround){ const st=Math.abs(p.vx)>8?1+SD.walk*Math.sin(fx*.42):1; sdLoad(fx,fy,st,land?clamp(SD.vy*SD.hit,0,150):0); }
+  else if(jump&&p.vy<-60&&SD.live.length) sdLoad(fx,SD.fy,0,60);   // pushes off
+  SD.og=p.onGround; if(!p.onGround) SD.vy=p.vy; if(p.onGround) SD.fy=fy;
+  if(!SD.live.length){ SD.o=0; SD.ms*=.9; return 0; }
+  const n=Math.max(1,Math.ceil(Math.min(.05,dt)*240)), h=Math.min(.05,dt)/n;
+  for(let k=SD.live.length-1;k>=0;k--){ const S=SD.live[k]; S.t+=dt; if(S.t>.25){ S.t=0; if(!sdSame(S)){ SD.live.splice(k,1); continue; } }
+    const lx=S.load?fx:-1; if(lx!==S.lx||S.kick){ S.lx=lx; S.still=0; S.kick=0; } if(S.still>.3) continue;   // asleep until he moves
+    for(let i=0;i<n;i++) sdStep(S,h); let e=0, w=0; for(let i=0;i<S.N;i++){ e=Math.max(e,Math.abs(S.u[i])); w=Math.max(w,Math.abs(S.v[i])); }
+    if(!S.load&&e<.3&&w<6){ SD.live.splice(k,1); continue; } S.still=w<1.2?S.still+dt:0; sdOffs(S); }
+  // the hero stands on the highest plank under him
+  let o=0; const S=p.onGround?sdFind(Math.floor(fx),Math.round(fy),5):null;
+  if(S){ let t0=1e9, t1=1e9; for(let x=Math.max(S.a,Math.floor(p.x));x<=Math.min(S.b,Math.floor(p.x+p.w-.001));x++){ const t=S.top[x-S.a]; t0=Math.min(t0,t); t1=Math.min(t1,t+S.off[x-S.a]); } if(t0<1e9) o=t1-t0; }
+  SD.o+=(o-SD.o)*(1-Math.exp(-dt*(p.onGround?45:18))); if(Math.abs(SD.o-o)<.3) SD.o=o; SD.ms=SD.ms*.9+(performance.now()-t0)*.1; return SD.o; }
+// ---- render, right after the terrain (transform -CX,-CY): the bent columns are one small image per deck, composed again only when
+// a plank moved, the view or the terrain changed, or a few times a second. Then a frame costs a few clears and one drawImage.
+const sdB=m=>m===39||m===59||m===32||m===62;
+function sdDraw(CX,CY){ for(const S of SD.live){ const a=Math.max(0,Math.floor(CX)-S.a), b=Math.min(S.n-1,Math.floor(CX)+VW-S.a); if(b<a) continue;
+    let I=S.img; if(!I) I=S.img={c:document.createElement('canvas'),x:null,d:null,p:null,a:-1,b:-1,y:0,w:0,h:0,t:-1,ver:-1,R:[],SN:[]};
+    if(S.chg||I.a!==a||I.b!==b||I.ver!==window.TerrainVer||time-I.t>.2||time<I.t){ S.chg=0; sdBake(S,I,a,b); }
+    if(!I.w) continue; const X0=S.a+I.a, R=I.R; for(let k=0;k<R.length;k+=4) nctx.clearRect(R[k],R[k+1],R[k+2],R[k+3]);
+    nctx.drawImage(I.c,0,0,I.w,I.h,X0,I.y,I.w,I.h);
+    const N=I.SN; if(N.length&&typeof SNA!=='undefined'&&SNA&&SNA.any&&SNA.W===W) for(let k=0;k<N.length;k+=5) nctx.drawImage(SNA.rc,N[k]&SNA.rm,N[k+1],N[k+2],N[k+3],N[k],N[k+1]+N[k+4],N[k+2],N[k+3]); } }
+function sdBake(S,I,a,b){ I.a=a; I.b=b; I.t=time; I.ver=window.TerrainVer; I.w=0; I.R.length=I.SN.length=0;
+  let y0=1e9, y1=-1; for(let i=a;i<=b;i++) if(S.off[i]||S.rail[i]){ y0=Math.min(y0,S.top[i]); y1=Math.max(y1,S.top[i]); } if(y1<0) return;
+  y0-=SD_UP+6; y1+=SD_DN+10; const w=b-a+1, h=y1-y0+1, snow=typeof SNA!=='undefined'&&SNA&&SNA.any;
+  if(!I.x||I.c.width<w||I.c.height<h){ I.c.width=Math.max(w,I.x?I.c.width:0); I.c.height=Math.max(h,I.x?I.c.height:0); I.x=I.c.getContext('2d'); I.d=I.x.createImageData(I.c.width,I.c.height); I.p=new Uint32Array(I.d.data.buffer); }
+  const P=I.p, IW=I.c.width; for(let y=0;y<h;y++) P.fill(0,y*IW,y*IW+w);
+  // a plank (up to 9 columns with the same top row) shares one cleared box
+  for(let i=a;i<=b;){ let e=i, c0=1e9, c1=-1, any=0; const t=S.top[i]; const LO=[], HI=[];
+    for(;e<=b&&e-i<9&&S.top[e]===t;e++){ const x=S.a+e, od=S.off[e], or=S.rail[e]; let lo=t, hi=t; if(od||or) any=1;
+      for(let y=t-1;y>t-SD_UP;y--){ const m=mask[y*W+x]; if(sdB(m)) lo=y; else if(m&&!PASS[m]) break; }
+      while(hi-t<SD_DN&&sdB(mask[(hi+1)*W+x])) hi++;
+      LO.push(lo); HI.push(hi); c0=Math.min(c0,lo+Math.min(0,or,od)); c1=Math.max(c1,hi+Math.max(0,or,od)); }
+    if(any){ I.R.push(S.a+i,c0,e-i,c1-c0+1);
+      for(let q=i;q<e;q++){ const x=S.a+q, X=q-a, od=S.off[q], or=S.rail[q], lo=LO[q-i], hi=HI[q-i];
+        // what is behind the planks: the nearest open pixel above, or below it in front of a cave wall
+        let bk=0, bw=0; for(let y=lo-1;y>lo-9;y--) if(!mask[y*W+x]){ bk=termAt(x,y); break; }
+        for(let y=hi+1;y<hi+9;y++) if(!mask[y*W+x]){ bw=termAt(x,y); break; }
+        for(let y=c0;y<=c1;y++){ const g=y*W+x; P[(y-y0)*IW+X]=y>=lo&&y<=hi&&sdB(mask[g])?bg[g]?bw||bk:bk:termAt(x,y); }
+        const put=(y,c)=>{ if(c&&!solid(x,y)) P[(y-y0)*IW+X]=c; };
+        for(let y=lo;y<t;y++) if(sdB(mask[y*W+x])) put(y+or,termAt(x,y));
+        if(od>or&&t-2>=lo&&sdB(mask[(t-1)*W+x])) for(let y=t+or;y<t+od;y++) put(y,termAt(x,t-1));   // a hanger stretches
+        for(let y=t;y<=hi;y++) put(y+od,termAt(x,y));
+        if(snow) I.SN.push(x,lo-4,1,t-lo+5,lo<t?or:od); } }
+    i=e; }
+  I.x.putImageData(I.d,0,0,0,0,w,h); I.w=w; I.h=h; I.y=y0; }
+window.__springdeck=o=>{ if(o) Object.assign(SD,o); return {on:SD.on,ms:+SD.ms.toFixed(3),o:+SD.o.toFixed(2),live:SD.live.map(S=>({a:S.a,b:S.b,min:Math.min(...S.off),max:Math.max(...S.off),room:S.m.join('')}))}; };
+// @@SPRINGDECK end
 // @@GLOWBACK begin
 // ---------- glow stays behind (tools/glowback_game.js, docs/lookdev.md "Glow stays behind") ----------
 // Lamp pixels, flames, lit panes and emissive art are painted again AFTER the lighting, so they stay bright in the dark.
