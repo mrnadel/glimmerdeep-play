@@ -43339,7 +43339,7 @@ const B={ DEFS, BOSS_OF, REMAINS, P,
   get showHB(){ return showHB; }, set showHB(v){ showHB=!!v; },
   atlas, afr, animOf, drawHi, hiFrame, drawRemainsArt, spawnSpirit, SPIRIT_DEFS, spirits:()=>SPIRITS, spiritSpr, lights, motes:()=>MOTES.length, inkOf,
   boss(){ let best=null; for(const m of Mobs.list()) if(m.boss&&!m.dead&&m.introDone!==undefined&&(m.state==='intro'||m.state==='fight')) best=m; return best; },
-  proj:()=>PROJ, hazards:()=>HZ, clearFx(){ PROJ.length=0; HZ.length=0; }, installItems, LOOT, RECIPES,
+  fx:{burn,hurtP}, proj:()=>PROJ, hazards:()=>HZ, clearFx(){ PROJ.length=0; HZ.length=0; }, installItems, LOOT, RECIPES,
 };
 window.Bestiary=B;
 })();
@@ -65414,8 +65414,8 @@ function bstSpawnBoss(r){ const d=Bestiary.DEFS[r.k]; if(!d) return null; let x=
   const m=Bestiary.spawn(r.k,x,y,{at:r.k==='wyrm'?'air':'floor',arena:r,L:r.L}); if(!m) return null; m.hp=m.hpMax*r.hpf; m.rec=r; m.homeX=r.x; m.homeY=r.y; return m; }
 // ---- a fair fight (docs/bestiary.md "Boss fights"): health for the weapon you bring, and a fresh start next to the arena when you lose
 const BST_TOUGH=[1,1.7,3.6,6.5,15];   // boss health by your best weapon's tier: better weapons still win faster, but never at once
-function bstBossSize(m){ let t=0; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i), d=s&&Items.def(s); if(d&&(Combat.WEAPONS[d.kind]||d.kind==='staff')) t=Math.max(t,d.tier|0); }
-  const f=m.hp/m.hpMax; m.hpMax=m.def.hp*bstDiff().hp*BST_TOUGH[t]; m.hp=m.hpMax*f; }
+function bstWeaponTier(){ let t=0; for(let i=0;i<Inventory.HOT+Inventory.PACK;i++){ const s=Inventory.get(i), d=s&&Items.def(s); if(d&&(Combat.WEAPONS[d.kind]||d.kind==='staff')) t=Math.max(t,d.tier|0); } return t; }
+function bstBossSize(m){ const t=bstWeaponTier(), f=m.hp/m.hpMax; m.hpMax=m.def.hp*bstDiff().hp*BST_TOUGH[t]; m.hp=m.hpMax*f; }
 // called when you wake up after dying: true = a boss won, and you wake up outside its arena. Every third loss in a row sends you home.
 function bstLost(){ const L=Mobs.list(), r=BST.recs.find(r=>r.m&&!r.m.dead&&(r.m.state==='intro'||r.m.state==='fight')); if(!r) return false;
   const name=r.m.def.name, i=L.indexOf(r.m); if(i>=0) L.splice(i,1); r.m=null; r.hpf=1; BST.intro=null;
@@ -65541,6 +65541,71 @@ window.__bstSpawn=(k)=>{ const m=bstSpawnHere(k); return m&&{id:m.id,kind:m.kind
 window.__bstArenas=()=>BST.arenas.map(a=>Object.assign({},a));
 window.__bstScan=()=>{ bstScan(); return {n:BST.arenas.length,ms:BST.scanMs}; };
 // @@BESTIARY-GLUE end
+// @@ELITES begin
+// Elite creatures (docs/bestiary.md "Elites"): now and then a cave creature has a twist you must play around, and drops chest loot.
+// Plugs into Mobs.ext / Mobs.hooks, inside the game script after the bestiary glue (tools/patch_elites.py re-embeds it).
+//   split  one becomes two   ward  its friends can't be hurt while it lives   fire  leaves a burning trail   burst  its core explodes after death
+const EL={ next:0, bombs:[], R:30, HP:[1.6,2,2.6,3.6,6],   // health by your best weapon's tier, so a strong weapon still sees the twist
+  T:{ split:{col:'#8ae070',rows:['.#.#.','##.##','##.##','.#.#.','.....']},
+      ward: {col:'#7ac8ff',rows:['#####','#####','#####','.###.','..#..']},
+      fire: {col:'#ff9a30',rows:['..#..','.##..','.###.','#####','.###.']},
+      burst:{col:'#ff5a7a',rows:['#.#.#','.###.','#####','.###.','#.#.#']} } };
+const elCx=m=>m.x+m.w/2, elCy=m=>m.y+m.h/2;
+// which twists suit a creature: they need a body that walks or flies
+function elFits(d){ if(d.boss||d.retired||d.segs||d.surface||!/^(walker|flier|hopper)$/.test(d.move)) return [];
+  const a=['burst','ward']; if(d.move!=='flier') a.push('fire'); if(d.sz!=='large'&&d.id!=='magma'&&d.move!=='hopper') a.push('split'); return a; }
+function elMake(m,k){ m.el=k; const f=EL.HP[bstWeaponTier()]; m.hpMax=(m.hpMax||m.hp)*f; m.hp=m.hpMax; m.noFlee=true; return m; }
+function elFriends(m){ const d=m.def; for(let i=0,n=0;i<6&&n<2;i++){ const at=bstPlace(d,elCx(m)+(i%2?1:-1)*(14+i*5),d.place==='air'?elCy(m):m.y+m.h-6); if(!at) continue;
+    const q=Bestiary.spawn(m.kind,at.x,at.y,{at:at.at,L:m.L}); if(q){ q.bst=q.elSeen=1; n++; } } }
+function elTick(dt,P,ev){ const L=Mobs.list(); let n=0; if(EL.next>time+120) EL.next=0;
+  for(const m of L) if(m.el&&!m.dead) n++;
+  for(let i=L.length-1;i>=0;i--){ const m=L[i]; if(!m.def||m.dead) continue;
+    if(m.bst&&!m.elSeen){ m.elSeen=1; const a=elFits(m.def);   // fresh from the spawner, still off screen
+      if(a.length&&time>=EL.next&&n<(m.L>2?2:1)&&Math.random()<.16+.02*m.L){ elMake(m,a[(Math.random()*a.length)|0]); n++; EL.next=time+40+Math.random()*30; if(m.el==='ward') elFriends(m); } }
+    if(m.el==='fire'&&m.onGround&&m.agg&&!Mobs.cfg.peaceful&&Math.abs(elCx(m)-(m.elX==null?1e9:m.elX))>9){ m.elX=elCx(m); Bestiary.fx.burn(m.elX,m.y+m.h,9,2.4); } }
+  // wards: who they guard (four times a second)
+  if((EL.wt=(EL.wt||0)-dt)<=0){ EL.wt=.25; let any=0; for(const m of L) if(m.el==='ward'&&!m.dead) any=1;
+    if(any||EL.any) for(const m of L){ m.elG=null; if(!any||!m.def||m.boss||m.el==='ward') continue;
+      for(const w of L) if(w.el==='ward'&&!w.dead&&Math.hypot(elCx(w)-elCx(m),elCy(w)-elCy(m))<80&&Mobs.kit.los(elCx(w),elCy(w),elCx(m),elCy(m))){ m.elG=w; break; } }
+    EL.any=any; }
+  for(let i=EL.bombs.length-1;i>=0;i--){ const b=EL.bombs[i]; b.t-=dt; if(b.t>0) continue; EL.bombs.splice(i,1);
+    snd('bst_stomp',.8,b.x,b.y,{pitch:1.2}); snd('bst_crack',.6,b.x,b.y); shake=Math.max(shake,4);
+    Mobs.puff(b.x,b.y,24,['#ffffff','#ffc0a0','#ff5a7a','#a02a50'],{sp:130,g:60,drag:2,life:.5,glow:true});
+    const dx=P.x+P.w/2-b.x, dy=P.y+P.h/2-b.y; if(Math.hypot(dx,dy)<EL.R&&Mobs.kit.los(b.x,b.y,b.x+dx,b.y+dy)) Bestiary.fx.hurtP(P,2,b.x,b.y,'burst',ev,1.4);
+    Mobs.hit(b.x,b.y,EL.R,b.dmg,1); } }
+function elKill(m){ const x=elCx(m), y=elCy(m);
+  if(m.el==='burst'){ EL.bombs.push({x,y,t:1.1,max:1.1,dmg:Math.max(2,m.hpMax*.6)}); snd('bst_swell',.6,x,y,{pitch:1.3}); }
+  if(m.el==='split') for(const s of [-1,1]){ const fly=m.def.move==='flier', k=Mobs.spawn(m.kind,x+s*4,fly?y:m.y+m.h,{force:true,at:fly?'air':'floor',L:m.L}); if(!k) continue;
+      k.elSeen=1; k.hp=k.hpMax=m.hpMax*.4; k.vx=s*90; k.vy=-120; k.onGround=false; k.state='hurt'; k.t=.35; k.iframe=.35; k.agg=!Mobs.cfg.peaceful; }
+  // loot like a small chest of this layer: its three best things
+  const t=Math.random()<.15?2:1, plain=/^(torch|plank|stick|tonic|candle)$/, list=ldRoll({id:'cache@elite',tier:t,L:m.L,x:x|0,y:y|0,w:1,h:1},Math.random,Math.min(m.L,layerAt(x|0,y|0)));
+  const val=s=>Items.isTool(s.id)?3:plain.test(s.id)?0:/ore$/.test(s.id)?1:2;
+  list.sort((a,b)=>val(b)-val(a)); list.slice(0,3).forEach((s,i)=>itDrop(s,x+(i-1)*7,y-2)); }
+// ---- drawing: a coloured outline, a small sign over its head, a ring around whoever is guarded
+const elTint=new WeakMap();
+function elSil(c,col){ let t=elTint.get(c); if(t&&t.col===col) return t; t=document.createElement('canvas'); t.width=c.width; t.height=c.height; const g=t.getContext('2d'); g.drawImage(c,0,0); g.globalCompositeOperation='source-in'; g.fillStyle=col; g.fillRect(0,0,t.width,t.height); t.col=col; elTint.set(c,t); return t; }
+function elSign(T){ if(T.img) return T.img; const c=T.img=document.createElement('canvas'); c.width=c.height=7; const g=c.getContext('2d'), each=f=>T.rows.forEach((r,y)=>[...r].forEach((q,x)=>{ if(q==='#') f(x+1,y+1); }));
+  g.fillStyle='#140c18'; each((x,y)=>{ g.fillRect(x-1,y,3,1); g.fillRect(x,y-1,1,3); }); g.fillStyle=T.col; each((x,y)=>g.fillRect(x,y,1,1)); return c; }
+function elGlow(ctx,Sd){ const V=Mobs.view, L=Mobs.list(); ctx.save(); ctx.globalCompositeOperation='source-over'; ctx.imageSmoothingEnabled=false;
+  const ring=(x,y,r,n)=>{ for(let i=0;i<n;i++){ const a=i/n*Math.PI*2; ctx.fillRect(Math.round(x+Math.cos(a)*r)*Sd,Math.round(y+Math.sin(a)*r)*Sd,Sd,Sd); } };
+  for(const m of L){ if(!(m.el||m.elG)||m.dead||m.under||m.hidden||V&&(m.x<V[0]-20||m.x>V[2]+20||m.y<V[1]-20||m.y>V[3]+20)) continue;
+    if(m.el){ ctx.globalAlpha=1; ctx.drawImage(elSign(EL.T[m.el]),Math.round(elCx(m)-3.5)*Sd,Math.round(m.y-12-(m.alert>0?8:0))*Sd,7*Sd,7*Sd); }
+    if(m.elG){ ctx.fillStyle=EL.T.ward.col; ctx.globalAlpha=m.elHit>time?1:.7; ring(elCx(m),elCy(m),Math.max(m.w,m.h)*.6+3,40);
+      if(m.elHit>time){ const w=m.elG, n=Math.hypot(elCx(w)-elCx(m),elCy(w)-elCy(m))/3|0; for(let i=0;i<n;i++) ctx.fillRect(Math.round(elCx(m)+(elCx(w)-elCx(m))*i/n)*Sd,Math.round(elCy(m)+(elCy(w)-elCy(m))*i/n)*Sd,Sd,Sd); } } }
+  for(const b of EL.bombs){ const k=1-b.t/b.max, on=((b.t*(6+10*k))|0)%2; ctx.fillStyle=EL.T.burst.col; ctx.globalAlpha=.5+.5*k; ring(b.x,b.y,EL.R,90); ring(b.x,b.y,EL.R*k,28);
+    const s=on?5:3; ctx.globalAlpha=1; ctx.fillRect(Math.round(b.x-s/2)*Sd,Math.round(b.y-s/2)*Sd,s*Sd,s*Sd); ctx.fillStyle='#ffffff'; ctx.fillRect(Math.round(b.x-.5)*Sd,Math.round(b.y-.5)*Sd,Sd,Sd); }
+  ctx.restore(); }
+for(const id in Bestiary.DEFS){ const X=Mobs.ext[id]; if(!X||Bestiary.DEFS[id].boss) continue; const dmg0=X.dmg, kill0=X.kill, draw0=X.draw;
+  X.dmg=function(m,dmg,o){ if(m.elG&&!m.elG.dead&&!(o&&o.src==='event')){ if(!(m.elHit>time)) snd('cb_hit',.4,elCx(m),elCy(m),{pitch:1.9}); m.elHit=time+.3; return null; } return dmg0.apply(this,arguments); };
+  X.kill=function(m){ const r=kill0.apply(this,arguments); if(m.el) try{ elKill(m); }catch(e){ console.error('elite',e); } return r; };
+  X.draw=function(g,m,fl){ const r=draw0.apply(this,arguments); if(!m.el||!r||!r.sp||!r.sp.wn) return r; const sp=r.sp, f=m.face<0, c=elSil(f?sp.wf:sp.wn,EL.T[m.el].col), x=r.x-(f?sp.w-1-sp.ax:sp.ax), y=r.y-sp.ay;
+    g.drawImage(c,x-1,y); g.drawImage(c,x+1,y); g.drawImage(c,x,y-1); g.drawImage(c,x,y+1); return r; }; }
+Mobs.hooks.tick.push(elTick); Mobs.hooks.glow.push(elGlow);
+// debug panel: one button per twist; __elite(twist, kind) from the console
+window.__elite=(k,kind)=>{ const L=layerAt(player.x|0,player.y|0), D=Bestiary.DEFS; kind=kind||Object.keys(D).find(q=>D[q].L[0]<=L&&D[q].L[1]>=L&&elFits(D[q]).includes(k))||'rat'; const m=bstSpawnHere(kind); if(!m) return null; m.elSeen=1; elMake(m,k); if(k==='ward') elFriends(m); return m.kind; };
+if(window.Debug&&Debug.add){ const el=document.createElement('div'); el.id='elDbg'; el.style.cssText='display:flex;gap:4px;flex-wrap:wrap;font-size:11px'; el.innerHTML='<span style="color:var(--muted)">Elites</span>'+Object.keys(EL.T).map(k=>`<button data-k="${k}">${k}</button>`).join('');
+  el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('click',e=>{ const k=e.target.dataset.k; if(!k) return; e.stopPropagation(); e.target.blur(); window.__elite(k); }); Debug.add('Creatures',{type:'el',el,id:'elDbg'}); }
+// @@ELITES end
 // @@WATERLOOK begin
 // ---- water look glue (tools/patch_water.py, module tools/water_look.js): biome style per column, entities that
 // touch water (splashes, wakes, foam), player strokes, weather, underwater state. Visual + audio only, nothing saved.
