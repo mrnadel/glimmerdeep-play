@@ -2120,10 +2120,10 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   filter:drop-shadow(0 2px 0 rgba(0,0,0,.45))}
 .gdinv .s .n,.gdinv .held .n{position:absolute;right:3px;bottom:1px;font-size:10px;line-height:1;color:#fff;pointer-events:none;
   text-shadow:1px 0 0 #07060c,-1px 0 0 #07060c,0 1px 0 #07060c,0 -1px 0 #07060c,1px 1px 0 #07060c}
-.gdinv .s.bump .ic{animation:gdbump .22s ease}
+.gdinv .s.bump .ic{animation:gdbump .22s steps(2)}
 .gdinv .s .n.px,.gdinv .held .n.px{width:calc(var(--isz)/16*var(--nw));height:calc(var(--isz)/16*var(--nh));right:calc(var(--isz)/-16)!important;bottom:calc(var(--isz)/-16)!important;
   background:0 0/100% 100% no-repeat;image-rendering:pixelated;color:transparent!important;text-shadow:none!important;overflow:hidden}
-.gdinv .s.shake{animation:gdshake .2s linear}
+.gdinv .s.shake{animation:gdshake .2s steps(1,end)}
 .gdinv .s.src .ic{opacity:.35}
 .gdinv .s.drop,.h2 .hb .hs.drop{box-shadow:0 0 0 var(--u,2px) #1e1418,0 0 0 calc(var(--u,2px)*2) #ffd47e!important}
 @keyframes gdbump{0%{transform:scale(1)}40%{transform:scale(1.22)}100%{transform:scale(1)}}
@@ -5285,8 +5285,8 @@ function generateRuin(spec, rnd) {
 .gdcraft .dh{display:grid;grid-template-columns:60px 1fr;gap:10px;align-items:center}
 .gdcraft .big{width:60px;height:60px;box-sizing:border-box;background:radial-gradient(circle at 50% 45%,rgba(178,140,255,.16),rgba(5,4,10,.6) 70%);border:1px solid #3c3160;position:relative;box-shadow:inset 1px 1px 0 rgba(0,0,0,.55)}
 .gdcraft .big .ic{position:absolute;left:6px;top:6px;width:48px;height:48px}
-.gdcraft .big.pop .ic{animation:gdcpop .38s cubic-bezier(.2,.9,.3,1.4)}
-.gdcraft .big.pop{animation:gdcglow .5s ease-out}
+.gdcraft .big.pop .ic{animation:gdcpop .3s steps(1,end)}
+.gdcraft .big.pop{animation:gdcglow .5s steps(1,end)}
 .gdcraft .dn{font-size:12px;letter-spacing:.06em;line-height:1.3}
 .gdcraft .dn small{display:block;font-size:8px;color:var(--cm);letter-spacing:.08em;margin-top:3px}
 .gdcraft .dd{font-size:8px;line-height:1.6;color:var(--cm);letter-spacing:.03em;min-height:26px}
@@ -5302,7 +5302,7 @@ function generateRuin(spec, rnd) {
 .gdcraft .ig.no .nm::after{content:attr(data-short);margin-left:5px;font-size:7px;color:var(--no);letter-spacing:.06em}
 .gdcraft .ig.mk{cursor:pointer}.gdcraft .ig.mk:hover{background:rgba(178,140,255,.08)}
 .gdcraft .ig u{text-decoration:none;font-size:7px;letter-spacing:.08em;color:#1a1208;background:#c8a8ff;padding:1px 3px 2px;margin-right:4px;vertical-align:1px}
-.gdcraft .ig.used{animation:gdcused .4s ease}
+.gdcraft .ig.used{animation:gdcused .4s steps(4)}
 .gdcraft .need{font-size:8px;letter-spacing:.06em;padding:4px 6px;border:1px dashed #5a4c88;color:#b8a8ff;display:flex;gap:6px;align-items:center}
 .gdcraft .need.ok{border-style:solid;border-color:#3f6a4a;color:var(--ok)}
 .gdcraft .act{display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:stretch}
@@ -5315,21 +5315,21 @@ function generateRuin(spec, rnd) {
 .gdcraft .go:hover{filter:brightness(1.08)}
 .gdcraft .go:active{transform:translateY(1px);box-shadow:inset 0 1px 0 #fff2c8,inset 0 -1px 0 #b8742a,0 1px 0 rgba(0,0,0,.5)}
 .gdcraft .go[disabled]{color:#6c6296;background:#1d1834;border-color:var(--cl);box-shadow:inset 0 -2px 0 rgba(0,0,0,.35);text-shadow:none;cursor:not-allowed}
-.gdcraft .go.flash{animation:gdcflash .35s ease}
+.gdcraft .go.flash{animation:gdcflash .35s steps(3)}
 .gdcraft .msg{font-size:8px;letter-spacing:.06em;color:var(--cm);min-height:10px;text-align:center}
 .gdcraft .msg.ok{color:var(--ok)}.gdcraft .msg.no{color:var(--no)}
 .gdcraft .toast{position:absolute;left:50%;top:44px;background:rgba(12,10,22,.9);border:1px solid #6a5420;padding:3px 7px 4px;font-size:12px;letter-spacing:.08em;color:var(--gold);text-shadow:0 1px 0 #000,0 0 8px rgba(255,190,90,.5);pointer-events:none;white-space:nowrap;animation:gdctoast .9s ease-out forwards;z-index:2}
-.gdcraft .sp{position:absolute;width:3px;height:3px;pointer-events:none;animation:gdcsp .55s ease-out forwards;z-index:2}
+.gdcraft .sp{position:absolute;width:var(--u,2px);height:var(--u,2px);pointer-events:none;animation:gdcsp .55s steps(7) forwards;z-index:2}
 .gdcraft .foot{margin-top:8px;font-size:8px;color:#6c6296;letter-spacing:.06em;line-height:1.6}
 .gdcraft .foot b{color:var(--cm);font-weight:400}
-@keyframes gdcpop{0%{transform:scale(1)}35%{transform:scale(1.32) rotate(-6deg)}70%{transform:scale(.94)}100%{transform:scale(1)}}
-@keyframes gdcglow{0%{box-shadow:inset 0 0 0 1px #ffd38a,0 0 18px rgba(255,200,110,.7)}100%{box-shadow:inset 1px 1px 0 rgba(0,0,0,.55)}}
+@keyframes gdcpop{0%{transform:translateY(calc(var(--u,2px)*-1))}30%{transform:translateY(calc(var(--u,2px)*-3))}65%{transform:translateY(calc(var(--u,2px)*-1))}100%{transform:none}}
+@keyframes gdcglow{0%{box-shadow:0 0 0 calc(var(--u,2px)*2) #ffd38a}30%{box-shadow:0 0 0 var(--u,2px) #e8b250}70%,100%{box-shadow:none}}
 @keyframes gdcflash{0%{filter:brightness(1.6)}100%{filter:none}}
 @keyframes gdcused{0%{background:rgba(255,211,138,.22)}100%{background:transparent}}
 @keyframes gdctoast{0%{opacity:0;transform:translate(-50%,6px) scale(.8)}18%{opacity:1;transform:translate(-50%,-4px) scale(1.12)}100%{opacity:0;transform:translate(-50%,-30px) scale(1)}}
 @keyframes gdcsp{0%{opacity:1;transform:translate(0,0)}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 @keyframes gdcshake{0%,100%{transform:none}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
-.gdcraft .shake{animation:gdcshake .2s linear}
+.gdcraft .shake{animation:gdcshake .2s steps(1,end)}
 `;
 
   let INV = null, rootEl = null, el = {}, isOpenF = false, stations = new Set(), sel = 0, cat = 'all', query = '', qty = 1, shown = [], sig = '', pollT = 0;
@@ -5575,7 +5575,7 @@ function generateRuin(spec, rnd) {
       const cols = ['#ffd38a', '#fff2c8', itemOf(r.gives.item).color, '#b28cff'];
       for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2 + Math.random() * .4, d = 26 + Math.random() * 22;
         const sp = mk('i', 'sp', el.det); sp.style.left = cx + 'px'; sp.style.top = cy + 'px'; sp.style.background = cols[k % 4];
-        sp.style.setProperty('--dx', Math.cos(a) * d + 'px'); sp.style.setProperty('--dy', Math.sin(a) * d - 8 + 'px'); setTimeout(() => sp.remove(), 600); } }
+        sp.style.setProperty('--dx', `calc(var(--u,2px)*${Math.round(Math.cos(a) * d / 14) * 7})`); sp.style.setProperty('--dy', `calc(var(--u,2px)*${Math.round((Math.sin(a) * d - 8) / 14) * 7})`); setTimeout(() => sp.remove(), 600); } }
   }
   function fail(r, c) {
     const go = el.det.querySelector('.go'); const m = el.det.querySelector('.msg');
@@ -40918,21 +40918,17 @@ html.gd-watch .h2 .clk .time[data-day]::before{content:'Day ' attr(data-day) ' Â
   function css() {
     const P = (window.HUD2 && HUD2.palette) || {}, brass = P.brass || '#e8b250', hi = P.brassHi || '#fff0b4', out = P.out || '#1e1418';
     const u = 'var(--u,2px)', n = k => `calc(${u}*${k})`;
-    // 1-pixel outline in --ifx-c (4 hard drop-shadows on whole pixels) + the usual 1 px dark drop under it
-    const ring = `drop-shadow(${u} 0 0 var(--ifx-c,#ffd47e99)) drop-shadow(${n(-1)} 0 0 var(--ifx-c,#ffd47e99)) drop-shadow(0 ${u} 0 var(--ifx-c,#ffd47e99)) drop-shadow(0 ${n(-1)} 0 var(--ifx-c,#ffd47e99))`;
+    // 1-pixel outline in --ifx-c (4 hard drop-shadows on whole pixels; keep the colour solid, see-through ones pile up into a blur) + the usual 1 px dark drop under it
+    const ring = `drop-shadow(${u} 0 0 var(--ifx-c,#c8ad80)) drop-shadow(${n(-1)} 0 0 var(--ifx-c,#c8ad80)) drop-shadow(0 ${u} 0 var(--ifx-c,#c8ad80)) drop-shadow(0 ${n(-1)} 0 var(--ifx-c,#c8ad80))`;
     const icons = (state, extra) => TARGETS.map(([t, ic]) => ic ? `${t}${state}${extra || ''} ${ic}` : `${t}${state}${extra || ''}`).join(',');
     // never fight the modules' own feedback animations (pickup pop, level up, bump, deny shake)
     const quiet = ':not(.pick):not(.lvup):not(.bump):not(.shake):not(.deny)';
-    // glint band: a 16x16 pixel "/" streak (2 px core, 1 px soft edge)
-    const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d');
-    for (let y = 0; y < 16; y++) { const x = 15 - y; g.fillStyle = 'rgba(255,250,228,.95)'; g.fillRect(x, y, 2, 1); g.fillStyle = 'rgba(255,240,190,.4)'; g.fillRect(x + 2, y, 1, 1); g.fillRect(x - 1, y, 1, 1); }
-    const band = c.toDataURL();
     return `
 /* ---------- ItemFX: icon lift + rarity outline (hover / touch-down) ---------- */
 /* The pop animates a registered custom property, not transform: a compositor transform animation rasterises the
    filtered icon with smoothing (soft for its 120 ms); this way each of the 2 frames is painted crisp on whole pixels. */
 @property --ifx-y{syntax:'<length>';inherits:false;initial-value:0px}
-@property --ifx-gx{syntax:'<length>';inherits:false;initial-value:-999px}
+@property --ifx-gx{syntax:'<length>';inherits:false;initial-value:-9999px}
 ${icons('.ifx-on' + quiet)}{--ifx-y:${n(-1)};transform:translateY(var(--ifx-y));filter:${ring} drop-shadow(0 ${n(2)} 0 rgba(10,6,10,.45));animation:ifxpop .12s steps(1,end)}
 ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-shadow(0 ${u} 0 rgba(10,6,10,.5))}
 @keyframes ifxpop{from{--ifx-y:${n(-2)}}to{--ifx-y:${n(-1)}}}
@@ -40952,11 +40948,10 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
 .ifx-o.sm>i{display:none}
 .ifx-o.dn>i{translate:calc(${u}*var(--dx)*-1) calc(${u}*var(--dy)*-1);animation:none}
 @keyframes ifxbr{from{translate:calc(${u}*var(--dx)) calc(${u}*var(--dy))}to{translate:0 0}}
-/* glint: the band is the masked box's own background, slid by a registered length (paint-only, 8 whole-pixel steps) */
-.ifx-o>b{position:absolute;display:none;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
-  background:url(${band}) no-repeat;background-size:100% 100%;background-position:var(--ifx-gx) 0;image-rendering:pixelated;opacity:.85;animation:ifxgl .32s steps(8,jump-none) .06s backwards}
+/* glint: a sheet of GN frames made from the icon's own pixels (glintSheet), one whole frame per step (paint-only) */
+.ifx-o>b{position:absolute;display:none;background-repeat:no-repeat;background-size:${GN * 100}% 100%;background-position:var(--ifx-gx) 0;image-rendering:pixelated;animation:ifxgl ${GN * 40}ms steps(${GN},end) .06s backwards}
 .ifx-o.gl>b{display:block}
-@keyframes ifxgl{from{--ifx-gx:calc(var(--gw,32px)*-1)}to{--ifx-gx:var(--gw,32px)}}
+@keyframes ifxgl{from{--ifx-gx:0px}to{--ifx-gx:calc(var(--gw,32px)*-${GN})}}
 /* ---------- trade rows ---------- */
 .vltr .of{transition:none}
 .vltr .of.ifx-row:not(.no){background:linear-gradient(rgba(255,190,110,.2),rgba(255,190,110,.2)) padding-box}
@@ -40964,12 +40959,12 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
 .vltr .of.ifx-row:not(.no) .ar{color:${hi}}
 .vltr .of.no.ifx-row{filter:saturate(.6) brightness(.9)}
 .vltr .of.ifx-row .it.miss{background:rgba(255,96,72,.2);box-shadow:inset 0 0 0 ${u} rgba(255,110,90,.55)}
-.vltr .of.ifx-row .it.miss img{--ifx-c:#ff6a5a99;filter:drop-shadow(${u} 0 0 #ff6a5a80) drop-shadow(${n(-1)} 0 0 #ff6a5a80) drop-shadow(0 ${u} 0 #ff6a5a80) drop-shadow(0 ${n(-1)} 0 #ff6a5a80)}
+.vltr .of.ifx-row .it.miss img{--ifx-c:#b04c42;filter:${ring}}
 .vltr .it{transition:none}
 /* ---------- crafting rows: a warm wash under the existing brighten ---------- */
 .gdcraft .row.ifx-row:not(.sel){background:linear-gradient(rgba(255,190,110,.09),rgba(255,190,110,.09)) padding-box}
 /* ---------- tooltip header icon: rarity outline, 2-frame pop when the tip appears ---------- */
-.tpx .hb img{filter:drop-shadow(${u} 0 0 color-mix(in srgb,var(--rc) 55%,transparent)) drop-shadow(${n(-1)} 0 0 color-mix(in srgb,var(--rc) 55%,transparent)) drop-shadow(0 ${u} 0 color-mix(in srgb,var(--rc) 55%,transparent)) drop-shadow(0 ${n(-1)} 0 color-mix(in srgb,var(--rc) 55%,transparent));--ifx-y:0px;transform:translateY(var(--ifx-y));animation:ifxtip .12s steps(1,end)}
+.tpx .hb img{filter:drop-shadow(${n(.5)} 0 0 color-mix(in srgb,var(--rc) 60%,#241a1e)) drop-shadow(${n(-.5)} 0 0 color-mix(in srgb,var(--rc) 60%,#241a1e)) drop-shadow(0 ${n(.5)} 0 color-mix(in srgb,var(--rc) 60%,#241a1e)) drop-shadow(0 ${n(-.5)} 0 color-mix(in srgb,var(--rc) 60%,#241a1e));--ifx-y:0px;transform:translateY(var(--ifx-y));animation:ifxtip .12s steps(1,end)}
 @keyframes ifxtip{from{--ifx-y:${n(-1)}}to{--ifx-y:0px}}
 /* ---------- reduced motion: keep the static highlight, drop every animation ---------- */
 @media (prefers-reduced-motion:reduce){
@@ -40977,6 +40972,28 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
   .ifx-o>b{display:none!important}
 }
 `;
+  }
+
+  // ---------- the glint: one hard diagonal band crosses the icon, lightening whole art pixels (never its dark outline).
+  // The same for every rarity (the outline shows the rarity). One small sheet per icon, kept.
+  const GN = 8, sheets = new Map();
+  function glintSheet(url, cb) {
+    if (sheets.has(url)) return cb(sheets.get(url));
+    const im = new Image(); im.onload = () => {
+      let out = ''; const w = im.naturalWidth, h = im.naturalHeight;
+      if (w && w <= 64 && h <= 64) try {
+        const c = document.createElement('canvas'); c.width = w * GN; c.height = h; const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(im, 0, 0); const S = g.getImageData(0, 0, w, h).data, D = g.createImageData(w * GN, h), k = Math.max(1, Math.round(w / 16)), step = Math.ceil((w + h) / GN);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4; if (S[i + 3] < 200 || S[i] * .3 + S[i + 1] * .59 + S[i + 2] * .11 < 44) continue;
+          const d = x + y, f = (d / step) | 0; if (d - f * step >= 3 * k) continue;
+          const o = (y * w * GN + f * w + x) * 4; D.data[o] = S[i] + (255 - S[i]) * .8; D.data[o + 1] = S[i + 1] + (251 - S[i + 1]) * .8; D.data[o + 2] = S[i + 2] + (228 - S[i + 2]) * .8; D.data[o + 3] = 255;
+        }
+        g.putImageData(D, 0, 0); out = `url(${c.toDataURL()})`;
+      } catch (_) {}
+      if (sheets.size > 300) sheets.clear(); sheets.set(url, out); cb(out);
+    };
+    im.src = url;
   }
 
   // ---------- rarity colour of what a target shows ----------
@@ -41038,15 +41055,14 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const col = has && inst.id ? rarityCol(inst) : null;
     // read both rects once (before the lift), then only write
     const r = t.getBoundingClientRect(), ir = has && ic && ic !== t ? ic.getBoundingClientRect() : r;
-    t.style.setProperty('--ifx-c', (col || '#ffd47e') + (col && col !== '#e4dccc' ? 'cc' : '99'));
+    t.style.setProperty('--ifx-c', col && col !== '#e4dccc' ? col : '#c8ad80');
     cur = t; t.classList.add('ifx-on');
     const L = snap(r.left), T = snap(r.top);
     ov.style.left = L + 'px'; ov.style.top = T + 'px'; ov.style.width = snap(r.width) + 'px'; ov.style.height = snap(r.height) + 'px';
     ov.classList.toggle('sm', !!sp[2]);
     if (has && !RM.matches) {
-      const url = urlOf(ic), m = `url("${url}")`;
       gl.style.left = snap(ir.left - L) + 'px'; gl.style.top = snap(ir.top - T - U()) + 'px'; gl.style.width = snap(ir.width) + 'px'; gl.style.height = snap(ir.height) + 'px'; gl.style.setProperty('--gw', snap(ir.width) + 'px');
-      gl.style.webkitMaskImage = m; gl.style.maskImage = m;
+      gl.style.backgroundImage = 'none'; glintSheet(urlOf(ic), u => { if (cur === t) gl.style.backgroundImage = u || 'none'; });
     }
     ov.classList.toggle('gl', has && !RM.matches);
     // re-insert so the bracket and glint animations play once for this target
@@ -46831,8 +46847,6 @@ ${S} .h2 .fr-thin{border-image-source:var(--ui-img-chipImg)}
 @keyframes umPop{0%{transform:none}35%{transform:translateY(calc(var(--u)*-2))}70%{transform:translateY(calc(var(--u)*-1))}100%{transform:none}}
 @keyframes umHop{0%,100%{transform:none}30%{transform:translateY(calc(var(--u)*-4))}60%{transform:translateY(calc(var(--u)*-1))}80%{transform:translateY(calc(var(--u)*-2))}}
 @keyframes umShake{0%,100%{transform:none}25%{transform:translateX(var(--u))}50%{transform:translateX(calc(var(--u)*-1))}75%{transform:translateX(var(--u))}}
-@keyframes umShine{50%,100%{transform:translateX(640%)}}
-@keyframes umTwinkle{0%,100%{opacity:0}50%{opacity:1}}
 @keyframes umUnroll{0%{clip-path:inset(0 0 100% 0)}100%{clip-path:inset(0 0 0 0)}}
 @keyframes umRod{0%{transform:translateY(0)}100%{transform:translateY(var(--um-h))}}
 .um-b{position:fixed;z-index:95;pointer-events:none;image-rendering:pixelated;background-repeat:no-repeat}
@@ -46850,17 +46864,11 @@ html.um .gdinv .s.bump .ic{animation:umLand .2s steps(1,end)}
 .um-pop{animation:umPop .22s steps(1,end)}
 .um-hop{animation:umHop .4s steps(1,end)}
 .um-shake{animation:umShake .24s steps(1,end)}
-/* rarity: Epic and Legendary shine while hovered, Legendary twinkles too. Never on opening: each one gets a layer of its own, and a full pack of them slowed the first seconds */
-html.um .gdinv.open .s[data-r="3"]:hover .ic,html.um .gdinv.open .s[data-r="4"]:hover .ic{overflow:hidden}
-html.um .gdinv.open .s[data-r="3"]:hover .ic::after,html.um .gdinv.open .s[data-r="4"]:hover .ic::after{content:'';position:absolute;top:0;bottom:0;width:30%;left:-60%;
-  background:linear-gradient(90deg,transparent 0,rgba(255,255,255,.28) 40%,rgba(255,255,255,.28) 60%,transparent 100%);animation:umShine 1.6s steps(28) infinite}
-html.um .gdinv.open .s[data-r="4"]:hover .ic::before{content:'';position:absolute;left:calc(var(--u)*1);top:calc(var(--u)*2);width:var(--u);height:var(--u);background:#fff8d0;
-  box-shadow:calc(var(--u)*12) calc(var(--u)*9) 0 #ffe08a;animation:umTwinkle 1.6s steps(2) infinite}
 /* HUD: the selection ring slides between hotbar slots */
 .h2 .hb{position:relative}
 html:not(.um) .um-sel{display:none}   /* reduced motion: the slot draws its own ring */
 .um-sel{position:absolute;left:0;top:0;pointer-events:none;z-index:0;transition:transform .09s steps(3);
-  border-style:solid;border-width:0;border-image:var(--ui-img-slotOn) 4 / calc(var(--u)*4) stretch;image-rendering:pixelated;box-shadow:0 0 calc(var(--u)*4) rgba(255,200,110,.45)}
+  border-style:solid;border-width:0;border-image:var(--ui-img-slotOn) 4 / calc(var(--u)*4) stretch;image-rendering:pixelated;box-shadow:0 0 0 var(--u) rgba(255,200,110,.3)}
 html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
 /* map: the parchment unrolls from the top with a rod */
 #wmap.um-unroll{animation:umUnroll .15s steps(3,jump-start) both}
