@@ -55647,11 +55647,11 @@ let treeCol=null, treeCheckT=0;
 function wallLink(i){ if(mask[i]||(bg[i]<4||bg[i]>6)) return false; return bgShown(i%W,(i/W)|0,0); }
 function checkTreeOwned(tr){
   const [bx0,by0,bx1,by1]=[Math.max(1,tr.box[0]-1),Math.max(1,tr.box[1]-1),Math.min(W-2,tr.box[2]+1),Math.min(H-2,tr.box[3]+5)], bw=bx1-bx0+1, id=tr.id;
-  const own=i=>treeOwn[i]===id&&PASS[mask[i]], anyT=i=>treeOwn[i]>0&&PASS[mask[i]]&&(treeOwn[i]===id||mask[i]===TRUNK);
+  const cutI=tr.cutI|0, own=i=>treeOwn[i]===id&&PASS[mask[i]], anyT=i=>treeOwn[i]>0&&PASS[mask[i]]&&(cutI?treeOwn[i]===id&&i>=cutI:treeOwn[i]===id||mask[i]===TRUNK);
   const seen=(PM_TSEEN=pmGrid(PM_TSEEN,bw*(by1-by0+1))), q=[], NB=PM_N8; let total=0;
   // only this tree's own trunk standing on the ground holds it up (leaves resting on a ruin, roof or a neighbour do not)
   const grounded=j=>{ const m=mask[j]; return m&&!PASS[m]&&m!==LOG; };
-  for(let y=by0;y<=by1;y++) for(let x=bx0;x<=bx1;x++){ const i=y*W+x; if(!anyT(i)) continue; if(own(i)) total++;
+  for(let y=by0;y<=by1;y++) for(let x=bx0;x<=bx1;x++){ const i=y*W+x; if(own(i)) total++; if(!anyT(i)) continue;
     if(mask[i]===TRUNK&&(own(i)?y>=tr.y-12:y>=by1-16)&&((tr.giant&&own(i)&&y>=tr.y-14)||grounded(i+W)||grounded(i+W-1)||grounded(i+W+1)||(y>=tr.y-4&&(grounded(i-1)||grounded(i+1))))){ seen[(y-by0)*bw+(x-bx0)]=1; q.push(i); } }
   if(!total){ tr.alive=false; return; }
   while(q.length){ const i=q.pop(); NB[0]=i-1; NB[1]=i+1; NB[2]=i-W; NB[3]=i+W; NB[4]=i-W-1; NB[5]=i-W+1; NB[6]=i+W-1; NB[7]=i+W+1; for(let t=0;t<8;t++){ const j=NB[t]; const xx=j%W, yy=(j/W)|0; if(xx<bx0||xx>bx1||yy<by0||yy>by1) continue; const li=(yy-by0)*bw+(xx-bx0); if(seen[li]||!anyT(j)) continue; seen[li]=1; q.push(j); } }
@@ -60394,8 +60394,9 @@ function tlChop(tr,x,y,st){
   const s=Items.stats(st), yy=Math.min(y,tr.y-7); let ch=tr._tlCh;
   if(!ch||Math.abs(ch.y-yy)>5||time-ch.t>90){ const sp=tlSpan(tr,x,yy); if(!sp) return tlSplit(x,y,TRUNK,st,tr);
     const sp2=tlSpan(tr,(sp[0]+sp[1])>>1,yy-8), w=Math.min(sp[1]-sp[0]+1,sp2?sp2[1]-sp2[0]+2:99); ch=tr._tlCh={y:yy,L:sp[0],R:sp[1],w,hits:0,t:time,side:(player.x+player.w/2)<(sp[0]+sp[1])/2?-1:1,need:Math.max(2,Math.round((2+w*.35)/Math.max(.5,s.chop)))}; }
-  ch.hits++; ch.t=time; TL.cut={id:tr.id,t:time}; const fin=ch.hits>=ch.need; TL.stat.chops=(TL.stat.chops||0)+1; TL.stat.last=[tr.id,ch.hits,ch.need,ch.w];
-  tlNotch(tr,ch,fin);
+  ch.hits++; ch.t=time; TL.cut={id:tr.id,t:time}; let fin=ch.hits>=ch.need; TL.stat.chops=(TL.stat.chops||0)+1; TL.stat.last=[tr.id,ch.hits,ch.need,ch.w];
+  const took=tlNotch(tr,ch,fin); if(!took){ tr._tlCh=null; return tlSplit(x,y,TRUNK,st,tr); }   // nothing left in the notch: this swing takes a chunk where it lands
+  if(!fin){ fin=true; for(let xx=ch.L-3;xx<=ch.R+3&&fin;xx++){ const i=ch.y*W+xx; if(treeOwn[i]===tr.id&&(mask[i]===TRUNK||mask[i]===BRANCH)) fin=false; } }   // already cut through
   const hx=ch.side<0?ch.L:ch.R;
   tlChopFx(tr,hx,ch.y,ch.side,fin);
   if(typeof G!=='undefined'&&G.xp) G.xp(st,fin?2:.7);
@@ -60406,11 +60407,11 @@ function tlNotch(tr,ch,fin){ const id=tr.id, dep=fin?99:Math.min(ch.w-1,Math.max
   for(let dr=-1;dr<=1;dr++){ const y=ch.y+dr; let L=-1,R=-1; for(let x=ch.L-3;x<=ch.R+3;x++){ const i=y*W+x; if(treeOwn[i]===id&&(mask[i]===TRUNK||mask[i]===BRANCH)){ if(L<0) L=x; R=x; } }
     if(L<0) continue; const d=fin?99:Math.max(0,dep-(dr?1:0)); if(!d) continue;
     const a=ch.side<0?L:Math.max(L,R-d+1), b=ch.side<0?Math.min(R,L+d-1):R;
-    for(let x=a;x<=b;x++){ const i=y*W+x; if(treeOwn[i]===id&&PASS[mask[i]]){ tlRm(x,y,-ch.side*(30+Math.random()*60),-20-Math.random()*50); cut.push(x); } }
+    for(let x=a;x<=b;x++){ const i=y*W+x; if(treeOwn[i]===id&&PASS[mask[i]]){ tlRm(x,y,-ch.side*(30+Math.random()*60),-20-Math.random()*50); if(!mask[i]) cut.push(x); } }
     if(!fin){ const fx=ch.side<0?b+1:a-1, i=y*W+fx; if(treeOwn[i]===id&&mask[i]===TRUNK) treeCol[i]=tlFresh(1+(dr&1)); } }
   // fresh pale wood on the faces above and below the cut
   if(cut.length) for(const y of [ch.y-2,ch.y+2]) for(let x=ch.L-2;x<=ch.R+2;x++){ const i=y*W+x; if(treeOwn[i]===id&&mask[i]===TRUNK&&(fin||(ch.side<0?x<ch.L+dep:x>ch.R-dep))) treeCol[i]=tlFresh((x+y)&1); }
-  markDirty(ch.L-4,ch.y-4,ch.R+4,ch.y+4); }
+  markDirty(ch.L-4,ch.y-4,ch.R+4,ch.y+4); return cut.length; }
 function tlChopFx(tr,x,y,side,fin){ const n=fin?14:8;
   for(let k=0;k<n;k++){ const c=Math.random()<.55?tlCss(tlFresh((Math.random()*3)|0)):tlCss(treeCol[y*W+x]||packc(MAT[TRUNK].tones[2]));
     parts.push({x:x+.5,y:y+.5-Math.random()*2,vx:-side*(35+Math.random()*95)+(Math.random()-.5)*30,vy:-40-Math.random()*90,life:.6+Math.random()*.6,max:1.2,c,bounce:true,glow:false}); }
@@ -60429,12 +60430,12 @@ function tlShakeTrunk(tr,x,y){ const L=Math.max(0,x-12), R=Math.min(W-1,x+12), T
   const w=R-L+1, h=B-T+1, c=mkC(); c.width=w; c.height=h; const g=c.getContext('2d'), im=g.createImageData(w,h), d=new Uint32Array(im.data.buffer); let any=0;
   for(let yy=T;yy<=B;yy++) for(let xx=L;xx<=R;xx++){ const i=yy*W+xx; if(treeOwn[i]===tr.id&&mask[i]===TRUNK){ const v=termAt(xx,yy); if(v){ d[(yy-T)*w+xx-L]=v; any++; } } }
   if(!any) return; g.putImageData(im,0,0); TL.shakes=TL.shakes.filter(q=>q.tr!==tr); TL.shakes.push({tr,c,x:L,y:T,t:.2}); }
-function tlFellNow(tr,ch,fin){ const f0=fallers.length; checkTreeOwned(tr); tr._ckM=null;
+function tlFellNow(tr,ch,fin){ const f0=fallers.length; if(fin) tr.cutI=(ch.y+1)*W; try{ checkTreeOwned(tr); } finally { tr.cutI=0; } tr._ckM=null;
   if(fallers.length>f0&&tr.felled){ tr._tlCh=null; const f=fallers[fallers.length-1], away=Math.sign(f.px-(player.x+player.w/2))||-ch.side;
     f.dir=away; f.av=away*.16; f.timber=1; TL.lean={f}; TL.stat.fell++;
     snd('creak',1,f.px,f.py-20,{pitch:.85,gap:0}); TL.q.push({t:.45,fn:()=>snd('creak',.9,f.px,f.py-30,{pitch:.7,gap:0})});
     tlLabel(f.px,f.py-Math.min(60,f.bh*.6),'Timber!','#ffe2a0'); }
-  else if(fin&&tr.alive){ ch.hits=ch.need-1; } }   // still held somewhere (a fork, a root): keep cutting
+  else if(fin) tr._tlCh=null; }   // only the top came off: the next swing starts a new notch
 function tlPrune(tr,x,y,st){ if(!tr.settled){ checkTreeOwned(tr); if(!tr.alive) return; } TL.cut={id:tr.id,t:time};
   let n=0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const xx=x+dx, yy=y+dy, i=yy*W+xx; if(treeOwn[i]===tr.id&&(mask[i]===BRANCH||mask[i]===TRUNK)){ tlRm(xx,yy,(Math.random()-.5)*60,-30-Math.random()*40); n++; } }
   markDirty(x-3,y-3,x+3,y+3); tlChopFx(tr,x,y,player.x+3<x?-1:1,false); if(Math.random()<.5) tlDrop('stick',1,x,y);
@@ -70103,7 +70104,7 @@ function flAxe(x,y,st){ if(!FL.on) return false; const key=flAt(y*W+x); if(key==
   const s=st?Items.stats(st):{chop:1}, d=st?itDef(st):null, t=Math.max(0,Math.min(4,(d&&d.tier)|0)), dmg=Math.max(.3,s.chop||1)*(typeof gearMod==='function'?gearMod('dig'):1);
   const k=key%64, aimR=mx>x?1:-1, order=[k]; for(let j=1;j<=FL.wide[t];j++){ const a=k+j*aimR*r.dir; if(r.secs[a]&&!r.secs[a].gone) order.push(a); }
   let n=0; for(const kk of order) n+=flHit(r.id*64+kk,dmg); FL.stat.chops++;
-  if(st&&typeof G!=='undefined'&&G.xp) G.xp(st,n?.6:.3); rig.dip=.12; return true; }
+  if(n&&st&&typeof G!=='undefined'&&G.xp) G.xp(st,1.2); rig.dip=.12; return true; }
 // pickaxe swipe (mining hook): every recorded section in the swipe takes pickaxe damage x FL.pickK
 function flPickHits(set,pw){ for(const key of set){ flHit(key,pw*FL.pickK); FL.stat.pickHits++; } }
 function flDraw(Sd){ if(FL.logs.length&&time-(FL.prT||0)>2){ FL.prT=time; const r=FL.logs[(FL.prK=((FL.prK|0)+1))%FL.logs.length]; let any=false;   // drop a record whose wood is gone (burnt, blasted, dug)
