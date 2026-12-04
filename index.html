@@ -22165,8 +22165,13 @@ window.DESERT_HOUSES = [
     ] },
     ropeHang: { pose: { yaw: -2.47, y: .2, lean: -.03, head: .05, aN: 2.9, eN: .1, aF: 2.9, eF: .1, abN: .6, abF: .6, al: 2.0, hN: .6, kN: 1.0, fN: -.2, hF: .3, kF: .7, fF: -.3, torch: 0 } },
     swim: { loop: true, gait: true, legsOnly: true, keys: [
-      [0, { yaw: -.3, y: 1.2, lean: .95, head: -.85, aN: 1.95, eN: .2, aF: -.5, eF: .4, abN: .2, abF: .2, hN: -.35, kN: .45, fN: -.9, hF: .15, kF: .25, fF: -.9 }],
-      [.25, { yaw: -.3, y: 1.0, lean: .92, head: -.82, aN: 1.2, eN: .15, aF: .5, eF: .5, abN: .3, abF: .2, hN: -.05, kN: .25, fN: -.9, hF: -.25, kF: .5, fF: -.9 }],
+      // flat in the water, face up and ahead, a small flutter kick; the controller turns the arms (front crawl)
+      [0, { yaw: -.35, x: -6.5, y: 5.5, lean: 1.4, head: -1.4, eN: .12, eF: .12, abN: .2, abF: .2, hN: -1.15, kN: .15, fN: -1.2, hF: -1.6, kF: .3, fF: -1.2, torch: 0 }],
+      [.25, { yaw: -.35, x: -6.5, y: 5.5, lean: 1.4, head: -1.4, eN: .12, eF: .12, abN: .2, abF: .2, hN: -1.38, kN: .25, fN: -1.2, hF: -1.38, kF: .15, fF: -1.2, torch: 0 }],
+    ] },
+    tread: { loop: true, gait: true, keys: [ // upright, treading water: hands sweep, legs pedal slowly
+      [0, { yaw: -.3, y: .6, lean: .12, head: -.08, aN: 1.35, eN: .3, aF: .7, eF: .4, abN: .6, abF: .6, hN: .55, kN: .8, fN: -.5, hF: -.2, kF: .4, fF: -.8 }],
+      [.25, { yaw: -.3, y: .9, lean: .12, head: -.08, aN: 1.0, eN: .3, aF: 1.0, eF: .4, abN: .8, abF: .8, hN: .15, kN: .5, fN: -.6, hF: .15, kF: .5, fF: -.6 }],
     ] },
     // (swimdive) head-first dive: upright and streamlined (the game turns the whole sprite), arms straight overhead, toes
     // pointed, a small flutter kick
@@ -22332,7 +22337,8 @@ window.DESERT_HOUSES = [
         case 'run': p = anim('run', qph(C.ph.run, 14)); break;
         case 'climb': p = T && T.shuffle ? anim('climbShuffle', qph(T.ph, 12)) : T && T.moving === false ? anim('climbHang', 0) : anim(T && T.vine ? 'vine' : 'climb', qph(T && T.ph != null ? T.ph : C.ph.climb, 12)); if (T && T.wall) p.yaw = -2.05; else { p.grip = loop((T && T.ph != null ? T.ph : C.ph.climb) * GRABS, 14); p.gw = T && T.shuffle ? -1 : (T && T.vine ? 3.4 : 2.6) + (T && T.moving === false ? 10 : 0); } break;
         case 'rope': p = T.moving ? anim('rope', qph(T.ph, 12)) : anim('ropeHang', 0); p.grip = loop(T.ph * GRABS, 14); p.gw = T.moving ? 1.8 : 11.8; break;
-        case 'swim': p = anim('swim', qph(T.ph, 12)); p.y += Math.sin(C.t * 3) * .3; break;
+        case 'swim': { const u = qph(T.ph, 12), k = T.lay == null ? 1 : T.lay, w = a => Math.atan2(Math.sin(a), Math.cos(a)); p = anim('tread', u);
+          if (k > 0) { const q = anim('swim', qph(T.ph * 2, 12)); q.aN = w(PI / 2 - u * 2 * PI); q.aF = w(-PI / 2 - u * 2 * PI); p = k < 1 ? mixPose(p, q, k) : q; } break; }
         case 'dive': p = anim('dive', qph(T.ph, 12)); break;
         case 'mantle': { const hang = anim('mantleHang', 0), push = anim('mantlePush', 0);
           p = T.k < 0 ? hang : T.k <= 1 ? mixPose(hang, push, EASE.io(T.k)) : mixPose(push, solveIK(full({ y: -.4, lean: .15, ik: 1, aN: .3, aF: .1 })), clamp(T.k - 1, 0, 1)); break; }
@@ -54401,7 +54407,8 @@ function drawRig(){
   // front arm + tool, attached at the frame's shoulder
   const [fhx,fhy]=drawArm(st.shL.x-.5,st.shL.y-.5,st.a,false);
   const [tdx,tdy]=dirv(st.ta);
-  if(typeof TRV!=='undefined'&&(TRV.mode==='climb'||TRV.mode==='rope'||TRV.mode==='mantle')&&!(wand===0&&(lmb||rig.sw&&rig.sw.phase>0))){} // (climbfix) hands on the climb
+  if(typeof trvStroke==='function'&&(trvStroke()||trvSleek()&&!trvBusy())){} // swimming hands are empty
+  else if(typeof TRV!=='undefined'&&(TRV.mode==='climb'||TRV.mode==='rope'||TRV.mode==='mantle')&&!(wand===0&&(lmb||rig.sw&&rig.sw.phase>0))){} // (climbfix) hands on the climb
   else if(wand===0&&tlAxeHeld(rput,fhx,fhy,st.ta)){}
   else if(wand===0){
     rline(fhx,fhy,st.ta,9,1,(s)=>s>8.6?null:(Math.floor(s)%3===0?CC.woodD:CC.wood));
@@ -57573,6 +57580,7 @@ function gearAnchors(F){ const A=GEARA; if(!F||!F.sh) return A;
   const t=typeof hfPoseT==='function'?hfPoseT():0;
   A.crawl=player.hfCrA||0; A.view=null; A.hide=typeof campLying==='function'&&campLying();
   A.tilt=t>=1?Math.PI/2:t>=.6?Math.PI/4:0;
+  { const q=F.bk&&typeof trvLayQ==='function'?trvLayQ():0; if(q){ A.tilt=q*Math.PI/4; A.back[0]=F.bk[0]; A.back[1]=F.bk[1]; return A; } } // swimming flat
   if(A.tilt){ const d=t>=1?[-2,-2]:[-5,-4]; A.back[0]=F.sh[0]-F.fx+d[0]; A.back[1]=F.sh[1]-F.fy+d[1]; }
   return A; }
 function gearDrawRig(F){ if(!gearOk()) return; const G=gearBridge(); G.F=F; G.A=gearAnchors(F); try{ Gear.drawRig(G); }catch(e){ console.error(e); } }
@@ -58727,8 +58735,8 @@ function r3dUpdate(dt){
     if(m==='climb'){ const mv=typeof trvClimbing==='function'?trvClimbing():Math.abs(p.vy)>2; trv={mode:'climb',ph:typeof trvClimbPh==='function'?trvClimbPh():TRV.climbP/8,vine:!!TRV.vine,wall:!!(TRV.vine&&TRV.vine.side),moving:mv,shuffle:!!(mv&&TRV.vine&&time-(TRV.vine.shufT||-9)<.12)}; }
     else if(m==='rope') trv={mode:'rope',ph:typeof trvClimbPh==='function'?trvClimbPh():TRV.climbP/8,moving:typeof trvClimbing==='function'?trvClimbing():Math.abs(p.vy)>2};
     else if(m==='mantle'&&TRV.mant){ const M=TRV.mant; trv={mode:'mantle',k:M.t<M.hang?-1:M.t<M.hang+M.rise?(M.t-M.hang)/M.rise:1+(M.t-M.hang-M.rise)/Math.max(.01,M.slide)}; }
-    else if(TRV.dive>.5&&!p.onGround) trv={mode:'dive',ph:TRV.swimP*1.2/8}; // (swimdive) streamlined; the canvas is turned by trv's mvfDrawRig
-    else if(TRV.swim>.35&&!p.onGround) trv={mode:'swim',ph:TRV.swimP*1.2/8}; }
+    else if(trvSleek()&&!p.onGround) trv={mode:'dive',ph:TRV.swimP*1.2/8}; // (swimdive) streamlined; the canvas is turned by trv's mvfDrawRig
+    else if(TRV.swim>.35&&!p.onGround) trv={mode:'swim',ph:trvStrokePh(),lay:trvLayQ()/2,vy:p.vy}; }
   if(!trv&&typeof mvfR3D==='function') trv=mvfR3D(); R3D.trv=trv;
   const s={vx:p.vx,vy:p.vy,ground:p.onGround,face:p.face,crouch:p.hfCrA||0,climb:!!(p.climbing||p.onLadder||p.climb),climbV:p.vy,
     dig:digging&&SW.phase>0,digA:rig.a,hurt:p.hurtT>2.66?p.hurtT-2.66:0,jet:gj&&Gear.jet&&Gear.jet.on,glide:gj&&Gear.glide&&Gear.glide.on,
@@ -58746,7 +58754,7 @@ function r3dUpdate(dt){
   // the drawn arm hangs from the rig's own shoulder; while the game aims it, IK puts its hand exactly on the classic
   // hand (rig.shL + 3.4 px along rig.a), so what you see and what digs coincide
   const BS={x:A.shoulder[0],y:A.shoulder[1]}; R3D.shL=BS;
-  const gameArm=(digging||wand!==0)&&!(trv&&trv.mode!=='swim'&&!digging);
+  const gameArm=(digging||wand!==0)&&!trvStroke()&&!(trv&&trv.mode!=='swim'&&!digging);
   let a,reach,ta, dig=null;
   if(pose.dg>0){ dig=Rig3D.dig(pose.dg-1,pose.da); a=dig.a; reach=dig.r; ta=dig.ta; }
   else if(gameArm){ const [dx,dy]=dirv(rig.a), hx=rig.shL.x+dx*3.4-BS.x, hy=rig.shL.y+dy*3.4-BS.y; a=Math.atan2(hx,hy); reach=Math.hypot(hx,hy); ta=rig.ta; }
@@ -58801,7 +58809,7 @@ function r3dDraw(){
   r3dGear('drawRig',1);
   // held tool from the near hand (same art as the classic renderer)
   const fhx=R3D.hand.x, fhy=R3D.hand.y, [tdx,tdy]=dirv(st.ta);
-  const hideTool=!!(R3D.trv&&R3D.trv.mode!=='swim'); // both hands are on the ladder / rope / ledge
+  const hideTool=!!(R3D.trv&&R3D.trv.mode!=='swim')||trvStroke(); // both hands are on the ladder / rope / ledge
   if(hideTool){}
   else if(wand===1&&typeof GearSets!=='undefined'&&GearSets&&GearSets.held(rput,fhx,fhy,tdx,tdy,itSel())){}
   else if(wand===0&&tlAxeHeld(rput,fhx,fhy,st.ta)){}
@@ -59996,7 +60004,7 @@ window.__tlSplit=(x,y)=>{ tlSplit(x,y,mask[y*W+x],Items.make('axe_worn'),null); 
 // it is reached through clbTry / clbPhys / clbMove / clbDraw / clbArm, each guarded with typeof.
 // State uses `var` so an early call is harmless.
 var TRV={mode:null,lad:null,rope:null,vine:null,ropes:[],hook:null,cd:0,climbP:0,climbS:0,swimP:0,swim:0,head:false,breath:1,drownT:1.5,wasSub:0,
-  bubbles:[],mant:null,key:'',lean:0,dive:0,diving:false,diveT:0,stepT:0,reelT:0,ropeT:0,placeCd:0,queue:[],hudA:0,stats:{}};
+  bubbles:[],mant:null,key:'',lean:0,lay:0,dive:0,diving:false,diveT:0,stepT:0,reelT:0,ropeT:0,placeCd:0,queue:[],hudA:0,stats:{}};
 var TRV_LAD=61;                       // ladder material: pass-through wood, its top rung is a one-way platform
 var TRV_SEG=12, TRV_ROPE_MAX=140, TRV_RANGE=170, TRV_BREATH=20, TRV_CLIMB=54, TRV_RCLIMB=42, TRV_SWIM=36;
 // (climbfix) climbing feel: easing rates (1/s) toward the climb speed, the fast slide down (S held), the double-tap boost,
@@ -60078,7 +60086,7 @@ function trvPre(dt,ax){ const p=player; TRV.cd=Math.max(0,TRV.cd-dt); TRV.placeC
   if(m==='grapple'){ if(jumpPressed){ jumpPressed=false; trvFling(); } return; }
   if(m==='mantle'){ jumpPressed=false; return; }
   // swimming: Space at the surface jumps out, under water it is a stroke
-  if(TRV.swim>.35&&jumpPressed&&!p.onGround){ jumpPressed=false; if(!TRV.head){ p.vy=-150*Math.sqrt(trvK()); TRV.wj=.3; trvSplash(.7,true); } else { p.vy=Math.min(p.vy,-70); TRV.swimP+=2; } TRV.svy=p.vy; return; }
+  if(TRV.swim>.35&&jumpPressed&&!p.onGround){ jumpPressed=false; if(!TRV.head&&(trvBank(ax,trvSurfaceY(p.x+p.w/2))||(typeof Gear!=='undefined'&&Gear.ready&&Gear.has('jetpack')))){ p.vy=-150*Math.sqrt(trvK()); TRV.wj=.3; trvSplash(.7,true); } else { if(TRV.head) p.vy=Math.min(p.vy,-70); TRV.swimP+=2; } TRV.svy=p.vy; return; }
   if(TRV.cd>0||trvJet()) return;
   // grab a ladder: W/Up while it overlaps the body; S/Down while standing on its top
   const crouchOk=()=>!p.crouch||hfSetCrouch(false);
@@ -60111,7 +60119,7 @@ function trvWadeK(){ return TRV.wade?1-TRV_WADE.slow*clamp((TRV.wade-2)/14,0,1):
 
 // ---- after gravity (and the gear): climbing, swimming, grapple pull, ledge grab --------------------------------------
 function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
-  if(typeof DBG!=='undefined'&&DBG.fly){ TRV.swim=0; TRV.dive=0; TRV.diving=false; return; }
+  if(typeof DBG!=='undefined'&&DBG.fly){ TRV.swim=0; TRV.dive=0; TRV.diving=false; TRV.tw=TRV.leap=null; return; }
   if(trvJet()&&TRV.mode){ trvDetach(); if(TRV.hook&&TRV.hook.st==='latch') TRV.hook.st='back'; }
   // ---- water ----
   const cx=p.x+p.w/2, wat=typeof Fluids!=='undefined'&&Fluids.count();
@@ -60130,18 +60138,21 @@ function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   const m=TRV.mode; if(m) TRV.wasSwim=false;
   if(m==='climb'||m==='rope'){ trvClimbPhys(dt,ax); return; }
   if(m==='mantle'){ p.vx=0; p.vy=0; return; }
+  if(trvDash(dt,ax)) return;   // (swimcrawl) the twist and the leap
   if(m==='grapple'){ trvPull(dt,ax); return; }
   if(TRV.swim>.35){ // swimming: buoyant, slower, W / Space up, S down
     if(p.crouch) hfSetCrouch(false);
     const up=trvUp()||Keys.is('jump'), dn=trvDn()||TRV.diveC>0;
     p.vx+=(ax*TRV_SWIM*(typeof GearLook!=='undefined'?GearLook.k('swim'):1)*(Keys.is('sprint')?1.3:1)-p.vx)*Math.min(1,dt*5);
     // the swimmer owns vy in water (the game's gravity and water drag are replaced): ease toward the stroke / buoyancy speed
-    const tv=up?-78:dn?(TRV.diveC>0?88:62):TRV.head?-20:(sub>.66?-24:sub<.5?18:(.58-sub)*120);
+    const ys=up?trvSurfaceY(cx):0, deep=up?p.y+p.h-13-ys:0;   // (swimcrawl) px below the floating height: up slows down there
+    if(up&&ax&&deep<4&&!(TRV.wj>0)&&!boxFree(p.x+ax*1.5,p.y,p.w,p.h)&&trvBank(ax,ys)){ p.vy=TRV.svy=-150*Math.sqrt(trvK()); TRV.wj=.3; TRV.wasSwim=true; trvSplash(.7,true); } // pushing up against a bank: out he goes
+    const tv=up&&deep>1?-Math.min(78,deep*8):dn?(TRV.diveC>0?88:62):TRV.head?-20:(sub>.66?-24:sub<.5?18:(.58-sub)*120);
     if(TRV.wasSwim) p.vy=TRV.svy; TRV.wasSwim=true;
-    if(TRV.wj>0){ TRV.wj-=dt; p.vy=TRV.svy+520*trvK()*dt; } else p.vy+=(tv-p.vy)*Math.min(1,dt*(up||dn?5:3.2)); TRV.svy=p.vy; p.airJumps=1;
-    TRV.swimP+=dt*(Math.abs(p.vx)>8||up||dn?9:3.5); TRV.lean=Math.abs(p.vx)>14?(Math.abs(p.vx)>28?2:1):0;
+    if(TRV.wj>0){ TRV.wj-=dt; p.vy=TRV.svy+520*trvK()*dt; } else { p.vy+=(tv-p.vy)*Math.min(1,dt*(up||dn?5:3.2)); if(up&&deep<10) p.vy=Math.max(p.vy,-Math.max(0,deep)*8); } TRV.svy=p.vy; p.airJumps=1;
+    TRV.swimP+=dt*(Math.abs(p.vx)>8||up||dn?9:3.5); TRV.lean=0; TRV.lay+=((ax&&Math.abs(p.vx)>14&&!trvBusy()?1:0)-TRV.lay)*Math.min(1,dt*9);
     return; }
-  TRV.lean=0; TRV.wasSwim=false;
+  TRV.lean=0; TRV.lay=0; TRV.wasSwim=false;
   trvLedge(dt,ax);
 }
 // (climbfix) the climb speed is eased (quick start, quicker stop) from TRV.cvy, so gravity added this frame never leaks in.
@@ -60336,14 +60347,57 @@ function trvDiveTick(dt){ const p=player, up=trvUp()||Keys.is('jump'); TRV.diveC
   else if(!dn||TRV.mode||p.onGround||(TRV.swim<.05&&TRV.diveT>.8)) TRV.diving=false;
   TRV.diveT+=dt; let tg=0;
   if(TRV.diving&&!p.onGround){ const fx=p.vx*(p.face||1); tg=clamp(Math.atan2(Math.max(0,fx)*.5+6,-p.vy),1.75,2.8); }
-  TRV.dive+=(tg-TRV.dive)*Math.min(1,dt*(tg?11:7)); if(TRV.dive<.03) TRV.dive=0;
+  const fast=TRV.tw||TRV.leap; if(fast) tg=Math.atan2(Math.max(Math.abs(p.vx),12),-p.vy);   // along his path
+  TRV.dive+=(tg-TRV.dive)*Math.min(1,dt*(fast?20:tg?11:7)); if(TRV.dive<.03) TRV.dive=0;
   if(TRV.diving&&TRV.head&&Math.random()<dt*6) trvBubble(p.x+p.w/2-(p.face||1)*2,p.y+p.h-3,1); }
 // the rig canvas turned about the body centre (both renderers), in 15 degree steps so the pixels stay steady between steps
-if(typeof mvfDrawRig==='function'){ const o=mvfDrawRig; mvfDrawRig=function(x,y){ const a=TRV.dive; if(!(a>.2)) return o(x,y);
+if(typeof mvfDrawRig==='function'){ const o=mvfDrawRig; mvfDrawRig=function(x,y){ const a=TRV.dive, sk=trvSpinK(); if(!(a>.2)&&sk===1) return o(x,y);
   const Q=Math.PI/12, q=Math.round(a/Q)*Q, hh=Math.round(player.h/2), ss=nctx.imageSmoothingEnabled;
-  nctx.save(); nctx.imageSmoothingEnabled=false; nctx.translate(x,y-hh); nctx.rotate(q*(player.face||1)); nctx.drawImage(rigC,-RCX,-RCY+hh); nctx.restore(); nctx.imageSmoothingEnabled=ss; }; }
+  nctx.save(); nctx.imageSmoothingEnabled=false; nctx.translate(x,y-hh); nctx.rotate(q*(player.face||1)); if(sk!==1) nctx.scale(sk,1); nctx.drawImage(rigC,-RCX,-RCY+hh); nctx.restore(); nctx.imageSmoothingEnabled=ss; }; }
 // the drawn turn (signed, screen rad; 0 = upright) and its pivot in rig px, for code that reads rig32 (the x-ray rim)
 function trvDiveQ(){ const a=TRV.dive; if(!(a>.2)) return 0; const Q=Math.PI/12; return Math.round(a/Q)*Q*(player.face||1); }
+
+// ---- (swimcrawl) swimming along: flat in the water, front crawl ---------------------------------------------------------
+// TRV.lay 0..1 = how flat he lies (0 = upright, treading water). Digging, aiming or fighting keeps him upright.
+function trvSwimming(){ return TRV.swim>.35&&!TRV.mode&&!player.onGround&&!trvSleek(); }
+function trvBusy(){ return lmb||!!(rig.sw&&rig.sw.phase)||!!(typeof CB!=='undefined'&&CB.atk); }
+function trvLayQ(){ return trvSwimming()?(TRV.lay>.75?2:TRV.lay>.3?1:0):0; }   // 0 upright, 1 half way, 2 flat
+function trvStroke(){ return trvLayQ()===2&&!trvBusy(); }                       // both hands swim: no tool in them
+function trvStrokePh(){ return TRV.swimP*.15; }                                  // stroke cycles
+// ---- swim dash: the roll key in water. He shoots off with a twist (arrows aim it, 8 ways; forward without any). Going up through
+// the surface it turns into a leap: a long arc, head first back into the water, like a dolphin. Started by ffPre (fastfeel).
+var TRV_TW={T:.3,v0:235,v1:130,spin:.36,leapV:195,leapX:150,g:430,inv:.28};
+function trvSleek(){ return TRV.dive>.5||!!TRV.tw||!!TRV.leap; }                // arms ahead, the body turned along its path
+function trvTwist(ax){ const p=player; if(!(TRV.swim>.35)||TRV.mode||TRV.tw||TRV.leap||trvJet()) return false;
+  const up=trvUp()||Keys.is('jump'), dn=trvDn()&&!up; let dx=ax||(up||dn?0:p.face||1), dy=up?-1:dn?1:0; const l=Math.hypot(dx,dy); dx/=l; dy/=l; if(!dy&&p.onGround) dy=-.12;
+  if(dx) p.face=dx>0?1:-1; TRV.tw={t:0,dx,dy}; TRV.spin=TRV_TW.spin; TRV.diveC=0; TRV.wj=0; TRV.stats.twist=(TRV.stats.twist||0)+1;
+  if(typeof CB!=='undefined'&&CB.atk) CB.atk=null; if(typeof FF!=='undefined') FF.rollAt=time; /* no blinking */ if(typeof Mobs!=='undefined'&&Mobs.playerIframes) Mobs.playerIframes(TRV_TW.inv);
+  trvSnd('ff_roll',.4,{pitch:.8}); if(!TRV.head) trvSplash(.5,true); for(let k=0;k<6;k++) trvBubble(p.x+p.w/2-dx*6+(Math.random()-.5)*6,p.y+p.h/2-dy*6+(Math.random()-.5)*6,1); return true; }
+// after gravity; true = it owns the speed this frame
+function trvDash(dt,ax){ const p=player, w=TRV.tw, C=TRV_TW; TRV.spin=Math.max(0,(TRV.spin||0)-dt);
+  if(w){ w.t+=dt; if(TRV.mode||w.t>C.T||(w.t>.05&&p.onGround)){ TRV.tw=null; return false; }
+    if(TRV.swim>.3){ const k=w.t/C.T, v=C.v0+(C.v1-C.v0)*k*k; p.vx=w.dx*v; p.vy=w.dy*v; TRV.svy=p.vy; TRV.wasSwim=true; TRV.swimP+=dt*14; p.airJumps=1; if(Math.random()<dt*40) trvBubble(p.x+p.w/2-w.dx*7,p.y+p.h/2-w.dy*7,1); return true; }
+    TRV.tw=null; if(!(w.dy<-.3)) return false;
+    TRV.leap={vy:-C.leapV*Math.sqrt(trvK()),vx:w.dx?Math.sign(w.dx)*C.leapX:0,t:0}; TRV.spin=C.spin; TRV.stats.leap=(TRV.stats.leap||0)+1; trvSplash(1,true); }
+  const L=TRV.leap; if(!L) return false; L.t+=dt;
+  const other=TRV.mode||p.onGround||trvJet()||p.airJumps<1||(typeof Gear!=='undefined'&&Gear.glider&&Gear.glider.on)||(typeof FF!=='undefined'&&(FF.roll||FF.slam||FF.aim));   // any other move takes over
+  if(other||(L.t>.1&&TRV.swim>.35&&L.vy>0)||(L.vy<-40&&L.t>.05&&p.vy>=0)){ TRV.leap=null; if(TRV.swim>.35) p.vy=Math.min(p.vy,120); return false; }
+  L.vy+=C.g*trvK()*dt; if(L.vx&&!boxFree(p.x+Math.sign(L.vx),p.y,p.w,p.h)) L.vx=0; L.vx+=(ax*C.leapX-L.vx)*Math.min(1,dt*(ax?2.5:.4));
+  p.vx=L.vx; p.vy=L.vy; TRV.wasSwim=false; TRV.lay=0; if(L.vy>-40) trvLedge(dt,ax); if(TRV.mode) TRV.leap=null; return true; }
+function trvSpinK(){ const s=TRV.spin||0; if(!(s>0)||!trvSleek()) return 1; const c=Math.cos(Math.round((1-s/TRV_TW.spin)*8)/8*Math.PI*2); return Math.abs(c)<.4?(c<0?-.4:.4):c; } // the twist: how wide he looks, mirrored half the time
+
+// something to get out onto within a jump: a bank, a pier, a deck (dir 0 = either side)
+function trvBank(dir,ys){ const p=player, cx=Math.floor(p.x+p.w/2); for(let d=0;d<=26;d+=2) for(const s of dir?[dir]:[-1,1]){ const x=cx+s*d; if(x<0||x>=W) continue;
+    for(let y=Math.max(1,ys-26);y<=ys;y++) if(solid(x,y)||platTop(x,y)) return true; } return false; }
+// the classic sheet has no swim frames: the body under the head is turned (q 1: 45 degrees, 2: flat), the head stays upright
+const trvSwimCache=new WeakMap();
+function trvSwimF(F,q){ if(!F||!F.rows||!F.sh) return F; let m=trvSwimCache.get(F); if(!m){ m={}; trvSwimCache.set(F,m); } if(m[q]) return m[q];
+  const th=q>1?Math.PI/2:Math.PI/4, cs=Math.cos(th), sn=Math.sin(th), P=8, rows=F.rows, n=rows.length, NW=rows[0].length+2*P, g=[], fx=F.fx, fy=F.fy, nx=q>1?1:1, ny=q>1?-8:-10, hx=q>1?3:2;
+  for(let r=0;r<n;r++) g.push(new Array(NW).fill('.'));
+  for(let r=0;r<n;r++) for(let c=0;c<NW;c++){ const dx=c-P-fx-nx, dy=r-fy-ny, u=Math.round(dx*cs+dy*sn), v=Math.round(dy*cs-dx*sn); if(v<0||v>11) continue; const row=rows[fy-11+v], ch=row&&row[fx+u]; if(ch&&ch!=='.') g[r][c]=ch; }
+  for(let r=0;r<=fy-12;r++){ const row=rows[r]; for(let c=0;c<row.length;c++){ const ch=row[c], cc=c+P+hx; if(ch!=='.'&&cc>=0&&cc<NW) g[r][cc]=ch; } }
+  const tr=(u,v)=>[Math.round(nx+u*cs-v*sn),Math.round(ny+u*sn+v*cs)], s=tr(F.sh[0]-fx,F.sh[1]-fy+11), b=tr(-4,2);
+  return (m[q]=Object.assign({},F,{rows:g.map(a=>a.join('')),fx:fx+P,sh:[s[0]+fx+P,s[1]+fy],bh:[F.bh[0]+P,F.bh[1]],bk:b})); }
 
 // ---- splash + bubbles ---------------------------------------------------------------------------------------------
 function trvSurfaceY(x){ const p=player; for(let y=Math.floor(p.y-4);y<=Math.floor(p.y+p.h+2);y++) if(Fluids.at(Math.floor(x),y)) return y; return Math.floor(p.y+p.h); }
@@ -60395,16 +60449,17 @@ function trvFrame(CF){ const F=CHAR_FRAMES, m=TRV.mode, p=player; if(!F) return 
     const k=moving?Math.floor(trvClimbPh()*4)%4:1; TRV.clLegs=k===1||k===3; return k===2?(J[1]||J[0]):J[0]; }
   if(m==='mantle'){ const M=TRV.mant; return M&&M.t<M.hang?(F.jump[1]||F.jump[0]):F.idle[0]; }
   if(m==='grapple'){ const k=TRV.hook; return k&&k.taut?F.jump[0]:F.fall[0]; }
-  if(TRV.dive>.5&&!m&&!p.onGround) return F.jump[0]||CF; // (swimdive) streamlined, hands up
-  if(TRV.swim>.35&&!p.onGround){ const w=F.run||F.walk; return w[Math.floor(TRV.swimP*1.2)%w.length]; }
+  if(trvSleek()&&!m&&!p.onGround) return F.jump[0]||CF; // (swimdive) streamlined, hands up
+  if(trvSwimming()){ const w=trvLayQ()?F.run||F.walk:F.walk; return w[Math.floor(trvStrokePh()*(trvLayQ()?16:8))%w.length]; } // the legs kick twice per stroke
   return CF; }
-function trvArm(digging){ const m=TRV.mode, p=player; if(digging) return null;
+function trvArm(digging){ const m=TRV.mode, p=player; if(TRV.strk&&!trvStroke()){ TRV.strk=false; rig.a=Math.atan2(Math.sin(rig.a),Math.cos(rig.a)); rig.ta=Math.atan2(Math.sin(rig.ta),Math.cos(rig.ta)); } if(digging) return null;
   // hand over hand on the climb phase (the arm reaches high on one pull and pulls down to the shoulder on the next); still: up
   if(m==='climb'||m==='rope'){ const mv=trvClimbing(), s=mv?Math.sin(trvClimbPh()*Math.PI*2):0, amp=TRV.vine?.62:.5; return [2.62+amp*s,2.62+amp*s]; }
   if(m==='mantle'){ const M=TRV.mant; if(!M) return null; const u=clamp((M.t-M.hang)/M.rise,0,1); const a=3.0-(3.0-.55)*u; return [a,a]; }
   if(m==='grapple'&&TRV.hook&&rig.sh){ const k=TRV.hook, a=Math.atan2((k.x-rig.sh.x)*p.face,k.y-rig.sh.y); return [a,a]; }
-  if(TRV.dive>.5&&!m&&!p.onGround) return [3.05,3.05]; // (swimdive) arms overhead
-  if(TRV.swim>.35&&!p.onGround){ const a=1.7+1.25*Math.sin(TRV.swimP*Math.PI/4); return [a,a]; }
+  if(trvSleek()&&!m&&!p.onGround) return TRV.tw||TRV.leap?[2.2,2.2]:[3.05,3.05]; // (swimdive) arms overhead
+  if(trvStroke()){ const u=trvStrokePh(), a=Math.PI/2-(u-Math.floor(u))*Math.PI*2; TRV.strk=true; while(rig.a-a>Math.PI) rig.a-=Math.PI*2; while(a-rig.a>Math.PI) rig.a+=Math.PI*2; rig.ta=rig.a; return [a,a]; } // reach, pull down and back, over the water
+  if(trvSwimming()&&wand===0){ const a=1.2+.35*Math.sin(trvStrokePh()*Math.PI*2); return [a,a]; } // treading water
   return null; }
 // swimming lean: head and torso rows shifted forward 1-2 px (pixel exact, cached per frame)
 const trvLeanCache=new WeakMap();
@@ -60427,11 +60482,11 @@ function trvBackF(F){ if(!F||!F.rows) return F; let m=trvBackCache.get(F); if(m)
       else if(ch==='o'&&c>0&&c<src.length-1&&(TRV_FACE.has(src[c-1])||src[c-1]==='R')&&(TRV_FACE.has(src[c+1])||src[c+1]==='R')) row[c]='r'; } }
   m=Object.assign({},F,{rows:rows.map(r=>r.join(''))}); trvBackCache.set(F,m); return m; }
 function trvBackView(){ return (TRV.mode==='climb'||TRV.mode==='rope')&&!(TRV.vine&&TRV.vine.side); }
-function trvLean(F){ if(TRV.mode==='climb'||TRV.mode==='rope'){ const L=TRV.clLegs?trvClimbLegs(F):F; return trvBackView()?trvBackF(L):L; } const k=(TRV.swim>.35&&!player.onGround&&!TRV.mode&&!(TRV.dive>.5))?TRV.lean|0:0; if(!k||!F||!F.rows||!F.sh) return F; let m=trvLeanCache.get(F); if(!m){ m={}; trvLeanCache.set(F,m); } if(m[k]) return m[k];
+function trvLean(F){ if(TRV.mode==='climb'||TRV.mode==='rope'){ const L=TRV.clLegs?trvClimbLegs(F):F; return trvBackView()?trvBackF(L):L; } if(trvLayQ()) return trvSwimF(F,trvLayQ()); const k=(TRV.swim>.35&&!player.onGround&&!TRV.mode&&!(TRV.dive>.5))?TRV.lean|0:0; if(!k||!F||!F.rows||!F.sh) return F; let m=trvLeanCache.get(F); if(!m){ m={}; trvLeanCache.set(F,m); } if(m[k]) return m[k];
   const rows=F.rows, fy=F.fy, P=3, NW=rows[0].length+2*P, n=rows.length, g=[]; for(let r=0;r<n;r++) g.push(new Array(NW).fill('.'));
   for(let r=0;r<n;r++){ const off=r<=fy-12?k:r<=fy-5?Math.ceil(k/2):0, row=rows[r]; for(let c=0;c<row.length;c++){ const ch=row[c]; if(ch==='.') continue; const cc=c+P+off; if(cc>=0&&cc<NW) g[r][cc]=ch; } }
   const so=Math.ceil(k/2); return (m[k]=Object.assign({},F,{rows:g.map(a=>a.join('')),fx:F.fx+P,sh:[F.sh[0]+P+so,F.sh[1]],bh:[F.bh[0]+P+so,F.bh[1]]})); }
-function trvShoulder(){ if(TRV.swim>.35&&!player.onGround&&!TRV.mode&&TRV.lean&&rig.shL&&!(TRV.dive>.5)) rig.shL.x+=Math.ceil(TRV.lean/2); }
+function trvShoulder(){ const q=trvLayQ(); if(q&&rig.frame&&rig.shL){ const f=trvSwimF(rig.frame,q); rig.shL.x=f.sh[0]-f.fx+.5; rig.shL.y=f.sh[1]-f.fy+.5; return; } if(TRV.swim>.35&&!player.onGround&&!TRV.mode&&TRV.lean&&rig.shL&&!(TRV.dive>.5)) rig.shL.x+=Math.ceil(TRV.lean/2); }
 
 // ---- items: rope, grappling hook, climbable ladder ------------------------------------------------------------------
 function trvItems(){ if(typeof Items==='undefined'||trvItems.done) return; trvItems.done=true;
@@ -71487,7 +71542,7 @@ function ffPre(dt,ax){ const p=player, R=FF.req;
   if(p.onGround||mvfMode()||mvfSwim()) FF.airRoll=1;
   FF.recT=(FF.recT||0)-dt; if(FF.recT<=0){ FF.recT=2; try{ ffRecipes(); ffTouch(); }catch(_){} }
   // the dash key rolls without Dash Boots; with them it keeps the zero-gravity dash (pits, air) and Shift rolls
-  if(MVF.dashReq>0&&!mvfHasDash()){ MVF.dashReq=0; R.roll=.12; }
+  if(MVF.dashReq>0&&(!mvfHasDash()||mvfSwim())){ MVF.dashReq=0; R.roll=.12; }
   const blocked=ffBlocked();
   // keyboard attack (J): the weapon swings forward, the aim is the facing
   if(R.atk>0&&!blocked){ const dn=mvfDn(); if(dn&&!p.onGround&&ffSlamOk()){ R.atk=0; ffSlamStart(); }
@@ -71498,6 +71553,7 @@ function ffPre(dt,ax){ const p=player, R=FF.req;
   // jump cancels the recovery of an attack; roll cancels any of it
   if(jumpPressed&&typeof CB!=='undefined'&&CB.atk&&ffAtkRecovering(CB.atk)){ CB.atk=null; FF.stats.cancels++; }
   if(jumpPressed&&FF.roll){ ffRollEnd(true); }
+  if(R.roll>0&&!blocked&&FF.rollCdT<=0&&!ffBusy()&&trvTwist(ax)){ R.roll=0; FF.rollCdT=FF.rollCd; }   // in water: the swim dash
   if(R.roll>0&&!blocked&&FF.rollCdT<=0&&!FF.slam&&!FF.aim&&ffRollOk()) ffRollStart(ax);
   if(R.parry>0&&!blocked&&!ffBusy()&&FF.parryCdT<=0&&!FF.parry&&ffParryWeapon()){ R.parry=0; ffParryStart(); }
   if(R.bash>0&&!blocked&&!FF.aim&&!FF.slam){ const t=ffBashFind(); if(t){ R.bash=0; ffAimStart(t); } }
@@ -73653,7 +73709,7 @@ function xrayFol(CX,CY){
 // entity alpha inside rect -> XRA (w x h)
 function xrRaster(e,r0,r1,w,h){ XRA.fill(0,0,w*h);
   if(e.k==='player'){ const dq=(typeof trvDiveQ==='function'?trvDiveQ():0)||(typeof ffRollA==='function'?ffRollA():0); /* (swimdive) the sprite is drawn turned about the body centre: sample it the same way */
-    if(dq){ const cs=Math.cos(dq), sn=Math.sin(dq), px=RCX, py=RCY-Math.round(player.h/2); for(let y=0;y<h;y++){ const dy=r1+y-e.oy-py+.5; for(let x=0;x<w;x++){ const dx=r0+x-e.ox-px+.5, rx=Math.floor(px+dx*cs+dy*sn), ry=Math.floor(py-dx*sn+dy*cs); if(rx>=0&&ry>=0&&rx<RIGW&&ry<RIGH&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
+    const sk=typeof trvSpinK==='function'?trvSpinK():1; if(dq||sk!==1){ const cs=Math.cos(dq), sn=Math.sin(dq), px=RCX, py=RCY-Math.round(player.h/2); for(let y=0;y<h;y++){ const dy=r1+y-e.oy-py+.5; for(let x=0;x<w;x++){ const dx=r0+x-e.ox-px+.5, rx=Math.floor(px+(dx*cs+dy*sn)/sk), ry=Math.floor(py-dx*sn+dy*cs); if(rx>=0&&ry>=0&&rx<RIGW&&ry<RIGH&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
     for(let y=0;y<h;y++){ const ry=r1+y-e.oy; if(ry<0||ry>=RIGH) continue; for(let x=0;x<w;x++){ const rx=r0+x-e.ox; if(rx>=0&&rx<RIGW&&(rig32[ry*RIGW+rx]>>>24)>150) XRA[y*w+x]=1; } } return; }
   const r2=r0+w, r3=r1+h;
   for(const [m,sx,sy,sw,sh,dx,dy,fl] of XRST){ if(dx>=r2||dy>=r3||dx+sw<=r0||dy+sh<=r1) continue;
