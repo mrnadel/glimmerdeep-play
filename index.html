@@ -65038,6 +65038,10 @@ function chRoom(g,st,shape,bedShell){ const P=st.wall.map(chPk), B=st.back.map(c
   if(g.retro) markDirty(X0-1,Y0-1,X0+gw+1,Y0+gh+1); }
 const chSet=(x,y,m,col)=>{ if(x<1||y<1||x>=W-1||y>=H-2) return; const i=y*W+x; if(mask[i]===BED&&m!==BED&&m!==0) return; mask[i]=m; treeCol[i]=col||0; };
 const chBg=(x,y,col)=>{ if(x<0||y<0||x>=W||y>=H) return; const i=y*W+x; if(!(typeof BKIT_BG!=='undefined'&&bg[i]>=BKIT_BG)) bg[i]=7; bgCol[i]=col; };
+// the forge's furnace: k joint, S lit brick, s brick, m mouth, f ember, c coal. old = a saved world: only repaint wall that is still there
+const CH_FORGE=['....kkkkkkkkkk....','.....kSsssssk.....','.....kSsssssk.....','.....kSsssssk.....','..kkkkkkkkkkkkkk..','.kSSSSSSSSSSSSSSk.','kSsskssskssssksssk','kkkkkkkkkkkkkkkkkk','kSsskSkkkkkkskSssk','kSskSkmmmmmmkskssk','kkkkkmmmmmmmmkkkkk','kSsskmmmmmmmmkSssk','kSskkmmfmmfmmkskSk','kkkkkmffffffmkkkkk','kSsskfcfccfcfkSssk','kkkkkkkkkkkkkkkkkk'], CH_FORGEC={k:'#1c1216',S:'#6e4a48',s:'#4e343a',m:'#12090c',f:'#b8481e',c:'#ffb040'};
+function chForge(site,gx,gy,old){ CH_FORGE.forEach((r,j)=>{ for(let i=0;i<r.length;i++){ const x=gx+i, y=gy+j; if(r[i]==='.'||old&&bg[y*W+x]!==7) continue; chBg(x,y,chPk(CH_FORGEC[r[i]])); } });
+  delete site.eyes; site.coals=[gx+9,gy+14]; if(old) markDirty(gx,gy,gx+18,gy+16); }
 // Building Kit (tools/buildkit_game.js): when present, monuments are built from kit materials and kit back walls
 // (bg >= BKIT_BG, which the underground-room generator keeps clear of), kit pieces (statue) and kit decor (braziers, crystals)
 const chKit=st=>(typeof BKIT!=='undefined'&&BKIT.byKey&&st&&st.kit&&BKIT.byKey[st.kit.wall]&&BKIT.byKey[st.kit.back])?{w:BKIT.byKey[st.kit.wall],a:BKIT.byKey[st.kit.acc]||BKIT.byKey[st.kit.wall],b:BKIT.byKey[st.kit.back]}:null;
@@ -65147,10 +65151,8 @@ function chMonument0(site,type,grand,L,tx,ty,rx,ry,tier){ const r=dpRng(0x6c8e9c
   if(st.crys){ const cl=(x,y,h,dir)=>{ for(let j=0;j<h;j++){ const w=Math.max(0,Math.round((h-j)/3)); for(let q=-w;q<=w;q++) chSet(x+q,y+dir*j,CRYS,0); } };
     cl(far>0?g.ix1-2:g.ix0+2,g.iy1,4+Math.round(r()*3),-1); cl(far>0?g.ix0+2:g.ix1-2,g.iy1,2,-1); for(let k=0;k<(grand?7:4);k++){ const x=g.ix0+5+Math.round(r()*(g.ix1-g.ix0-10)); cl(x,g.cl[x-g.ix0],Math.min(hmax(g,x),3+Math.round(r()*4)),1); }
     kitArr.push('crystals'); }
-  if(st.forge&&!sealed){ const B=st.back.map(chPk), A=chPk('#4a3036'), A2=chPk('#6a4448'), gx=far>0?g.ix0+6:g.ix1-26; // the golem relief on the back wall
-    const GOL=['......xxxxxx......','.....xXXXXXXx.....','.....xXeXXeXx.....','.....xXXXXXXx.....','..xxxxXXXXXXxxxx..','.xXXXXXXXXXXXXXXx.','xXXxXXXXXXXXXXxXXx','xXXxXXXXXXXXXXxXXx','xXXxXXXXXXXXXXxXXx','xXXx.xXXXXXXx.xXXx','xXXx.xXXXXXXx.xXXx','.xx..xXXxxXXx..xx.','.....xXXx.xXXx....','.....xXXx.xXXx....','....xXXXx.xXXXx...','....xxxxx.xxxxx...'];
-    const gy=g.iy1-GOL.length+1; for(let j=0;j<GOL.length;j++) for(let i=0;i<GOL[j].length;i++){ const c=GOL[j][i]; if(c==='.') continue; chBg(gx+i,gy+j,c==='x'?B[0]:c==='e'?chPk('#ffb040'):((i+j)&3?A:A2)); }
-    site.eyes=[[gx+7,gy+2],[gx+10,gy+2]];
+  if(st.forge&&!sealed){ const gx=far>0?g.ix0+6:g.ix1-26; // a furnace on the back wall
+    chForge(site,gx,g.iy1-CH_FORGE.length+1,false);
     for(let x=g.ix0+2;x<=g.ix1-2;x++) if(hash2(x*7,seed)<.3) chSet(x,g.iy1+1,DPM.EMBER,0); kitArr.push('golem','ember floor'); }
   // kit pieces and decor: a statue by the door in shrines, vaults and niches; braziers by a grand altar; crystal clusters
   if(kit&&typeof BuildKit!=='undefined'){ const save=FU.auto; FU.auto=0; try{
@@ -65366,7 +65368,7 @@ function chDrawRunes(){ const g=nctx; for(const s of CH.sites){ if(!s.runes||s.x
     for(const ru of s.runes){ const x=ru.x-3, y=ru.y-8; g.fillStyle='#1a1610'; g.fillRect(x,y+1,7,8); g.fillRect(x+1,y,5,1); g.fillStyle='#5a5446'; g.fillRect(x+1,y+1,5,7); g.fillStyle='#7a7260'; g.fillRect(x+1,y+1,2,6);
       const G=CH_GLYPH[ru.g]; g.fillStyle='#2a3a38'; for(let j=0;j<3;j++) for(let i=0;i<3;i++) if(G[j][i]==='x') g.fillRect(x+2+i,y+3+j,1,1); } } }
 { const _dd=drDraw; drDraw=function(){ try{ chDrawRunes(); }catch(_){} _dd(); }; }
-// after the lighting: lit runes and door glyphs, golem eyes, legendary aura, the opening bursts
+// after the lighting: lit runes and door glyphs, forge coals, legendary aura, the opening bursts
 function chDrawOver(Sd){ const t0=performance.now(); const vis=(x,y,m)=>x>camX-m&&x<camX+VW+m&&y>camY-m&&y<camY+VH+m;
   for(const s of CH.sites){ if(s.x1<camX-20||s.x0>camX+VW+20||s.y1<camY-20||s.y0>camY+VH+20) continue;
     if(s.runes){ const lit=CH.solved[s.id]?[0,1,2]:(s.prog||[]), fail=s.failT&&time-s.failT<.5;
@@ -65375,7 +65377,7 @@ function chDrawOver(Sd){ const t0=performance.now(); const vis=(x,y,m)=>x>camX-m
         if(on) chGlow((ru.x)*Sd,(y+4)*Sd,10*Sd,'rgba(127,240,224,.5)'); }
       if(s.door&&!CH.solved[s.id]){ const d=s.door, cx=(d.x0+d.x1)>>1; for(let k=0;k<3;k++){ const G=CH_GLYPH[s.order[k]], gy=d.y0+3+k*6, on=(s.prog||[]).length>k;
           ctx.fillStyle=on?'#9ffff0':'rgba(127,240,224,'+(.45+.2*Math.sin(time*1.6+k))+')'; for(let j=0;j<3;j++) for(let i=0;i<3;i++) if(G[j][i]==='x') ctx.fillRect((cx-1+i)*Sd,(gy+j)*Sd,Sd,Sd); } } }
-    if(s.eyes){ const a=.6+.4*Math.sin(time*2.2); for(const [ex,ey] of s.eyes){ ctx.fillStyle='rgba(255,180,64,'+a+')'; ctx.fillRect(ex*Sd,ey*Sd,Sd,Sd); chGlow((ex+.5)*Sd,(ey+.5)*Sd,6*Sd,'rgba(255,140,40,.45)'); } }
+    if(s.coals){ const a=.3+.08*Math.sin(time*5)+.05*Math.sin(time*13); chGlow(s.coals[0]*Sd,s.coals[1]*Sd,13*Sd,'rgba(255,130,40,'+a+')'); }
     const c=s.chest&&chRec(s.chest); if(c&&!c.lt&&c.tier>=3&&vis(c.x,c.y,20)){ const p=.5+.5*Math.sin(time*2.4); chGlow((c.x+c.w/2)*Sd,(c.y+c.h/2)*Sd,(c.tier>=4?26:14)*Sd,c.tier>=4?'rgba(255,214,110,'+(.28+.18*p)+')':'rgba(198,144,255,'+(.16+.1*p)+')'); } }
   for(const f of CH.fx){ const k=f.t/f.dur, a=1-k, R=(10+f.tier*9)*(.6+k*.8), [r,g,b]=chRgb(f.col);
     chGlow(f.x*Sd,f.y*Sd,R*Sd,`rgba(${r},${g},${b},${(.25+f.tier*.12)*a})`);
@@ -65397,7 +65399,7 @@ function chMapIcon(s){ if(s.tier<4||!CH.seen[s.id]) return; try{ if(window.MapIc
 // ---------------------------------------------------------------- save
 if(typeof SaveSys!=='undefined') SaveSys.register('chests',{order:115,v:1,defaults:{sites:[],seen:{},solved:{},given:{},guard:{}},
   save:()=>({sites:CH.sites.map(s=>{ const o=Object.assign({},s); delete o.told; delete o.failT; return o; }),seen:Object.assign({},CH.seen),solved:Object.assign({},CH.solved),given:Object.assign({},CH.given),guard:Object.assign({},CH.guard),uid:CH.uid}),
-  load(d){ CH.sites=Array.isArray(d.sites)?d.sites:[]; CH.seen=d.seen||{}; CH.solved=d.solved||{}; CH.given=d.given||{}; CH.guard=d.guard||{}; CH.uid=Math.max(CH.uid,d.uid|0); CH.fx=[]; CH.old=false;
+  load(d){ CH.sites=Array.isArray(d.sites)?d.sites:[]; for(const s of CH.sites) if(s.eyes) chForge(s,s.eyes[0][0]-7,s.eyes[0][1]-2,true); CH.seen=d.seen||{}; CH.solved=d.solved||{}; CH.given=d.given||{}; CH.guard=d.guard||{}; CH.uid=Math.max(CH.uid,d.uid|0); CH.fx=[]; CH.old=false;
     try{ if(window.MapIcons) for(const k of MapIcons.list()) if(String(k.id).startsWith('relic:')) MapIcons.remove(k.id); }catch(_){} for(const s of CH.sites) chMapIcon(s); },
   // a save from before this patch: its world has the old chambers and no sites; keep only sites whose chest is in this world
   reset(){ const ids=new Set(chests.map(c=>c.id)); CH.sites=CH.sites.filter(s=>s.chest&&ids.has(s.chest)); CH.seen={}; CH.solved={}; CH.guard={}; CH.fx=[]; CH.old=!CH.sites.length; } });
