@@ -57460,7 +57460,7 @@ const cbEo=t=>1-(1-t)*(1-t), cbEi=t=>t*t*(3-2*t);
 function cbStart(w){
   const s=w.s, k=w.kind; player.face=mx<player.x+3?-1:1; const aim=cbAim();
   if(k==='sling'&&(typeof Inventory==='undefined'||Inventory.count('stone')<1)){ CB.cd=.45; CB.buf=0;
-    if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel(Items.name(w.it),'no stones · dig some stone','#ff7a62'); } cbSnd('tick',.5,player.x,player.y,{pitch:.7}); return; }
+    if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel('No stones','dig stone for ammo','#ff7a62'); } cbSnd('tick',.5,player.x,player.y,{pitch:.7}); return; }
   const idx=k==='sword'?(CB.comboT>0&&CB.combo<2?CB.combo+1:0):0; CB.combo=idx;
   const T=s.cooldown*(idx===2?1.3:1);
   const A=k==='sword'?[[aim+1.5,aim-1.3],[aim-1.2,aim+1.5],[aim+2.3,aim-1.6]][idx]:[aim,aim];
@@ -71273,7 +71273,10 @@ if(typeof cbStart==='function'){ const o=cbStart; cbStart=function(w){ if(!ffFas
   if(dag){ a.dagger=true; const aim=a.aim, A=[[aim+.9,aim-.7],[aim-.7,aim+.9],[aim+1.6,aim-1.5]][a.idx]; a.a0=A[0]; a.a1=A[1]; a.T*=.62; }
   else if(a.kind==='sword'){ a.T*=a.idx===2?.85:.76; if(p.onGround){ p.vx+=a.face*34; FF.lungeT=.08; } }
   else if(a.kind==='spear'){ a.T*=.85; if(p.onGround){ p.vx=a.face*Math.max(Math.abs(p.vx)*.5,120); FF.lungeT=.16; } }
-  else a.T*=.85; }; }
+  else { a.T*=.85; if(key) a.kdy=mvfDn()?.7:Keys.is('up')?-.7:0; } }; }
+// the sling lets go half a swing later: a keyboard throw still flies the way the player faced, not to the idle cursor
+if(typeof cbThrow==='function'){ const o=cbThrow; cbThrow=function(a){ if(a.kdy==null) return o(a);
+  const smx=mx, smy=my, h=rig.hand||{x:player.x+3,y:player.y+6}; mx=h.x+a.face*90; my=h.y+a.kdy*90; try{ return o(a); } finally{ mx=smx; my=smy; } }; }
 if(typeof cbAttack==='function'){ const o=cbAttack; cbAttack=function(dt){ const a=typeof CB!=='undefined'?CB.atk:null; o(dt); if(!ffFast()||!a||CB.atk) return;
   if(a.dagger) CB.cd=Math.min(CB.cd,a.idx===2?.1:0); else if(a.kind==='sword'&&a.idx===2) CB.cd=Math.min(CB.cd,.14); }; }
 if(typeof cbStrike==='function'){ const o=cbStrike; cbStrike=function(m,dmg,kb,ang,src){ if(!ffFast()) return o(m,dmg,kb,ang,src);
