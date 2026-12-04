@@ -24040,12 +24040,59 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
 /* @@TIP end */
 </script>
 <script>
+/* @@ESCQUEUE begin */
+// EscQueue: one Esc closes one thing (docs/ui.md "Esc queue"). Plain script, own <script> block before tools/tipcards.js.
+// Order: kept tips (top card first), then the open windows, newest first, then the pause menu. Holding Esc closes one only.
+//   EscQueue.add(name, isOpen, close, first)   a window that Esc closes. first: before every other window
+//   EscQueue.own(fn)                           fn() true: a full-screen menu or a drag is on and handles Esc itself
+//   EscQueue.start()                           called once by tools/tip_glue.js, when the game script has run
+// The order is read after each key press and click, so nothing runs per frame and windows need no changes.
+(function () {
+  'use strict';
+  const Q = window.EscQueue = { layers: [], stack: [] }, owns = [];
+  const ok = f => { try { return !!f(); } catch (_) { return false; } };
+  Q.add = (name, isOpen, close, first) => Q.layers.push({ name, isOpen, close, first: !!first });
+  Q.own = f => owns.push(f);
+  function sync() {
+    for (const l of Q.layers) { const i = Q.stack.indexOf(l), on = ok(l.isOpen); if (on && i < 0) Q.stack.push(l); else if (!on && i >= 0) Q.stack.splice(i, 1); }
+  }
+  let t = 0, mine = false;
+  const later = () => { if (!t) t = setTimeout(() => { t = 0; sync(); }, 30); };
+  const typing = e => { const a = e.target; return !!a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(checkbox|radio|range|button|color)$/.test(a.type))); };
+  function key(e) {
+    if (e.code !== 'Escape') { if (!e.repeat) later(); return; }
+    if (!e.repeat) {
+      mine = false; if (typing(e) || owns.some(ok)) return;
+      sync(); const l = Q.stack.find(x => x.first) || Q.stack[Q.stack.length - 1]; if (!l) return;   // nothing open: the game's own Esc
+      mine = true; l.close(); sync();
+    }
+    if (mine) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }
+  Q.start = function () {
+    if (Q.on) return; Q.on = true; const next = window.__keyFirst;   // sees every key before any other listener
+    window.__keyFirst = e => { if (next) next(e); if (!e.cancelBubble) key(e); };
+    addEventListener('pointerup', later, { capture: true, passive: true });
+  };
+  Q.own(() => window.HUD2 && HUD2.isPaused && HUD2.isPaused());
+  Q.own(() => window.Settings && Settings.isOpen && Settings.isOpen());
+  Q.own(() => window.Outfit && Outfit.isOpen && Outfit.isOpen());
+  Q.own(() => window.Feedback && Feedback.open);
+  Q.own(() => window.HotDrag && HotDrag.active && HotDrag.active());
+  Q.add('inventory', () => Inventory.isOpen(), () => Inventory.close());
+  Q.add('trade', () => Villagers.trade.isOpen(), () => Villagers.trade.close());
+  Q.add('crafting', () => Crafting.isOpen(), () => Crafting.close());
+  Q.add('journal', () => Onramp.journal.isOpen(), () => Onramp.journal.close());
+  Q.add('debug', () => { const p = document.querySelector('#dbg .dx-pop.on'); return p && p.offsetParent; }, () => Debug.close(true));
+})();
+/* @@ESCQUEUE end */
+</script>
+<script>
 /* @@TIPCARDS begin */
 // TipCards: item tips you keep on screen (docs/ui.md "Kept tips"). Plain script, own <script> block after tools/tip.js.
 //   Alt+click any item (pack, hotbar, craft tile, trade, pile in the world): its tip stays where it is, as a card.
 //   On a card every thumbnail is a button: what the item makes, what it needs, the station. A click opens that item in
 //   the same card, the arrow goes back, Alt+click opens it in a card of its own. Drag a card by its header; the cross
-//   or a right-click closes it. Cards stay when the inventory closes and hide while the game is paused.
+//   or a right-click closes it, and Esc closes the top one; only with no card left does Esc reach the game. Cards stay when the inventory closes and hide while the game is paused.
 //   Hover lift, glint and tick come from ItemFX (its TARGETS has '.tpc .tc'). Nothing runs while no card is open.
 //   Craft (and xN for as many as you can) makes the item right there, with the inventory open or closed. Ingredient counts,
 //   the station and what you can make are live.
@@ -24197,6 +24244,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     return c;
   };
   TC.closeAll = () => { for (const c of TC.list.slice()) close(c, true); };
+  if (window.EscQueue) EscQueue.add('tips', () => TC.list.length, () => { Tip.hide(); close(TC.list.reduce((a, b) => +b.el.style.zIndex >= +a.el.style.zIndex ? b : a)); }, true);   // the top card, before any window
   Tip.pin = (inst, x, y) => !!TC.open(inst, x, y);
   // a thumbnail on a card has its own hover tip
   Tip.provider(t => { const e = t.closest('.tpc [data-id]'); return e ? { key: 'img:' + e.dataset.id, inst: { id: e.dataset.id, n: 1 }, html: () => Tip.item(e.dataset.id, { have: false }) } : null; });
@@ -62633,6 +62681,13 @@ function tipGlue(){ if(typeof Tip==='undefined'||tipGlue.done) return; tipGlue.d
     range:{rope:typeof TRV_ROPE_MAX!=='undefined'?TRV_ROPE_MAX:0, grapple:typeof TRV_RANGE!=='undefined'?TRV_RANGE:0},
     interact(){ try{ return Keys.label('interact'); }catch(_){ return 'E'; } },
   };
+  // windows only the game script knows, for the Esc queue (tools/escqueue.js)
+  if(window.EscQueue){ const Q=EscQueue;
+    Q.add('map',()=>mapOpen,()=>setMap(false));
+    if(typeof CR!=='undefined'&&typeof crBrowse==='function') Q.add('browse',()=>CR.open,()=>crBrowse(false));
+    if(typeof PL!=='undefined'&&typeof plEnd==='function') Q.add('placing',()=>PL.on,()=>plEnd());
+    if(typeof CMP!=='undefined') Q.own(()=>CMP.cine||CMP.helm);
+    Q.start(); }
   Tip.held=()=>{ try{ return typeof Inventory!=='undefined'&&typeof hsel!=='undefined'?Inventory.get(hsel):null; }catch(_){ return null; } };
   const ORE_BY_MAT={}; if(typeof Depth!=='undefined'&&Depth.ORES) for(const k in Depth.ORES){ const o=Depth.ORES[k]; ORE_BY_MAT[o.mat]={id:k,...o}; }
   const TN=typeof Depth!=='undefined'&&Depth.TIER_NAMES?Depth.TIER_NAMES:['Worn','Copper','Iron','Glimmer','Ancient'];
