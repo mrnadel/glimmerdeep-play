@@ -2251,11 +2251,11 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     const wrap = el.wrap = mk('div', 'wrap', R);
     // chest panel
     const cp = el.cp = mk('div', 'pnl cp', wrap); cp.hidden = true;
-    const ch = mk('div', 'hd', cp); el.ctitle = mk('span', null, ch, 'Chest'); const tb = mk('button', 'btn', ch, 'Take all'); tb.type = 'button'; tb.onclick = takeAll;
+    const ch = mk('div', 'hd', cp); el.ctitle = mk('span', null, ch, 'Chest'); const tb = mk('button', 'btn', ch, 'Take all'); tb.type = 'button'; tb.dataset.tip = 'Move everything to your pack'; tb.onclick = takeAll;
     el.cgrid = mk('div', 'grid c4', cp); el.cslots = range(0, CHEST).map(i => slotEl(el.cgrid, 'chest', i));
     // player panel
     const pp = mk('div', 'pnl', wrap);
-    const ph = mk('div', 'hd', pp); mk('span', null, ph, 'Pack <small>' + PACK + '</small>'); const sb = mk('button', 'btn', ph, 'Sort'); sb.type = 'button'; sb.onclick = sortPack;
+    const ph = mk('div', 'hd', pp); mk('span', null, ph, 'Pack <small>' + PACK + '</small>'); const sb = mk('button', 'btn', ph, 'Sort'); sb.type = 'button'; sb.dataset.tip = 'Tidy up the pack'; sb.onclick = sortPack;
     el.pgrid = mk('div', 'grid', pp);
     el.pslots = [];
     for (const i of ORDER_PACK) el.pslots[i] = slotEl(el.pgrid, 'player', i);
@@ -23600,7 +23600,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (s.dataset.inv === 'gear') return window.Gear && Gear.slots ? Gear.slots[i] : null;
     return null;
   }
-  function stripTitle(e, stop) { for (let x = e; x && x !== stop && x !== document.body; x = x.parentElement) if (x.hasAttribute && x.hasAttribute('title')) { x.dataset.tTitle = x.getAttribute('title'); x.removeAttribute('title'); } }
+  function stripTitle(e, stop) { for (let x = e; x && x !== stop && x !== document.body; x = x.parentElement) if (x.hasAttribute && x.hasAttribute('title')) { const s = x.getAttribute('title'); x.dataset.tTitle = s; x.removeAttribute('title'); if (s && !x.textContent.trim() && !x.hasAttribute('aria-label')) x.setAttribute('aria-label', s); } }
   function resolveDOM(t) {
     for (const f of Tip.providers) { try { const r = f(t, mx, my); if (r) return r; } catch (_) {} }
     let e;
@@ -23633,6 +23633,14 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       const id = idOfURL(urlOf(e)); if (id) { stripTitle(e, document.body); return { key: 'img:' + id, html: () => Tip.item(id, {}) }; }
     }
     return null;
+  }
+  // everything else that has a label: data-tip, title (the browser's own slow tip is taken off) or an icon button's aria-label.
+  // "Name · what it does" shows the second part dimmed.
+  function label(t) {
+    const e = t.closest('[data-tip],[title],[data-t-title],button[aria-label],[role=button][aria-label]'); if (!e || e.closest('.t2t')) return null;
+    if (e.dataset.inv && window.Inventory && Inventory.heldItem && Inventory.heldItem()) return null;
+    const a = e.getAttribute('aria-label') || '', s = e.dataset.tip || e.title || e.dataset.tTitle || (e.textContent.includes(a) ? '' : a); if (!s) return null;
+    const i = s.indexOf(' · '); return { key: 'label:' + s, html: i < 0 ? Tip.text(s) : Tip.text(s.slice(0, i), s.slice(i + 3)) };
   }
   Tip.provider = f => Tip.providers.push(f);
   Tip.hud = (sel, fn) => Tip.huds.push({ sel, fn });
@@ -23704,9 +23712,10 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     if (focusEl) return null;
     if (target && target.closest) {
       if (target.closest('.tpx')) return null;
+      if (!target.closest('.t2t')) stripTitle(target, document.body);   // the touch bar's style rules use its titles
       const r = resolveDOM(target); if (r) return r;
     }
-    const r2 = resolveHUD(); if (r2) return r2;
+    const r2 = resolveHUD() || (target && target.closest ? label(target) : null); if (r2) return r2;
     if (target && target.tagName === 'CANVAS' && Tip.world) { try { return Tip.world(mx, my); } catch (_) { return null; } }
     return null;
   }
@@ -50612,7 +50621,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     el.c.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.stopPropagation(); });
     el.g.addEventListener('pointerdown', e => { if (e.target.closest('.cd-t')) e.stopPropagation(); });
     if (window.Tip && Tip.provider) Tip.provider(t => { const q = t && t.closest && t.closest('.gdinv .cdock.col .cd-t'); if (q) return { key: 'cd:' + q.dataset.r + ':' + sig, html: tipHTML(q.dataset.r) };
-      const b = t && t.closest && t.closest('.gdinv .cdock [data-tip]'); return b ? { key: 'cdb:' + b.dataset.tip + canOnly, html: Tip.text ? Tip.text(b.dataset.tip + (b.classList.contains('cd-can') ? (canOnly ? ': on' : ': off') : '')) : esc(b.dataset.tip) } : null; });
+      const b = t && t.closest && t.closest('.gdinv .cdock .cd-can'); return b ? { key: 'cdb:' + canOnly, html: Tip.text(canOnly ? 'Show all recipes' : 'Show only what you can craft') } : null; });
     return true;
   }
   const R = id => (C() ? C().RECIPES.find(r => r.id === id) : null);
@@ -50631,7 +50640,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     el.c.style.visibility = r ? '' : 'hidden'; if (!r) { el.c._h = el.c.innerHTML = ''; return; }
     const s = state(r), n = maxTimes(r), ic = icons(), need = Object.keys(r.needs).map(k => { const hv = have(k), nd = r.needs[k]; return `<s class="${hv >= nd ? '' : 'no'}" data-tip="${esc(nameOf(k))} ${hv}/${nd}"><i style="background-image:url(${iconOf(k)})"></i><b>${nd}</b></s>`; }).join('');
     const h = `<div class="cd-n">${esc(r.name || nameOf(r.gives.item))}${r.gives.count > 1 ? ` <em>x${r.gives.count}</em>` : ''}</div><div class="cd-ch">${need}${r.station ? `<s class="at" data-tip="${esc(STN[r.station] || r.station)}"><i style="background-image:url(${ic[r.station]})${s === 2 ? ';filter:grayscale(1);opacity:.4' : ''}"></i></s>` : ''}</div><div class="cd-d"><span>${esc(descOf(r.gives.item))}</span></div>`
-      + `<div class="cd-bt"><button type="button" class="cd-go"${s ? ' disabled' : ''}>${s === 2 ? esc(STN[r.station] || 'Station') : s ? 'Missing' : 'Craft'}</button>${!s && n > 1 ? `<button type="button" class="cd-max" data-tip="Craft all">x${n}</button>` : ''}</div>`;
+      + `<div class="cd-bt"><button type="button" class="cd-go"${s ? ' disabled' : ''} data-tip="${esc(s === 2 ? 'Stand near a ' + (STN[r.station] || 'station').toLowerCase() : s ? 'Missing · ' + Object.keys(r.needs).filter(k => have(k) < r.needs[k]).map(k => r.needs[k] - have(k) + ' ' + nameOf(k)).join(', ') : 'Craft one')}">${s === 2 ? esc(STN[r.station] || 'Station') : s ? 'Missing' : 'Craft'}</button>${!s && n > 1 ? `<button type="button" class="cd-max" data-tip="Craft all">x${n}</button>` : ''}</div>`;
     if (el.c._h === h) return; el.c._h = h; el.c.innerHTML = h;
   }
   function signature() { if (!C()) return ''; const ids = new Set(); for (const r of C().RECIPES) for (const k in r.needs) ids.add(k); return [...ids].map(have).join(',') + '|' + [...stations].join(','); }
@@ -51430,10 +51439,10 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       home.push([tr, tr.parentNode, tr.nextSibling]); act.appendChild(tr);
     }
     if (ft && ghd && ft.parentNode !== ghd) { home.push([ft, ft.parentNode, ft.nextSibling]); ghd.appendChild(ft); }
-    if (ghd && !ghd.querySelector('.ipx')) { const x = document.createElement('button'); x.type = 'button'; x.className = 'ipx'; x.setAttribute('aria-label', 'Close'); x.onclick = () => Inventory.close(); ghd.insertBefore(x, ghd.firstChild); }
+    if (ghd && !ghd.querySelector('.ipx')) { const x = document.createElement('button'); x.type = 'button'; x.className = 'ipx'; x.setAttribute('aria-label', 'Close'); x.dataset.tip = 'Close · Esc'; x.onclick = () => Inventory.close(); ghd.insertBefore(x, ghd.firstChild); }
     const doll = w.querySelector('.gp .gdoll');
     if (doll && !Inventory.handEl) {   // what he holds: the selected hotbar slot, shown at his feet (inventory.js paints it)
-      const h = pk.querySelector('.s[data-inv="player"]').cloneNode(true); h.className = 's hand'; h.removeAttribute('style'); h.removeAttribute('data-r'); h.querySelector('.ic').removeAttribute('style'); h.lastChild.removeAttribute('style'); h.lastChild.textContent = '';
+      const h = pk.querySelector('.s[data-inv="player"]').cloneNode(true); h.className = 's hand'; h.dataset.tip = 'Hand · what you hold'; h.removeAttribute('style'); h.removeAttribute('data-r'); h.querySelector('.ic').removeAttribute('style'); h.lastChild.removeAttribute('style'); h.lastChild.textContent = '';
       if (root.GearPanel) h.style.setProperty('--gph', `url(${GearPanel.ghost(SWORD)})`);
       doll.appendChild(h); Inventory.handEl = h; Inventory.refresh();
     }
@@ -51795,7 +51804,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     if (hc) return loading;
     const w = document.querySelector('.gdinv .wrap'), mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
     const C = [mk(0, 'wide'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h)];   // under the slots: the beam; over them: their lit rims
-    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
+    btn = document.createElement('button'); btn.type = 'button'; btn.className = 'iplan'; btn.setAttribute('aria-label', 'Lantern'); btn.dataset.tip = dark ? 'Light the lantern' : 'Put out the lantern'; btn.onclick = e => { e.stopPropagation(); flip(); }; btn.onpointerdown = e => e.stopPropagation(); w.append(btn);
     let ready; loading = new Promise(f => { ready = f; });
     const got = m => {
       if (m.t === 'pos') { btn.style.transform = `translate(calc(var(--u)*${m.x - 13}),calc(var(--u)*${m.y - 22}))`; IP.stats.hangDraws = m.draws; IP.stats.hangMs = m.ms; }
@@ -51825,7 +51834,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     mx = x; my = y; mt = now; if (!old && y > 0 && y < HG.h && Math.max(x, m.ox) > 0 && Math.min(x, m.ox) < HG.w) LT(m);
   }
   function flip() {   // a click puts it out or lights it (remembered)
-    dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {} LT({ t: 'flip', dark });
+    dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {} LT({ t: 'flip', dark }); btn.dataset.tip = dark ? 'Light the lantern' : 'Put out the lantern';
     try { root.Audio2 && Audio2.play(dark ? 'lamp_off' : 'lamp_on'); } catch (_) {}
   }
   // everything the first opening needs, done in idle time after the game has started: art, crafting list, layout, and one
@@ -52297,11 +52306,14 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
 
   // ------------------------------------------------------------------ the stat summary in the gear panel
   const ui = { el: null, ver: -1, t: 0 };
-  const ROWS = [['armor', 'Armour'], ['hp', 'Health'], ['move', 'Speed'], ['dig', 'Mining'], ['jump', 'Jump'], ['luck', 'Luck'], ['cold', 'Cold resistance'], ['heat', 'Heat resistance'], ['swim', 'Swimming'], ['breath', 'Breath'], ['light', 'Light']];   // icons: UISys.art.stats, same order
+  const ROWS = [   // icons: UISys.art.stats, same order
+    ['armor', 'Armour', 'enemies hurt you less'], ['hp', 'Health', 'extra hearts'], ['move', 'Speed', 'walk faster'], ['dig', 'Mining', 'dig faster'], ['jump', 'Jump', 'jump higher'],
+    ['luck', 'Luck', 'chance of extra ore'], ['cold', 'Cold resistance', 'snow and cold slow you less'], ['heat', 'Heat resistance', 'heat slows you less, lava hurts less'],
+    ['swim', 'Swimming', 'swim faster'], ['breath', 'Breath', 'stay under water longer'], ['light', 'Light', 'you light up more around you']];
   function summaryHTML() {
     const t = totals(), show = { armor: v => v, hp: v => '+' + v / 2, light: v => '+' + tiles(v) };
-    return ROWS.map(([k, n], i) => { const v = t[k], s = v ? (show[k] || (v => Math.round(v * 100) + '%'))(v) : '';
-      return `<span class="${v ? '' : 'no'}" title="${n}${s ? ' ' + s : ''}${k === 'armor' && v ? ': ' + Math.round(armorRed(v) * 100) + '% less damage' : ''}"><i style="--n:${i}"></i>${s}</span>`; }).join('');
+    return ROWS.map(([k, n, d], i) => { const v = t[k], s = v ? (show[k] || (v => Math.round(v * 100) + '%'))(v) : '';
+      return `<span class="${v ? '' : 'no'}" data-tip="${n}${s && ' ' + s} · ${k === 'armor' && v ? Math.round(armorRed(v) * 100) + '% less damage from enemies' : d}"><i style="--n:${i}"></i>${s}</span>`; }).join('');
   }
   function panelTick(dt) {
     const IV = root.Inventory, g = G(); if (!IV || !g) return;   // also while closed, so the panel has its size before it opens
