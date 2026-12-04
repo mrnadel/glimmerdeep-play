@@ -606,7 +606,7 @@ G2.install = function (cv_, ctx_) {
 G2.endFrame = function () { if (!G2.ok) return;
   if (!ready) { G2.waitFrames = (G2.waitFrames | 0) + 1; try { if (progDone(prog) && progDone(fgProg)) { const tF = performance.now(); finishGL(); G2.finishMs = +(performance.now() - tF).toFixed(1); if (G2.on) setLive(true); G2.why = 'on'; } } catch (e) { fail(e && e.message || String(e)); } return; }
   if (!live_) return;
-  try { if (G2.bad) { fail('unsupported ' + G2.bad); return; } if (cur !== scrT) useTgt(scrT); sizeSync(); flush(); if ((frameN % 600) === 599) { const err = gl.getError(); if (err) fail('gl error ' + err); } // getError is a sync round trip to the GPU process (~8 ms): rarely
+  try { if (G2.bad) { fail('unsupported ' + G2.bad); return; } if (cur !== scrT) useTgt(scrT); sizeSync(); flush(); if ((frameN % 18000) === 599) { const err = gl.getError(); if (err) fail('gl error ' + err); } // getError is a sync round trip to the GPU process (~8 ms): rarely
     frameN++; if (rampN > RAMP_H - 24) { rampN = 0; RCACHE.clear(); rampGen++; } G2.stats.frames++; if ((frameN & 511) === 0) gcTex(); } catch (e) { fail(e && e.message || String(e)); } };
 G2.beginFrame = function () { if (G2.ok && live_) sizeSync(); };
 // draws made after endFrame() (hud(): ground items, placement previews) must be sent in the same frame, or the next one paints over them
@@ -3867,7 +3867,7 @@ HUD2.prompt = function(text){
   let rest=text;
   if(m&&(m[2].length<=2||/^(Esc|Space|Shift|Ctrl|Tab|Enter|LMB|RMB)$/i.test(m[2]))){ const k=document.createElement('div'); k.className='fr-key'; k.innerHTML=`<span>${esc(m[2])}</span>`; el.prmIn.appendChild(k); rest=m[3]; }
   if(rest){ const t=document.createElement('span'); t.textContent=rest; el.prmIn.appendChild(t); }
-  el.prm.classList.remove('on'); void el.prmIn.offsetWidth; el.prm.classList.add('on');
+  el.prm.classList.remove('on'); requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(promptText===text) el.prm.classList.add('on'); }));   // pops in again without forcing a layout
 };
 let promptXY='';
 HUD2.promptAt = function(x,y){ const t=`translate(${x}px,${y}px)`; if(root&&t!==promptXY) el.prm.style.transform=promptXY=t; };
@@ -80896,7 +80896,8 @@ function wpShow(t){ t=t||null; if(!t){ if(WPR.txt){ WPR.txt=null; WPR.off=0; HUD
     if(WPR.txt&&q&&(Math.abs(q[0]-WPR.x)>8||Math.abs(q[1]-WPR.y)>8)) HUD2.prompt(null);   // another thing: the key pops up anew
     WPR.txt=t; WPR.at=a; HUD2.prompt(s); } }
 // while the frame renders, with the camera that is drawn (after the speech bubbles)
-function wpPlace(){ const v=SPKV, px=player.x+player.w/2, py=player.y+player.h, X=x=>(x-v.cam.x)*v.S+v.sx, Y=y=>Math.min(innerHeight*.8,(y+3-v.cam.y)*v.S+v.sy);
+let wpIH=0; addEventListener('resize',()=>{ wpIH=0; });   // smoothfps: reading innerHeight each frame forces a page layout
+function wpPlace(){ const v=SPKV, px=player.x+player.w/2, py=player.y+player.h, ih=wpIH||(wpIH=innerHeight), X=x=>(x-v.cam.x)*v.S+v.sx, Y=y=>Math.min(ih*.8,(y+3-v.cam.y)*v.S+v.sy);
   if(CAMP.sit&&campHintEl){ campHintEl.style.transform='translate('+Math.round(X(px)-innerWidth/2)+'px,'+Math.round(Y(py))+'px)'; }
   if(!WPR.txt&&(WPR.off+=lastDt)>.3) return;   // it fades out where it was
   const q=WPR.txt?(WPR.at?WPR.at():[px,py]):[WPR.x,WPR.y]; WPR.x=q[0]; WPR.y=q[1];
