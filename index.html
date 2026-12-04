@@ -52678,7 +52678,7 @@ function generate(){
   try{ dfStage('ch'); }catch(e){ console.warn('dbgfeat',e); } try{ if(typeof ugRooms==='function') ugRooms(); }catch(e){ console.warn('ugrooms',e); } try{ dfStage('ug'); }catch(e){ console.warn('dbgfeat',e); } /* @@DBGFEAT */ tm('ugrooms');
   try{ gqTerrainClean(); }catch(e){ console.warn('genqa clean',e); } tm('genqa'); try{ lfFinish(); }catch(e){ console.warn('landforms finish',e); } tm('lfFinish');
   bnDeep(); if(typeof cmpFinish==='function') cmpFinish(); /* @@CAMPAIGN */
-  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ csGen(); }catch(e){ console.warn('cave scenes',e); } tm('cavescenes'); try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */ try{ torGen(); }catch(e){ console.warn('torches',e); } /* @@TORCHES */
+  try{ hdFixAll(true); }catch(e){ console.warn('housedoors',e); } tm('housedoors'); /* @@HOUSEDOORS */ try{ csGen(); }catch(e){ console.warn('cave scenes',e); } tm('cavescenes'); try{ lsGen(); }catch(e){ console.warn('land scenes',e); } tm('landscenes'); try{ clGen(); }catch(e){ console.warn('cavelight',e); } tm('cavelight'); /* @@CAVELIGHT gen */ try{ torGen(); }catch(e){ console.warn('torches',e); } /* @@TORCHES */
   treesPrepare();
   colTopW=new Int16Array(W); colTopUpd(0,W-1);
   ringInit(); lightInit(); critWinInit(); stripsReset(); dlist=[]; mapInit();
@@ -79966,7 +79966,7 @@ const BH_K={   // r: rarity (Items.RARITY) and how deep its fossils lie
   giant:{r:3,part:["Giant's ring",'#d08a3a'],charm:["Giant's Fist",'Your weapons hit 35% harder.','damage +35%',{}],up:['Your weapons hit 60% harder.','damage +60%',{}],bar:'glimmer_bar'},
   wyrm:{r:4,part:['Wyrm fang','#ffc040'],charm:['Wyrm Eye','You see ore and crystals through the rock.','see ore through rock',{}],up:['You see ore, crystals and old eyes through the rock.','see through rock',{}],bar:'glimmer_bar'} };
 for(const k in BH_K){ const K=BH_K[k], id=K.id||k; K.pid='part_'+id; K.cid='charm_'+id; K.cid2=K.cid+'_2'; K.tid='trophy_'+id; K.pid2=K.r>1?K.pid+'_p':null; }
-const BH={t:0,cd:0,notes:[],ghosts:[],spr:new Map(),on:{},day:-1,ore:[],oreT:0,ram:0};
+const BH={t:0,cd:0,notes:[],ghosts:[],hold:[],spr:new Map(),on:{},day:-1,ore:[],oreT:0,ram:0};
 const bhCol=r=>hex(Items.RARITY[r].col), bhRgb=c=>c[0]+','+c[1]+','+c[2];
 
 // ---------------------------------------------------------------- items
@@ -79977,7 +79977,7 @@ const bhCol=r=>hex(Items.RARITY[r].col), bhRgb=c=>c[0]+','+c[1]+','+c[2];
     const A=window.ITEM_ART; if(A&&A[K.cid]) A[K.cid2]=['f2c14a'+A[K.cid][0].slice(6),A[K.cid][1]];   // the elder charm: the same, rimmed in gold
     if(typeof Gear!=='undefined'&&Gear.register&&!Gear.DEFS[K.cid2]) Gear.register({id:K.cid2,slot:'acc',name:'Elder '+name,gtier:3,rarity:Math.min(4,K.r+1),color:'#f2c14a',icon:()=>{},desc:'It remembers more than one of them.',ability:K.up[0],short:K.up[1],mods:K.up[2]}); }
   Items.register({id:'bone_flute',name:'Bone Flute',type:'tool',kind:'flute',stack:1,rarity:1,color:'#ecdcb8',desc:'Its notes glow when old bones lie close.',onUse:(G,it,inp)=>{ if(inp.pressed) bhFlute(); }});
-  Items.register({id:'bone_chisel',name:'Chisel',type:'tool',kind:'chisel',stack:1,rarity:1,color:'#a9b2c0',desc:'Hold to chip rock away, a little at a time. Old bones crack easily: aim beside them.',onUse:(G,it,inp)=>bhChisel(inp),trvGhost:(c,Sd)=>bhChiselAim(c,Sd)});
+  Items.register({id:'bone_chisel',name:'Chisel',type:'tool',kind:'chisel',stack:1,rarity:1,color:'#a9b2c0',desc:'Hold to chip rock away beside old bones. Off the bone!',onUse:(G,it,inp)=>bhChisel(inp),trvGhost:(c,Sd)=>bhChiselAim(c,Sd)});
   const put=(id,needs,count,station,alt)=>{ if(Object.keys(needs).some(q=>!Items.def(q))) return; const r={id:'bh_'+id+(alt||''),name:Items.def(id)?Items.def(id).name:id,needs,gives:{item:id,count},station,cat:'tool'}, L=Crafting.RECIPES, i=L.findIndex(q=>q.id===r.id); if(i>=0) L[i]=r; else L.push(r); };
   put('bone_flute',{part_stag:1,bone:5},1,'workbench'); for(const k in BH_K){ const K=BH_K[k]; put(K.cid,{[K.pid]:1,bone:4+K.r*2,[K.bar]:1+(K.r>>1)},1,'workbench'); put(K.cid2,{[K.cid]:1,[K.pid]:K.r<2?2:1,bone:10,[K.bar]:2+(K.r>>1)},1,'workbench');
     if(K.pid2) put(K.cid2,{[K.pid2]:1,bone:10,[K.bar]:2+(K.r>>1)},1,'workbench','_p'); }
@@ -80030,31 +80030,43 @@ function bhGhost(k,s,flip,mount,seed){ const key=mount?k+flip:''; if(key&&BH.spr
   for(let y=0;y<q.h;y++) for(let x=0;x<q.w;x++){ const ch=q.colors[y][x]; if(ch==='.'||q.roles[y][x]==='F'||q.roles[y][x]==='Z') continue; const l=L[RUIN_KEYS.indexOf(ch)]; g.fillStyle='rgba('+col.map(v=>Math.round(v+(255-v)*Math.max(0,l-.35))).join()+','+(l<.2?.22:.34+l*.5).toFixed(2)+')'; g.fillRect(x,y,1,1); }
   const G2={c,eye:q.eye||[q.w>>1,q.h>>1],col}; if(key) BH.spr.set(key,G2); return G2; }
 
-// ---------------------------------------------------------------- careful digging: a rare skull shut in rock comes out whole when the rock around it
-// is gone (bhZone's second number) and the bones are not (the first). Anything that breaks bone there cracks it; smash the eye and the part is cracked too.
-function bhZone(x,y,R){ let b=0, k=0, o=0; const R2=R*R, B2=(R-2)*(R-2); for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ const d=ox*ox+oy*oy; if(d>R2) continue; const X=x+ox, Y=y+oy; if(X<2||Y<2||X>=W-2||Y>=H-4) continue; const i=Y*W+X, m=mask[i];
-    if(m===BN_FOS){ if(d<=B2) b++; } else if(BN_ROCK(m)&&(mask[i-1]===BN_FOS||mask[i+1]===BN_FOS||mask[i-W]===BN_FOS||mask[i+W]===BN_FOS||mask[i-2]===BN_FOS||mask[i+2]===BN_FOS||mask[i-2*W]===BN_FOS||mask[i+2*W]===BN_FOS)){ k++; if([i-1,i+1,i-W,i+W].some(j=>!mask[j]||PASS[mask[j]])) o++; } } return [b,k,o]; }
-const BH_WHOLE=.12;   // more of the skull gone than this: cracked
-function bhCare(e){ if(e.b0===0) return false; if(e.b0===undefined){ e.R=13; while(e.R<25&&bhZone(e.x,e.y,e.R)[1]<24) e.R+=4; } const [b,k,open]=bhZone(e.x,e.y,e.R);
-  if(e.b0===undefined){ e.b0=BH_K[e.k].r>1&&mask[e.y*W+e.x]===BN_FOS&&k>=24?b:0; e.r0=k; return false; }
-  const lost=1-b/e.b0; if(lost>(e.lost||0)+.015){ const was=e.lost||0; e.lost=lost; e.hit=time; snd(was<=BH_WHOLE&&lost>BH_WHOLE?'cr_shatter':'bst_crack',.55,e.x,e.y,{pitch:1.1}); shake=Math.max(shake,was<=BH_WHOLE&&lost>BH_WHOLE?2.5:1); }
-  e.left=k; e.lit=open?1:0; if(k>e.r0*.22&&(open||k>e.r0*.45)) return false;   /* what is left may be shut inside the skull */ bhFree(e,(e.lost||0)<=BH_WHOLE); return true; }
-// the chisel: 2-3 px of rock that touch open air, where you aim. As hard as your best pickaxe
-function bhAim(){ const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(mx-px,my-py); return d<=34?[Math.round(mx),Math.round(my)]:null; }
-function bhChisel(inp){ if(!inp.held||time<(BH.chT||0)) return; const A=bhAim(); if(!A) return; const [x,y]=A, T=dpTier; let n=0, x0=W, y0=H, x1=0, y1=0, hard=0, bone=mask[y*W+x]===BN_FOS; dpTier=Math.max(0,dpBestTier('pickaxe')); const L=[];
-  for(let oy=-2;oy<=2;oy++) for(let ox=-2;ox<=2;ox++){ if(ox*ox+oy*oy>5) continue; const X=x+ox, Y=y+oy; if(X<2||Y<2||X>=W-2||Y>=H-4) continue; const i=Y*W+X, m=mask[i], rock=!bone&&BN_ROCK(m); if(!rock&&!(bone&&m===BN_FOS&&ox*ox+oy*oy<=1)) continue; if(DREQ[m]>dpTier){ hard=m; continue; }
-    if([i-1,i+1,i-W,i+W].some(j=>!mask[j]||PASS[mask[j]]||mask[j]===BN_FOS&&!rock)) L.push(X,Y,m); }
-  for(let j=0;j<L.length;j+=3){ const X=L[j], Y=L[j+1]; removePx(X,Y,Math.random()<.3,false,(Math.random()-.5)*30,-20); if(mask[Y*W+X]) continue; n++; const it=ITEM_OF[L[j+2]]; if(it) mined[it]=(mined[it]||0)+1; x0=Math.min(x0,X); y0=Math.min(y0,Y); x1=Math.max(x1,X); y1=Math.max(y1,Y); }
-  dpTier=T; if(n){ markDirty(x0-3,y0-3,x1+3,y1+3); BH.chT=time+.11; BH.tap=time; snd('tick',.45,x,y,{pitch:bone?.6:1.1+Math.random()*.3}); } else { BH.chT=time+.2; if(hard) dpDeny(hard); } }
-// aiming it: a small ring at the point, and a faint grain on the rock still holding a skull you are working on
-function bhChiselAim(c,Sd){ const A=bhAim(), q=(x,y,col,a)=>{ c.globalAlpha=a; c.fillStyle=col; c.fillRect(x*Sd,y*Sd,Sd,Sd); };
-  for(const e of BH.near||[]) if(e.b0&&Math.abs(e.x-player.x)<48&&Math.abs(e.y-player.y)<48){ const R=e.R, col='rgb('+bhRgb(bhCol(BH_K[e.k].r))+')'; for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R||(ox+oy+e.x+e.y&1)) continue; const i=(e.y+oy)*W+e.x+ox; if(BN_ROCK(mask[i])&&(mask[i-1]===BN_FOS||mask[i+1]===BN_FOS||mask[i-W]===BN_FOS||mask[i+W]===BN_FOS)) q(e.x+ox,e.y+oy,col,.3+.2*Math.sin(time*3+ox)); } }
-  if(A){ const b=mask[A[1]*W+A[0]]===BN_FOS, col=b?'#ff6a5a':'#fff3d0'; for(const [x,y] of [[-3,0],[3,0],[0,-3],[0,3],[-2,-2],[2,2],[-2,2],[2,-2]]) q(A[0]+x,A[1]+y,col,time-(BH.tap||0)<.06?1:.65); } c.globalAlpha=1; }
+// ---------------------------------------------------------------- careful digging: a rare skull shut in rock. Pickaxes and blasts bounce off it and off
+// the rock touching it, so nobody ruins one by accident; the chisel takes that rock away. Gone: the skull comes out. Chisel held on the bone: a crack.
+const BH_GR=[1,-1,2,-2], bhTouch=i=>BH_GR.some(d=>mask[i+d]===BN_FOS||mask[i+d*W]===BN_FOS);
+function bhZone(x,y,R){ let b=0, k=0, o=0; for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R) continue; const X=x+ox, Y=y+oy; if(X<3||Y<3||X>=W-3||Y>=H-5) continue; const i=Y*W+X, m=mask[i];
+    if(m===BN_FOS) b++; else if(BN_ROCK(m)&&bhTouch(i)){ k++; if([i-1,i+1,i-W,i+W].some(j=>!mask[j]||PASS[mask[j]])) o++; } } return [b,k,o]; }
+function bhCare(e,near){ if(e.b0===0) return false; if(e.b0===undefined){ e.R=13; while(e.R<25&&bhZone(e.x,e.y,e.R)[1]<24) e.R+=4; const z=bhZone(e.x,e.y,e.R); e.b0=BH_K[e.k].r>1&&mask[e.y*W+e.x]===BN_FOS&&z[1]>=24?z[0]:0; e.r0=z[1]; return false; }
+  if(!near) return false; const [,k,open]=bhZone(e.x,e.y,e.R); e.lit=open?1:0; e.p=clamp((e.r0-k)/(e.r0*.78),0,1);
+  if(k>e.r0*.22&&(open||k>e.r0*.45)) return false;   /* what is left may be shut inside the skull */ bhFree(e,(e.slip||0)<3); return true; }
+// the skull (or the rock gripping it) that pixel i belongs to
+function bhHeld(i){ const x=i%W, y=(i/W)|0, m=mask[i]; for(const e of BH.hold) if(!e.got&&(x-e.x)**2+(y-e.y)**2<=e.R*e.R&&(m===BN_FOS||BN_ROCK(m)&&bhTouch(i))) return e; return null; }
+function bhClink(e,i){ e.fl=time; if(time<(BH.ckT||0)) return; BH.ckT=time+.3; const x=i%W, y=(i/W)|0; snd('ff_parry',.5,x,y,{pitch:1.5}); for(let k=0;k<6;k++) parts.push({x,y,vx:(Math.random()-.5)*150,vy:-Math.random()*90,life:.28,max:.28,c:'#ffe7a0',glow:true});
+  if((BN.tip|0)<4&&time>(BH.tipT||0)){ BH.tipT=time+6; BN.tip=(BN.tip|0)+1; HUD2.say(Inventory.count('bone_chisel')?'Too delicate. Hold your Chisel':'Too delicate. Craft a Chisel',Items.iconURL('bone_chisel')); } }
+{ const _m=mnDmg; mnDmg=function(i,m){ if(BH.hold.length){ const e=bhHeld(i); if(e){ bhClink(e,i); return false; } } return _m(i,m); };
+  const _r=removePx; removePx=function(x,y,debris,settle,vx,vy){ if(BH.hold.length&&!BH.chis&&x>=0&&y>=0&&x<W&&y<H){ const e=bhHeld(y*W+x); if(e){ bhClink(e,y*W+x); return; } } return _r(x,y,debris,settle,vx,vy); }; }
+// the chisel: a flake of rock where you aim, a note for every clean tap (they climb, and you get faster), dust drawn into the eye. As hard as your best pickaxe
+const BH_SC=[0,2,4,7,9,12,14,16,19,21,24];
+function bhAim(){ const px=player.x+player.w/2, py=player.y+9, d=Math.hypot(mx-px,my-py); return d<=38?[Math.round(mx),Math.round(my)]:null; }
+function bhChisel(inp){ if(inp.pressed) BH.stop=0; if(!inp.held||BH.stop||time<(BH.chT||0)) return; const A=bhAim(); if(!A) return; const [x,y]=A; if(time-(BH.tap||-9)>.9) BH.cb=0;
+  if(mask[y*W+x]===BN_FOS){ const e=bhHeld(y*W+x); BH.chT=time+.12; if(!e||e.slip>=3) return; if(time-(BH.bt2||-9)>.25) BH.bt=time; BH.bt2=time; snd('tick',.4,x,y,{pitch:.5}); if(time-BH.bt<.42) return;   // a brush with the bone only warns
+    e.slip=(e.slip||0)+1; e.hit=time; BH.stop=1; BH.cb=0; BH.bt=time; shake=Math.max(shake,2.5); hitstop=Math.max(hitstop,.06); snd(e.slip>2?'cr_shatter':'bst_crack',.7,x,y); for(let k=0;k<12;k++) parts.push({x,y,vx:(Math.random()-.5)*120,vy:-Math.random()*80,life:.5,max:.5,c:'#e6dcc0'}); return; }
+  const T=dpTier, L=[]; let hard=0, near=null, n=0; dpTier=Math.max(0,dpBestTier('pickaxe'));
+  for(let oy=-3;oy<=3;oy++) for(let ox=-3;ox<=3;ox++){ if(ox*ox+oy*oy>4) continue; const X=x+ox, Y=y+oy; if(X<3||Y<3||X>=W-3||Y>=H-5) continue; const i=Y*W+X, m=mask[i]; if(!BN_ROCK(m)) continue; if(DREQ[m]>dpTier){ hard=m; continue; } L.push(X,Y,m); }
+  if(L.some((v,j)=>j%3===0&&[[1,0],[-1,0],[0,1],[0,-1]].some(d=>{ const j2=(L[j+1]+d[1])*W+v+d[0]; return !mask[j2]||PASS[mask[j2]]; }))){ BH.chis=1; for(let j=0;j<L.length;j+=3){ const X=L[j], Y=L[j+1], e=bhHeld(Y*W+X); if(e) near=e; const c=termAt(X,Y); removePx(X,Y,false,false,0,0); if(mask[Y*W+X]) continue; n++; const it=ITEM_OF[L[j+2]]; if(it) mined[it]=(mined[it]||0)+1;
+      if(n%2) parts.push({x:X,y:Y,vx:(player.x<X?-1:1)*(20+Math.random()*60),vy:-30-Math.random()*70,life:.45,max:.5,c:c?unpackCss(c):'#8a7a68'}); } BH.chis=0; }
+  dpTier=T; if(!n){ BH.chT=time+.15; if(hard) dpDeny(hard); return; }
+  markDirty(x-6,y-6,x+6,y+6); BH.tap=time; BH.cb=near?Math.min(40,(BH.cb||0)+1):0; BH.chT=time+(near?Math.max(.11,.22-BH.cb*.006):.13); const st=BH_SC[Math.min(BH_SC.length-1,BH.cb>>1)]; snd('dig_stone',.35,x,y,{pitch:1.5}); if(near){ snd('cr_ting',.4,x,y,{pitch:.7*Math.pow(2,st/12)}); near.fl=time-.8;
+    const col='rgb('+bhRgb(bhCol(BH_K[near.k].r))+')'; for(let k=0;k<3+BH.cb/6;k++){ const u=.35+Math.random()*.2, X=x+(Math.random()-.5)*6, Y=y+(Math.random()-.5)*6; parts.push({x:X,y:Y,vx:(near.x-X)/u,vy:(near.y-Y)/u,life:u,max:u,c:col,glow:true,g:0}); } } }
+// the rock still gripping a skull: shown with the chisel in hand, and for a moment when something bounced off it
+function bhGrain(e,a,put){ const R=e.R, c=bhRgb(bhCol(BH_K[e.k].r)); for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ if(ox*ox+oy*oy>R*R||(ox+oy+e.x+e.y&1)) continue; const i=(e.y+oy)*W+e.x+ox; if(BN_ROCK(mask[i])&&(mask[i-1]===BN_FOS||mask[i+1]===BN_FOS||mask[i-W]===BN_FOS||mask[i+W]===BN_FOS)) put(e.x+ox,e.y+oy,1,1,c,a*(.45+.3*Math.sin(time*4+ox+oy))); } }
+function bhChiselAim(c,Sd){ const A=bhAim(), put=(x,y,w,h,col,a)=>{ c.globalAlpha=a; c.fillStyle='rgb('+col+')'; c.fillRect(x*Sd,y*Sd,w*Sd,h*Sd); }; for(const e of BH.hold) if(Math.abs(e.x-player.x)<52&&Math.abs(e.y-player.y)<52) bhGrain(e,1,put);
+  if(A){ const b=mask[A[1]*W+A[0]]===BN_FOS, hot=time-(BH.tap||0)<.07, R=hot?2:3; for(const [x,y] of [[-R,0],[R,0],[0,-R],[0,R],[1-R,1-R],[R-1,R-1],[1-R,R-1],[R-1,1-R]]) put(A[0]+x,A[1]+y,1,1,b?'255,90,74':'255,243,208',hot||b?1:.7); } c.globalAlpha=1; }
 
 // ---------------------------------------------------------------- setting one free
-function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], first=!BN.got[e.k], r=K.r; BN.got[e.k]=(BN.got[e.k]||0)+1;
+function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], none=!Object.keys(BN.got).length, first=!BN.got[e.k], r=K.r; BN.got[e.k]=(BN.got[e.k]||0)+1;
   const drop=(id,n,vx)=>{ itDrop({id,n},e.x,e.y,{}); const p=pickups[pickups.length-1]; if(p&&p.st.id===id){ p.delay=p.t+1.1; p.vy=-120; p.vx=vx; } };
   drop(whole&&K.pid2||K.pid,e.c?2:1,player.face*-18); if(whole) for(let k=0;k<36;k++){ const a=k/36*6.28; parts.push({x:e.x+Math.cos(a)*9,y:e.y+Math.sin(a)*9,vx:Math.cos(a)*70,vy:Math.sin(a)*70,life:.7,max:.7,c:'#ffe08a',glow:true}); } if(e.c&&Items.def('perfect_crystal')) drop('perfect_crystal',1,player.face*24);
+  if(none&&!Inventory.count('bone_chisel')) drop('bone_chisel',1,player.face*-40);   // the first spirit leaves the tool for the rare ones
   const q=bhGhost(e.k,Math.min(.9,Math.max(.5,e.s)),player.face>0,0,e.x*31+e.y); BH.ghosts.push({c:q.c,x:e.x-q.eye[0],y:e.y-q.eye[1],t:0,d:player.face>0?1:-1,col:q.col});
   hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),700);
   for(let k=0;k<26+r*8;k++){ const a=Math.random()*6.28, v=20+Math.random()*80; parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-30,life:.5+Math.random()*.6,max:1.1,c:Items.RARITY[r].col,glow:true}); }
@@ -80070,8 +80082,9 @@ function bhFlute(){ if(BH.cd>0) return; BH.cd=1.8; const px=player.x+player.w/2,
 function bhTick(dt){ BH.cd=Math.max(0,BH.cd-dt); if(BH.notes.length){ for(const n of BH.notes) n.t+=dt; BH.notes=BH.notes.filter(n=>n.t<1.7); }
   if(BH.ghosts.length){ for(const g of BH.ghosts) g.t+=dt; BH.ghosts=BH.ghosts.filter(g=>g.t<5.2); }
   BH.t-=dt; if(BH.t<=0){ BH.t=.12; const px=player.x, py=player.y; BH.near=BN.list.filter(e=>!e.got&&Math.abs(e.x-px)<VW*.75&&Math.abs(e.y-py)<VH*.9);
-    for(const e of BH.near){ const n=bhCount(e.x,e.y); e.open=0; for(let a=0;a<8&&!e.open;a++){ const i=Math.round(e.y+Math.sin(a*.785)*5)*W+Math.round(e.x+Math.cos(a*.785)*5); if(!mask[i]||PASS[mask[i]]) e.open=1; } if(!e.ok){ e.ok=1; if(n<e.n){ if(n<9) bhMove(e); else e.n=n; } continue; } if(Math.abs(e.x-px)<70&&Math.abs(e.y-py)<70&&bhCare(e)) continue;   // rooms and roots made after it may have cut into it
+    for(const e of BH.near){ const n=bhCount(e.x,e.y); e.open=0; for(let a=0;a<8&&!e.open;a++){ const i=Math.round(e.y+Math.sin(a*.785)*5)*W+Math.round(e.x+Math.cos(a*.785)*5); if(!mask[i]||PASS[mask[i]]) e.open=1; } if(!e.ok){ e.ok=1; if(n<e.n){ if(n<9) bhMove(e); else e.n=n; } continue; } if(bhCare(e,Math.abs(e.x-px)<70&&Math.abs(e.y-py)<70)) continue;   // rooms and roots made after it may have cut into it
       if(n<=e.n*.45) bhFree(e); }
+    BH.hold=BH.near.filter(e=>e.b0&&!e.got);
     const G=typeof Gear!=='undefined'&&Gear.has; for(const k in BH_K) BH.on[k]=G?Gear.has(BH_K[k].cid2)?2:Gear.has(BH_K[k].cid)?1:0:0;
     BH.troph=tod>.76||tod<.22?FU.list.filter(o=>o.k.startsWith('trophy_')&&Math.abs(o.x-px)<VW&&Math.abs(o.y-py)<VH).slice(0,6):null; }
   if(BH.on.skull&&typeof FF!=='undefined'&&FF.roll&&!FF.roll.rammed){ if(Mobs.hit(player.x+player.w/2+player.face*5,player.y+player.h-8,11,BH.on.skull*3,player.face)){ FF.roll.rammed=1; hitstop=Math.max(hitstop,.07); shake=Math.max(shake,2.5); snd('ff_bash',.7,player.x,player.y); } }
@@ -80084,8 +80097,10 @@ function bhDraw(){ if(!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&
   for(let i=0;i<BH.ore.length;i+=3){ const x=BH.ore[i], y=BH.ore[i+1], v=Math.sin(time*2.2+x*.31+y*.17); if(v>.1) q(x,y,v>.75?2:1,v>.75?2:1,BH_ORE[BH.ore[i+2]],.25+v*.5); }
   const px=player.x+3, py=player.y+10; for(const e of BH.near||[]){ const r=BH_K[e.k].r, d=Math.hypot(e.x-px,e.y-py), a=e.open||BH.on.wyrm>1?clamp(1.6-d/60,0,1):clamp(1.5-d/24,0,1); if(a<=0) continue;   // the eye opens as you come near; one shut in rock only right beside you
     const c=bhRgb(bhCol(r)), p=.65+.35*Math.sin(time*2.6+e.x), R=2; q(e.x-1,e.y-1,3,3,c,a*p); q(e.x-R,e.y,R*2+1,1,c,a*p*.55); q(e.x,e.y-R,1,R*2+1,c,a*p*.55); q(e.x,e.y,1,1,'255,255,245',a);
-    if(e.b0){ const L=e.lost||0; if(L<=BH_WHOLE) for(let k=0;k<3;k++) q(e.x+Math.round(Math.cos(time*1.4+k*2.1)*7),e.y+Math.round(Math.sin(time*1.4+k*2.1)*5),1,1,'255,214,110',a*.9); if(e.hit&&time-e.hit<.25) q(e.x-4,e.y-4,9,9,'255,120,90',.35);
-      if(L>.02) for(let k=0;k<Math.min(5,1+L*14|0);k++){ const u=k*1.9+e.x; let X=e.x, Y=e.y; for(let j=0;j<3+L*14&&j<9;j++){ X+=Math.cos(u+(j&1?.7:-.5)); Y+=Math.sin(u+(j&1?.7:-.5)); if(j>1&&bhBone(mask[(Y|0)*W+(X|0)])) q(X|0,Y|0,1,1,'24,16,14',.8); } } }
+    if(e.b0){ const n=e.slip|0, P=e.p||0; for(let k=0;k<3-n;k++){ const u=time*(1.2+P*5)+k*2.1, X=e.x+Math.round(Math.cos(u)*7), Y=e.y+Math.round(Math.sin(u)*5); q(X,Y,2,2,'255,214,110',a); }   // three gold sparks: three slips. They spin faster as it wakes
+      if(P>0){ const R2=Math.round(2+P*5); q(e.x-R2,e.y,R2*2+1,1,c,a*.5*P); q(e.x,e.y-R2,1,R2*2+1,c,a*.5*P); q(e.x-2,e.y-2,5,5,c,a*.45*P); }
+      if(e.fl&&time-e.fl<1.4) bhGrain(e,1-(time-e.fl)/1.4,q); if(e.hit&&time-e.hit<.25) q(e.x-4,e.y-4,9,9,'255,120,90',.35);
+      for(let k=0;k<n*2;k++){ const u=k*1.9+e.x; let X=e.x, Y=e.y; for(let j=0;j<4+n*2;j++){ X+=Math.cos(u+(j&1?.7:-.5)); Y+=Math.sin(u+(j&1?.7:-.5)); if(j>1&&bhBone(mask[(Y|0)*W+(X|0)])) q(X|0,Y|0,1,1,'24,16,14',.85); } } }
     for(let k=0;k<2+r;k++){ const t=(time*.35+k*.37+e.x*.1)%1; q(e.x+Math.sin(k*2.4+time*.8)*(3+k),e.y-t*(9+r*3),1,1,c,a*(1-t)*.8); } }
   for(const n of BH.notes){ if(n.t<0) continue; const a=Math.min(1,(1.7-n.t)/.6)*(n.on?1:.55), x=n.x+(n.i-1.5)*9+Math.sin(n.t*4+n.i)*2, y=n.y-9-n.t*13; q(x,y,3,2,n.c,a); q(x+2,y-5,1,5,n.c,a); q(x+3,y-5,2,1,n.c,a); q(x+4,y-4,1,2,n.c,a); if(n.on){ q(x,y,1,1,'255,255,255',a); const k=(time*9+n.i|0)%4; q(x+[-2,6,5,-1][k],y+[-3,-6,2,3][k],1,1,'255,255,255',a); } }
   const night=clamp((Math.abs(tod-.5)-.26)/.04,0,1); if(BH.troph&&night>0) for(const o of BH.troph){ const k=Object.keys(BH_K).find(k=>BH_K[k].tid===o.k), u=time*.3+o.x, dx=Math.cos(u), g=bhGhost(k,BH_TS[k],dx>0,1,77), x=o.x+o.w/2+Math.sin(u)*30-g.c.width/2, y=o.y-24-g.c.height/2+Math.sin(u*2.3)*7; ctx.globalAlpha=night*.8*Math.min(1,Math.abs(dx)*4);
@@ -80106,8 +80121,8 @@ if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L)
 
 // ---------------------------------------------------------------- Journal (Bones tab) and save
 if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1]}; }); return d; }; }
-if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,b0:e.b0,r0:e.r0,R:e.R,lost:e.lost,got:e.got|0})),got:BN.got,all:BN.all|0,day:BH.day}),
-  load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
+if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,b0:e.b0,r0:e.r0,R:e.R,slip:e.slip,got:e.got|0})),got:BN.got,tip:BN.tip|0,all:BN.all|0,day:BH.day}),
+  load:d=>{ d=d||{}; BN.got=d.got||{}; BN.all=d.all|0; BN.tip=d.tip|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
 window.__bones=()=>({list:BN.list,got:BN.got,on:BH.on});
 // @@BONES end
 // @@SNOWCRAG-ART begin
@@ -80590,12 +80605,13 @@ function csBeam(ax,ay,bx,by,w,R,put,o){ o=o||{}; const dx=bx-ax, dy=by-ay, L=Mat
     put(x,y,R[k],o.f); } }
 const csB=f=>(x,y,c)=>csBack(x,y,c,f);
 // boards along the wall: long calm grain, a dark seam every 7 px, butt joints, ends broken off at different lengths, gaps
-function csPanel(S,xa,xb,top,bot,T,sd){ const R=CS_WOOD[T.w], kit=T.panel&&BKIT.P[T.panel];
-  for(let x=Math.max(S.x0,xa-9);x<=Math.min(S.x1,xb+9);x++){ const y0=Math.max(S.c(x),top(x)), y1=Math.min(S.f(x)-1,bot(x)+5);
-    for(let y=y0;y<=y1;y++){ const rh=kit?9:7, row=Math.floor(y/rh), r=y-row*rh, h=hash2(row+sd,3), e=kit?(hash2(row+sd,Math.floor((x+row%2*7)/14))-.5)*12:h*16-8, e2=kit?e:hash2(row+sd,8)*16-8;
-      if(x<xa+e||x>xb+e2||y>bot(x)+(hash2(row+sd,x>>4)-.6)*9) continue; const bd=Math.floor((x+h*60)/(34+h*20)); if(hash2(bd*5+row,sd)<.07) continue;
-      if(kit){ csBack(x,y,kit(x,y,9,9,TEXT[((y&511)<<9)|(x&511)]),.46); continue; }
-      const j=((x+h*60)%(34+h*20))<1, seam=r===0&&noise(x*.05+row*3,7)>.36, g=noise(x*.02+row*9.7,y*.42+sd)+(hash2(bd,row)-.5)*.16; csBack(x,y,R[seam||j?2:g>.63?4:g>.4?3:2],seam||j?.4:r===1?.58:.54); } } }
+function csPanel(S,xa,xb,top,bot,T,sd){ const R=CS_WOOD[T.w], kit=T.panel&&BKIT.P[T.panel], rh=kit?9:7, X0=Math.max(S.x0,xa-9), X1=Math.min(S.x1,xb+9), n=X1-X0+1; if(n<1) return; const Y0=new Int16Array(n), Y1=new Int16Array(n), BT=new Float32Array(n); let a=H, b=0;
+  for(let x=X0;x<=X1;x++){ const k=x-X0; BT[k]=bot(x); Y0[k]=Math.max(S.c(x),top(x)); Y1[k]=Math.min(S.f(x)-1,BT[k]+5); if(Y0[k]<a) a=Y0[k]; if(Y1[k]>b) b=Y1[k]; }
+  for(let row=Math.floor(a/rh);row<=Math.floor(b/rh);row++){ const h=hash2(row+sd,3), e1=h*16-8, e2=hash2(row+sd,8)*16-8, bl=34+h*20; let pb=-1e9, gap=0, tone=0, px=-1e9, low=0;   // what a whole board shares
+    for(let x=X0;x<=X1;x++){ const k=x-X0; let ea=e1, eb=e2; if(kit) ea=eb=(hash2(row+sd,Math.floor((x+row%2*7)/14))-.5)*12; if(x<xa+ea||x>xb+eb) continue; if((x>>4)!==px){ px=x>>4; low=(hash2(row+sd,px)-.6)*9; }
+      const u=x+h*60, bd=Math.floor(u/bl); if(bd!==pb){ pb=bd; gap=hash2(bd*5+row,sd)<.07; tone=(hash2(bd,row)-.5)*.16; } if(gap) continue; const j=u%bl<1, seam=noise(x*.05+row*3,7)>.36;
+      for(let y=Math.max(Y0[k],row*rh),yb=Math.min(Y1[k],row*rh+rh-1,Math.floor(BT[k]+low));y<=yb;y++){ const r=y-row*rh; if(kit){ csBack(x,y,kit(x,y,9,9,TEXT[((y&511)<<9)|(x&511)]),.46); continue; }
+        if(j||r===0&&seam){ csBack(x,y,R[2],.4); continue; } const g=noise(x*.02+row*9.7,y*.42+sd)+tone; csBack(x,y,R[g>.63?4:g>.4?3:2],r===1?.58:.54); } } } }
 function csArch(xa,xb,y,R,put,half){ const cx=(xa+xb)/2, rx=(xb-xa)/2, ry=Math.min(rx,16); for(let yy=Math.floor(y-ry-3);yy<=y;yy++) for(let x=xa-3;x<=xb+3;x++){ if(half&&x>cx+hash2(yy,half)*7-3) continue;
     const a=Math.hypot((x-cx)/(rx+2.5),(yy-y)/(ry+2.5)), b=Math.hypot((x-cx)/(rx-2.5),(yy-y)/(ry-2.5)); if(a>1||b<1) continue; const an=Math.atan2((y-yy)/ry,(x-cx)/rx)/Math.PI*9, j=an-Math.floor(an)<.13;
     put(x,yy,R[a>.93||b<1.09||j?0:a>.85?4:hash2(Math.floor(an),7)>.5?3:2]); } }
@@ -80626,7 +80642,8 @@ const CS_LIFE=['bedroll','crate','barrel','stool','workbench','table','bookshelf
 const CS_GLOW={forest:'glow_mushroom',swamp:'glow_mushroom',autumn:'glow_mushroom',jungle:'glow_mushroom',snow:'crystal_cluster',hollows:'crystal_cluster',ruins:'crystal_cluster',desert:'brazier',ember:'brazier'};
 function csProp(S,k,x){ const P=PROPS[k], w=P?P.w>>1:9, y=S.f(x); if(!P||x-w<S.x0||x+w>S.x1) return 0; for(let q=x-w-1;q<=x+w+1;q++) if(Math.abs(S.f(q)-y)>2||S.f(q)-S.c(q)<P.h+3) return 0;
   let g=y; for(let q=x-w;q<=x+w;q++) g=Math.min(g,S.f(q)); for(let yy=g-P.h;yy<g;yy++) for(let q=x-w;q<=x+w;q++) if(solid(q,yy)) return 0;
-  for(const o of FU.list) if(o.x<=x+w&&o.x+o.w>x-w&&o.y<g&&o.y+o.h>g-P.h) return 0; const kk=fuAutoKind(k,x-w,g); return fuNew(kk,x-(PROPS[kk].w>>1),g,{gen:1}); }
+  for(const o of FU.list) if(o.x<=x+w&&o.x+o.w>x-w&&o.y<g&&o.y+o.h>g-P.h) return 0; return csPut(k,x,g); }
+function csPut(k,x,yb){ const kk=fuAutoKind(k,x-(PROPS[k].w>>1),yb); return fuNew(kk,x-(PROPS[kk].w>>1),yb,{gen:1}); }   // a checked spot: straight in
 
 // ---- one cavern
 function csScene(c,kind){ const s=c.spots[c.spots.length>>1]; if(!s) return 'no floor'; const scan=()=>csSpace(s[0],s[1],Math.max(6,c.x0-30),Math.min(W-7,c.x1+30),130), r=bkRng(c.x,c.y,WSEED+77); let S=scan(); if(!S||S.x1-S.x0<54) return 'small';
@@ -80662,7 +80679,7 @@ function csScene(c,kind){ const s=c.spots[c.spots.length>>1]; if(!s) return 'no 
   if(kind==='wild'){ let n=0; for(let k=0;k<9&&n<3;k++) if(csProp(S,CS_GLOW[T.key],Math.round(S.x0+12+(k*.618%1)*(Wd-24)))) n++; rec.lamps=n; }
   else for(const x0 of P){ const x=x0+9; if(x>=S.x1) continue; const h=ht(x); if(h>=34&&h<96&&!D.some(d=>x>d[2]-3&&x<d[3]+3)) lamp(x,under(x,S.c(x)-1),2+(r()*Math.min(18,h-32)|0)); }
   const hi=D.slice().sort((p,q)=>p[1]-q[1])[0]; const top=x0=>{ const t=[]; for(let x=x0-5;x<=x0+5;x++){ let y=hi[1]-12; while(!mask[y*W+x]&&y<S.f(x)) y++; t.push(y); } return t.sort((p,q)=>p-q)[4]; };
-  if(hi){ const yb=top(hi[0]); if(r()<.22){ const q=ugChest(hi[0],yb); if(q){ const id='chest@'+q.x+','+Math.round(yb); rec.chest=1; for(const [it,n] of [['glimmer',1+(r()*3|0)],['torch',2+(r()*3|0)],['rope',1+(r()*2|0)]]) if(r()<.75) Inventory.addToChest(id,it,n); } } else ugProp(r()<.5?'crate':'barrel',hi[0],yb); }
+  if(hi){ const yb=top(hi[0]); if(r()<.22){ const q=csPut('chest',hi[0],yb); if(q){ const id='chest@'+q.x+','+yb; chests.push({id,x:q.x,y:q.y,w:q.w,h:q.h}); rec.chest=1; for(const [it,n] of [['glimmer',1+(r()*3|0)],['torch',2+(r()*3|0)],['rope',1+(r()*2|0)]]) if(r()<.75) Inventory.addToChest(id,it,n); } } else csPut(r()<.5?'crate':'barrel',hi[0],yb); }
   if(!c.arena){ if(kind==='camp'){ let k=r()*4|0; for(let x=a+8;x<b-6;x+=17+(r()*9|0)) if(csProp(S,CS_LIFE[k%CS_LIFE.length],x)) k++; }
     else if(kind==='works') for(let k=0;k<2;k++) csProp(S,tim?['minecart','crate','barrel'][(r()*3)|0]:['pot','brazier'][(r()*2)|0],P[(r()*(P.length-1))|0]+13); }
   CS.scenes.push(rec); return rec; }
@@ -80672,9 +80689,84 @@ function csTunnels(){ for(const e of CAV.edges){ if(!e.pts||e.k!=='tunnel') cont
       const R=CS_WOOD[T.w], b=csB(.6), yt=Math.max(S.c(xa),S.c(x),S.c(xb))+1; csBeam(xa,yt,xa-1,S.f(xa)+1,4,R,b); csBeam(xb,yt,xb+1,S.f(xb)+1,4,R,b); csBeam(xa-4,yt+1,xb+4,yt+1,4,R,b); csBeam(xa+1,yt+9,xa+7,yt+2,2,R,b); csBeam(xb-1,yt+9,xb-7,yt+2,2,R,b);
       CS.frames++; skip=46+(hash2(x,y)*40|0); } } } }
 function csGen(){ const t0=performance.now(); CS.scenes=[]; CS.frames=0; CS.why={}; if(!CS.on||!CAV.gen||typeof BKIT==='undefined') return; csTunnels();
-  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; const near=done.slice().sort((p,q)=>Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY)-Math.abs(q.x-c.x)-Math.abs(q.y-c.floorY))[0], K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
+  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; let near=null, nd=1e9; for(const p of done){ const d=Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY); if(d<nd){ nd=d; near=p; } } const K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
   CS.ms=performance.now()-t0; }
 window.__cs=()=>({n:CS.scenes.length,frames:CS.frames,ms:CS.ms,why:CS.why,scenes:CS.scenes});
+// ---------- Land scenes: what ties the surface together (tools/landscene_game.js, docs/cavescenes.md "On the surface") ----------
+// Free ground gets one small story that belongs to its neighbour (a winch at a cave mouth, a yard by a house, a jetty by
+// water) or, when it stands alone, one landmark of its biome. Groves frame them. Painted from beams like the cave scenes.
+const LS={on:true,list:[],trees:0,ms:0};
+const LS_STRAW=CS_H('2a1c0e 654720 8f6c2e b38b44 d4b062 f0d892'), LS_LOOK={ forest:['warm','a84a3a','e6d2a4'], autumn:['warm','c0662c','f0dcaa'], snow:['frost','4a6c9a','dfe8f2'], desert:['sand','b8452e','f2d9a0'], jungle:['warm','2f8a72','eed690'], swamp:['cold','6c5a9c','cfd8b0'] };
+const lsG=x=>{ x=clamp(Math.round(x),2,W-3); let y=Math.max(2,surf[x]-16); while(y<H-4&&!solid(x,y)) y++; return y; };
+const lsW=csFront(32), lsC=csFront(17), lsS=csFront(16), lsR=csFront(59);
+function lsLine(x0,y0,x1,y1,c,put){ const n=Math.max(1,Math.ceil(Math.max(Math.abs(x1-x0),Math.abs(y1-y0)))); for(let k=0;k<=n;k++) put(Math.round(x0+(x1-x0)*k/n),Math.round(y0+(y1-y0)*k/n),c); }
+function lsRope(x0,y0,x1,y1,sag){ const n=Math.abs(x1-x0), P=[]; let py=y0; for(let k=0;k<=n;k++){ const t=k/n, x=Math.round(x0+(x1-x0)*t), y=Math.round(y0+(y1-y0)*t+sag*4*t*(1-t)); for(let q=Math.min(y,py);q<=Math.max(y,py);q++) lsR(x,q,[74,54,36]); py=y; P.push([x,y]); } return P; }
+// a post from a height down to the ground, wherever the ground is
+function lsPost(x,top,R,w,lean){ csBeam(x+(lean||0),top,x,lsG(x)+1,w||4,R,lsW); }
+function lsRoof(cx,y,hw,h,R){ for(let k=0;k<=h;k++){ const a=Math.round(hw*(k+1)/(h+1)); for(let x=-a;x<=a;x++){ const row=(k/3)|0, e=a-Math.abs(x); lsW(cx+x,y+k,R[k===h||e<1?0:k%3===2?1:e<2&&x<0?5:(x+row*3+99)%6===0?2:x<0?4:3]); } } }
+function lsCloth(x0,y0,x1,y1,h,A,B){ const n=x1-x0; for(let k=0;k<=n;k++){ const t=k/n, sg=Math.round(Math.sin(t*Math.PI)*4), y=Math.round(y0+(y1-y0)*t)+sg, c=((k/6)|0)%2?A:B, e=h+(((k%6)===0||(k%6)===5)?-1:0); for(let q=0;q<e;q++) lsC(x0+k,y+q,q===0||q===e-1||k===0||k===n?c.map(v=>v*.42):q===1?c.map(v=>Math.min(255,v*1.12)):q>e-4?c.map(v=>v*.8):c); } }
+function lsHang(x,y){ if(!mask[y*W+x]) return; while(mask[y*W+x]) y++; csLamp(x,y,2); }
+function lsBucket(x,y,R){ for(let j=0;j<5;j++) for(let k=j>2?-2:-3;k<=(j>2?2:3);k++) lsW(x+k,y+j,R[j===0||j===4||Math.abs(k)===(j>2?2:3)?0:k<0?4:2]); }
+
+// every piece: f(x, look) with x its middle; w = how much ground it takes; at = what it belongs to; in = its biomes
+const LS_KIND={
+  winch:{w:40,at:'mouth',f(x,L){ const g=lsG(x), t=g-48, R=L.R; csBeam(x-16,lsG(x-16)+1,x-2,t,4,R,lsW); csBeam(x+16,lsG(x+16)+1,x+2,t,4,R,lsW); csBeam(x-12,g-16,x+12,g-16,4,R,lsW); csBeam(x-8,g-31,x+8,g-31,4,R,lsW); csBeam(x-12,g-16,x+7,g-31,2,R,lsW);
+      for(let a=0;a<40;a++){ const q=a/20*Math.PI; for(const r of [7,6]) lsW(Math.round(x+Math.cos(q)*r),Math.round(t-3+Math.sin(q)*r),R[r===7?0:4]); } for(let a=0;a<3;a++) lsLine(x-Math.cos(a*1.05)*5,t-3-Math.sin(a*1.05)*5,x+Math.cos(a*1.05)*5,t-3+Math.sin(a*1.05)*5,R[2],lsW);
+      lsLine(x+L.d*7,t-3,x+L.d*7,g-13,[74,54,36],lsR); lsBucket(x+L.d*7,g-12,R); lsHang(x-L.d*6,g-16); }},
+  well:{w:34,at:'house',f(x,L){ let g=H; for(let k=-9;k<=9;k++) g=Math.min(g,lsG(x+k)); const R=CS_WOOD.stone; for(let k=-9;k<=9;k++) for(let y=g-9;y<lsG(x+k);y++){ const r=(y-g+90)%5, e=Math.abs(k)===9||y===g-9; lsS(x+k,y,R[e?0:r===0||(k+((y-g+90)/5|0)*4+40)%8===0?1:y===g-8?5:k<-3?4:3]); }
+      csBeam(x-8,g-27,x-8,g-9,3,L.R,lsW); csBeam(x+8,g-27,x+8,g-9,3,L.R,lsW); csBeam(x-9,g-21,x+9,g-21,3,L.R,lsW); lsRoof(x,g-36,15,10,L.T); lsLine(x,g-20,x,g-16,[74,54,36],lsR); lsBucket(x,g-15,L.R); }},
+  woodyard:{w:62,at:'house',f(x,L){ const R=L.R, a=x-26, b=x+4, ya=lsG(a)-30, yb=lsG(b)-22; csBeam(a,ya,a,lsG(a)+1,4,R,lsW); csBeam(b,yb,b,lsG(b)+1,4,R,lsW); for(let k=0;k<7;k++) csBeam(a-6,ya-3+k,b+7,yb-1+k,3,k%3===2?LS_STRAW.map(c=>c.map(v=>v*.7)):L.T,lsW);
+      const log=(cx,cy)=>{ for(let j=-4;j<=4;j++) for(let i=-4;i<=4;i++){ const d=Math.hypot(i,j); if(d<4.3) lsW(cx+i,cy+j,d>3.3?R[0]:d>2.4?R[2]:d>1.2?LS_STRAW[4]:LS_STRAW[3]); } }; let g=H; for(let k=a+3;k<=b-2;k++) g=Math.min(g,lsG(k)); for(let j=0;j<2;j++) for(let k=0;k<3-j;k++) log(a+7+k*8+j*4,g-4-j*7);
+      const s=x+20, q=lsG(s); for(let j=0;j<8;j++) for(let k=-5;k<=5;k++) lsW(s+k,q-8+j,R[Math.abs(k)===5?0:j===0?0:j<3?5:k<0?3:2]); csBeam(s+1,q-9,s+9,q-20,2,LS_STRAW,lsW); for(let j=0;j<5;j++) for(let k=0;k<4;k++) lsS(s-1+k-j%2,q-13+j,[[60,66,78],[150,160,176],[196,206,218]][k===0?0:j<2?2:1]); }},
+  field:{w:70,at:'house',f(x,L){ const R=L.R, a=x-33, b=x+33; for(let k=0;k<=6;k++){ const p=a+k*11; if(k===4) continue; csBeam(p,lsG(p)-13,p,lsG(p)+1,3,R,lsW); if(k&&k!==5){ lsLine(p-11,lsG(p-11)-10,p,lsG(p)-10,R[4],lsW); lsLine(p-11,lsG(p-11)-9,p,lsG(p)-9,R[1],lsW); lsLine(p-11,lsG(p-11)-5,p,lsG(p)-5,R[3],lsW); lsLine(p-11,lsG(p-11)-4,p,lsG(p)-4,R[0],lsW); } }
+      const s=x-12, g=lsG(s); csBeam(s,g-32,s,g+1,3,R,lsW); csBeam(s-11,g-23,s+11,g-24,3,R,lsW); for(let j=0;j<11;j++) for(let k=-5;k<=5;k++) if(j<9||(k+j)%2) lsOver(s+k,g-25+j,L.A.map(v=>v*(Math.abs(k)===5||j===0?.45:k<-1?1.08:.85))); for(let j=-4;j<=3;j++) for(let k=-4;k<=4;k++) if(k*k+j*j<17) lsOver(s+k,g-30+j,LS_STRAW[k*k+j*j>11?0:j===-1&&(k===-2||k===1)?0:4]); for(let k=-7;k<=7;k++) lsW(s+k,g-34,LS_STRAW[k&1?1:2]); lsRoof(s,g-39,4,4,LS_STRAW);
+      const h=x+16, q=lsG(h); for(let j=0;j<17;j++) for(let k=-12;k<=12;k++){ const u=Math.pow(Math.abs(k)/12,2)+Math.pow((16-j)/17,2); if(u<1) lsW(h+k,q-17+j,LS_STRAW[u>.86?0:noise((h+k)*.7,(q+j)*.16)>.55?(k<2?5:4):k<2?3:2]); } }},
+  lanterns:{w:64,at:'house',f(x,L){ const P=[x-28,x,x+28]; let q=null; for(const p of P){ const t=lsG(p)-31; csBeam(p,t,p,lsG(p)+1,3,L.R,lsW); csBeam(p-5,t+1,p+5,t+1,3,L.R,lsW); if(q){ const C=lsRope(q[0]+2,q[1]+3,p-2,t+3,6), m=C[C.length>>1]; lsHang(m[0],m[1]); } q=[p,t]; } }},
+  jetty:{w:40,at:'water',f(x,L){ const d=L.d, lv=L.lvl-5, a=x-d*10, b=x+d*34, put=csFront(39); csBeam(Math.min(a,b),lv+1,Math.max(a,b),lv+1,5,L.R,put); for(const u of [.3,.62,.97]){ const p=Math.round(a+(b-a)*u); let y=lv; while(y<H-4&&!solid(p,y)) y++; csBeam(p,lv-(u>.9?24:5),p,y+1,4,L.R,lsW); if(u>.9){ csBeam(p,lv-23,p-d*9,lv-23,3,L.R,lsW); lsHang(p-d*8,lv-23); } } }},
+  windmill:{w:54,in:'forest autumn',f(x,L){ let g=H; for(let k=-14;k<=14;k++) g=Math.min(g,lsG(x+k)); const t=g-58, R=L.R, S=CS_WOOD.stone; for(let k=-16;k<=16;k++) for(let y=t;y<lsG(x+k);y++){ const u=clamp((y-t)/58,0,1), hw=8+u*7, e=hw-Math.abs(k); if(e<0) continue; const dr=Math.abs(k)<5&&y>g-17, wn=Math.abs(k)<3&&y>g-36&&y<g-28; if(u>.6&&!dr){ const row=(y/5)|0; lsW(x+k,y,S[e<1?0:y%5===0||(k+40+row*5)%9===0?1:k<-3?4:3]); } else lsW(x+k,y,dr?[26,18,14]:wn?(Math.abs(k)<2&&y>g-35&&y<g-29?[255,206,120]:R[0]):R[e<1?0:(k+40)%6===0?1:noise((x+k)*.9,y*.07)>.55?(k<0?5:4):k<0?3:2]); } csBeam(x-15,g-24,x+15,g-24,3,R,lsW);
+      lsRoof(x,t-13,14,14,L.T); const cx=x, cy=t+3, rot=.35+L.r()*.7; for(let a=0;a<4;a++){ const q=rot+a*Math.PI/2, c=Math.cos(q), s=Math.sin(q), torn=a===L.tn; lsArm(cx,cy,c,s,torn?17:29,L,torn); } for(let j=-3;j<=3;j++) for(let k=-3;k<=3;k++) if(k*k+j*j<11) lsOver(cx+k,cy+j,R[k*k+j*j>6?0:4]); }},
+  tower:{w:44,in:'snow forest swamp autumn',f(x,L){ const R=L.R, g=lsG(x), put=csFront(39), a=x-13, b=x+13; csBeam(a-3,lsG(a-3)+1,a+2,g-66,4,R,lsW); csBeam(b+3,lsG(b+3)+1,b-2,g-66,4,R,lsW); for(const [y,h] of [[25,24],[49,24]]){ csBeam(a-1,g-y+h-2,b+1,g-y+2,3,R,lsW); csBeam(a-6,g-y,b+6,g-y,5,R,put); } lsHang(x-6,g-25);
+      for(const k of [-17,17]) csBeam(x+k,g-60,x+k,g-51,2,R,lsW); csBeam(x-18,g-59,x+18,g-59,2,R,lsW); lsRoof(x,g-82,22,16,L.T); lsHang(x+5,g-67); ugProp('crate',x-6,g-51); csBeam(x,g-94,x,g-80,2,R,lsW); lsCloth(x+1,g-94,x+14,g-92,7,L.A,L.A); }},
+  awning:{w:66,in:'desert jungle autumn',f(x,L){ const R=L.R, P=[x-30,x-2,x+28], t=[34,40,30]; P.forEach((p,k)=>csBeam(p,lsG(p)-t[k],p,lsG(p)+1,4,R,lsW)); for(let k=0;k<2;k++) lsCloth(P[k]-2,lsG(P[k])-t[k],P[k+1]+2,lsG(P[k+1])-t[k+1],10,L.A,L.B); lsHang(P[1]+9,lsG(P[1]+9)-30); for(const [k,d] of [['pot',-20],['crate',-9],['barrel',10],['pot',20]]) ugProp(k,x+d,lsG(x+d)); }},
+  dig:{w:66,in:'desert snow',f(x,L){ const S=CS_WOOD[L.b==='snow'?'stone':'sand'], drum=(p,y,g)=>{ for(let k=-5;k<=5;k++){ const e=Math.abs(k)===5; lsS(p+k,y,S[e||(g-y)%8===0?0:(g-y)%8===7?5:k<-2?4:k>2?2:3]); } };
+      for(const [d,h] of [[-27,22],[-9,46],[9,30]]){ const p=x+d, g=lsG(p); for(let y=g-h;y<=g+3;y++){ if(y<g-h+3&&h!==46&&hash2(p,y)<.5&&y<g-h+2) continue; drum(p,y,g); } if(h===46) for(let v=0;v<5;v++) for(let k=-8+(v>>1);k<=8-(v>>1);k++) lsOver(p+k,g-h-1+v,S[v===0||v===4||Math.abs(k)>=8-(v>>1)?0:v===1?5:3]); }
+      const a=x+24; csBeam(a-8,lsG(a-8)+1,a,lsG(a)-28,3,L.R,lsW); csBeam(a+8,lsG(a+8)+1,a,lsG(a)-28,3,L.R,lsW); lsLine(a,lsG(a)-26,a,lsG(a)-12,[74,54,36],lsR); lsBucket(a,lsG(a)-11,L.R); }},
+  totems:{w:46,in:'jungle swamp snow',f(x,L){ const R=L.R, C=[L.A,L.B,[196,84,56]], T=[]; [[-16,2],[2,3],[18,1]].forEach(([d,n],t)=>{ const p=x+d, g=lsG(p), top=g-n*14-4; for(let y=top;y<=g+2;y++) for(let k=-5;k<=5;k++){ const e=Math.abs(k)===5||y===top; lsW(p+k,y,R[e?0:noise((p+k)*.9,y*.08)>.56?(k<1?5:4):k>2?2:3]); }
+        for(let j=0;j<n;j++){ const y=g-14*(j+1)-1, f=(t+j*2+(L.tn|0))%3, c=C[(t+j)%3]; for(let v=0;v<11;v++) for(let k=-5;k<=5;k++){ const a=Math.abs(k); if(a===5) continue; if(v===0||v===10) lsOver(p+k,y+v,R[0]); else if(v<3) lsOver(p+k,y+v,c.map(q=>q*(v===1?1.1:.8))); else if(f===0&&(v===4||v===5)&&(a===2||a===3)) lsOver(p+k,y+v,v===4?[238,222,184]:R[0]); else if(f===1&&v===5&&a>0&&a<4) lsOver(p+k,y+v,R[0]); else if(f===2&&(v===4||v===5)&&a>0&&a<4) lsOver(p+k,y+v,a===2?R[0]:[238,222,184]); else if(f!==1&&v===8&&a<4) lsOver(p+k,y+v,f?[238,222,184]:R[0]); }
+          if(f===1) for(let v=0;v<5;v++) for(let k=0;k<7-v;k++) lsOver(p+3+k,y+5+v,v===0||v===4||k===6-v?R[0]:[226,166,66]); }
+        const h=g-n*14; if(n>1) for(const q of [-1,1]) for(let k=6;k<15;k++) for(let v=0;v<7-((k-6)>>1);v++) lsW(p+q*k,h+v-((k-6)>>2),v===0||k===14||v===6-((k-6)>>1)?R[0]:C[(t+(k>>2))%3].map(z=>z*(v<3?1:.78))); T.push([p,h]); }); }},
+  racks:{w:40,in:'snow swamp',f(x,L){ const R=L.R, a=x-16, b=x+16, t=lsG(x)-30; for(const p of [a,b]){ csBeam(p-6,lsG(p-6)+1,p+1,t-4,3,R,lsW); csBeam(p+6,lsG(p+6)+1,p-1,t-4,3,R,lsW); } csBeam(a-5,t,b+5,t,4,R,lsW);
+      [[-9,15,L.A],[0,18,[150,104,66]],[9,13,L.B]].forEach(([d,h,c])=>{ for(let v=0;v<h;v++){ const w=v<3?3:v<h-4?4:3-((h-v)&1); for(let u=-w;u<=w;u++) lsW(x+d+u,t+2+v,c.map(q=>q*(Math.abs(u)===w||v===h-1?.42:u<0?1:.8))); } }); }},
+  cairn:{w:18,in:'snow desert forest autumn jungle swamp',f(x,L){ const S=CS_WOOD[L.b==='desert'?'sand':'stone']; let y=lsG(x)+1; for(const [rx,ry] of [[8,4],[6,3],[4,3],[3,2]]){ y-=ry; for(let j=-ry;j<=ry;j++) for(let k=-rx;k<=rx;k++){ const u=k*k/(rx*rx)+j*j/(ry*ry); if(u<=1.05) lsS(x+k,y+j,S[u>.72?0:j<0?(k<1?5:4):2]); } y-=ry-1; } }},
+  sign:{w:18,in:'forest autumn swamp jungle snow',f(x,L){ const R=L.R, g=lsG(x); csBeam(x,g-25,x,g+1,3,R,lsW); for(const [y,d,n] of [[g-23,1,12],[g-15,-1,10]]) for(let v=0;v<6;v++) for(let k=-3;k<n-Math.abs(v-2.5);k++) lsOver(x+d*k,y+v,R[v===0||v===5||k===-3||k>=n-Math.abs(v-2.5)-1?0:v===1?5:(k+v)%5===0?3:4]); }},
+  cart:{w:34,in:'forest autumn desert jungle swamp',f(x,L){ const R=L.R, g=lsG(x); for(let v=0;v<10;v++) for(let k=-13;k<=12;k++){ if(v<2&&Math.abs(k)>11) continue; lsW(x+k,g-18+v+((k+13)>>3),R[v===0||v===9||k===-13||k===12?0:v%4===3?1:v%4===0?5:(k+20)%9===0?2:3]); } csBeam(x+11,g-10,x+18,lsG(x+18),3,R,lsW); for(const d of [-6]) for(let j=-8;j<=8;j++) for(let k=-8;k<=8;k++){ const q=Math.hypot(k,j); if(q<8.4&&(q>5.4||q<2||Math.abs(k)<1||Math.abs(j)<1)) lsOver(x+d+k,g-8+j,R[q>7.4||q>5.4&&q<6.2?0:q>5.4?4:q<2?5:2]); } for(let k=-11;k<=10;k++){ const n=Math.round(5*Math.sqrt(1-k*k/125)); for(let v=0;v<n;v++) lsW(x+k,g-19+((k+13)>>3)-v,LS_STRAW[v===n-1?0:(k+v)%3?4:2]); } }},
+};
+function lsOver(x,y,c){ const i=y*W+x; if(y<3||mask[i]&&!PASS[mask[i]]) return; mask[i]=32; treeCol[i]=packc(c); }
+function lsArm(cx,cy,c,s,n,L,torn){ for(let t=2;t<n;t+=.5) for(let w=-1;w<=8;w+=.5){ const x=Math.round(cx+c*t-s*w), y=Math.round(cy+s*t+c*w), wi=Math.round(w), ti=Math.round(t); if(wi<=1) lsOver(x,y,L.R[wi<0?0:wi?2:5]); else if(t>7&&!(torn&&hash2(ti>>2,wi>>1)<.55)) lsOver(x,y,wi===8||ti%6===0?L.R[1]:L.B.map(v=>v*(wi<5?1:.86))); } }
+
+// ---- where: free ground, and what lies next to it
+function lsBusy(){ const B=new Uint8Array(W), m=(a,b,v)=>{ for(let x=Math.max(0,a|0);x<=Math.min(W-1,b|0);x++) if(!B[x]) B[x]=v; };
+  for(const t of trees) if(t.bb) m(t.bb[0]-3,t.bb[1]+3,t.ruin?2:1); for(const p of BIO.pools) m(p.x0-2,p.x1+2,3); for(const e of CAV.entr) if(e.k!=='roots') m(e.x-(e.k==='sinkhole'?20:15),e.x+(e.k==='sinkhole'?20:15),4);
+  for(const o of FU.list) if(Math.abs(o.y+o.h-surf[clamp(o.x,0,W-1)])<30) m(o.x-4,o.x+o.w+4,5); for(const s of CAMP.spots||[]) m(s.x-34,s.x+34,5); m(SPAWN.x-22,SPAWN.x+30,5);
+  if(typeof JG!=='undefined'&&JG.palms) for(const q of JG.palms.concat(JG.bananas||[])) m(q.x-8,q.x+8,5);
+  for(let x=0;x<W;x++){ const y=surf[x]; if(x<12||x>W-13||Math.abs(surf[Math.min(W-1,x+5)]-surf[Math.max(0,x-5)])>10||!solid(x,y+6)||mask[y*W+x]&&PASS[mask[y*W+x]]) B[x]=B[x]||6; }
+  return B; }
+function lsGen(){ const t0=performance.now(); LS.list=[]; LS.trees=0; if(!LS.on||W<VW*2||typeof CMP!=='undefined'&&CMP.on&&CMP.gen) return; const r=bkRng(W,H,WSEED+911), B=lsBusy(), used={}, G=[];
+  for(let x=0,a=-1;x<=W;x++){ if(x<W&&!B[x]){ if(a<0) a=x; } else if(a>=0){ if(x-a>=18) G.push([a,x-1]); a=-1; } }
+  const look=(x,d)=>{ const b=Biomes.IDS[Biomes.idx(clamp(x|0,0,W-1))]||'forest', K=LS_LOOK[b]||LS_LOOK.forest; return {b,R:CS_WOOD[K[0]],A:hex('#'+K[1]),B:hex('#'+K[2]),T:b==='snow'?CS_WOOD.frost:LS_STRAW,d,r,tn:(r()*5)|0}; };
+  const put=(k,x,d,lvl)=>{ const K=LS_KIND[k], L=look(x,d||1); L.lvl=lvl; K.f(Math.round(x),L); used[k]=(used[k]||0)+1; LS.list.push({k,x:Math.round(x),b:L.b}); for(let q=Math.max(0,x-K.w/2|0);q<=Math.min(W-1,x+K.w/2);q++) B[q]=7; if(typeof bnCalm==='function') bnCalm(Math.round(x-K.w*.4),Math.round(x+K.w*.4)); };
+  const pick=(w,f)=>{ const N=Object.keys(LS_KIND).filter(k=>LS_KIND[k].w<=w&&f(LS_KIND[k])&&!LS.list.some(q=>q.k===k&&Math.abs(q.x-cur)<VW*1.6)); N.sort((p,q)=>(used[p]||0)-(used[q]||0)||LS_KIND[q].w-LS_KIND[p].w); return N.length?N[(r()*Math.min(2,N.filter(k=>(used[k]||0)===(used[N[0]]||0)).length))|0]:null; }; let cur=0;
+  for(const [a,b] of G){ const w=b-a+1, far=(x,d)=>{ for(let k=1;k<16;k++){ const v=B[clamp(x+d*k,0,W-1)]; if(v&&v<5) return v; if(v===5||v===7) return 0; } return 0; }, nl=far(a,-1), nr=far(b,1), bio=look((a+b)/2).b; if(bio==='futuristic') continue; cur=(a+b)/2; const near=v=>nl===v?-1:nr===v?1:0; let k=null, side=0;
+    if((side=near(4))&&w>=40&&(k=pick(w,K=>K.at==='mouth'))){} else if((side=near(1))&&(k=pick(w,K=>K.at==='house'))){} else { side=0; k=pick(w,K=>K.in&&K.in.includes(bio)); if(k&&LS_KIND[k].w<20&&r()<.35) k=null; }
+    if(!k) continue; const K=LS_KIND[k]; let x=side<0?a+K.w/2+1:side>0?b-K.w/2-1:a+K.w/2+(w-K.w)*(.3+r()*.4), lvl=0; put(k,x,side||1,lvl); }
+  // a jetty on the calmer bank of every second lake
+  for(const p of BIO.pools){ if(p.x1-p.x0<80||p.lvl==null||r()<.4) continue; const S=[1,-1].filter(d=>{ const e=d>0?p.x0:p.x1; for(let k=2;k<14;k++){ const v=B[clamp(e-d*k,0,W-1)]; if(v&&v!==3&&v!==6) return false; } return Math.abs(lsG(e-d*8)-p.lvl)<9&&!trees.some(t=>t.bb&&e+d*40>t.bb[0]&&e-d*14<t.bb[1]); }); if(S.length){ const d=S[(r()*S.length)|0]; put('jetty',d>0?p.x0:p.x1,d,p.lvl); } }
+  lsGroves(B,r); LS.ms=performance.now()-t0; }
+// groves: a tall tree with smaller ones leaning on it, at the edges of scenes and buildings and on ground nothing else uses
+function lsGroves(B,r){ const ok=x=>x>14&&x<W-14&&B[x-9]!==5&&B[x+9]!==5&&(B[x]===0||B[x]===7)&&B[x-9]!==3&&B[x+9]!==3&&!LS.list.some(q=>Math.abs(q.x-x)<Math.max(12,LS_KIND[q.k].w/2-2))&&!trees.some(t=>t.bb?x>t.bb[0]-8&&x<t.bb[1]+8:Math.abs(t.x-x)<8);
+  const add=(x,h)=>{ x=Math.round(x); if(!ok(x)||Math.abs(x-SPAWN.x)<26) return 0; for(let k=0;k<4;k++){ const t={x,y:surf[x],seed:(r()*1e9)|0,h:Math.round(h*VH/270),alive:true}; if(!lfTreeOk(t)) return 0; if(bioTree(t)){ trees.push(t); LS.trees++; return 1; } } return 0; };
+  for(let x=20;x<W-20;x+=7){ if(trees.some(t=>!t.bb&&Math.abs(t.x-x)<24)||!add(x,84+r()*56)) continue; const n=r()<.3?0:1+(r()*2|0), d=r()<.5?-1:1; for(let k=0;k<n;k++) add(x+(k?-d:d)*(10+r()*9),46+r()*30); x+=10+r()*42; } }
+window.__ls=()=>({list:LS.list,trees:LS.trees,ms:LS.ms});
 // @@CAVESCENE end
 // @@CUSHION begin
 // ---------- CUSHY LANDINGS (tools/cushion_game.js, patch_cushion.py; docs/traversal.md "Cushy landings") ----------
