@@ -41439,6 +41439,22 @@ function stamp(G,S,pi,pl,ox,oy){ const [name,x,y,o0]=pl, o=o0||{}; let rows=S.pa
   for(const q of P.px){ const X=ox+x+(o.fx?P.w-1-q.x:q.x), Y=oy+y+shY+(o.fy?P.h-1-q.y:q.y); const prev=gget(G,X,Y); gset(G,X,Y,{c:q.c,e:q.e,p:pi,b:q.b}); if(o.line) cover.push([X,Y,prev]); }
   if(o.line){ const lc=S.line||S.out; for(const [X,Y] of cover){ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const n=gget(G,X+dx,Y+dy); if(n&&n.p!==pi&&!n.e&&!n.b&&n.c!==lc){ if(o.line==='front'&&dy<0) continue; gset(G,X+dx,Y+dy,{c:lc,e:0,p:n.p}); } } } } }
 
+// a layer of flat shapes ({d,x,y,r,fx,sh,line:0,bare}): each string in d is "<tone><flags> x y x y ...". Tone: S2 = step 2 of ramp S, plain S (S+, S-) = lit by
+// where the shape sits around the layer's centre (c, R), or a palette char. Flags: o ellipse (cx cy rx ry), c only over what this layer already has, b bricks.
+function vstamp(G,S,pi,L,ox,oy){ if(L.px){ for(const [x,y,c] of L.px){ const P=S.pal[c]; if(P) gset(G,ox+Math.round(x),oy+Math.round(y),{c:P,e:(S.emis||'').includes(c)?1:0,p:pi}); } return; }
+  const C=Math.cos(L.r||0), N=Math.sin(L.r||0), f=L.fx?-1:1, lx=Math.round(L.x||0), ly=Math.round(L.y||0), cells=new Map(), cc=L.c||[0,0], R=L.R||16;
+  for(const s of L.d){ const t=s.split(' '), m=/^([A-Z])([0-3+-]?)([ocb]*)$/.exec(t[0]), flags=m?m[3]:t[0].slice(1), v=t.slice(1).map(Number); let pts=[];
+    if(flags.includes('o')) for(let k=0;k<20;k++){ const q=k/20*Math.PI*2; pts.push([v[0]+Math.cos(q)*v[2],v[1]+Math.sin(q)*v[3]]); } else for(let k=0;k<v.length;k+=2) pts.push([v[k],v[k+1]]);
+    pts=pts.map(([x,y])=>[f*(x*C-y*N),x*N+y*C]); const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]), x0=Math.floor(Math.min(...xs)), x1=Math.ceil(Math.max(...xs)), y0=Math.floor(Math.min(...ys)), y1=Math.ceil(Math.max(...ys));
+    let k=0, ramp=null, e=0, col=m?null:S.pal[t[0][0]]; if(m){ ramp=S.ramps[m[1]]; if(m[2]>='0'&&m[2]<='3') k=+m[2]; else { const ax=xs.reduce((a,b)=>a+b,0)/xs.length, ay=ys.reduce((a,b)=>a+b,0)/ys.length, l=1.45-(ax-cc[0])/R*.75-(ay-cc[1])/R*1.35+(m[2]==='+'?.45:m[2]==='-'?-.45:0); k=Math.round(l); } k=Math.max(0,Math.min(3,k+(L.sh|0))); }
+    else e=(S.emis||'').includes(t[0][0])?1:0;
+    for(let y=y0;y<y1;y++) for(let x=x0;x<x1;x++){ const X=x+.5, Y=y+.5; let on=false; for(let a=0,b=pts.length-1;a<pts.length;b=a++){ const p=pts[a], q=pts[b]; if((p[1]>Y)!==(q[1]>Y)&&X<(q[0]-p[0])*(Y-p[1])/(q[1]-p[1])+p[0]) on=!on; } if(!on) continue;
+      const key=(y+512)*1024+x+512; if(flags.includes('c')&&!cells.has(key)) continue; let kk=k;
+      if(flags.includes('b')){ const row=Math.floor(y/5), u=x+(row&1?4:0)+400, bx=Math.floor(u/8), lit=-(x-cc[0])/R*.8-(y-cc[1])/R*1.1; kk=((y%5)+5)%5===4||u%8===7?0:Math.max(1,Math.min(3,Math.round(1.5+lit+((bx*7+row*5)&3)*.22-.3))); }
+      cells.set(key,{x,y,c:ramp?ramp[kk]:col,e:ramp?(S.glowK[m[1]]!=null&&kk>=S.glowK[m[1]]?1:0):e}); } }
+  const cov=[]; for(const q of cells.values()){ const X=ox+lx+q.x, Y=oy+ly+q.y; if(Y>=oy) continue; gset(G,X,Y,{c:q.c,e:q.e,p:pi,b:!!L.bare}); cov.push([X,Y]); }   // nothing goes below the ground
+  if(L.line!==0) for(const [X,Y] of cov) for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){ const n=gget(G,X+dx,Y+dy); if(n&&n.p!==pi&&!n.b) gset(G,X+dx,Y+dy,{c:S.line,e:0,p:n.p}); } }
+
 // whole-pixel squash / stretch: rows removed (sq<0) or doubled (sq>0) around row `at`, columns added/removed around `cx`
 function squash(G,sq,at,dw,cx){ if(sq){ const rows=[]; for(let y=0;y<G.h;y++) rows.push(G.a.slice(y*G.w,(y+1)*G.w));
     const n=Math.abs(sq), mid=Math.max(0,Math.min(G.h-1,at)); let out;
@@ -41487,7 +41503,7 @@ function frame(kind,name,i,o){ o=o||{}; const S=SPEC[kind]; if(!S) return null; 
   const F=S.pose(name,i,o); // {parts:[[name,x,y,opts]...], ax, ay, sq, sqAt, dw, dwAt, px:[[x,y,char]...]}
   const G=grid(S.W,S.H), OX=S.OX|0, OY=S.OY|0;
   const k=F.k||1, KR=v=>Math.round(v*k), bs=Math.max(1,Math.round(k));
-  F.parts.forEach((pl,pi)=>stamp(G,S2,pi,k===1?pl:[pl[0],KR(pl[1]),KR(pl[2]),Object.assign({},pl[3]||{},{k})],OX,OY));
+  if(F.vec) F.vec.forEach((L,pi)=>vstamp(G,S2,pi,L,OX,OY)); else F.parts.forEach((pl,pi)=>stamp(G,S2,pi,k===1?pl:[pl[0],KR(pl[1]),KR(pl[2]),Object.assign({},pl[3]||{},{k})],OX,OY));
   if(F.px) for(const [x,y,c,one] of F.px){ const P=S2.pal[c]; if(!P) continue; const n=one?1:bs; for(let j=0;j<n;j++) for(let i2=0;i2<n;i2++) gset(G,OX+KR(x)+i2,OY+KR(y)+j,{c:P,e:(S2.emis||'').includes(c)?1:0,p:99,b:(S2.bare||'').includes(c)}); }
   if(F.px2) for(const [x,y,c] of F.px2){ const P=S2.pal[c]; if(P) gset(G,OX+x,OY+y,{c:P,e:(S2.emis||'').includes(c)?1:0,p:99,b:(S2.bare||'').includes(c)}); }
   if(F.sq||F.dw) squash(G,F.sq|0,OY+KR(F.sqAt|0),F.dw|0,OX+KR(F.dwAt|0));
@@ -42305,100 +42321,120 @@ SPEC.runesprite={ W:20, H:20, OX:6, OY:6, out:'#0a1a20', acc:'#8af0ff',
     return {parts:[['core',0,0,{}]],px,ax:1,ay:2}; } };
 
 // ================================================================ THE THREE DEEP BOSSES (docs/bestiary.md "Bosses")
-// Big shapes are made here, not typed: oval(w,h,letter) is a filled ellipse. Their brains ask for sleep, idle, walk, wind, atk,
-// roll (a charge), stun and death (bossPose in bestiary.js).
-const oval=(w,h,c)=>{ const r=[]; for(let y=0;y<h;y++){ let t=''; for(let x=0;x<w;x++){ const dx=(x+.5-w/2)/(w/2), dy=(y+.5-h/2)/(h/2); t+=dx*dx+dy*dy<=1.02?c:'.'; } r.push(t); } return r; };
+// Drawn from flat shapes (F.vec, vstamp) so claws, wings and shells can turn and still be lit from the top left. Ground is y=0, x=0 the middle,
+// facing right. Their brains ask for sleep, idle, walk, wind, atk, roll (a charge), stun and death (bossPose in bestiary.js).
 const BOSS_ANIMS={ sleep:{n:1,fps:1}, idle:{n:6,fps:5,loop:true}, walk:{n:6,fps:7,loop:true}, wind:{n:6,fps:8}, atk:{n:5,fps:11}, roll:{n:8,fps:16,loop:true}, stun:{n:2,fps:4,loop:true}, death:{n:8,fps:7} };
+// a tapering limb from a to b: lit top, dark underside
+const limb=(c,x0,y0,w0,x1,y1,w1)=>{ const l=Math.hypot(x1-x0,y1-y0)||1, ux=-(y1-y0)/l, uy=(x1-x0)/l, s=uy>0||(uy===0&&ux>0)?-1:1, q=(k,j)=>[x0+ux*w0*k*s,y0+uy*w0*k*s,x1+ux*w1*k*s,y1+uy*w1*k*s,x1+ux*w1*j*s,y1+uy*w1*j*s,x0+ux*w0*j*s,y0+uy*w0*j*s].join(' ');
+  return [`${c}1 ${q(-.5,.5)}`,`${c}2c ${q(0,.5)}`]; };
+// a crystal prism standing on (x,y), leaning a
+const prism=(x,y,len,w,a)=>{ const ux=Math.sin(a), uy=-Math.cos(a), P=(k,t)=>`${x-uy*k*w+ux*t} ${y+ux*k*w+uy*t}`, s=len-w*1.1;
+  return [`C2 ${P(-.5,0)} ${P(-.5,s)} ${P(.1,s-w*.3)} ${P(.1,0)}`,`C1 ${P(.1,0)} ${P(.1,s-w*.3)} ${P(.5,s)} ${P(.5,0)}`,`C3 ${P(-.5,s)} ${P(0,len)} ${P(.1,s-w*.3)}`,`C2 ${P(0,len)} ${P(.5,s)} ${P(.1,s-w*.3)}`]; };
 
-// GEODEBACK, the Crystal Hollows: a hermit crab whose shell is a broken geode. The shell is seven boulders around a ring with a gap
-// where the crystals show, so it can turn: to charge, the crab pulls in and rolls.
-SPEC.geode={ W:100, H:90, OX:26, OY:34, out:'#1a1020', line:'#2c2234', acc:'#d09aff',
-  ramps:{ S:['#4a465a','#6c687e','#9390a6','#c6c4d6'], T:['#241c30','#302640','#3c3050','#4a3c60'], C:['#4a1c8a','#7a34c8','#b068f0','#ecc4ff'], A:['#4a3038','#6c4a50','#92696c','#b88e8a'], D:['#8a6a58','#b89478','#dcc2a0','#f6e8ca'] },
-  facet:'C', flat:'S', glowK:{C:3}, pal:{ '*':'#ffb0e0', '+':'#ffffff', s:'#6c4a50', k:'#1a1020', c:'#7a34c8' }, emis:'*+', emisHi:'+',
-  parts:{ disk:oval(31,29,'T'), b0:oval(17,15,'S'), b1:oval(15,14,'S'), b2:oval(14,14,'S'),
-    cry:[ '........CC.......', '.......CCCC......', '..CC...CCCC......', '.CCCC..CCCC..CC..', '.CCCC.CCCCC.CCCC.', '.CCCCCCCCCC.CCCC.', '..CCCCCCCCCCCCCC.', '..CCCCCCCCCCCCC..', '...CCCCCCCCCCCC..', '....CCCCCCCCCC...', '.....CCCCCCCC....' ],
-    body:oval(14,11,'A'), arm:oval(8,7,'A'),
-    up:[ '...AAAAA....', '.AAAAAAADD..', 'AAAAAAAADDDD', 'AAAAAAA..DDD', '.AAAA......D' ], lo:[ '.AAAA......D', 'AAAAAAA..DDD', 'AAAAAAAADDDD', '.AAAAAAAADD.', '...AAAAA....' ],
-    leg:[ '.AAAA', 'AAAAA', 'AAAA.', 'DAAD.' ] },
-  anims:BOSS_ANIMS,
-  pose(a,i){ let cx=17, cy=17, ang=0, hide=0, up=[0,0,2], lo=[0,0,0], ey=0, bx=0, legs=[0,0,0], eye='*', sq=0; const P=[], px=[];
-    if(a==='sleep'){ hide=1; cy=20; }
-    else if(a==='idle'){ cy+=pick([0,0,0,1,1,0],i); up[2]=pick([2,2,3,3,2,2],i); ey=pick([0,0,0,0,1,1],i); }
-    else if(a==='walk'){ cy+=pick([0,-1,-1,0,-1,0],i); ang=pick([0,.05,.1,.1,.05,0],i); legs=[pick([0,1,2,1,0,-1],i),pick([2,1,0,-1,0,1],i),pick([0,-1,0,1,2,1],i)]; bx=pick([0,1,1,0,0,0],i); }
-    else if(a==='wind'){ const k=atEnd([1,3,5,6,6,6],i); ang=-k*.06; cy+=k>2?-1:0; cx-=k>>2; up=[-k*1.2,-k*2.3,4]; lo=[-k*1.1,-k*2.2,0]; eye='+'; bx=i>3&&i%2?1:0; ey=-1; }
-    else if(a==='atk'){ ang=.1; cx+=atEnd([2,2,1,1,0],i); up=[atEnd([4,5,4,2,1],i),atEnd([2,4,4,3,1],i),0]; lo=[atEnd([4,5,4,2,1],i),atEnd([0,2,2,1,0],i),0]; eye='+'; ey=1; }
-    else if(a==='roll'){ hide=2; cy=20; ang=i/8*Math.PI*2; }
-    else if(a==='stun'){ up=[1,3,5]; lo=[2,4,1]; ey=i?2:1; eye='k'; cy+=1; }
-    else if(a==='death'){ const k=i; ang=-k*.05; cy+=[0,-2,0,1,2,3,3,3][k]; up=[-k>>1,k,5]; lo=[-k>>1,k+1,1]; ey=Math.min(5,k); eye='k'; hide=k>5?3:0; }
-    const R=Math.round, at=(n,w,h,x,y,o)=>P.push([n,R(x-w/2),R(y-h/2),o||{}]);
-    if(!hide||hide===3){ for(let l=0;l<3;l++) P.push(['leg',5+l*8+legs[l],32,{sh:l===1?1:0}]); }
-    if(!hide){ P.push(['body',25+bx,20+(cy>18?1:0),{}]); P.push(['arm',33+bx+R(up[0]*.5),18+R(up[1]*.5),{sh:1}]); P.push(['up',36+bx+R(up[0]),16+R(up[1])-up[2]+2,{sh:1}]); }
-    at('disk',31,29,cx,cy);
-    const B=[[345,'b2',14,14],[290,'b1',15,14],[238,'b0',17,15],[184,'b1',15,14],[132,'b0',17,15]];
-    for(const [d,n,w,h] of B){ const t=d*Math.PI/180-ang; at(n,w,h,cx+Math.cos(t)*8.5,cy-Math.sin(t)*8,{line:1}); }
-    const g0=1.12-ang, gs=Math.sin(g0), gc=Math.cos(g0); at('cry',17,11,cx+gc*9,cy-gs*10,{fy:gs<-.3,fx:gc<-.1,line:1});
-    if(!hide){ P.push(['arm',32+bx+R(lo[0]*.5),23+R(lo[1]*.5),{line:'front'}]); P.push(['up',37+bx+R(lo[0]),21+R(lo[1])-(up[2]>>1),{line:'front'}]); P.push(['lo',37+bx+R(lo[0]),26+R(lo[1])+(up[2]>>1),{line:'front'}]);
-      for(const [x,h] of [[31,0],[35,1]]){ const X=x+bx, Y=12+ey+h; for(let y=Y+2;y<21;y++) px.push([X,y,'s']); for(const [dx,dy] of [[0,0],[1,0],[0,1],[1,1]]) px.push([X+dx,Y+dy,eye]); if(eye!=='k') px.push([X,Y,'+']); } }
-    return {parts:P,px,ax:18,ay:35,sq,sqAt:20}; } };
+// GEODEBACK, the Crystal Hollows: a hermit crab in a broken geode, with one claw as big as its body. To charge it pulls in and rolls.
+const GEO_R=[17,18,16.5,18,17,16,18,17,18,16.5,17.5], geoShell=(a,tall)=>{ const n=GEO_R.length, d=[], p=(i,k)=>{ const t=(i/n)*Math.PI*2+a, r=GEO_R[Math.floor((i%n)+n)%n]*k; return `${Math.cos(t)*r} ${Math.sin(t)*r}`; };
+  for(let i=0;i<n;i++) d.push(`S0 ${p(i,.5)} ${p(i,1)} ${p(i+.5,1.07)} ${p(i+1,1)} ${p(i+1,.5)}`);                       // dark seams under everything
+  for(let i=0;i<n;i++){ d.push(`S${['','+','-'][i%3]} ${p(i+.06,.7)} ${p(i+.04,.98)} ${p(i+.5,1.07)} ${p(i+.97,.98)} ${p(i+.98,.72)} ${p(i+.5,.62)}`,`S+ ${p(i+.1,.86)} ${p(i+.04,.98)} ${p(i+.5,1.07)} ${p(i+.6,.9)}`); }
+  for(let i=0;i<n;i+=2) d.push(`S${i%4?'-':'+'} ${p(i-.4,.66)} ${p(i+.5,.6)} ${p(i+1.5,.66)} ${p(i+1.4,.1)} ${p(i,.1)}`);
+  const C=Math.cos(a), N=Math.sin(a), q=(x,y)=>`${x*C-y*N} ${x*N+y*C}`, cr=(x,y,l,w,b)=>d.push(...prism(x*C-y*N,x*N+y*C,l,w,b+a));
+  d.push(`S3 ${q(-8,-8)} ${q(-5,-15)} ${q(3,-18)} ${q(14,-12)} ${q(17,-3)} ${q(10,4)} ${q(-4,4)}`,`t ${q(-6,-7)} ${q(-3,-13)} ${q(4,-16)} ${q(13,-11)} ${q(15,-3)} ${q(9,2)} ${q(-4,2)}`);
+  const k=tall?1:.62; cr(4,0,23*k,7,.22); cr(11,0,17*k,6,.55); cr(-2,2,12*k,5,-.12); cr(7,3,9*k,4,.1); return d; };
+SPEC.geode={ W:130, H:110, OX:55, OY:85, out:'#1a1020', line:'#2a1c34', acc:'#d09aff',
+  ramps:{ S:['#4c4458','#6d677a','#9490a2','#c6c4d4'], C:['#541a90','#8436cc','#ba74f0','#f2dcff'], A:['#4a1c26','#78323a','#a4524a','#cc8a62'] },
+  glowK:{C:3}, pal:{ '*':'#e08cff', '+':'#ffffff', t:'#2a1244', k:'#1a1020' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
+  pose(a,i){ let sy=0, sx=0, sa=0, wx=22, wy=-17, wr=-.12, op=.22, eye='*', drop=0, L=[0,0,0], up=[0,0,0], small=0, hide=0, jit=0;
+    if(a==='sleep') hide=1;
+    else if(a==='idle'){ sy=pick([0,0,1,1,1,0],i); wy+=pick([0,0,0,1,1,1],i); op=pick([.22,.22,.3,.4,.3,.22],i); small=pick([0,1,1,0,0,0],i); }
+    else if(a==='walk'){ sy=pick([0,-1,0,0,-1,0],i); L=[0,2,4].map(o=>pick([-2,0,2,3,1,-1],i+o)); up=[0,2,4].map(o=>pick([2,3,1,0,0,0],i+o)); wy+=pick([0,-1,-1,0,0,0],i); sa=pick([-.03,0,.03,.03,0,-.03],i); }
+    else if(a==='wind'){ const k=atEnd([.2,.55,.9,1,1,1],i); wx=22-k*8; wy=-17-k*22; wr=-.12-k*.7; op=.12+k*.45; sx=-Math.round(k*2); sy=k>.8?1:0; sa=-.07*k; eye='+'; jit=i===5?1:0; }
+    else if(a==='atk'){ wx=atEnd([25,24,24,22,20],i); wy=atEnd([-15,-9,-9,-10,-13],i); wr=atEnd([.1,.28,.28,.2,.05],i); op=atEnd([.3,-.2,-.2,-.1,.1],i); sx=atEnd([3,3,3,2,1],i); sy=atEnd([-1,2,2,1,0],i); sa=atEnd([.1,.12,.1,.05,0],i); eye='+'; }
+    else if(a==='roll') hide=2;
+    else if(a==='stun'){ wx=21; wy=-9; wr=.2; op=.05; sa=.1+i*.04; sy=2; eye='k'; small=2; }
+    else if(a==='death'){ const k=i; wx=[15,14,19,22,23,23,23,23][k]; wy=[-26,-30,-18,-9,-9,-9,-9,-9][k]; wr=[-.5,-.7,0,.25,.22,.22,.22,.22][k]; op=[.4,.5,.4,.2,.1,0,0,0][k]; sa=[-.1,-.16,-.05,.1,.2,.24,.24,.24][k]; sy=[0,-3,1,4,6,6,6,6][k]; eye=k<2?'+':'k'; drop=Math.max(0,k-2); }
+    const V=[];
+    if(hide){ V.push({d:geoShell(hide===2?i/8*Math.PI*2:.25,0),x:0,y:-18,R:18}); return {vec:V,ax:0,ay:-1}; }
+    const X=-10+sx, Y=-24+sy, leg=(hx,k,sh)=>{ const fx=hx-8+L[k]-(drop?3:0), kx=hx-6+(L[k]>>1), ky=-15+Math.min(8,drop*2)-up[k]; V.push({d:[...limb('A',hx,-9+sy,5,kx,ky+3,5),`A1 ${kx-2} ${ky} ${kx+3} ${ky+1} ${fx+1} ${-up[k]} ${fx} ${-up[k]}`,`A3c ${kx-2} ${ky} ${kx+1} ${ky} ${fx+1} -4 ${fx} -4`],sh}); };
+    leg(6,1,-1); leg(-4,2,-1);
+    V.push({d:[...limb('A',12+sx,-12+sy,6,(12+sx+wx)/2+2,(wy-10)/2+3,6),...limb('A',(12+sx+wx)/2+2,(wy-10)/2+3,6,wx+3,wy+2,6)]});   // the big arm
+    V.push({d:[...limb('A',8,-8,4,13,-6,4),`S2 12 -9 17 -10 20 -8 19 -5 14 -3 12 -5`,`C2 18 -9 22 -7 24 -2 20 -5 18 -6`,`S1 14 -4 18 -4 20 -1 16 -2`],y:small+(drop?2:0),x:sx+3,sh:-1});               // the small claw
+    V.push({d:[`A1 -8 -8 -6 -18 6 -20 14 -17 15 -10 11 -5 -2 -4`,`A2c 4 -12 15 -14 15 -8 8 -7`,`t 3 -11 4 -19 14 -18 15 -12 12 -10`],x:sx-1,y:sy});       // the face, in the dark under the shell
+    V.push({d:geoShell(sa,1),x:X,y:Y,R:18});
+    V.push({d:[`S2 -2 -14 0 -19 6 -21 12 -20 16 -15 16 -12 12 -15 7 -16 3 -14 1 -10`,`S3c 0 -19 6 -22 12 -21 14 -18 7 -19 1 -16`],x:sx,y:sy});                                      // the lip over its eyes
+    V.push({px:[[6,-13],[7,-13],[6,-12],[7,-12],[11,-13],[12,-13],[11,-12],[12,-12]].map(([x,y],n)=>[x+sx-1,y+sy,eye==='*'&&n%4===0?'+':eye])});
+    leg(-13,0,0); leg(-4,1,0); leg(5,2,0);
+    const bx=wx+jit; V.push({d:[`S1 1 2 8 1 14 4 18 3 19 9 13 13 5 11`,`S2c 4 1 14 3 19 3 13 7 6 5`,`S0c 12 5 14 5 13 13 12 13`,`C2 18 3 27 -2 25 6 19 9`,`C3c 18 2 27 -2 21 4`],x:bx,y:wy,r:wr+op});                                 // lower finger
+    V.push({d:[`S1 -5 6 -7 0 -6 -7 -1 -12 7 -15 16 -14 22 -10 21 -5 15 -7 10 -5 8 -1 10 3 8 8 1 10`,`S2c -7 1 -6 -8 -1 -13 7 -16 22 -15 22 -9 14 -10 7 -8 3 -3 2 3`,`S3c -5 -6 -1 -12 7 -15 10 -12 3 -9 -1 -4`,`S3c 11 -15 16 -14 19 -12 12 -12`,`S0c 1 10 3 4 7 1 9 2 11 5 8 10`,`S0c -1 -4 0 -4 3 3 2 4`,`S0c 10 -12 11 -12 11 -5 10 -5`,`C1 18 -13 25 -9 30 1 22 -4 17 -6`,`C2 18 -13 25 -9 30 1 21 -6`,`C3 18 -13 25 -9 27 -5 19 -9`],x:bx,y:wy,r:wr});
+    return {vec:V,ax:0,ay:-1}; } };
 
-// OLD KILN, the Ember Depths: a furnace toad. Its throat is the fire: it swells before every attack.
-SPEC.kiln={ W:104, H:84, OX:28, OY:34, out:'#180e10', line:'#24161a', acc:'#ffa040',
-  ramps:{ A:['#3a262c','#584046','#7a5c5e','#a08280'], B:['#3c3844','#5c5866','#85818f','#b4b0bc'], F:['#c8460e','#f07a1c','#ffac34','#ffe27a'], D:['#8a6a54','#b8967a','#dcc4a2','#f4e6ca'] },
-  flat:'B', glowK:{F:1}, pal:{ '*':'#ffb03a', '+':'#fff0b0', o:'#f07a1c', k:'#180e10', m:'#4a1208' }, emis:'*+o', emisHi:'+',
-  parts:{ body:oval(34,21,'A'), hip:oval(15,14,'A'), sh:oval(12,13,'A'), t0:oval(13,9,'F'), t1:oval(16,12,'F'), t2:oval(19,15,'F'),
-    head:[ '.....AAAAAA..........', '...AAAAAAAAAAA.......', '..AAAAAAAAAAAAAAAA...', '.AAAAAAAAAAAAAAAAAAA.', 'AAAAAAAAAAAAAAAAAAAAA', 'AAAAAAAAAAAAAAAAAAAAA', '.AAAAAAAAAAAAAAAAAAA.' ], jaw:[ 'AAAAAAAAAAAAAAAAA', '.AAAAAAAAAAAAAAA.', '...AAAAAAAAAA....' ],
-    ch:[ 'BBBBBBBB', 'BBBBBBBB', '.BBBBBB.', '.BBBBBB.', '.BBBBBB.', 'BBBBBBBB', 'BBBBBBBB' ], chS:[ 'BBBBBB', 'BBBBBB', '.BBBB.', '.BBBB.', 'BBBBBB' ], foot:[ '.AAAAAAAA.', 'AAAAAAAAAA', 'DDADDADDA.' ] },
-  anims:BOSS_ANIMS,
-  pose(a,i){ let by=0, bx=0, hy=0, hx=0, th=1, jaw=0, eye='*', ff=0, bf=0, fy=0, sq=0, dw=0, fire='*'; const P=[], px=[];
-    if(a==='sleep'){ by=2; hy=3; th=0; eye='k'; fire='k'; }
-    else if(a==='idle'){ th=pick([0,0,1,1,1,0],i); hy=pick([0,0,-1,-1,0,0],i); }
-    else if(a==='walk'){ by=pick([0,-1,-2,-1,0,0],i); hy=pick([0,0,-1,-1,0,1],i); ff=pick([0,1,3,2,0,-1],i); bf=pick([1,0,-1,0,2,2],i); fy=pick([0,1,1,0,0,0],i); th=pick([0,1,1,1,0,0],i); }
-    else if(a==='wind'){ th=atEnd([1,1,2,2,2,2],i); by=atEnd([1,2,3,3,3,3],i); bx=-atEnd([0,1,2,2,2,2],i); hy=-atEnd([0,1,2,3,3,3],i); hx=-atEnd([0,1,2,2,2,2],i); eye='+'; if(i>3&&i%2) hx++; }
-    else if(a==='atk'){ th=0; jaw=atEnd([5,6,4,2,0],i); by=atEnd([-5,-1,1,1,0],i); hy=atEnd([-1,2,2,1,0],i); bx=hx=0; dw=atEnd([2,2,0,0,0],i); fy=i?0:3; eye='+'; sq=atEnd([0,-2,-1,0,0],i); }
-    else if(a==='roll'){ th=0; jaw=5; by=pick([-2,-5,-7,-7,-5,-2,0,1],i); hy=-1; dw=pick([1,2,3,3,2,1,0,-1],i); ff=pick([2,4,5,5,4,2,0,0],i); bf=-ff; fy=Math.max(0,-by-1); eye='+'; }
-    else if(a==='stun'){ hy=4; th=0; eye='k'; jaw=2; hx=i; }
-    else if(a==='death'){ const k=i; by=[-3,-1,1,2,3,4,4,4][k]; hy=[-3,0,3,5,6,6,6,6][k]; th=k<3?2-k:0; eye='k'; jaw=k<4?3:1; fire=k<5?'*':'k'; }
-    P.push(['foot',24+ff,33-fy,{sh:1}]);
-    for(const [n,x,y,w] of [['chS',4,7,6],['ch',11,2,8],['chS',20,8,6]]){ P.push([n,x+bx,y+by+1,{line:'front'}]); for(let q=1;q<w-1;q++) px.push([x+bx+q,y+by+1,fire==='k'?'k':q%3?'o':'*']); }
-    P.push(['body',1+bx,12+by,{}]);
-    if(th||!jaw) P.push(['t'+th,[29,28,27][th]+bx+hx,[21,20,18][th]+by+hy,{line:'front'}]);
-    if(jaw){ P.push(['jaw',21+bx+hx,17+by+hy+jaw,{line:'front'}]); for(let y=0;y<jaw;y++) for(let x=0;x<15;x++) px.push([23+bx+hx+x,17+by+hy+y,y&&x>3&&x<13?(y>jaw-3?'+':'*'):'m']); }
-    P.push(['head',20+bx+hx,10+by+hy,{line:'front'}]);
-    P.push(['hip',1+bx-(bf>>1),20+Math.min(2,Math.max(-5,by)),{line:'front'}]); P.push(['foot',2+bf,33-fy,{line:'front'}]);
-    P.push(['sh',18+bx+(ff>>1),21+Math.min(1,Math.max(-5,by)),{line:'front'}]); P.push(['foot',19+ff,33-fy,{line:'front'}]);
-    for(const [x,y] of [[12,14],[13,15],[12,16],[13,17],[14,17],[15,18],[14,19],[10,16],[5,26],[6,25],[7,25],[6,27]]) px.push([x+bx,y+Math.max(-5,by),fire==='k'?'k':'o']);
-    const X=32+bx+hx, Y=12+by+hy; for(const [x,y] of [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1]]) px.push([X+x,Y+y,eye==='k'?(y?'k':'m'):x===1&&!y?'+':eye]); for(let x=-1;x<4;x++) px.push([X+x,Y-1,'k']); px.push([X+6,Y+2,'k']);
-    return {parts:P,px,ax:18,ay:35,sq,sqAt:24,dw,dwAt:16}; } };
+// OLD KILN, the Ember Depths: a toad with a brick kiln for a back and furnace bars for teeth. Its throat swells before every attack.
+SPEC.kiln={ W:130, H:110, OX:55, OY:80, out:'#170d14', line:'#22141c', acc:'#ffa040',
+  ramps:{ A:['#36273c','#523f56','#725c70','#9a8296'], R:['#3e1e26','#64343a','#884c4a','#ac6c60'], I:['#34303c','#54505c','#7a7682','#a8a4ae'], F:['#c83c10','#f4701e','#ffb432','#fff0a8'], D:['#7a645c','#ac9484','#d4bea8','#f0e2cc'] },
+  glowK:{F:2}, pal:{ '*':'#ffa030', '+':'#fff0b0', k:'#170d14', m:'#3a0e10', w:'#a87468', h:'#725c70' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
+  pose(a,i){ let by=0, hx=0, hy=0, hr=0, jr=0, th=0, fire=1, eye='*', ff=0, bf=0, lift=0, fl=i%3, flame=0;
+    if(a==='sleep'){ by=2; hy=2; fire=0; eye='k'; }
+    else if(a==='idle'){ th=pick([0,0,.15,.25,.15,0],i); hy=pick([0,0,-1,-1,0,0],i); eye=i===5?'k':'*'; }
+    else if(a==='walk'){ by=pick([0,-1,-2,-1,0,0],i); hy=pick([0,0,-1,0,1,1],i); ff=pick([-1,1,3,3,1,-1],i); bf=pick([2,0,-2,-1,1,3],i); }
+    else if(a==='wind'){ const k=atEnd([.35,.65,.9,1,1,1],i); th=k; by=Math.round(k*2); hx=-Math.round(k*2)+(i===5?1:0); hy=-Math.round(k*3); hr=-.1*k; eye='+'; flame=1+Math.min(3,i); }
+    else if(a==='atk'){ jr=atEnd([.45,.5,.5,.3,.1],i); hr=-atEnd([.3,.32,.3,.16,.05],i); hx=atEnd([3,4,3,2,0],i); by=atEnd([-2,1,1,0,0],i); hy=atEnd([-2,0,0,0,0],i); eye='+'; flame=i<3?2:0; }
+    else if(a==='roll'){ lift=pick([2,4,6,6,4,2,0,0],i); jr=.35; hr=-.2; hx=2; ff=pick([2,4,5,5,4,2,0,0],i); bf=-ff; eye='+'; flame=2; }
+    else if(a==='stun'){ hy=3; hx=i; jr=.12; eye='k'; by=1; }
+    else if(a==='death'){ by=[-2,-1,2,3,4,5,5,5][i]; hy=[-4,-2,2,4,5,5,5,5][i]; hr=[-.35,-.3,0,.08,.1,.1,.1,.1][i]; jr=[.5,.4,.2,.1,.08,.05,.05,.05][i]; th=i<2?.5:0; eye='k'; fire=i<5?1:0; flame=i<2?3:0; }
+    const V=[], B=by-lift, foot=(x,y,sh)=>V.push({d:[`A1 ${x} 0 ${x} -4 ${x+3} -6 ${x+9} -5 ${x+13} -2 ${x+13} 0`,`A2c ${x} -3 ${x+3} -6 ${x+9} -5 ${x+10} -4 ${x+3} -4`,...[3,7,11].map(q=>`D2 ${x+q} 0 ${x+q} -2 ${x+q+1} -3 ${x+q+3} -2 ${x+q+3} 0`),`k ${x+6} 0 ${x+6} -3 ${x+7} -3 ${x+7} 0`,`k ${x+10} 0 ${x+10} -3 ${x+11} -3 ${x+11} 0`],y,sh});
+    foot(16-ff,-(lift>>1),-1);
+    if(flame){ const f=flame*3+5, s=i%2; V.push({d:[`F0 -14 -40 ${-16+s} ${-42-f*.4} -12 ${-40-f*.7} ${-9+s} ${-41-f} -6 ${-42-f*.6} ${-4-s} ${-44-f*.3} -6 -40`,`F1 -13 -40 -13 ${-42-f*.3} ${-9+s} ${-40-f*.7} -6 ${-42-f*.2} -7 -40`,`F3 -12 -40 -11 ${-41-f*.2} -9 ${-41-f*.4} -8 -40`],y:B,line:0,bare:1}); }
+    V.push({d:['R1b -15 -33 -15 -38 -5 -38 -5 -33','R2 -16 -38 -16 -41 -4 -41 -4 -38','R3c -16 -41 -16 -42 -8 -42 -8 -40 -16 -40',fire?'* -14 -41 -14 -42 -6 -42 -6 -41':'k -14 -41 -14 -42 -6 -42 -6 -41'],y:B});                      // chimney
+    V.push({d:['R1b -26 -10 -25 -20 -23 -27 -18 -32 -13 -34 -6 -34 0 -31 5 -26 8 -19 9 -9'],y:B,R:20,c:[-9,-20]});                                             // the kiln
+    V.push({d:['R3 -21 -13 -21 -20 -19 -24 -15 -26 -11 -24 -9 -20 -9 -13','k -19 -13 -19 -20 -17 -23 -15 -24 -13 -23 -11 -20 -11 -13',...(fire?[`F1 -19 -13 -19 ${-19-fl%2} -17 -21 ${-16+fl} ${-24+fl%2} -13 -21 -11 ${-19-fl%2} -11 -13`,`F2 -19 -13 -18 -18 -15 ${-20-fl%2} -12 -17 -11 -13`,'F3 -17 -13 -15 -17 -13 -13']:[])],y:B});  // its fire door
+    V.push({d:['A1 -27 -3 -28 -9 -25 -14 -18 -16 -6 -15 4 -20 12 -18 14 -6 8 -3','A2c -28 -10 -25 -15 -18 -17 -6 -16 4 -21 12 -19 12 -17 4 -16 -6 -12 -18 -13','A0c -20 -2 -8 -6 4 -7 14 -9 14 0'],y:B});                          // body
+    V.push({d:['ow 3 -13 1.6 1.6','ow 6 -9 1.6 1.6'],y:B,line:0});
+    const HX=3+hx, HY=-17+hy+B;
+    if(th>.3){ const w=6+th*7.5, h=4+th*6.5, cx=19+hx*.5, cy=-11+B+hy*.5+th; V.push({d:[`F0o ${cx} ${cy} ${w} ${h}`,`F1oc ${cx+1} ${cy-1} ${w*.85} ${h*.8}`,`F2oc ${cx+2} ${cy-1} ${w*.62} ${h*.56}`,`F3oc ${cx+3} ${cy-2} ${w*.34} ${h*.3}`]}); }
+    if(jr>.05&&a!=='death'||jr>.3) V.push({d:[`m 2 -1 22 ${-2-Math.sin(-hr)*20} 24 ${Math.sin(jr)*22} 8 6`,`F1c 6 0 24 -8 26 14 8 6`,`F2c 9 1 22 -4 25 13 12 7`,`F3c 13 4 ${18+fl} ${-1+fl} 24 4 24 13 14 8`],x:HX,y:HY+2,line:0});
+    if(th<=.3||jr) V.push({d:['A1 -4 0 25 0 27 4 24 10 15 13 5 12 -3 6','A2c -3 0 27 0 27 3 14 5 2 4','A0c 2 10 13 10 25 7 25 12 14 15 4 14',...(jr>.05?[5,10,15,20].map(x=>`I2 ${x} 1 ${x} -2 ${x+2} -2 ${x+2} 1`):[])],x:HX,y:HY+1,r:jr});
+    V.push({d:['A1 -4 5 -5 -3 -2 -9 4 -11 6 -14 10 -16 14 -15 18 -10 20 -7 24 -7 27 -4 26 1 23 2 4 2','A2c -5 -3 -2 -9 5 -11 18 -10 27 -5 24 -3 16 -6 6 -6 -1 -3','A2c 4 -11 6 -15 10 -17 15 -16 18 -10 15 -12 10 -13 7 -10','A3c 6 -13 10 -16 14 -15 17 -12 14 -12 10 -14 7 -12','A0c 7 -10 17 -9 17 -8 8 -8','k 23 -4 24 -4 24 -3 23 -3','wo -1 -4 1.5 1.5','wo 3 -8 1.2 1.2',
+      'k 5 0 25 0 25 2 5 2',...[6,10,14,18,22].map((x,n)=>`I${n%2?1:2} ${x} 0 ${x} 3 ${x+2} 3 ${x+2} 0`)],x:HX,y:HY,r:hr});
+    { const c=Math.cos(hr), s=Math.sin(hr), ex=Math.round(HX+11*c+13*s), ey=Math.round(HY+11*s-11*c)-1, E=[]; for(let y=0;y<4;y++) for(let x=0;x<5;x++) { const lid=[0,0,1,1,2][x]; if((x===0||x===4)&&y===3) continue; E.push([ex+x,ey+y,eye==='k'?(y===2?'k':'h'):y===lid?'k':y<lid?'h':x===3&&y>1?'k':y===lid+1&&x===1?'+':eye]); } V.push({px:E}); }
+    V.push({d:['A1 -27 -1 -28 -8 -24 -14 -17 -15 -11 -11 -11 -5 -15 -1','A2c -28 -7 -24 -15 -17 -16 -11 -12 -13 -11 -18 -12 -24 -8','A0c -26 -1 -18 -5 -11 -6 -11 0'],x:-(bf>>2),y:Math.min(1,B)}); foot(-26+bf,-(lift>>1),0);                          // hind leg
+    V.push({d:['A1 2 -2 1 -8 5 -12 10 -11 12 -7 10 -2','A2c 1 -7 5 -13 10 -12 11 -10 5 -9 3 -5','A0c 3 -2 10 -5 12 -7 11 0'],x:ff>>1,y:Math.min(1,B)}); foot(3+ff,-(lift>>1),0);
+    return {vec:V,ax:0,ay:-1}; } };
 
-// THE LAST OWL, the Ancient Ruins: a stone guardian with slab wings and one great eye that burns a line through the dark.
-SPEC.owl={ W:96, H:96, OX:28, OY:38, out:'#16121e', line:'#252030', acc:'#7ae8ff',
-  ramps:{ A:['#3c374c','#5a5570','#847e9a','#b6b0c8'], W:['#4c4760','#6c6682','#9690aa','#cac6d8'], G:['#8a5a22','#c08a34','#e8bc50','#ffe8a0'], M:['#3c5a22','#5c8430','#8cb040','#bcd860'], D:['#8c88a0','#b4b0c4','#d8d6e2','#f6f4fa'] },
-  flat:'W', glowK:{}, pal:{ '*':'#58d8f4', '+':'#e8fdff', k:'#16121e', g:'#e8bc50', d:'#4c4760' }, emis:'*+', emisHi:'+',
-  parts:{ body:oval(27,25,'A'), head:oval(25,18,'A'), brow:[ 'WWWWWWWWWWWWWW..', '.WWWWWWWWWWWWWWW', '....WWWWWWWWWWWW' ], ear:[ 'G......', 'GG.....', 'GWW....', '.GWWW..', '.GWWWWW', '..WWWWW', '...WWWW' ],
-    u1:[ '..WWWW.', '.WWWWWG', '.WWWWWG', '.WWWWWG', 'WWWWWWG', 'WWWWWG.', 'WWWWWG.', 'WWWWWG.', 'WWWWWG.', 'WWWWG..', '.WWWG..', '.WWW...' ],
-    beak:[ 'DDDD.', 'DDDDD', '..DDD', '...D.' ], w1:[ '...WWWWWWWWWWW..', '.WWWWWWWWWWWWWW.', 'WWWWWWWWWWWWWWWW', 'WWWWWWWWWWWWWWWW', '.WWWWWWWWWWWWWW.', '..GGGGGGGGGGG...' ], w2:[ '..WWWWWWWWWWWW', 'WWWWWWWWWWWWWW', 'WWWWWWWWWWWWW.', 'WWWWWWWWWWWW..', '.GGGGGGGGG....' ], w3:[ '.WWWWWWWWWW', 'WWWWWWWWWWW', 'WWWWWWWWWW.', 'WWWWWWWW...', 'GGGGGG.....' ],
-    moss:[ '.MMMMM.', 'MMMMMMM', 'M.MM..M' ], foot:[ '.AAAAAA.', 'AAAAAAAA', 'DDADDADD' ], band:[ 'GGGGGGGGGG', '.GGGGGGGG.' ] },
-  anims:BOSS_ANIMS,
-  pose(a,i){ let by=0, hx=0, hy=0, up=0, eye=2, ff=0, bf=0, f1=0, f2=0, lean=0, sq=0, fall=0; const P=[], px=[], R=Math.round;
+// THE LAST OWL, the Ancient Ruins: a statue with one dead eye and one that burns. Its wings are stone slabs: a cloak, then a storm.
+SPEC.owl={ W:170, H:120, OX:85, OY:95, out:'#15111d', line:'#241c30', acc:'#7ae8ff',
+  ramps:{ A:['#372e48','#54496a','#776e8e','#a8a2ba'], G:['#8a5a1e','#c48a2c','#ecbc48','#ffe694'], M:['#3e5a20','#608632','#90b23e','#bedc60'], D:['#7c6a6c','#ac9a96','#d8c8be','#f4eae0'] },
+  glowK:{}, pal:{ '*':'#38c8f0', '+':'#eafdff', k:'#15111d', h:'#3a2a3c' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
+  pose(a,i){ let by=0, hx=0, hy=0, w=0, sl=0, eye=2, ff=0, f1=0, bf=0, f2=0, lean=0, dead=0, jit=0;   // w: 0 folded, 1 spread high; sl: 1 slammed on the floor
     if(a==='sleep'){ hy=3; eye=0; }
-    else if(a==='idle'){ by=pick([0,0,0,1,1,0],i); hy=pick([0,0,0,0,1,0],i); eye=i===4?1:2; }
-    else if(a==='walk'){ by=pick([0,-1,-2,-1,0,0],i); lean=pick([-1,-1,0,1,1,0],i); ff=pick([0,2,3,1,0,-1],i); f1=pick([0,2,1,0,0,0],i); bf=pick([1,0,-1,0,2,3],i); f2=pick([0,0,0,0,2,1],i); up=pick([0,1,2,1,0,0],i); }
-    else if(a==='wind'){ up=atEnd([2,5,7,8,8,8],i); by=-atEnd([0,1,1,1,1,1],i); hx=-atEnd([0,1,2,2,2,2],i); hy=-atEnd([0,1,1,1,1,1],i); eye=3; if(i>3&&i%2) hx++; }
-    else if(a==='atk'){ up=atEnd([-2,-3,-3,-1,0],i); lean=atEnd([4,4,3,2,0],i); by=atEnd([0,2,1,1,0],i); hx=atEnd([2,2,2,1,0],i); hy=atEnd([2,3,2,1,0],i); eye=3; sq=i===1?-1:0; }
-    else if(a==='roll'){ up=pick([6,3,0,-2,-2,0,3,6],i); by=pick([-1,-2,-3,-2,-1,0,0,0],i); lean=4; hx=2; eye=3; }
-    else if(a==='stun'){ hy=3; hx=i?1:-1; eye=1; up=-2; }
-    else if(a==='death'){ fall=i; by=[0,-1,1,3,5,6,6,6][i]; hy=[0,-2,2,5,8,10,10,10][i]; hx=[0,-2,0,3,6,8,8,8][i]; up=-Math.min(4,i); eye=i<2?1:0; }
-    const bx=lean;
-    P.push(['foot',18+ff,32-f1,{sh:1}]);
-    P.push(['body',5+bx,10+by,{}]); P.push(['band',21+bx,20+by,{}]);
-    P.push(['ear',29+bx+hx,-7+by+hy,{sh:1,fx:1}]); P.push(['head',8+bx+hx,-2+by+hy,{line:'front'}]); P.push(['ear',7+bx+hx,-7+by+hy,{line:'front'}]);
-    P.push(['beak',31+bx+hx,6+by+hy,{line:'front'}]); P.push(['brow',18+bx+hx,-1+by+hy,{line:'front'}]);
-    P.push(['foot',9+bf,32-f2,{line:'front'}]);
-    if(up>=5){ const t=up-5; for(const [x,y] of [[-4,5],[0,1],[5,-2]]) P.push(['u1',x+bx,y+by+4-t,{line:1}]); P.push(['w3',5+bx,14+by,{line:1}]); }   // raised: three slabs stand up from the shoulder
-    else { const d=up<0?-up:0, u=Math.max(0,up); P.push(['w3',2+bx,23+by+d-u*2+(fall>3?2:0),{line:1}]); P.push(['w2',1+bx,18+by+d-u+(fall>2?1:0),{line:1}]); P.push(['w1',1+bx,12+by+d-u,{line:1}]); P.push(['moss',3+bx,11+by+d-u,{}]); }
-    const X=24+bx+hx, Y=2+by+hy;   // the eye: shut, half, open, blazing
-    for(let y=0;y<5;y++) for(let x=0;x<5;x++){ if((x===0||x===4)&&(y===0||y===4)) continue; px.push([X+x,Y+y,eye===0||(eye===1&&y<3)?'k':x===0||y===0||x===4||y===4?(eye===3?'*':'k'):eye===3||(x===1&&y===1)?'+':'*']); }
-    return {parts:P,px,ax:18,ay:34,sq,sqAt:20}; } };
+    else if(a==='idle'){ by=pick([0,0,0,1,1,0],i); hy=pick([0,0,0,0,1,1],i); w=pick([0,0,.03,.05,.03,0],i); eye=i===4?1:2; }
+    else if(a==='walk'){ by=pick([0,-1,-1,0,-1,-1],i); lean=pick([-1,-1,0,1,1,0],i); ff=pick([0,2,2,1,0,-1],i); f1=pick([0,2,1,0,0,0],i); bf=pick([0,0,-1,0,2,2],i); f2=pick([0,0,0,0,2,1],i); w=pick([0,.04,.08,.04,.08,.04],i); }
+    else if(a==='wind'){ w=atEnd([.3,.65,.92,1,1,1],i); by=-atEnd([0,1,2,2,2,2],i); hy=-atEnd([0,0,1,1,1,1],i); eye=3; jit=i===5?1:0; }
+    else if(a==='atk'){ sl=atEnd([.6,1,1,.8,.35],i); w=atEnd([.45,0,0,0,0],i); by=atEnd([2,8,7,5,2],i); hy=atEnd([1,2,2,1,0],i); lean=atEnd([2,3,3,2,1],i); eye=3; }
+    else if(a==='roll'){ w=pick([1,.8,.5,.2,.1,.3,.6,.9],i); by=-pick([1,2,3,4,4,3,2,1],i); lean=4; hy=1; f1=f2=2; eye=3; }
+    else if(a==='stun'){ hy=4; hx=i?1:-1; by=3; sl=.35; eye=1; }
+    else if(a==='death'){ w=[.6,.8,.3,0,0,0,0,0][i]; sl=[0,0,.4,.8,1,1,1,1][i]; by=[-1,-2,3,7,10,12,12,12][i]; hy=[-1,-2,2,4,7,9,9,9][i]; hx=[0,0,1,2,4,5,5,5][i]; eye=i<2?3:i<3?1:0; dead=i; }
+    const V=[], X=lean, Y=by, mixN=(p,q,r)=>p+(q-p)*(w>0?w:0)+(r-p)*sl;
+    const feather=(L,W)=>[`A1 0 ${-W/2} ${L-2} ${-W/2} ${L} ${-W/4} ${L} ${W/4} ${L-2} ${W/2} 0 ${W/2}`,`A2c 0 ${-W/2} ${L} ${-W/2} ${L} 0 0 0`,`G1c ${L-5} ${-W/2} ${L+1} ${-W/2} ${L+1} ${W/2} ${L-4} ${W/2}`,`G2c ${L-5} ${-W/2} ${L+1} ${-W/2} ${L+1} 0 ${L-5} 0`];
+    const wing=(s)=>{ const sx=X+s*9, sy=-29+Y, sh=s>0?-1:0;                     // far (right) wing one step darker
+      for(let n=0;n<6;n++){ if(n%2&&w<.3) continue; const t=n/5, ang=mixN(1.38+t*.22,-.84+t*1.72,.6+t*.5), L=mixN(27-t*5,41-t*14,34-t*4), ox=mixN(4-t*10,2+t*1,3-t*6), oy=mixN(0+t*1,-2+t*5,2+t);
+        V.push({d:feather(L,7+Math.max(0,w)*1.5),x:sx+s*ox,y:sy+oy,r:ang,fx:s<0,sh:sh-(n%2?1:0)*(w>.3?0:0)}); }
+      if(w>.3) V.push({d:[`A2 -2 -4 24 -3 27 0 24 3 -2 4`,`A3c -2 -4 27 -3 26 -1 -2 -1`,`A1c 10 -4 11 -4 11 4 10 4`],x:sx,y:sy,r:mixN(1.3,-.98,.6),fx:s<0,sh});   // the bone in front
+      for(let n=0;n<3;n++){ const t=n/2, ang=mixN(1.4+t*.25,-.45+t*1.35,.62+t*.45), L=mixN(15-t*3,18-t*5,17-t*2), ox=mixN(3-t*7,2,2-t*4), oy=mixN(-1,-3+t*4,1);
+        V.push({d:[`A2 0 -4 ${L-3} -4 ${L} 0 ${L-3} 4 0 4`,`A3c 0 -4 ${L} -4 ${L-2} -2 0 -2`],x:sx+s*ox,y:sy+oy,r:ang,fx:s<0,sh}); }
+      V.push({d:['M1 -6 1 -5 -3 0 -5 5 -3 6 1 3 2 1 0 -2 3','M2c -6 -1 -4 -4 0 -6 5 -4 4 -2 0 -3'],x:sx+s*1,y:sy-1,fx:s<0,sh}); };
+    const foot=(x,y)=>V.push({d:[`D0 ${x-5} 0 ${x-5} -4 ${x-2} -6 ${x+3} -6 ${x+5} -4 ${x+5} 0`,...[-5,-1,3].map(q=>`D2 ${x+q} 0 ${x+q} -4 ${x+q+2} -5 ${x+q+2} 0`),...[-3,1].map(q=>`k ${x+q} 0 ${x+q} -3 ${x+q+1} -3 ${x+q+1} 0`)],y});
+    const back=w>.3||dead>9; if(back){ wing(1); wing(-1); }
+    V.push({d:['A0 -5 -1 -2 -8 2 -8 6 -1 0 0'],x:X-8,y:-1});
+    V.push({d:['A1 -9 -5 -11 -14 -10 -24 -6 -31 6 -31 10 -24 11 -14 9 -5 4 -3 -4 -3','A0c 4 -32 12 -32 12 0 2 0 7 -14','k -8 -25 8 -25 7 -19 0 -15 -7 -19','A2 -7 -26 7 -26 6 -20 0 -17 -6 -20','A3c -7 -26 7 -26 7 -25 -7 -25','G2c -1 -24 1 -24 1 -20 -1 -20','k -8 -17 -6 -19 0 -16 6 -19 8 -17 6 -11 0 -8 -6 -11','A2 -7 -17 0 -14 0 -9 -6 -12','A1 0 -14 7 -17 6 -12 0 -9'],x:X,y:Y});
+    foot(-6+bf,-f2); foot(6+ff,-f1);
+    if(!back){ wing(1); wing(-1); }
+    const HX=X+hx+jit, HY=-37+Y+hy;
+    V.push({d:['A1 -12 3 -13 -4 -10 -11 -4 -14 4 -14 10 -11 13 -4 12 3 7 9 0 11 -7 9','A2c -13 -3 -10 -12 -4 -15 4 -15 4 -11 -6 -9 -10 -2','A0c 8 -10 14 -10 14 10 4 12 10 2'],x:HX,y:HY});
+    V.push({d:['D2 -11 -1 -10 -6 -5 -8 0 -5 5 -8 10 -6 11 -1 10 4 5 9 0 11 -5 9 -10 4','D3c -11 -1 -10 -7 -5 -9 0 -5 -4 -6 -9 -4 -10 2','D1c 11 -2 12 6 0 12 -1 9 5 7 9 3'],x:HX,y:HY});
+    V.push({d:['ho -5 -1 3.6 3.6','ko -5 -1 2.6 2.6','k -4 1 -2 5 -3 5 -6 1','ko 5 -1 3.7 3.7'],x:HX,y:HY,line:0});
+    V.push({d:['A1 -2 1 0 -1 2 1 2 5 0 8 -2 5','A3c -2 1 0 -1 0 5 -2 4'],x:HX,y:HY});
+    V.push({d:['M1 -6 -12 -4 -15 1 -16 5 -14 4 -12 1 -11 0 -13 -3 -11','M2c -5 -14 1 -17 4 -15 0 -14'],x:HX,y:HY});
+    for(const s of [-1,1]) V.push({d:['G1 0 -6 4 -10 9 -12 12 -17 14 -18 14 -13 12 -9 6 -8 1 -4','G2c 0 -7 4 -10 9 -12 12 -18 13 -18 12 -12 8 -10 2 -7','G3c 10 -13 12 -17 13 -18 12 -14'],x:HX,y:HY,fx:s<0,sh:0});
+    const E=[]; for(let y=-3;y<3;y++) for(let x=-3;x<3;x++){ const d=Math.hypot(x+.5,y+.5); if(d>(eye===3?3.2:2.3)) continue; if(eye===0||(eye===1&&y<0)) continue; E.push([HX+5+x,HY-1+y,d<(eye===3?2:1)||(x===-1&&y===-1)?'+':'*']); } V.push({px:E});
+    return {vec:V,ax:0,ay:-1}; } };
 
 // ================================================================ API
 function anim(kind,name){ const S=SPEC[kind]; return S&&S.anims[name]||null; }
@@ -42997,7 +43033,7 @@ function fan(m,P,k,n,spread,sp){ const a0=Math.atan2(P.y+P.h*.45-cy(m),cx(P)-cx(
 function shock(x,y,dir,sp,life,dmg){ if(HZ.length<60) HZ.push({k:'shock',x,y,dir,sp,life,max:life,dmg:dmg||1}); }
 function burn(x,y,w,life,m){ if(HZ.length<60) HZ.push({k:'burn',x:x-w/2,y:y-2,w,h:3,life,max:life,dmg:1}); }
 function web(x,y){ if(HZ.length<60) HZ.push({k:'web',x:x-6,y:y-5,w:12,h:5,life:12,max:12}); }
-function geyser(x,y,warn,dmg){ if(HZ.length<60) HZ.push({k:'geyser',x:x-5,y,w:10,h:34,life:warn+.8,max:warn+.8,warn,dmg:dmg||2}); }
+function geyser(x,y,warn,dmg,h){ if(HZ.length<60) HZ.push({k:'geyser',x:x-5,y,w:10,h:h||34,life:warn+.8,max:warn+.8,warn,dmg:dmg||2}); }
 function beam(x,y,ang,len,warn,dmg,m){ if(HZ.length<60) HZ.push({k:'beam',x,y,ang,len,life:warn+.55,max:warn+.55,warn,dmg:dmg||2,m}); }
 function fallRock(x,y0,warn){ if(HZ.length<60) HZ.push({k:'rockwarn',x,y:y0,life:warn,max:warn}); }
 let pCd=0;
@@ -43022,7 +43058,7 @@ function tick(dt,P,ev){ T+=dt; P0=P; pCd=Math.max(0,pCd-dt); B.slow=Math.max(0,B
     else if(h.k==='shock'){ const nx=h.x+h.dir*h.sp*dt; let fy=h.y; if(solid(nx,fy-2)){ HZ.splice(i,1); continue; } let k=0; while(k<4&&!solid(nx,fy)){ fy++; k++; } if(!solid(nx,fy)){ HZ.splice(i,1); continue; } while(solid(nx,fy-1)&&k<8){ fy--; k++; }
       h.x=nx; h.y=fy; if(R()<dt*40) K.puff(h.x,h.y-1,1,['#a89a84','#8a8070','#ffe7a0'],{sp:20,vy:-50,g:300,life:.35});
       if(Math.abs(pcx-h.x)<5&&feetY>h.y-7&&feetY<=h.y+2&&P.onGround) hurtP(P,h.dmg,h.x-h.dir*4,h.y,'shock',ev,1.2); }
-    else if(h.k==='geyser'){ const on=h.max-h.life>h.warn; if(on&&!h.lit){ h.lit=1; snd('bst_sizzle',.6,h.x+5,h.y); shake(2); K.puff(h.x+5,h.y,18,['#fff0a0','#ffd060','#ff9a30','#e05a20'],{sp:60,vy:-160,g:200,life:.9,glow:true}); }
+    else if(h.k==='geyser'){ const on=h.max-h.life>h.warn; if(!on&&h.h>34&&R()<dt*30) K.puff(h.x+2+R()*6,h.y-R()*h.h,1,['#ffd060','#ff9a30'],{sp:6,vy:-40,g:-20,life:.4,glow:true}); if(on&&!h.lit){ h.lit=1; snd('bst_sizzle',.6,h.x+5,h.y); shake(2); K.puff(h.x+5,h.y,18,['#fff0a0','#ffd060','#ff9a30','#e05a20'],{sp:60,vy:-160,g:200,life:.9,glow:true}); }
       if(on&&P.x<h.x+h.w&&P.x+P.w>h.x&&feetY>h.y-h.h&&P.y<h.y) hurtP(P,h.dmg,h.x+5,h.y,'geyser',ev,1.3); }
     else if(h.k==='beam'){ const on=h.max-h.life>h.warn; if(on&&!h.lit){ h.lit=1; snd('bst_sizzle',.7,h.x,h.y,{pitch:.6}); shake(2.5); }
       if(on){ const ca=Math.cos(h.ang), sa=Math.sin(h.ang), qx=pcx-h.x, qy=P.y+P.h/2-h.y, t=clamp(qx*ca+qy*sa,0,h.len), ddx=qx-ca*t, ddy=qy-sa*t; if(ddx*ddx+ddy*ddy<(P.h/2+3)**2&&Math.abs(ddx)<P.w/2+3) hurtP(P,h.dmg,h.x+ca*t,h.y+sa*t,'beam',ev,1); } }
@@ -43106,8 +43142,8 @@ function updBehemoth(m,dt,P,ev){ const d=m.def; m.t-=dt; m.cd-=dt; m.anim+=dt; m
     case 'roar': m.vx*=.9; if(m.t<=0){ m.sub='idle'; m.cd=.3; } break;
     case 'idle': walkTo(m,dt,P,m.spd);
       if(m.bph===3&&m.sumT<=0){ m.sub='summon'; m.t=1; m.sumT=13; say(m,.7); }
-      else if(m.cd<=0){ const r=R();
-        if(m.bph>=2&&r<.38){ m.sub='windGeyser'; m.t=.4; const fy=P.y+P.h; for(let i=0;i<(m.bph===3?4:3);i++){ const x=cx(P)+(i-1)*22+(R()-.5)*8; let y=fy, k=0; while(k<20&&!solid(x,y)){ y++; k++; } if(solid(x,y)) geyser(x,y,1.1*m.teleT,m.dmg); } snd('bst_sizzle',.5,cx(P),fy,{pitch:.6}); }
+      else if(m.cd<=0){ const r=R(), up=P.onGround&&P.y+P.h<m.y+6;
+        if(m.bph>=2&&r<.38||up&&r<.7){ m.sub='windGeyser'; m.t=.4; const fy=P.y+P.h; for(let i=0;i<(m.bph===3?4:3);i++){ const x=cx(P)+(i-1)*22+(R()-.5)*8; let y=fy, k=0; while(k<70&&!solid(x,y)){ y++; k++; } if(solid(x,y)) geyser(x,y,1.1*m.teleT,m.dmg,Math.max(34,y-fy+14)); } snd('bst_sizzle',.5,cx(P),fy,{pitch:.6}); }
         else if(Math.abs(dx)>34||r<.5){ m.sub='windCharge'; m.t=1.0*m.teleT; faceTo(m,dx); say(m,.8); }
         else { m.sub='windStomp'; m.t=.8*m.teleT; say(m,.6); } } break;
     case 'windCharge': m.vx*=Math.exp(-dt*10); if(R()<dt*30) K.puff(cx(m)+m.face*m.w*.45,m.y+m.h-6,1,['#e8e0d8','#c8c0b8'],{sp:20,vy:-30,g:-30,life:.6});
@@ -43123,7 +43159,7 @@ function updBehemoth(m,dt,P,ev){ const d=m.def; m.t-=dt; m.cd-=dt; m.anim+=dt; m
 
 function updTitan(m,dt,P,ev){ const d=m.def; m.t-=dt; m.cd-=dt; m.anim+=dt; m.sumT=(m.sumT||6)-dt;
   if(!bossGate(m,dt,P)){ m.vx*=Math.exp(-dt*6); bossMove(m,dt,P,ev); return; }
-  const dx=cx(P)-cx(m), eyeX=cx(m)+m.face*4, eyeY=m.y+8;
+  const dx=cx(P)-cx(m), eyeX=cx(m)+m.face*(m.def.c2?5:4), eyeY=m.y+(m.def.c2?-3:8);
   switch(m.sub){
     case 'roar': m.vx*=.9; if(m.t<=0){ m.sub='idle'; m.cd=.3; } break;
     case 'idle': walkTo(m,dt,P,m.spd);
@@ -43314,7 +43350,7 @@ function bossPose(m){ const A=n=>c2A(m,n), sub=m.sub||'idle'; if(m._bs!==sub){ m
   if(m.state==='sleep') return ['sleep',0]; if(m.state==='intro') return m.it>1.5?['sleep',0]:['wind',Math.min(5,Math.floor((1.5-m.it)*7))];
   if(/^wind/.test(sub)) return ['wind',Math.min(A('wind').n-1,Math.floor(windK(m)*A('wind').n))];
   if(sub==='roar'||sub==='summon') return ['wind',4+(Math.floor(T*12)%2)]; if(sub==='charge') return loop('roll'); if(sub==='stun') return loop('stun');
-  if(sub==='beam') return ['atk',1]; if(sub==='rec'&&age<.45) return ['atk',Math.min(4,Math.floor(age*11))];
+  if(sub==='beam') return ['wind',4]; if(sub==='rec'&&age<.45) return ['atk',Math.min(4,Math.floor(age*11))];
   return loop(Math.abs(m.vx)>3?'walk':'idle'); }
 function c2Pose(m){ if(m.boss&&!m.def.c2a) return bossPose(m); const d=m.def, s=m.state, b=m.brain, A=n=>c2A(m,n), age=m._sa||0, run=(n)=>{ const a=A(n); return a?Math.min(a.n-1,Math.floor(age*a.fps)):0; };
   if(d.c2a&&m.an){ if(m.an==='hurt'&&s==='hurt') return ['hurt',run('hurt')]; const nm=m.an==='hurt'?(m.afix!=null?'attack':'idle'):m.an, mp=C2MAP[d.c2]&&C2MAP[d.c2][nm]; const i=m.an==='hurt'&&m.afix==null?Math.floor((T+m.id*.37)*A('idle').fps)%A('idle').n:frameOf(m); if(m.an==='hurt'&&!mp) return [A(nm)?nm:'idle',i]; return mp?mp(i):[A(m.an)?m.an:'idle',i]; }
