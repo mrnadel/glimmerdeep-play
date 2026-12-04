@@ -54923,7 +54923,7 @@ function dbgInit(){
   <div class="g"><span>Build</span><button data-a="lock" class="t">Same seed</button><button data-a="regen">Rebuild ground</button></div>
   <div class="g"><span>World</span><button data-a="new">New world</button><button data-a="fireall">Burn trees</button><button data-a="clearhouses">Remove houses</button><button data-a="spawnmobs">Spawn creatures</button><button data-a="mobsoff" class="t">No creatures</button></div>
   <div class="g"><span>Fluids</span><button data-a="flood">Flood</button><button data-a="lavarain">Lava rain</button><button data-a="dry">Dry up</button></div>
-  <div class="k">At cursor: <b>B</b> blast · <b>F</b> fire · <b>X</b> big hole · <b>E</b> fill earth · <b>P</b> teleport</div>
+  <div class="k">At cursor, hold Alt: <b>B</b> blast · <b>L</b> fire · <b>X</b> big hole · <b>G</b> fill earth · <b>P</b> teleport</div>
   <pre id="dbgInfo"></pre>`;
   document.body.appendChild(d);
   const st=document.createElement('style'); st.textContent=`#dbg{position:fixed;left:max(12px,env(safe-area-inset-left,0px));top:calc(12px + env(safe-area-inset-top,0px));z-index:5;background:rgba(10,8,20,.9);border:1px solid var(--line);padding:10px 12px;display:grid;gap:7px;font-size:10px;color:var(--text);max-width:340px}
@@ -54962,10 +54962,11 @@ function dbgInit(){
 function syncDbg(){ const d=document.getElementById('dbg'); if(!d) return; d.hidden=!DBG.open;
   for(const b of d.querySelectorAll('button.t')){ const a=b.dataset.a; b.classList.toggle('on',a==='fast'?DBG.fast:a==='fly'?DBG.fly:a==='bright'?DBG.bright:a==='bigcaves'?TG.bigCaves:a==='houses'?TG.houses:a==='ruins'?TG.ruins:a==='lock'?TG.lock:DBG.infTorch); }
   for(const b of d.querySelectorAll('button[data-sh]')) b.classList.toggle('on',b.dataset.sh===TG.shape); }
-function dbgTyping(e){ const t=e&&e.target, g=t&&t.tagName; return !!t&&(g==='INPUT'||g==='TEXTAREA'||g==='SELECT'||t.isContentEditable); }
-function dbgKey(code){
+const dbgChord=e=>DBG.open&&e.altKey&&/^Key[BLXGP]$/.test(e.code);   // debug tools at the cursor: Alt + key, so they never take a game key
+function dbgTyping(e){ if(e&&dbgChord(e)) return true; const t=e&&e.target, g=t&&t.tagName; return !!t&&(g==='INPUT'||g==='TEXTAREA'||g==='SELECT'||t.isContentEditable); }
+function dbgKey(e){ const code=e.code;
   if(code==='Backquote'){ DBG.open=!DBG.open; syncDbg(); return true; }
-  if(!DBG.open) return false;
+  if(!dbgChord(e)) return false;
   const x=Math.round(mx), y=Math.round(my);
   if(code==='KeyB'){ explode(x,y); return true; }
   if(code==='KeyL'&&typeof Fire2!=='undefined'){ Fire2.ignite(x,y,7); flashes.push({x,y,life:.2,max:.2}); return true; }
@@ -75631,7 +75632,7 @@ addEventListener('keydown',e=>{
   if(Keys.is('inventory',e.code)&&typeof Inventory!=='undefined'){ e.preventDefault(); Inventory.toggle(); return; }
   if(e.code==='Escape'&&typeof Inventory!=='undefined'&&Inventory.isOpen()){ e.preventDefault(); Inventory.close(); return; }
   if(Keys.is('pause',e.code)||(paused&&e.code==='Escape')){ e.preventDefault(); setPaused(!paused); return; }
-  if(!paused&&dbgKey(e.code)){ e.preventDefault(); return; }
+  if(!paused&&dbgKey(e)){ e.preventDefault(); return; }
   if(paused) return;
   if(ITM&&itPanel()&&(Keys.is('newWorld',e.code)||Keys.is('layer',e.code)||Keys.is('rain',e.code)||Keys.is('drop',e.code))) return; /* @@UI-004 */ /* @@A11Y keys */
   startAudio();
@@ -76445,7 +76446,7 @@ function crGhost(){ crFrame(); const d=crSel(); if(!d||(d.kind!=='brush'&&d.kind
 function crBoot(){ crInit(); crUI(); crPick(CR.sel); clBoot(); addEventListener('resize',()=>setTimeout(crRender,50));
   addEventListener('keydown',e=>{
     if((e.code==='AltLeft'||e.code==='AltRight')&&crShowing()){ e.preventDefault(); if(!CR.alt){ CR.alt=true; crExpand(true); } return; }
-    if(!Keys.is('browse',e.code)||e.repeat||paused||DBG.open||e.target&&e.target.tagName==='INPUT') return; if(CR.open){ crBrowse(false); e.preventDefault(); return; } if(itBusy()) return;
+    if(!Keys.is('browse',e.code)||e.repeat||paused||dbgTyping(e)) return; if(CR.open){ crBrowse(false); e.preventDefault(); return; } if(itBusy()) return;
     const d=crSel(); if(!d||d.kind!=='brush'){ const i=[...Array(9).keys()].find(j=>{ const s=Inventory.get(j); return s&&Items.def(s)&&Items.def(s).kind==='brush'; }); if(i!=null) itemsSelect(i,true); }
     crBrowse(true); e.preventDefault(); });
   addEventListener('keyup',e=>{ if(e.code==='AltLeft'||e.code==='AltRight'){ e.preventDefault(); CR.alt=false; if(!CR.hover) crExpand(false); } });
