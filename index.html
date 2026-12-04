@@ -897,8 +897,9 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   return {size,mk,logo,iris,snap,ART,scene,wind};
 })();
 // the loading view: the title picture, the logo and a bar that fills in whole art pixels. Only transforms move, so it keeps
-// going while the main thread is busy.
-(function(){ try{ const P=GDPix, z=P.size(), W=z.W, H=z.H, A=z.s/z.dpr, L=document.getElementById('gdLoad'), I=L.querySelector('.gl-in'), S=L.querySelector('.gl-s'), rev=L.querySelector('.gl-rev'); L.style.setProperty('--a',A+'px');
+// going while the main thread is busy. GDPix.view() again later (GDL.again: a new world is made) puts up a fresh one.
+(function(){ let plain=null; (GDPix.view=function(){ try{ let L=document.getElementById('gdLoad'); if(!plain) plain=L.cloneNode(true); else { if(L) L.remove(); L=plain.cloneNode(true); document.body.appendChild(L); }
+  const P=GDPix, z=P.size(), W=z.W, H=z.H, A=z.s/z.dpr, I=L.querySelector('.gl-in'), S=L.querySelector('.gl-s'), rev=L.querySelector('.gl-rev'); L.style.setProperty('--a',A+'px');
   // far and near layers also follow the pointer, whenever the main thread has a moment
   const sc=P.scene(L); let tx=0, ty=0, cx=0, cy=0; L.addEventListener('pointermove',e=>{ tx=e.clientX/innerWidth*2-1; ty=e.clientY/innerHeight*2-1; }); (function go(){ if(!L.isConnected||window.__menuOpaque) return; cx+=(tx-cx)*.12; cy+=(ty-cy)*.12; sc.par(cx,cy); requestAnimationFrame(go); })();
   const wide=z.dw>z.dh*1.3; I.style.left=(wide?Math.round(W*.008):Math.round((W-200)/2))*A+'px'; I.style.top=Math.round(H*(wide?.13:.07))*A+'px';
@@ -906,7 +907,7 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   const st=P.mk(5,5), sg=st.getContext('2d'); sg.fillStyle='#ffe9a8'; sg.fillRect(2,0,1,5); sg.fillRect(0,2,5,1); sg.fillRect(1,1,3,3); sg.fillStyle='#fffbe8'; sg.fillRect(2,2,1,1); st.className='gl-star'; fit(st,2).style.cssText+=';position:absolute;left:'+(lo.pad+lo.iX-1)*2*A+'px;top:'+2*A+'px'; I.appendChild(st);
   // GDL.bar: fill the bar up to p (0..1) over ms, one art pixel at a time
   const N=140; window.__glGo=(p,ms)=>{ P.snap([S]); let c=0; try{ c=Math.round(new DOMMatrix(getComputedStyle(rev).transform).m41/A)+N; }catch(e){} const x=Math.round(p*N), n=Math.abs(x-c); rev.style.transition=n?'transform '+Math.max(60,ms|0)+'ms steps('+n+')':'none'; rev.style.transform='translateX('+(x-N)*A+'px)'; };
-}catch(e){ console.warn('[load]',e); } })();
+}catch(e){ console.warn('[load]',e); } })(); })();
 (function(){ try{ var has=Object.keys(localStorage).some(function(k){ return /\.save\.hint$/.test(k); }); var b=document.getElementById("glNew"); if(!b) return; b.hidden=!has;
   b.addEventListener("click",function(e){ e.stopPropagation(); window.__startNew=true; b.textContent="New world after loading..."; b.disabled=true; }); }catch(e){} })();</script>
 <!-- @@LOADVIEW end -->
@@ -926,11 +927,14 @@ window.GDL=(function(){ const D=document, el=()=>D.getElementById('gdLoad'); let
   const after=fn=>{ let ran=false; const go=()=>{ if(ran) return; ran=true; fn(); }; try{ requestAnimationFrame(()=>setTimeout(go,0)); }catch(e){} setTimeout(go,60); };
   let holds=0; // fastgen: GDL.hold
   function pump(){ if(running||holds>0||!q.length) return; running=true; const fn=q.shift(); after(()=>{ try{ fn(); }catch(e){ console.error('[boot]',e); } running=false; pump(); }); }
-  function done(){ if(gone) return; gone=true; if(cur){ hist[cur]=Math.round(performance.now()-cur_t); cur=null; } hist.total=Math.round(performance.now()); save();
+  function done(){ if(gone) return; gone=true; if(cur){ hist[cur]=Math.round(performance.now()-cur_t); cur=null; } if(!re) hist.total=Math.round(performance.now()); save();
     bar(1,150); const e=el(); if(!e) return; setTimeout(()=>{ const off=()=>{ try{ e.remove(); }catch(_){} }; e.style.pointerEvents='none'; if(window.__menuOpaque||!window.GDPix) off(); else GDPix.iris(e,true,420).then(off,off); },170); }
   let wd=0; function arm(){ clearTimeout(wd); wd=setTimeout(()=>{ if(!gone){ console.warn('[boot] loading view timed out'); done(); } },45000); } arm(); // @@SMOOTHSTART 45 s without a new stage
   function hold(p,ms){ let off=false; const go=()=>{ if(off) return; off=true; holds--; pump(); }; holds++; try{ Promise.resolve(p).then(go,go); }catch(e){ go(); } setTimeout(go,ms||400); }
-  return { at, stage, done, hold, boot(fn){ q.push(fn); pump(); }, then(fn){ q.push(fn); pump(); },
+  let re=false; function again(name,fn,warm){ if(!gone) return; GDPix.view(); gone=false; re=true; cur=null; pa=pb=0; arm(); hist.newland=hist.newland||2500; stage(name,.9,'newland');
+    let ran=false; const go=()=>{ if(ran) return; ran=true; try{ fn(); }catch(e){ console.error('[new world]',e); return done(); } if(warm) warm(done); else done(); };
+    requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(go,60))); setTimeout(go,600); }   // it is on screen and moving before the main thread gets busy
+  return { again, at, stage, done, hold, boot(fn){ q.push(fn); pump(); }, then(fn){ q.push(fn); pump(); },
     first(frame,warm){ let f=true; return t=>{ if(!f) return frame(t); f=false; try{ return frame(t); } finally { if(warm){ try{ warm(done); }catch(e){ console.error('[boot]',e); done(); } } else done(); } }; }, /* @@SMOOTHSTART */
     get active(){ return !gone; }, hist:()=>hist };
 })();
@@ -56924,7 +56928,7 @@ SaveSys.bind({
     SaveSys.dims=dims; if(seed){ TG.lock=true; TG.seed=seed; } else TG.lock=false; SV.base=null;
     try{ setup(); } finally { SaveSys.dims=null; TG.lock=tg?!!tg.lock:lock; }
     st.samePlace=!!dims&&W===dims[0]&&H===dims[1]; st.spawn=[player.x,player.y]; },
-  newWorld(){ setPaused(false); setup(); },
+  newWorld(){ newWorldView(); },
   pause(on){ if(paused!==!!on) setPaused(!!on); },
   resume(){ if(paused) setPaused(false); },
 });
@@ -60944,6 +60948,7 @@ function trvPre(dt,ax){ const p=player; TRV.cd=Math.max(0,TRV.cd-dt); TRV.placeC
       return; }                                              // the game's own jump fires next (coyote > 0 while climbing)
     return; }
   if(m==='grapple'){ if(jumpPressed){ jumpPressed=false; trvFling(); } return; }
+  if(m==='squeeze'&&SQZ.open&&jumpPressed){ sqzEnd(); SQZ.cd=.3; player.coyote=.1; return; }   // (scramble) in the open Space jumps off
   if(m==='mantle'||m==='squeeze'){ jumpPressed=false; return; }
   // swimming: Space at the surface jumps out, under water it is a stroke
   if(TRV.swim>.35&&jumpPressed&&!p.onGround){ jumpPressed=false; if(!TRV.head&&(trvBank(ax,trvSurfaceY(p.x+p.w/2))||(typeof Gear!=='undefined'&&Gear.ready&&Gear.has('jetpack')))){ p.vy=-150*Math.sqrt(trvK()); TRV.wj=.3; trvSplash(.7,true); } else { if(TRV.head) p.vy=Math.min(p.vy,-70); TRV.swimP+=2; } TRV.svy=p.vy; return; }
@@ -67929,7 +67934,7 @@ const mvfSnd=(n,v,o)=>snd(n,v,player.x+player.w/2,player.y+player.h*.5,o);
 // ---- dash boots, recipe, key, setting ------------------------------------------------------------------------------
 (function mvfInit(){
   try{ if(typeof Keys!=='undefined'&&Keys.define&&!(Keys.has&&Keys.has('dash'))) Keys.define('dash',['KeyF'],'Dash (Dash Boots)','Move'); }catch(e){ console.warn('movefeel keys',e); }
-  try{ if(window.Settings&&Settings.addOption) Settings.addOption('gameplay','moveAssist',true,['choice','Movement assist',[[true,'On'],[false,'Off']],'Forgiving jumps: you can still jump a moment after running off a ledge (coyote time), and a jump pressed just before landing still happens (buffer).']); }catch(e){ console.warn('movefeel setting',e); }
+  try{ if(window.Settings&&Settings.addOption) Settings.addOption('gameplay','moveAssist',true,['choice','Movement assist',[[true,'On'],[false,'Off']],'Forgiving jumps: you can still jump a moment after running off a ledge (coyote time), and a jump pressed just before landing still happens (buffer). Walking into a rock wall up to twice your height climbs it.']); }catch(e){ console.warn('movefeel setting',e); }
   try{ if(typeof Gear!=='undefined'&&Gear.register&&!(Gear.DEFS&&Gear.DEFS.dash_boots)) Gear.register({
     id:'dash_boots', name:'Dash Boots', slot:'legs', gtier:1, rarity:2, color:'#6fd0ff',
     desc:'Light boots with glimmer-thread soles. They hum just before they kick.',
@@ -72206,7 +72211,7 @@ addEventListener('keydown',e=>{ if(CMP.helm&&e.code==='Escape') return; if((CMP.
 // ---- boot: the host for Campaign, the menu hold, the intro
 if(typeof Campaign!=='undefined'){
   Campaign.attach({ save:()=>typeof SaveSys!=='undefined'&&SaveSys.auto?SaveSys.save('manual'):Promise.resolve(), noAutosave:()=>{ if(typeof SaveSys!=='undefined') SaveSys.auto=false; },
-    newWorld:()=>{ setPaused(false); setup(); },
+    newWorld:()=>newWorldView(),
     carry:()=>typeof SaveSys!=='undefined'&&SaveSys.carry?SaveSys.carry(CMP_CARRY):{}, resume:()=>{ setPaused(false); }, menu:on=>cmpMenu(on), view:()=>({k:S*dpr,x:player.x+player.w/2-camX,y:player.y+player.h-camY}) });
   if(Campaign.story) document.documentElement.classList.add('gd-story');
 }
@@ -75064,12 +75069,12 @@ window.__slope=()=>({s:+SLO.s.toFixed(2),k:+SLO.k.toFixed(2),c:+SLO.c.toFixed(2)
 // @@SLOPE end
 // @@SCRAMBLE begin
 // Scrambling (tools/scramble_game.js, tools/patch_scramble.py, docs/traversal.md "Scrambling"). Runs inside the game IIFE, before
-// `// ---------- update ----------`. Where the ceiling is too low to jump, a rock step used to stop the player for good. Pushing
-// into it now looks for a short way up (a breadth-first search with the low body, hugging the rock) and he climbs along it,
-// ducking as much as each spot needs. In the open nothing changes: there he hops, jumps and grabs ledges.
-var SQZ={on:true, delay:.05, wait:.12, jump:29, rise:24, air:14, across:26, v:56, t:0, cd:0, lx:0, n:0, s:0, vs:0, len:0, dir:1, vh:21, finds:0, runs:0,
+// `// ---------- update ----------`. Walking into a rock step or wall looks for a short way up (a breadth-first search with the low
+// body, hugging the rock) and he climbs along it, ducking as much as each spot needs. In the open (SQZ.open: room for a normal
+// jump) it goes higher and faster, starts only from the ground, and Space jumps out of it.
+var SQZ={on:true, delay:.05, wait:.12, jump:29, rise:24, air:14, openDelay:.1, openRise:48, openV:76, open:false, across:26, v:56, t:0, cd:0, lx:0, n:0, s:0, vs:0, len:0, dir:1, vh:21, finds:0, runs:0,
   X:new Float32Array(160), Y:new Float32Array(160), L:new Float32Array(160), R:new Float32Array(160)};
-const SQZ_W=44, SQZ_H=60, SQZ_S=new Uint16Array((SQZ_W+1)*(SQZ_H+1)), SQZ_P=new Int16Array(SQZ_W*SQZ_H), SQZ_Q=new Int16Array(SQZ_W*SQZ_H);
+const SQZ_W=44, SQZ_H=72, SQZ_S=new Uint16Array((SQZ_W+1)*(SQZ_H+1)), SQZ_P=new Int16Array(SQZ_W*SQZ_H), SQZ_Q=new Int16Array(SQZ_W*SQZ_H);
 // the search; fills X, Y (feet) from where he is to the nearest spot to stand on higher up. Costs nothing unless he is stuck.
 function sqzFind(dir,rise){ const p=player, w=p.w, lo=HF_LOW, feet=Math.round(p.y+p.h); SQZ.finds++;
   let sx=Math.round(p.x); if(!boxFree(sx,feet-lo,w,lo)){ sx=dir>0?Math.floor(p.x):Math.ceil(p.x); if(!boxFree(sx,feet-lo,w,lo)) return false; }
@@ -75084,7 +75089,7 @@ function sqzFind(dir,rise){ const p=player, w=p.w, lo=HF_LOW, feet=Math.round(p.
       if(g===1&&sum(x,f,x+w,f+1)>0){ goal=c; break; } }
     for(let k=0;k<8;k++){ const dx=k<4?(k===0?dir:k===1?0:k===2?-dir:0):(k&1?dir:-dir), dy=k<4?(k===1?-1:k===3?1:0):(k<6?-1:1), nx=x+dx, nf=f+dy, n=nf*ww+nx;
       if(nf<0||nf>hh||n<0||n>=P.length||P[n]>=0||!free(nx,nf)||k>3&&(!free(nx,f)||!free(x,nf))) continue;
-      if(!sum(nx-3,nf-lo,nx+w+3,nf+3)) continue;                             // something to hold on to
+      if(!sum(nx-3,nf-lo-(dx===-dir?3:0),nx+w+3,nf+3)) continue;             // something to hold on to; backing out, also the lip overhead
       P[n]=c; Q[b++]=n; } }
   if(goal<0) return false;
   let n=1; for(let c=goal;c!==st;c=P[c]) n++; if(n>150) return false;
@@ -75096,16 +75101,23 @@ function sqzFind(dir,rise){ const p=player, w=p.w, lo=HF_LOW, feet=Math.round(p.
   // he ducks before the low part and stands up after it
   for(let i=0;i<n;i++) SQZ_Q[i]=R[i]; for(let i=0;i<n;i++){ let m=99; for(let k=Math.max(0,i-3);k<=i+5&&k<n;k++) m=Math.min(m,SQZ_Q[k]); R[i]=m; }
   SQZ.n=n; SQZ.len=L[n-1]; SQZ.dir=dir; return true; }
-// every tick from trvPre: pushing, not getting anywhere, and no room for a normal jump
+// in the open: only walls of rock, earth or ruins, never houses, doors, glass or ice
+function sqzWall(dir){ const p=player, wc=dir>0?Math.floor(p.x+p.w-.001)+1:Math.floor(p.x)-1; if(wc<0||wc>=W) return false; let n=0;
+  for(let y=Math.floor(p.y),e=Math.floor(p.y+p.h-.001);y<=e;y++) if(solid(wc,y)){ const m=mask[y*W+wc]; if(m>=BP_ROOF&&m<=BP_WALL||m>=PLANK&&m<=DOOR&&m!==10||MAT[m]&&(MAT[m].shatter||/^(ice|adobe|ladder)$/.test(MAT[m].name||''))) return false; n++; }   // 10: brick, which ruins use too
+  return n>0; }
+// every tick from trvPre: pushing and not getting anywhere
 function sqzTry(dt,ax){ const p=player, S=SQZ; S.t=ax&&Math.abs(p.x-S.lx)<.15?S.t+dt:0; S.lx=p.x; if(S.cd>0){ S.cd-=dt; return false; }
   if(!S.on||!ax||!(S.t>=(p.onGround?S.delay:S.wait)||jumpPressed&&p.onGround)||trvDn()||lmb||rig.sw.phase>0||TRV.mode||TRV.hook||TRV.swim>.35||MVF.dashLeft>0||!p.onGround&&p.vy<-10) return false;
-  if(boxFree(p.x+ax,p.y,p.w,p.h)||boxFree(p.x,p.y-S.jump,p.w,S.jump)) return false;
-  if(!sqzFind(ax,p.onGround?S.rise:S.air)){ S.cd=.12; return false; }
+  if(boxFree(p.x+ax,p.y,p.w,p.h)) return false;
+  const open=boxFree(p.x,p.y-S.jump,p.w,S.jump);
+  if(open&&(!p.onGround||jumpPressed||S.t<S.openDelay||!mvfAssist()||!sqzWall(ax))) return false;
+  if(!sqzFind(ax,p.onGround?mvfAssist()?S.openRise:S.rise:S.air)){ S.cd=open?.25:.12; return false; }
+  S.open=open;
   TRV.mode='squeeze'; S.s=0; S.vs=18; S.vh=HF_STAND-(p.hfCrA||0)*(HF_STAND-HF_LOW); S.runs++; jumpPressed=false; p.face=ax; p.vy=0; trvSnd('rustle',.3,{pitch:.9}); return true; }
 // moves him along the path (from trvMove). The direction keys go up and back down, no key holds on, S lets go.
 function sqzStep(dt){ const p=player, S=SQZ, n=S.n, ax=(Keys.is('right')?1:0)-(Keys.is('left')?1:0);
   if(trvDn()){ sqzEnd(); return false; }
-  hfEase(dt); const lowK=1-.35*clamp((HF_STAND-S.vh)/9,0,1); S.vs+=(ax*S.dir*S.v*lowK-S.vs)*Math.min(1,dt*18); S.s=clamp(S.s+S.vs*dt,0,S.len);
+  hfEase(dt); const lowK=1-.35*clamp((HF_STAND-S.vh)/9,0,1); S.vs+=(ax*S.dir*(S.open?S.openV:S.v)*lowK-S.vs)*Math.min(1,dt*18); S.s=clamp(S.s+S.vs*dt,0,S.len);
   let i=1; while(i<n-1&&S.L[i]<S.s) i++; const u=clamp((S.s-S.L[i-1])/Math.max(.001,S.L[i]-S.L[i-1]),0,1); let x=S.X[i-1]+(S.X[i]-S.X[i-1])*u, f=S.Y[i-1]+(S.Y[i]-S.Y[i-1])*u;
   if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ const k=u>.5?i:i-1; x=S.X[k]; f=S.Y[k]; if(!boxFree(x,f-HF_LOW,p.w,HF_LOW)){ sqzEnd(); return false; } }   // grazes a corner between two points; or the rock changed
   const T=Math.min(S.R[i-1],S.R[i]), st=clamp((T-S.vh)*Math.min(1,dt*16),-90*dt,60*dt); S.vh+=st;
@@ -82023,7 +82035,7 @@ if(typeof Inventory!=='undefined') Inventory.init(document.body);
 if(typeof Mobs!=='undefined') Mobs.init(W,H,Math.random);
 if(typeof Crafting!=='undefined'&&typeof Inventory!=='undefined') Crafting.init(document.body,Inventory);
 if(typeof HUD2!=='undefined'){ HUD2.init(document.body); for(const id of ['stats','bar','help','paused']){ const el=document.getElementById(id); if(el) el.style.display='none'; }
-  HUD2.onAction=a=>{ if(a==='outfit'&&typeof Outfit!=='undefined'){ setPaused(false); Outfit.open(); return; } if(a==='resume') setPaused(false); else if(a==='newworld'){ setPaused(false); setup(); } else if(a==='sound'){ stgMute(!muted); } }; }
+  HUD2.onAction=a=>{ if(a==='outfit'&&typeof Outfit!=='undefined'){ setPaused(false); Outfit.open(); return; } if(a==='resume') setPaused(false); else if(a==='newworld') newWorldView(); else if(a==='sound'){ stgMute(!muted); } }; }
 dbgInit(); godInit(); if(typeof SaveSys!=='undefined') SaveSys.preboot(); if(typeof GDL!=='undefined') GDL.stage('Shaping the land',.62,'land');
 (typeof GDL!=='undefined'?GDL.boot:f=>f())(()=>{ setup(); wand=3; itemsBoot(); depthBoot(); buildBar(); syncGod(); mx=player.x+40; my=player.y; smx=(mx-camX)*S; smy=(my-camY)*S; if(typeof GDL!=='undefined') GDL.stage(typeof SaveSys!=='undefined'&&SaveSys.auto?'Opening your save':'Lighting the lanterns',.82,'save'); });
 window.__dbg=()=>{ const r=[]; for(let y=Math.floor(player.y)-2;y<=Math.floor(player.y+player.h)+1;y++){ let s=""; for(let x=Math.floor(player.x)-3;x<=Math.floor(player.x+player.w)+3;x++) s+=mask[y*W+x]?String(mask[y*W+x]%10):"."; r.push(s);} return {px:player.x,py:player.y,w:player.w,h:player.h,r}; };
@@ -82082,6 +82094,10 @@ function sstWarm(done){
   requestAnimationFrame(step); }
 { const h0=cbHarm; cbHarm=function(){ return !SST.on&&h0.apply(this,arguments); }; }
 window.__sst=()=>SST.st;
+// a new world in this page: the loading view comes up first, then the world is made and warmed up behind it
+function newWorldView(){ const go=()=>{ setPaused(false); setup(); }; let w=null; try{ w=new URLSearchParams(location.search).get('warm'); }catch(_){}
+  if((window.__AUTOMATED&&w!=='1')||typeof GDL==='undefined'||!GDL.again) return go();
+  GDL.again('Making a new world',go,sstWarm); }
 // @@SMOOTHSTART end
 (typeof GDL!=='undefined'?GDL.then:f=>f())(()=>{ const F0=typeof GDL!=='undefined'?GDL.first(frame,sstWarm):frame; if(typeof SaveSys!=='undefined') SaveSys.boot(()=>{ if(PF3.pend) worldReady(); if(window.__startNew){ window.__startNew=false; try{ if(typeof setPaused==='function') setPaused(false); setup(); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('A new world · your last one is kept as the previous world (Esc > Load & files)'); }catch(e){ console.error(e); } } requestAnimationFrame(F0); }); else requestAnimationFrame(F0); });
 })();
