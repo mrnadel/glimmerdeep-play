@@ -66275,6 +66275,15 @@ function blHall(r,p){ const w=p.w, h=p.h, hw=w>>1, rock=[0,DPM.GRANITE,DPM.HOLLO
   for(let i=FU.list.length-1;i>=0;i--){ const f=FU.list[i]; if(f.gen&&Math.abs(f.x+f.w/2-p.x)<hw+8&&f.y>p.y-h-10&&f.y<p.y+30) fuRemove(f); }   // what the world had put there
   markDirty(Math.max(1,p.x-hw-90),Math.max(1,p.y-h-10),Math.min(W-2,p.x+hw+90),Math.min(H-2,p.y+14));
   r.x=p.x; r.y=p.y; r.w=w-12; r.h=h-6; r._arPrep=0; r.door=null; r.hall=1; BLR.halls++; }
+// a fair fight needs a floor that stays: the hall's floor, walls and vault are bedrock, which nothing can break. Doorways stay open. Done again in every
+// session, so holes from before are closed too (the shape follows from the record)
+const blIsHall=r=>BLR_P[r.k]&&BLR_H.some(h=>h[0]-12===r.w&&h[1]-6===r.h);
+function blSeal(r){ const w=r.w+12, h=r.h+6, hw=w>>1, sd=r.x*.37; let n=0;
+  for(let dx=-hw-7;dx<=hw+7;dx++){ const k=Math.pow(Math.max(0,1-Math.pow(Math.abs(dx)/hw,3.2)),.5), top=Math.abs(dx)<=hw?Math.round(r.y-h*k*(.93+.07*noise((dx+sd)*.07,4))):r.y;
+    for(let y=r.y-h-7;y<=r.y+9;y++){ if(y>=top&&y<r.y) continue; const i=y*W+r.x+dx, m=mask[i]; if(m===BED||(y<r.y&&(Math.abs(dx)/(hw+7))**3.2+((r.y-y)/(h+7))**2>1.02)) continue;
+      if(!m&&y<r.y&&y>r.y-27&&Math.abs(dx)>hw-27) continue;   // a doorway
+      if(m&&(PASS[m]||!lrNat(m))) continue; mask[i]=BED; treeCol[i]=0; n++; } }
+  if(n) markDirty(Math.max(1,r.x-hw-9),Math.max(1,r.y-h-9),Math.min(W-2,r.x+hw+9),Math.min(H-2,r.y+11)); return n; }
 // lanterns hang from the vault between the pieces
 function blLamps(r){ for(const d of r.w>180?[-74,74,-30,30]:[-38,38]){ const x=r.x+d; let y=r.y-30; while(y>r.y-110&&!solid(x,y-1)) y--; if(solid(x,y-1)) csLamp(x,y,Math.abs(d)>50?14:9); } }
 const blKey=r=>r.k+'@'+r.x+','+r.y;
@@ -66291,6 +66300,7 @@ function blPaint(k,i,x,y,flip){ const key=k+i, A=BLR.art[key]||(BLR.art[key]=Cre
 function blJob(){ const j=BLR.q[0]; j.f.shift()(); if(!j.f.length) BLR.q.shift(); }
 function blTick(dt){ if(lrCalm()) return; if(BLR.q.length){ if(!arOnScreen(BLR.q[0].r.x,BLR.q[0].r.y)) blJob(); return; }
   if((BLR.t-=dt)>0) return; BLR.t=1; if(BST.scanMask!==mask||BST.gen) return;
+  for(const r of BST.recs) if(r.sealed!==mask&&blIsHall(r)&&BLR.done.includes(blKey(r))&&!arOnScreen(r.x,r.y)){ blSeal(r); r.sealed=mask; return; }
   for(const r of BST.recs) if(BLR_P[r.k]&&!r.dbg&&!BLR.done.includes(blKey(r))&&!arOnScreen(r.x,r.y)){ if(!r.m&&r.dead==null&&BLR.tries<14000){ const t=performance.now(), p=blSpot(r,BLR.tries>600?60:30); BLR.ms+=performance.now()-t; BLR.t=.1; if(!p) return; blHall(r,p); }
     BLR.tries=0; BLR.done.push(blKey(r)); const f=r.hall?blPlan(r):[];   // no room for a hall: its cave stays as it is
      if(f.length) BLR.q.push({r,f}); return; } }
