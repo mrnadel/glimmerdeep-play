@@ -3382,7 +3382,7 @@ function drawDial(c,tod){
 }
 
 // ---------- styles ----------
-const FLW=68, FLH=68;
+const FLW=70, FLH=78;
 const CSS = `
 .h2{--u:2px;position:fixed;inset:0;pointer-events:none;z-index:3;font-family:'Silkscreen','Courier New',monospace;font-size:calc(var(--u)*8);line-height:calc(var(--u)*8);color:${P.text};letter-spacing:0;-webkit-font-smoothing:none;font-smooth:never}
 .h2 *{box-sizing:border-box}
@@ -3440,9 +3440,9 @@ const CSS = `
 .h2 .bot{align-items:safe center}
 .h2 .hbw{position:relative}
 html:not(.t2on) .h2 .hbw{margin-left:calc(var(--u)*54)}
-.h2 .hb.on::after{content:'';position:absolute;right:calc(var(--u)*-14);top:calc(var(--u)*-9);width:calc(var(--u)*48);height:calc(var(--u)*34);background:var(--ui-img-sprig) 0 0/100% 100%;image-rendering:pixelated;pointer-events:none}
-html.t2on .h2 .hb::after{display:none}
-.h2 .hb{display:none;gap:var(--u);padding:calc(var(--u)*7) calc(var(--u)*8) calc(var(--u)*9) calc(var(--u)*13);border-style:solid;border-width:0;border-image:var(--ui-img-bar) 8 fill / calc(var(--u)*8) stretch;image-rendering:pixelated}
+.h2 .hb.on::before{content:'';position:absolute;right:calc(var(--u)*-9);top:calc(var(--u)*-8);width:calc(var(--u)*46);height:calc(var(--u)*46);background:var(--ui-img-sprig) 0 0/100% 100%;image-rendering:pixelated;pointer-events:none}
+html.t2on .h2 .hb::before{display:none}
+.h2 .hb{display:none;gap:var(--u);padding:calc(var(--u)*7) calc(var(--u)*12) calc(var(--u)*9) calc(var(--u)*16);border-style:solid;border-width:0;border-image:var(--ui-img-bar) 10 12 fill / calc(var(--u)*10) calc(var(--u)*12) stretch;image-rendering:pixelated}
 .h2 .hb.on{display:flex}
 .h2 .hs{position:relative;width:calc(var(--u)*18);height:calc(var(--u)*18);display:grid;place-items:center;pointer-events:auto;cursor:pointer;
   border-style:solid;border-width:0;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch;image-rendering:pixelated;transition:transform .08s steps(2)}
@@ -3463,7 +3463,7 @@ html.t2on .h2 .hb::after{display:none}
 .h2 .hs.lvup{animation:h2lv .9s steps(6)}
 .h2 .hs.lvup img.i{animation:h2pop .4s steps(4) 2}
 .h2 .hs.deny{animation:h2bump2 .2s steps(2)}
-.h2 .flk{position:absolute;right:calc(100% - var(--u)*15);bottom:calc(var(--u)*-1);width:calc(var(--u)*${FLW});height:calc(var(--u)*${FLH});display:none;z-index:2}
+.h2 .flk{position:absolute;right:calc(100% - var(--u)*14);bottom:calc(var(--u)*-1);width:calc(var(--u)*${FLW});height:calc(var(--u)*${FLH});display:none;z-index:2}
 .h2 .hb.on~.flk{display:block}
 .h2 .flk.hit{animation:h2hit .5s steps(6)}
 .h2 .flk.gain{animation:h2bump2 .3s steps(3)}
@@ -3471,7 +3471,7 @@ html.t2on .h2 .hb::after{display:none}
 @keyframes h2low{50%{filter:brightness(1.45)}}
 html:not(.t2on) .h2 .hearts{display:none}
 html:not(.t2on) body .h2 .dpq{top:calc(var(--u)*6/var(--z))}
-html:not(.t2on) body .h2 .tst{bottom:calc(var(--u)*76/var(--z))}
+html:not(.t2on) body .h2 .tst{bottom:calc(var(--u)*84/var(--z))}
 html.t2on .h2 .flk,html.t2on .h2 .hs .k{display:none!important}
 html.t2on .h2 .hb{padding:calc(var(--u)*3) calc(var(--u)*2) calc(var(--u)*2);border-image:none}
 @keyframes h2lv{0%,40%,80%{filter:brightness(2.2) saturate(1.4)}20%,60%,100%{filter:none}}
@@ -3683,42 +3683,31 @@ HUD2.showLabel = function(name, hint, col){
 HUD2.denySlot = function(i){ const s=el.hb&&el.hb.children[i]; if(s){ s.classList.remove('deny'); void s.offsetWidth; s.classList.add('deny'); } };
 
 // ---------- health flask ----------
-// Left of the hotbar: round glass in a wooden hoop with leaves. Drawn only when the health changes (a 0.3 s pour).
-const FLASK={cx:38,cy:43,r:18}, FLR=['#5c0f26','#8d1729','#b8202e','#dc3434','#f2564a','#ff8d74']; let flBack=null, flTop=null, flAt=-1, flTo=0, flRaf=0;
-function flaskArt(){
-  const {cx,cy,r}=FLASK, b=flBack=cv(FLW,FLH), t=flTop=cv(FLW,FLH), g=b.getContext('2d'), f=t.getContext('2d'), W=window.UISys.C.beam;
-  const disc=(R,fn)=>{ for(let y=0;y<FLH;y++) for(let x=0;x<FLW;x++){ const dx=x-cx+.5, dy=y-cy+.5, d=Math.hypot(dx,dy); if(d<=R) rect(g,x,y,1,1,fn(d,dx,dy)); } };
-  // wooden hoop, then the glass, dark inside
-  disc(r+5.5,(d,dx,dy)=>{ const l=(dx+dy)/d; return d>r+4.5?P.out:d>r+3.4?(l<-.5?W[3]:l<.7?W[2]:W[1]):d>r+.9?(l<-.9?W[2]:l<.6?W[1]:W[0]):P.out; });
-  disc(r+.7,(d,dx,dy)=>d>r-.4?P.out:d>r-1.5?(dx+dy<0?'#b79aa6':'#7a5c70'):d>r-3?'#6b4f64':Math.hypot(dx-3,dy-3)>r-2?'#80647a':'#57405a');
-  rect(g,cx-7,17,14,12,P.out); for(const [x,w,c] of [[-6,12,'#6b4f64'],[-6,1,'#b79aa6'],[-4,2,'#d9c3cc'],[5,1,'#7a5c70'],[2,3,'#57405a']]) rect(g,cx+x,17,w,10,c); rect(g,cx-6,26,12,5,'#6b4f64');
-  // in front of the liquid: shine, steel collar, cork, leaves
-  for(const [x,y,w,h,a] of [[-13,-6,2,6,.9],[-12,-9,2,3,.9],[-10,-11,3,2,.9],[-13,2,1,2,.6],[10,8,2,3,.28],[8,11,2,2,.28]]) rect(f,cx+x,cy+y,w,h,`rgba(255,244,240,${a})`);
-  rect(f,cx-9,11,18,7,P.out); for(const [x,y,w,h,c] of [[-8,0,16,5,'#8b8a9a'],[-8,0,16,1,'#d8d8e0'],[-8,4,16,1,'#55526a'],[-6,1,3,3,'#c2c2cf'],[4,1,4,3,'#6c6a80'],[-7,2,2,1,W[3]],[-1,2,2,1,W[3]],[5,2,2,1,W[3]]]) rect(f,cx+x,12+y,w,h,c);
-  rect(f,cx-6,7,12,5,P.out); rect(f,cx-5,7,10,4,W[1]); rect(f,cx-5,7,3,4,W[2]);
-  rect(f,cx-8,1,16,7,P.out); for(const [x,y,w,h,c] of [[-7,0,14,5,'#b56c3b'],[-7,0,14,1,'#e8a865'],[-7,4,14,1,'#7a4029'],[3,1,4,3,'#94512f'],[-4,2,2,1,'#7a4029'],[0,1,2,1,'#7a4029'],[1,3,2,1,'#7a4029'],[-6,3,2,1,'#7a4029']]) rect(f,cx+x,2+y,w,h,c);
-  for(const [x,y] of [[-8,1],[7,1],[-8,7],[7,7]]) f.clearRect(cx+x,y,1,1);
-  for(let i=0;i<46;i++){ const q=(118+i*3)*Math.PI/180; rect(f,Math.round(cx+Math.cos(q)*(r+5)),Math.round(cy-Math.sin(q)*(r+5)),1,2,window.UISys.C.leaf[1]); }
-  for(const q of [[24,25,-150,10],[26,23,-80,9],[17,34,-165,11],[16,41,150,8],[15,48,185,10],[18,55,150,11],[22,58,95,7],[24,60,5,10],[56,28,-40,8],[59,33,10,7]]) window.UISys.leaf(f,...q);
+// Left of the hotbar. Two pictures from UISys.art, full and empty; the level is where one turns into the other. Drawn only when
+// the health changes (a 0.3 s pour).
+const FLASK={cx:41,cy:42.5,r:19,full:28,none:61}; let flImg=null, flMask=null, flAt=-1, flTo=0, flRaf=0;
+function flaskLoad(){
+  const A=window.UISys.art, im=[A.flask,A.flask0].map(u=>{ const i=new Image(); i.src=u; return i; });
+  Promise.all(im.map(i=>i.decode())).then(()=>{
+    const d=im.map(i=>{ const c=cv(FLW,FLH), g=c.getContext('2d'); g.drawImage(i,0,0); return g.getImageData(0,0,FLW,FLH).data; });
+    flMask=new Uint8Array(FLW*FLH); for(let i=0;i<flMask.length;i++) flMask[i]=d[0][i*4]!==d[1][i*4]?1:0;   // where liquid can be
+    flImg=im; flaskDraw(flAt);
+  });
 }
 function flaskDraw(v){
-  if(!flBack) flaskArt(); const {cx,cy,r}=FLASK, g=el.flk.getContext('2d'), R=FLR, top=cy+r-2-(v<=0?0:Math.max(3,Math.round((2*r-9)*v)));
-  g.clearRect(0,0,FLW,FLH); g.drawImage(flBack,0,0);
-  if(v>0){
-    for(let y=top;y<cy+r;y++) for(let x=cx-r;x<cx+r;x++){ const dx=x-cx+.5, dy=y-cy+.5, d=Math.hypot(dx,dy); if(d>r-1.4) continue;
-      const l=(dx*.5+dy*.85)/r, e=d/r, q=Math.hypot(dx-4,dy-7); rect(g,x,y,1,1,R[e>.84?(l>.1?0:1):e>.7?(l>.15?1:2):q<3?4:q<5?3:l>.42?2:3]); }
-    const w=Math.floor(Math.sqrt(Math.max(0,(r-1.4)**2-(top-cy+.5)**2)));   // the surface, seen a little from above
-    for(let x=-w;x<w;x++){ const h=Math.round(2*Math.sqrt(1-((x+.5)/w)**2)); rect(g,cx+x,top-h,1,2*h+1,R[4]); rect(g,cx+x,top+h,1,1,R[5]); }
-    for(const [x,y] of [[-5,8],[6,3],[2,12]]) if(cy+y>top+3) rect(g,cx+x,cy+y,1,1,R[5]);
-  }
-  g.drawImage(flTop,0,0);
+  if(!flImg) return; const {cx,cy,r,full,none}=FLASK, g=el.flk.getContext('2d'), top=Math.round(none-(none-full)*v), h=FLH-top;
+  g.clearRect(0,0,FLW,FLH); g.drawImage(flImg[1],0,0); if(v<=0) return;
+  g.clearRect(0,top,FLW,h); g.drawImage(flImg[0],0,top,FLW,h,0,top,FLW,h);
+  const w=Math.sqrt(Math.max(1,r*r-(top-cy)**2));   // the surface, seen a little from above
+  for(let x=Math.ceil(cx-w);x<cx+w;x++){ const e=Math.round(2*Math.sqrt(Math.max(0,1-((x+.5-cx)/w)**2)));
+    for(let y=top-e;y<=top+e;y++) if(flMask[y*FLW+x]) rect(g,x,y,1,1,y===top+e?'#ff9d84':y===top-e?'#b3202a':'#e8453c'); }
 }
 function flask(hp,max){
   const to=Math.max(0,Math.min(1,hp/max)), first=flAt<0; if(!first&&to===flTo&&max===flask.max) return;
   el.flk.dataset.tip=(hp/2)+' of '+(max/2)+' hearts'; flask.max=max;
   if(!first){ el.flk.classList.remove('hit','gain'); void el.flk.offsetWidth; if(to!==flTo) el.flk.classList.add(to<flTo?'hit':'gain'); clearTimeout(flask.t); flask.t=setTimeout(()=>el.flk.classList.remove('hit','gain'),500); }
   el.flk.classList.toggle('low',to>0&&to<=.25); flTo=to;
-  if(first){ flAt=to; flaskDraw(to); return; }
+  if(first){ flAt=to; flaskLoad(); return; }
   const from=flAt, t0=performance.now(); cancelAnimationFrame(flRaf);
   (function step(now){ const t=Math.max(0,Math.min(1,(now-t0)/300)); flAt=from+(to-from)*t; flaskDraw(flAt); if(t<1) flRaf=requestAnimationFrame(step); })(t0);
 }
@@ -48051,9 +48040,19 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
     brassLo: '#7c4230', brass: '#bd763e', brassHi: '#ffd892', gold: '#eaa84e', goldFace: '#f2dcae', goldFaceHi: '#fff2d2',
     body: '#31212b', body2: '#2c1d26', body3: '#372631', tray: '#1f141b', tray2: '#251921', tray3: '#180f16', trayLip: '#4d323e', rim: '#5c3c40',
     title: '#ffd892', label: '#dcb48e', text: '#fbeeda', dim: '#ab8f90', good: '#bdf28a', bad: '#ff7a62', key: '#f2dcae',
-    leaf: ['#1d3a24', '#2f6b2c', '#4f9a35', '#86c845'], beam: ['#5f3024', '#8a4a2e', '#a85f35', '#e0954f'], stone: ['#33232f', '#4b3644', '#67505c', '#88707a'],
+    stone: ['#33232f', '#4b3644', '#67505c', '#88707a'],
   };
   // ---- pixel images ----
+  const ART = U.art = {   // made by tools/ui_art.py
+    frame: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABHBAMAAABWlRyhAAAAJ1BMVEUAAADfkkhoNRx8PyDss2aWUijz0oq+Xy758tKjWysVDBNQKBbIeDlb0rdAAAAADXRSTlMA////////////////LQRBrQAAAtJJREFUeNrN1k9IFFEcwPHvvHntbi7VLmWnMDHyUpRihAeJgUykOnQK6hAbxEZhsDehDi3RwaI/dkldSEasiC1IqJBylSmEkBIXCutQg0gYlLETlLq7b9sOa512Z/cg0Ts8GH4f3vx+P37DG404AIcptpZjskpZYHviRZGysPGYWny0Ogv6to4i5qk9BazaITOBLJDNtRt/Y2dra9oBiHwMIVusqAAtCb9WT3T/RbW8LTw4GfCPg4CZVQ0A6Vhhj11Opc6kYxZkAjeRZEDCkRcw/LCT9CUALbDbgGBqYkLLN0Lm4GOFhAu+1mz30me8naq/fjmzMDx9tz2XxdPha0G7/UYaicdRb6RYC3rT43vT448kqMTI+fxSVzHkMAQgc4BvIUSJNTANCACnpMEDIDDJdpc06EOAXO2/72svjTgXpUurMtHWtZU0d6odFgQ3gr5I6YO8A8EgAvvkrMvbfu453VOozmX5yVEWgddAQNAs5wSEflSAPFSA+J/QswAISLuifAgEeP/H6gIVoEwlJ1m15dGDKaM8Gvq3LTiEKo8klqtQFgKFa3XG2Ez5r+X5bC0C6hw31OasVAtUJUiu+NBJV5GrOHFZZnx1kGC7n7bWQKBSJ9zMaH0l1alCTq7zZBgWgtfdo27I6j+FoHrpkFuX3nem0O7ZM58ipa+NQd2s2SjT34N+l4Hy3mrEEIDH5SpbbICIADDM8uNCT1+8VDzWVEDSDMeODz8pIkaubdIzbRYSRpWR27om3fonlLCpw7CA6/sHG4IbQMIH3dGHGicntUAYYqSASc2uA5IHGuSVrxJtYHrfcKulmr+MzeQdCDg0wUcHQPPNh2RCtjySfhZf7oJFS3jm9bWbk00AW4DJJubmUepiAu3BKwC1c/3dY8q06zxHTSCcMcnpzHUkAfZq8asGoDcWG8/8tySQbZah3ijQ66SKdSl7n77I4g6tkr/D3+JX8nOZR8Z+AAAAAElFTkSuQmCC',
+    bar: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAWBAMAAAAhuOHBAAAAIVBMVEUAAAD59N/noVHuvXj03qUfFBuLSiayWiwVDBPPgT9aKxi9pumeAAAAC3RSTlMA/////////////312fdUAAADCSURBVHjaZYyhjsJAFEXPvFbMCpKB/YENayAhgQSDwFHHDyGfRK7G8Av4miZg+QVogkExJJjCkgFRukD2qHtz3n0GmFIyAQF7TQEyFAT0x4fZzF3mFiLscPxpG822tM5JJugyNzfvF45gEQAHYDAg9rdHxZcKcVUclMdPBDn5MvqT/LdvxITaI9ZNeLWOt+0RkOL7WYMKmz8dgUAPD5BCTsSqe759dJqH0Xawz4RC+sd4vU52Sa4YsPrYFopAUb1SuAM7ATU3qCfX+wAAAABJRU5ErkJggg==',
+    flask: 'data:image/png;base64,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',
+    flask0: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEYAAABOCAMAAACqo5DbAAAAUVBMVEUAAADezsWKf3tKiivM70hdLhWsoZqhVSPCcS8zJzphXlx5SiBDLxKe0y0VDBN4tS9DNErxsFZCP0DfjDsxFBGBQhxUQluxejNrVnD6+PYgURcmOaz5AAAAG3RSTlMA///////////////////////////////////EaXI1AAAE40lEQVR42tWY6XajSgyEY0jT4EUGsxjz/g96q6Rmc9oLzK+rc+I4E/NFqtbW8/PzPzQx+1dEXVV5VdX7SSKVWp7rt3onyCh1YJHzD5gRAtuJyauluXYvJq/rNoc03ret34v5kRoGjCembfdKvMD41u3DaM60xLTEOHqzAyRZIh7iwJccMRFzSzZzRA6Ho4hvc1AQkoMryR5MkiSH7CCjJcntdtyOOQKTZBlejmo32PGwB/PIbsTgGzGPDC97gsJjwBz5PN4ekx1B/ZgYmcZ0G4OSPYlzPKo2fF4pm3yZPmwnREfCu02U61WUcMWboij4tlE7bMhiuaQpnj+dDNOVasAR83VdXWB8XipgskOnZiTksGvzz61UVA9iQEEZCTB9HzBdp5jWf2ruAODlRI6wwTjD0BRVICjnvK/fOoTHLwIK/BHtDJI9OvPGAiuKhzTqzxsOo0kJkkoxLjHKjCEnQ1zw9J0/dIeqVOpKkkGO2RnFAITA2Jf9G3/UlzpQCHk8HoduYQRlGeQhJxrRlVl2OqP7miylQp4wBCmHbVViiWsZB2eoLn15mHVPhjxMxMXdASRN7ZRU3SxKMZ3oT5yjzoCDr1Qw1mSMqO/WmN4w8IcyxzHh1eSNBdRP7hRJzB3WtFU009clwZlnWbq+7GZ3/oosMlBfxc3OdK+MeajqrGY6EgmYu2ibgjJJ0X3A0B18cOUOcy6V+52tqmXtBcyfiPrloReONqey1rOYM9inUHVFGafMHGJsS5BlHUGSc0gZHCQwff8Wo+LU1kvWGDumR5W3TjHdR4zXDy8wqKeU/RdJU3tnmBhnpbH4qs7b8ay0IANFj5sYcLp3Rm2wq/DDs8YLzFUCpvuI0b/YLjB3mTApMBLDrIO0/ANlhbkPklpFaU0U5R9OH8HQ3ApjVwt9ZeJ8gxHNmpU2d1sNMWK1Z9WRsMrVsZeldTc/prFocfPQdQv2LBSUykuRFQNvtdMSs2ienLfkIIsbaYh5dVh9wOAPYjtYY2A66EyydxiboFQGWdM0U2kCc7n+woAZYKyrJvexw5ooitHQp1ku8EMx+BdiUqcViq0mwpkoJZuWX+Qw57VhhuCMLjWagrFTnygNLiLNfNooTULOZxnSYVTqHUcnuSB7IY2sMdq10mGwetAKtbCeQSMFq78s64mTjgExkwMGs4rjYeSU6+w1infNnHrTVEgRz/0UJgzHHg/dFyNoaSxtXERkzpkRMxCj6oo1QU48YHJuocUTQ3unb/wzhQsfdJFw6jw6YhqtLQVZMY/v2IEb9xzSeOykhI6MacPgW3WIz4vNC6v/8Cvn/lCYMISAEHqO86IwLHl1K6HscV3UguT2F6HIYCH9srTG3oV26LTYIaf3Ve5D7fum4U1aYpThd8IohxAsKK7RlEeWVBW2EK6OoyuRRYuPiC7VF9vQxbwRu+myWGu6goJurP3GtkfDDCOGbex01y4f8simjtcTcu7Vhq5deBisd10seeSs/XkqMRNJGe/WfBZUoDAR+XXGT6nOHe1m6/XhFYYPBsoQWgZVStMg3Hf/K2Xj5TL2rsFivJpD39/oxFqGWJlqiT1hNlwyeV4yxWGSXxRjY+hrzoRRdxR1VaZOeNkQXHCGHPUJGLt1Xrdd5FUNsQYUotEU2niPF9N0kKX8mzRePffix4j9B3Sdv2Bn6SloAAAAAElFTkSuQmCC',
+    cave: 'data:image/png;base64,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',
+    caveS: 'data:image/png;base64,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',
+    corner: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAACACAMAAACr8R6wAAAAOVBMVEUAAACTzC07dSTL7kVFLg1ZOxY2DDYYQxLGljyqey4VDBPy3yj26pNopy7Zr1B9VBvChjr5+GaQXSW/6v3iAAAAE3RSTlMA////////////////////////Pj/cLQAABFRJREFUeNrtmOty2jAQhX2Ra+mAbKL3f9juTZYJ0AloO9Mf1QwklPjrXs+uPQzfD/icf8fQdZD5GAUjnbULx4eJE+RDZmKPiZjpMHIi2jyPCvzUb2EocZqmLP4yEus6TR9AjUZ2jQSkOM6jHoCAdE6peoOnOVnF6XFUpgIPHv3LO/ZlDSCwgHyHAtcGRA3rfSof4zefiPxBLlr5jYF0tCiFl3NLfv1PvzEbb85TttitFVR5NyXq9xDasiyosX5uYc7zkQ3y9GTb7XYrpdTLtZoIpxZ+N1G+NYfnSuTqEaB1jwTWgPyxFOJZWPHYIAJUnhEh5beuORtRjDVzFrKXfvyyROGxgbkzRuPVctEvciWKudVb7VJrejwTBPFkbkBrayojrnMzkYAWLWt7vFKYSYDz2UDjjePEbwzkoNbo27evgFy5DQg04CjArHXJf4Y7v15ooPQWDKgFjAZkogbtDEQTzgegNP/aeFJ8q1yiRSKXMhBHTw8tJw9AtU8NhHVGLUAru9wMuyu3F8BWiPyjrLWika2QXwXrlbLSi0WUeIwpZZpOTfcH4Cvp4pder+8FRsShJ/ltvZbrLXQKnAw4fA6suVi0QE4Jze8CpUIO/Vus6HAX5rfnOwv9ehKpc1F8AuTBRPYdnTfmz7cQGe3c0MJj456I+tsR1HGnwNoh6ATqFOAOVGDuAdooZqCOgj4LVUuWto7oVPo8hvJOM5Lbedbhkjs3TQLKGJM1TpYDFyC3s65dGd1A8tnUpivD302ss9chhLxb8OamRHTjOGqlDjbaDXuBIvOsOZj0FqDbQA6b9N9JWPuAum9kONRLA445u/CGtumOPsDhWJSx+ADb7UJxBIqK3YobUPKr1e2hDARccNzhehD5pkMGNLKHvBKR72JkZ80+RLnNylbeTiYWNtEPSJJNJrrptUj2UldWr+q+wTZWL2B556nCT/aHgs/Wweetwv3h5asNFT85VLXJjvk9KawXEL68wRb/xQ8YRWFvjkB9OOPospxSBreDjYEL/PK80QQY4Sg16XiO5ZOUkMLuqIW4IrCNfg5zSiJFcYZjHUa8fNLxPnAnGwMGxzJkpwfPIw7/y0BQFF1DeN1SciTiGtMekp/X103UK8KtrJM8UnMzsQKjnxhGFq+UHLOyU5o9Ww8IIXiWjQH9Qhiv1xj33clpxI15MbKVLmpdgTF4NDT2fU9plxMc7vOYdw9EX3bZ06t4nGJKIfRlG2mjQ7xNTtw2tbTjSR/1G3UdwegFHiw7eoADnp+eIEaJWbDDv+09GsGKFRA0G+wrfeI9rKNoIiF34l0uF0Iyrk/FwB4qT4jobmjKM8Xxcvn6+iJidJimZN8WmEdEMLC/mcMGAwafqbL/PaDT3GsuIzkBNctuFu4GvEQfC8HCb1PPY5SSbpHEqiCmLuk6AzdPIA758nkWqYuIjKgA7/tl5yXbF0hj1PdOavflyd3e4Hwr5Q38f/6fn53fDV9L9XcqFHUAAAAASUVORK5CYII=',
+    sprig: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAC4AAAAuBAMAAACllzYEAAAAHlBMVEUAAAA0bSGLxS1bnC4XQBG85zhVOBWMWCK6gDUVDBOt+0UKAAAACnRSTlMA////////////fokUVgAAAedJREFUeNp9kT9ok0EYh5/cfcnXW2IyVNpBKM3URT4sTlLoEJBKBHFxk0wGjMMJtZkKwSkFhyOYyueia8miILh0iOgmxQy1xEUDFWItyOegZ5p/Dgo2yeFvfO7H8957F+N0lLGaEKuJjfFaY78gnybaHeQ/GGZfJYY/WnvI45+Iv4IQ+XjnASKCxPxsiEAZUFsGQ6vhrVzg5odm1yDUVgi51ynDUGYvsZ9/UwYQxlAKV/m6c9CO9zb9Yn9gCLpGvkivJ7/3Do+Kc7ub2/Zb6+jdcud4oy8oFW4n280EVMxJ8hpIGEAMCNELxScfY6lU5OtdGDQXcxI4eH9YvjebtvFfeHPn24y+pD8JAJ87Np8A0Oe8LNLfawpA3wDIR1CqP4cslIkBRgPKUvX1zEwZ+t7YoxGi0un58OFaiBKnuIUKPZ71esaOvzOE9YtvR9GgKcex8q6mDiJmPk/0a439rjjDrcLE6MaeJA4WMeEPCDibZ5JnCYANJv4dlcNbtXqqD95KHab61LzhSaUz3ff0fRkE09zaYHhF4cijxUzGMRfBKOHikf5zOrFAmHqpHfZqZnlNGYdnFF127ssIl1+z7uT4wsn9wl2x4FqX6vUllwfZdPrxsE5OW7u46gydYxeX3PfXuKMM/8tvHCCfdKuxPh0AAAAASUVORK5CYII=',
+  };
   const cv = (w, h) => { const c = D.createElement('canvas'); c.width = w; c.height = h; return c; };
   const hx = c => { const n = parseInt(c.slice(1, 7), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
   const mix = (a, b, t) => '#' + hx(a).map((v, i) => Math.round(v + (hx(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
@@ -48062,49 +48061,8 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   const ring = (g, s, i, t, l, b, r) => { Rr(g, i, i, s - 2 * i, 1, t); Rr(g, i, s - 1 - i, s - 2 * i, 1, b); Rr(g, i, i + 1, 1, s - 2 * i - 2, l); Rr(g, s - 1 - i, i + 1, 1, s - 2 * i - 2, r); };
   const cut = (g, s) => { for (const [x, y] of [[0, 0], [s - 1, 0], [0, s - 1], [s - 1, s - 1]]) g.clearRect(x, y, 1, 1); };
   const four = (s, f) => { for (const [x, y, dx, dy] of [[0, 0, 1, 1], [s - 1, 0, -1, 1], [0, s - 1, 1, -1], [s - 1, s - 1, -1, -1]]) f((i, j) => [x + i * dx, y + j * dy]); };   // the same corner, four times
-  // a leaf from its stalk (x, y) towards angle a (degrees, 0 = right, -90 = up), l px long: lit half, dark half, dark green outline
-  const leaf = U.leaf = (g, x, y, a, l) => {
-    a *= Math.PI / 180; const ca = Math.cos(a), sa = Math.sin(a), w = l * .34, up = ca >= 0 ? 1 : -1, P = [];
-    for (let j = -l - 2; j <= l + 2; j++) for (let i = -l - 2; i <= l + 2; i++) {
-      const t = (i * ca + j * sa) / l, v = (-i * sa + j * ca) * up; if (t < 0 || t > 1 || Math.abs(v) > w * Math.sin(Math.PI * Math.pow(t, .72)) + .15) continue;
-      P.push([x + i, y + j, v < -.55 ? 3 : v < .5 ? (t < .75 ? 2 : 3) : 1]);
-    }
-    for (const [i, j] of P) { Rr(g, i - 1, j, 3, 1, C.leaf[0]); Rr(g, i, j - 1, 1, 3, C.leaf[0]); }
-    for (const [i, j, k] of P) Rr(g, i, j, 1, 1, C.leaf[k]);
-  };
-  // panel frame, slice 14: a wooden beam 8 px wide with grain, copper brackets on the corners. Use it through U.frame
-  function frame() {
-    const s = 44, c = cv(s, s), g = c.getContext('2d'), [b0, b1, b2, b3] = C.beam;
-    ring(g, s, 0, C.ink, C.ink, C.ink, C.ink); ring(g, s, 1, b3, b2, b1, b1); ring(g, s, 2, b2, b2, b1, b1); ring(g, s, 3, b1, b1, b1, b1); ring(g, s, 4, b1, b1, b0, b1); ring(g, s, 5, b0, b0, b2, b0);
-    ring(g, s, 6, C.ink, C.ink, C.ink, C.ink); ring(g, s, 7, C.tray3, C.tray, C.tray, C.tray);
-    for (const [p, q, n] of [[15, 3, 5], [23, 4, 4], [20, 2, 2]]) { Rr(g, p, q, n, 1, b0); Rr(g, p + 2, s - 1 - q, n, 1, b0); Rr(g, q, p + 1, 1, n, b0); Rr(g, s - 1 - q, p, 1, n, b0); }
-    four(s, at => {
-      const px = (i, j, col) => Rr(g, ...at(i, j), 1, 1, col);
-      for (let j = 0; j < 14; j++) for (let i = 0; i < 14; i++) {
-        const a = Math.min(i, j), b = Math.max(i, j); if (a > 9 || (b > 12 && a > 7) || a + b > 18) continue;
-        const edge = a === 0 || a === 9 || b === 13 || a + b === 18 || (a + b < 3); if (edge) { if (a < 8 || a + b === 18 || a === 9) px(i, j, C.ink); continue; }
-        px(i, j, a === 1 || a + b === 3 ? b3 : a === 8 || b === 12 ? b0 : b2);
-      }
-      for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) g.clearRect(...at(i, j), 1, 1);
-      for (let j = 3; j < 7; j++) for (let i = 3; i < 7; i++) if (!((i === 3 || i === 6) && (j === 3 || j === 6))) px(i, j, C.ink);
-      for (const [i, j, k] of [[4, 4, C.brassHi], [5, 4, C.gold], [4, 5, C.gold], [5, 5, C.brass]]) px(i, j, k);
-      px(10, 4, b0); px(4, 10, b0);
-    });
-    return c;
-  }
-  // the frame as CSS. out = how far it reaches outside the element's own 6 px border; 0 for an element at the screen's edge
-  U.frame = (out = 2) => `border-style:solid;border-width:calc(var(--u,2px)*${8 - out});border-image:var(--ui-img-frame) 14 / calc(var(--u,2px)*14) / calc(var(--u,2px)*${out}) repeat;image-rendering:pixelated`;
-  // the hotbar's frame, slice 8: a thinner beam with rounded ends around a dark floor
-  function bar() {
-    const s = 20, c = cv(s, s), g = c.getContext('2d'), [b0, b1, b2, b3] = C.beam; Rr(g, 5, 5, 10, 10, C.tray);
-    [[C.ink, C.ink, C.ink, C.ink], [b3, b2, b1, b1], [b2, b1, b1, b1], [b1, b1, b0, b0], [C.ink, C.ink, C.ink, C.ink]].forEach((q, i) => ring(g, s, i, ...q));
-    four(s, at => { for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) g.clearRect(...at(i, j), 1, 1); for (const [i, j] of [[1, 1], [2, 0], [0, 2]]) Rr(g, ...at(i, j), 1, 1, C.ink); Rr(g, ...at(2, 2), 1, 1, b3); Rr(g, ...at(5, 5), 1, 1, C.ink); }); return c;
-  }
-  // leaves along the hotbar's top right corner
-  function sprig() {
-    const c = cv(48, 34), g = c.getContext('2d'); Rr(g, 8, 11, 28, 1, C.leaf[1]); Rr(g, 36, 12, 1, 14, C.leaf[1]);
-    for (const q of [[9, 11, 165, 7], [15, 11, -135, 7], [20, 12, 130, 6], [25, 11, -125, 9], [32, 11, -80, 8], [36, 13, -25, 9], [36, 19, 150, 7], [37, 22, 40, 8]]) leaf(g, ...q); return c;
-  }
+  // the frame as CSS. out = how far its 9 px beams reach outside the element's own border; 0 for an element at the screen's edge
+  U.frame = (out = 3) => `border-style:solid;border-width:calc(var(--u,2px)*${9 - out});border-image:var(--ui-img-frame) 16 / calc(var(--u,2px)*16) / calc(var(--u,2px)*${out}) repeat;image-rendering:pixelated`;
   // an item slot, slice 4: a thin rim with cut corners that catch the light, over a dark floor
   function slot(rim, hi, fill) {
     const s = 12, c = cv(s, s), g = c.getContext('2d'), f = fill || C.tray;
@@ -48153,12 +48111,12 @@ ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   // ---- CSS ----
   function css() {
     const V = U.cvs = {
-      frame: frame(), grain: grain(), btn: button('sec', ''), btnH: button('sec', 'h'), btnD: button('sec', 'd'), pri: button('pri', ''), priH: button('pri', 'h'), priD: button('pri', 'd'),
+      grain: grain(), btn: button('sec', ''), btnH: button('sec', 'h'), btnD: button('sec', 'd'), pri: button('pri', ''), priH: button('pri', 'h'), priD: button('pri', 'd'),
       tab: chip(mix(C.woodLo, '#000000', .2), mix(C.brass, C.woodLo, .35), mix(C.brassLo, C.woodLo, .4), mix(C.brassLo, C.woodLo, .5)),
-      slot: slot(C.rim, C.woodHi), slotHas: slot('#86523a', C.brass), slotOn: lit(), bar: bar(), sprig: sprig(), slotBin: slot('#7c3038', '#a8464a', '#2a141b'), slotX: slot('#b5523f', C.gold, '#7d2230'), tray: tray(),
+      slot: slot(C.rim, C.woodHi), slotHas: slot('#86523a', C.brass), slotOn: lit(), slotBin: slot('#7c3038', '#a8464a', '#2a141b'), slotX: slot('#b5523f', C.gold, '#7d2230'), tray: tray(),
       chipImg: chip('rgba(26,16,23,.9)', C.woodHi, C.wood, C.woodLo), well: well(), key: keycap(), orn: orn(), togOff: toggle(false), togOn: toggle(true),
     };
-    const I = U.imgs = {}; for (const k in V) I[k] = V[k].toDataURL();
+    const I = U.imgs = { ...ART }; for (const k in V) I[k] = V[k].toDataURL();
     const u = n => `calc(var(--u,2px)*${n})`;
     const T = U.tokens = {
       '--ui-ink': C.ink, '--ui-wood': C.wood, '--ui-wood-lo': C.woodLo, '--ui-brass-lo': C.brassLo, '--ui-brass': C.brass, '--ui-brass-hi': C.brassHi, '--ui-gold': C.gold,
@@ -50392,42 +50350,8 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
   // ------------------------------------------------------------------ pixel art (colours from tools/uisys.js)
   function cv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
   function R(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); }
-  // a climbing vine: pts = the stem's points, with a leaf l px long every `step` px, left and right in turn
-  function vine(g, pts, C, step, l) {
-    const at = []; let k = 0;
-    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) || 1, a = Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
-      for (let j = 0; j < n; j++) { const x = Math.round(x0 + (x1 - x0) * j / n), y = Math.round(y0 + (y1 - y0) * j / n); R(g, x, y, 2, 1, C.leaf[1]); if (k++ % step === 2) at.push([x, y, a]); } }
-    at.forEach(([x, y, a], i) => root.UISys.leaf(g, x, y, a + (i & 1 ? 55 : -55), l - i % 3));
-  }
-  // the hero's place: a cave seen through an arch, with boulders, a pedestal in front and leaves on the arch. SW x SH px; he
-  // stands PED px above its bottom. Two sizes: for the hero at 3x, and at 2x where the slots beside him are small
-  const SW = 170, PED = 10;
-  function stage(C, SH, aw, spring) {
-    const c = cv(SW, SH), g = c.getContext('2d'), m = SW / 2, [s0, s1, s2, s3] = C.stone, top = 6, d = aw - 36, [b0, b1, b2, b3] = C.beam;
-    const half = (y, o) => { const r = aw + o, t = top - o; return y < t || y > SH - 4 ? 0 : y < spring ? Math.round(r * Math.sqrt(1 - ((spring - y) / (spring - t + 1)) ** 2)) : r; };
-    for (const [o, col] of [[5, C.ink], [4, b2], [3, b1], [2, b0], [1, C.ink]]) for (let y = 0; y < SH - 4; y++) { const w = half(y, o); if (w) R(g, m - w, y, 2 * w, 1, o === 4 && y < spring * .6 ? b3 : col); }
-    // the cave: lighter in the middle, two rows of rock standing in from the sides
-    const haze = ['#2a1f30', '#3a2c42', '#4c3b54', '#5f4b66'], n = v => Math.abs(Math.sin(v * 12.9898) * 43758.5453) % 1;
-    for (let y = 0; y < SH - 4; y++) { const w = half(y, 0); for (let x = -w; x < w; x++) { const q = Math.hypot(x / aw, (y - SH * .5) / (SH * .6)); R(g, m + x, y, 1, 1, haze[q < .42 ? 3 : q < .68 ? 2 : q < .92 ? 1 : 0]); } }
-    for (const [k, col, hi] of [[.5, '#33273a', '#463650'], [.26, '#1f1622', '#34273a']]) for (let x = -aw; x < aw; x++) {
-      const e = Math.abs(x + .5) / aw, i = Math.floor((x + aw) / 5), f = e ** 2.2 * SH * k * (.75 + .5 * n(i + k * 9)) + (k < .4 ? 10 : 12), t = e ** 3 * SH * k * .7 * (.5 + n(i * 3 + k)) + (n(i * 7 + k) > .6 ? 8 * k : 0);
-      for (let y = 0; y < SH - 4; y++) if (Math.abs(x + .5) < half(y, 0) && (y > SH - 6 - f || y < top + t)) R(g, m + x, y, 1, 1, y === Math.floor(SH - 6 - f) + 1 ? hi : col);
-    }
-    const py = SH - PED;   // the pedestal: a flat lit top, a course of blocks, a dark foot
-    for (const [x, w, h] of [[-34, 13, 9], [-24, 8, 5], [23, 12, 8], [33, 7, 5]]) { const X = m + (x < 0 ? x - d : x + d - 1), Y = py - h + 1; R(g, X, Y, w, h + 3, C.ink); R(g, X + 1, Y + 1, w - 2, h + 2, s1); R(g, X + 1, Y + 1, w - 4, 2, s2); R(g, X + 2, Y + 1, w - 7, 1, s3); R(g, X + w - 3, Y + 3, 2, h, s0); }
-    for (let i = -4; i <= 8; i++) { const w = d + (i < 0 ? [22, 29, 33, 35][i + 4] : i < 6 ? 36 : 32); R(g, m - w - 1, py + i, 2 * w + 2, 1, C.ink); R(g, m - w, py + i, 2 * w, 1, i < -2 ? s3 : i < 1 ? s2 : i < 2 ? s3 : i < 5 ? s1 : s0); }
-    for (let x = -24; x <= 24; x += 12) R(g, m + x, py + 2, 1, 4, s0);
-    for (const s of [-1, 1]) vine(g, [[m + s * (aw - 14), 9], [m + s * (aw + 1), spring * .7], [m + s * (aw + 3), spring * (s < 0 ? 1.7 : 1.3)]].map(q => q.map(Math.round)), C, 6, 8);
-    return c.toDataURL();
-  }
-  // leaves over the panel's top left corner, hanging out over the world, with a lit lantern under them
-  function ivy(C) {
-    const c = cv(64, 92), g = c.getContext('2d'), [b0, b1, b2, b3] = C.beam;
-    for (let y = 16; y < 44; y++) R(g, 13, y, 2, 1, y % 4 < 2 ? b2 : C.ink);   // chain
-    for (const [x, y, w, h, q] of [[9, 44, 10, 3, C.ink], [10, 45, 8, 2, b2], [6, 47, 16, 4, C.ink], [7, 48, 14, 2, b2], [7, 48, 14, 1, b3], [7, 51, 14, 16, C.ink], [8, 51, 12, 15, '#c8641e'], [9, 52, 10, 13, '#f0982c'], [10, 54, 8, 10, '#ffc850'], [12, 57, 4, 6, '#fff2c0'], [10, 51, 1, 15, b0], [17, 51, 1, 15, b0], [6, 66, 16, 4, C.ink], [7, 67, 14, 2, b2], [7, 67, 14, 1, b3], [10, 70, 8, 2, C.ink], [12, 70, 4, 1, b1]]) R(g, x, y, w, h, q);
-    vine(g, [[16, 9], [30, 6], [44, 8], [54, 6]], C, 6, 10); vine(g, [[16, 9], [12, 20], [16, 32]], C, 6, 10);
-    return c.toDataURL();
-  }
+  // the hero's alcove (UISys.art.cave / caveS, for the hero at 3x and 2x): its size, and how far above its bottom he stands
+  const ALC = { w: 96, h: 93, ped: 13 }, ALS = { w: 71, h: 69, ped: 9 };
   // the rule between sections: copper line, a gold diamond in the middle
   function diamond(C) { const c = cv(17, 7), g = c.getContext('2d'); for (let y = 0; y < 7; y++) { const w = 3 - Math.abs(y - 3); R(g, 8 - w - 1, y, 2 * w + 3, 1, C.ink); R(g, 8 - w, y, 2 * w + 1, 1, y < 3 ? C.gold : C.brass); } R(g, 7, 2, 2, 2, C.brassHi); for (const x of [1, 14]) R(g, x, 2, 2, 3, C.gold); return c.toDataURL(); }
   const CROSS = ['XX....XX', 'XXX..XXX', '.XXXXXX.', '..XXXX..', '..XXXX..', '.XXXXXX.', 'XXX..XXX', 'XX....XX'];
@@ -50442,7 +50366,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
     const C = root.UISys.C, u = n => `calc(var(--u)*${n})`, S = 'html.ipoe body .gdinv', W = S + ' .wrap';
     const bare = 'border:0;background:none;box-shadow:none';
     const panel = `${root.UISys.frame()};background:var(--ui-img-grain) 0 0 / ${u(32)} ${u(32)} repeat,${C.body};background-clip:padding-box;box-sizing:border-box`;
-    const rule = `content:'';display:block;position:absolute;left:${u(6)};right:${u(6)};top:${u(-1)};height:${u(7)};border:0;pointer-events:none;image-rendering:pixelated;
+    const rule = `content:'';display:block;position:absolute;left:${u(9)};right:${u(9)};top:${u(-1)};height:${u(7)};border:0;pointer-events:none;image-rendering:pixelated;
   background:url(${diamond(C)}) center / ${u(17)} ${u(7)} no-repeat,linear-gradient(${C.brass},${C.brass}) 0 ${u(3)} / 100% var(--u) no-repeat,linear-gradient(${C.ink},${C.ink}) 0 ${u(4)} / 100% var(--u) no-repeat`;
     const st = document.createElement('style'); st.id = 'invpoe-style';
     st.textContent = `
@@ -50450,7 +50374,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
 ${W}{display:block;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ipz:2}
 ${S} .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
 ${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};${root.UISys.frame(0)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.45);pointer-events:auto}
-html.ipoe:not(.t2port) body .gdinv .wrap::after{content:'';position:absolute;right:calc(var(--ipw) - ${u(50)});top:var(--u);width:${u(64)};height:${u(92)};background:url(${ivy(C)}) 0 0/100% 100%;image-rendering:pixelated;pointer-events:none;z-index:1}
+html.ipoe:not(.t2port) body .gdinv .wrap::after{content:'';position:absolute;right:calc(var(--ipw) - ${u(64)});top:${u(-2)};width:${u(80)};height:${u(128)};background:var(--ui-img-corner) 0 0/100% 100%;image-rendering:pixelated;pointer-events:none;z-index:1}
 ${W} > .pnl.gp,${W} > .pnl.ipk{position:absolute;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
 
 /* ---- gear: the hero on his pedestal, body slots on his left, back and charms on his right, hand and shield at his feet ---- */
@@ -50462,9 +50386,9 @@ ${S} .ipx{appearance:none;margin:0;padding:0;width:${u(16)};height:${u(16)};curs
 ${S} .ipx::before{content:'';width:${u(8)};height:${u(8)};background:url(${cross(C)}) 0 0/100% 100%;image-rendering:pixelated}
 ${S} .ipx:hover{filter:brightness(1.35)}
 ${S} .gp .gdoll{display:grid;flex:none;align-self:center;margin:0;padding:0;gap:${u(2)};align-items:end;justify-items:center;
-  grid-template-columns:auto auto var(--pvw) auto auto;grid-template-rows:auto auto auto;--pvw:${u(76)};grid-template-areas:"hd . pv . ba" "bo . pv . c1" "ft ha pv sh c2";
-  background:url(${stage(C, 92, 36, 38)}) center bottom / ${u(SW)} ${u(92)} no-repeat;image-rendering:pixelated}
-${W}.ipoe-sm .gp .gdoll{--pvw:${u(56)};background-image:url(${stage(C, 68, 26, 28)});background-size:${u(SW)} ${u(68)}}
+  grid-template-columns:auto auto var(--pvw) auto auto;grid-template-rows:auto auto auto;--pvw:${u(76)};--ped:${u(ALC.ped)};grid-template-areas:"hd . pv . ba" "bo . pv . c1" "ft ha pv sh c2";
+  background:var(--ui-img-cave) center bottom / ${u(ALC.w)} ${u(ALC.h)} no-repeat;image-rendering:pixelated}
+${W}.ipoe-sm .gp .gdoll{--pvw:${u(56)};--ped:${u(ALS.ped)};background-image:var(--ui-img-caveS);background-size:${u(ALS.w)} ${u(ALS.h)}}
 ${W}.ipoe-flat .gp .gdoll{grid-template-columns:auto auto var(--pvw) auto auto;grid-template-rows:auto auto;grid-template-areas:"hd bo pv ba sh" "ft ha pv c1 c2"}
 ${S} .gp .gcol{display:contents}
 ${Object.keys(AREA).map(k => `${S} .gp .s[data-inv="gear"][data-i="${k}"]{grid-area:${AREA[k]}}`).join('\n')}
@@ -50472,7 +50396,7 @@ ${S} .gp .s{z-index:1}
 ${S} .gp .s.hand{grid-area:ha}
 ${S} .gp .s.hand.has:not([data-r])::after{display:none}
 ${S} .gp .gpv{grid-area:pv;position:relative;align-self:stretch;width:100%;height:auto;border:0;background:none;overflow:visible;pointer-events:none}
-${S} .gp .gpv canvas{position:absolute;left:50%;bottom:${u(PED - 2)};margin:0 0 0 calc(var(--u)*-13*var(--ipz));width:calc(var(--u)*26*var(--ipz));height:calc(var(--u)*32*var(--ipz))}
+${S} .gp .gpv canvas{position:absolute;left:50%;bottom:var(--ped);margin:0 0 0 calc(var(--u)*-13*var(--ipz));width:calc(var(--u)*26*var(--ipz));height:calc(var(--u)*32*var(--ipz))}
 ${S} .gp .gft{display:none}   /* the worn-gear lines: the slot tooltips say the same */
 ${S} .gp .gsum{margin-top:${u(4)}}
 
