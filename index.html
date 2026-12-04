@@ -4309,7 +4309,7 @@ function generateBones(spec, rnd) {
   for (let y = y0; y <= OY; y++) { let r = '', c = ''; for (let x = 0; x < w; x++) { const k = y * W + (flip ? x1 - x : x0 + x); r += role[k]; c += role[k] === '.' ? '.' : keysR[col[k]]; } roles.push(r); colors.push(c); }
   const pal = BONE_PAL.slice(), L = BONE_LOOK[look]; for (let k = 0; k < 5; k++) pal[k] = L[k];
   const mix = (a, f) => '#' + [1, 3, 5].map(q => Math.round(parseInt(a.slice(q, q + 2), 16) * f).toString(16).padStart(2, '0')).join(''); pal[6] = mix(L[1], .42); pal[7] = mix(L[1], .66); pal[8] = mix(L[1], .86);
-  return { w, h, s, type: 'bones:' + kind, roles, colors, palette: pal, eye: eye && [Math.round(flip ? x1 - eye[0] : eye[0] - x0), Math.round(eye[1] - y0)], slots: slots.map(q => ({ kind: q.kind, x: Math.round(flip ? x1 - q.x : q.x - x0), y: Math.round(q.y - y0) })) };
+  return { w, h, s, flip, type: 'bones:' + kind, roles, colors, palette: pal, eye: eye && [Math.round(flip ? x1 - eye[0] : eye[0] - x0), Math.round(eye[1] - y0)], slots: slots.map(q => ({ kind: q.kind, x: Math.round(flip ? x1 - q.x : q.x - x0), y: Math.round(q.y - y0) })) };
 }
 // beasts.js: the animals the old bones belong to, alive (docs/bones.md "Living animals"). Pure: no game access.
 // beastArt(kind, pose, phase 0..1, dir, scale) -> {w, h, ax, ay (the point on the ground), eye:[x, y], px: Uint32Array RGBA}
@@ -80371,7 +80371,7 @@ const bhBone=m=>m===BN_TOP||m===BN_SIDE||m===BN_FOS;
 function bhCount(x,y){ let n=0; for(let oy=-3;oy<=3;oy++) for(let ox=-3;ox<=3;ox++) if(bhBone(mask[(y+oy)*W+x+ox])) n++; return n; }
 function bhAdd(q,x0,y0){ const k=q.type.slice(6); if(!BH_K[k]||!q.eye) return; let x=x0+q.eye[0], y=y0+q.eye[1], n=bhCount(x,y);
   if(n<10){ let b=1e9, bx=-1, by=0; for(let j=2;j<q.h-2;j+=2) for(let i=2;i<q.w-2;i+=2){ const d=(x0+i-x)**2+(y0+j-y)**2; if(d<b&&bhBone(mask[(y0+j)*W+x0+i])&&bhCount(x0+i,y0+j)>=12){ b=d; bx=x0+i; by=y0+j; } } if(bx<0) return; x=bx; y=by; n=bhCount(x,y); }
-  BN.list.push({k,x,y,s:+q.s.toFixed(2),c:q.palette[1]===BONE_LOOK.crystal[1]?1:0,n,bx:[x0,y0,x0+q.w,y0+q.h+10]}); }
+  BN.list.push({k,x,y,s:+q.s.toFixed(2),c:q.palette[1]===BONE_LOOK.crystal[1]?1:0,n,f:q.flip==null?0:q.flip?1:-1,bx:[x0,y0,x0+q.w,y0+q.h+10]}); }
 function bhMove(e){ let b=1e9, bx=-1, by=0; for(let y=Math.max(4,e.y-50);y<Math.min(H-5,e.y+50);y+=2) for(let x=Math.max(4,e.x-90);x<Math.min(W-5,e.x+90);x+=2){ const d=(x-e.x)**2+(y-e.y)**2; if(d<b&&bhBone(mask[y*W+x])&&bhCount(x,y)>=12){ b=d; bx=x; by=y; } }
   if(bx<0) e.got=2; else { e.x=bx; e.y=by; e.n=bhCount(bx,by); } }
 // a save from before the hunt: keep what really lies there, add the skeletons it does have
@@ -80421,11 +80421,11 @@ function bhSay(t){ if((BN.tip2|0)<5&&time>(BH.tipT||0)){ BH.tipT=time+7; BN.tip2
 function bhHit(e,i,pick){ if(time<(BH.ckT||0)) return; BH.ckT=time+.28; const x=i%W, y=(i/W)|0, px=player.x+player.w/2, py=player.y+9, c=bhCol(BH_K[e.k].r), col='rgb('+bhRgb(c)+')', S=e.sp, r=BH_K[e.k].r;
   const clink=()=>{ snd('ff_parry',.4,x,y,{pitch:1.4}); for(let k=0;k<5;k++) parts.push({x,y,vx:(Math.random()-.5)*140,vy:-Math.random()*90,life:.28,max:.28,c:'#ffe7a0',glow:true}); };
   if(!pick) return clink();
-  if(!S){ clink(); e.woke=e.woke||time+.4; for(let k=0;k<12;k++){ const u=.28+k*.02; parts.push({x:x+(Math.random()-.5)*3,y:y+(Math.random()-.5)*3,vx:(e.x-x)/u,vy:(e.y-y)/u,life:u,max:u,c:col,glow:true,g:0}); } snd('cr_ting',.4,x,y,{pitch:.8}); return; }   // a light runs along the bones to the skull
+  if(!S){ clink(); e.woke=e.woke||time+.4; for(let k=0;k<12;k++){ const u=.28+k*.02; parts.push({x:x+(Math.random()-.5)*3,y:y+(Math.random()-.5)*3,vx:(e.x-x)/u,vy:(e.y-y)/u,life:u,max:u,c:col,glow:true,smoke:1}); } snd('cr_ting',.4,x,y,{pitch:.8}); return; }   // a light runs along the bones to the skull
   const d=Math.hypot(mx-S[0],my-S[1]), a=Math.atan2(my-py,mx-px)-Math.atan2(S[1]-py,S[0]-px), off=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));
   if(d<9||off<.34&&Math.hypot(mx-px,my-py)>Math.hypot(S[0]-px,S[1]-py)-4){ e.hp=(e.hp|0)+1; e.off=0; e.p=e.hp/bhNeed(e); hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.2+e.p*1.4); snd('cr_ting',.75,S[0],S[1],{pitch:.7*Math.pow(2,BH_SC[Math.min(7,e.hp-1)]/12)}); snd('dig_stone',.4,S[0],S[1],{pitch:1.4});
     (e.ck=e.ck||[]).push(S[0],S[1]); for(let k=0;k<16;k++){ const u=Math.random()*6.28, v=30+Math.random()*90; parts.push({x:S[0],y:S[1],vx:Math.cos(u)*v,vy:Math.sin(u)*v,life:.4,max:.4,c:k&1?col:'#fff6d8',glow:true}); }
-    for(let k=0;k<8;k++){ const u=.35+Math.random()*.2; parts.push({x:S[0],y:S[1],vx:(e.x-S[0])/u,vy:(e.y-S[1])/u,life:u,max:u,c:col,glow:true,g:0}); }
+    for(let k=0;k<8;k++){ const u=.35+Math.random()*.2; parts.push({x:S[0],y:S[1],vx:(e.x-S[0])/u,vy:(e.y-S[1])/u,life:u,max:u,c:col,glow:true,smoke:1}); }
     BN.tip2=5; if(e.hp>=bhNeed(e)){ e.sp=null; bhFree(e,(e.slip|0)<3); } else { e.sp=bhSpot(e)||S; e.spT=time; } return; }
   clink(); e.off=(e.off|0)+1; e.spT=time; if(e.off<3||r<2) return;   // two free misses, so there is time to move the hand
   e.off=0; if((e.slip|0)<3){ e.slip=(e.slip|0)+1; e.hit=time; shake=Math.max(shake,2); snd('bst_crack',.6,x,y); } }
@@ -80434,15 +80434,22 @@ function bhWake(e){ if(!e.woke||time<e.woke) return; const px=player.x+player.w/
   if(e.sp&&(Math.hypot(e.sp[0]-px,e.sp[1]-py)>29||!bhBone(mask[e.sp[1]*W+e.sp[0]]))) e.sp=null; if(!e.sp&&d<54){ e.sp=bhSpot(e); if(e.sp){ e.spT=time; snd('cr_ting',.35,e.sp[0],e.sp[1],{pitch:1.4}); bhSay('Hit the light'); } else if(!e.open&&d<40) bhSay('Dig out the skull'); } }
 
 // ---------------------------------------------------------------- setting one free
+// which way the skeleton looks: away from its body (a lone skull: along its snout). Its spirit leaves that way
+function bhDir(e){ if(e.f) return e.f; const b=bhBox(e); let n=0; for(let y=Math.max(1,b[1]);y<=Math.min(H-2,b[3]);y++) for(let x=Math.max(1,b[0]);x<=Math.min(W-2,b[2]);x++) if(bhBone(mask[y*W+x])) n+=x<e.x?1:-1; return (n>0)===(e.k!=='skull')?1:-1; }
+// the spirit rises out of its own bones: where they lie, as long as they are, and the light in them
+function bhRise(e){ const I=BEAST_INFO[e.k], b=bhBox(e), x0=Math.max(1,b[0]), y0=Math.max(1,b[1]), x1=Math.min(W-2,b[2]), y1=Math.min(H-2,b[3]), w=x1-x0+1, h=y1-y0+1, c=bsMk(w,h), g=c.getContext('2d'), id=g.createImageData(w,h), D=id.data, col=bhCol(BH_K[e.k].r), P=[]; let lo=x1, hi=x0, G=0, n=0;
+  for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const i=y*W+x; if(!bhBone(mask[i])) continue; const o=((y-y0)*w+x-x0)*4, k=bhBone(mask[i-W])&&bhBone(mask[i-1])?.35:.8; for(let z=0;z<3;z++) D[o+z]=col[z]+(255-col[z])*k; D[o+3]=255; lo=Math.min(lo,x); hi=Math.max(hi,x); G=Math.max(G,y); if(n++%11===0) P.push(x,y); }
+  g.putImageData(id,0,0); if(hi<lo){ lo=e.x-20; hi=e.x+20; G=e.y+8; } const mid=(lo+hi)>>1; if(mask[e.y*W+e.x]!==BN_FOS){ const S=[]; for(let k=0;k<7;k++) S.push(surf[clamp(Math.round(lo+(hi-lo)*k/6),0,W-1)]); S.sort((a,z)=>a-z); if(Math.abs(S[4]-G)<30) G=S[4]; }
+  const s=Math.round(Math.min(90/I.h,clamp((hi-lo)*.8/I.w,.6,1.15))*20)/20; return {k:e.k,s,x:mid,y:G+1,t:0,d:bhDir(e),col,bone:c,bx:x0,by:y0,ex:e.x,P,R:Math.max(hi-e.x,e.x-lo,20)}; }
 function bhFree(e,whole){ if(e.got) return; e.got=1; const K=BH_K[e.k], first=!BN.got[e.k], r=K.r; BN.got[e.k]=(BN.got[e.k]||0)+1;
   const drop=(id,n,vx)=>{ itDrop({id,n},e.x,e.y,{}); const p=pickups[pickups.length-1]; if(p&&p.st.id===id){ p.delay=p.t+1.1; p.vy=-120; p.vx=vx; } };
   drop(whole&&K.pid2||K.pid,e.c?2:1,player.face*-18); if(whole) for(let k=0;k<36;k++){ const a=k/36*6.28; parts.push({x:e.x+Math.cos(a)*9,y:e.y+Math.sin(a)*9,vx:Math.cos(a)*70,vy:Math.sin(a)*70,life:.7,max:.7,c:'#ffe08a',glow:true}); } if(e.c&&Items.def('perfect_crystal')) drop('perfect_crystal',1,player.face*24);
   drop('bone',4+BONE_KINDS[e.k].size*4,player.face*-30);
-  const gs=BS_GS[e.k]||1, gd=player.face>0?1:-1, q=bsGhost(e.k,0,gd,gs); BH.ghosts.push({k:e.k,s:gs,x:e.x-q.eye[0]+q.ax,y:e.y-q.eye[1]+q.ay,t:0,d:gd,col:bhCol(r)}); if(BS_K[e.k]) BN.owe=(BN.owe||[]).filter(k=>k!==e.k).concat(e.k);   // a living one answers
-  hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),700);
+  BH.ghosts.push(bhRise(e)); if(BS_K[e.k]) BN.owe=(BN.owe||[]).filter(k=>k!==e.k).concat(e.k);   // a living one answers
+  hitstop=Math.max(hitstop,.08); shake=Math.max(shake,2+r*.6); snd('cr_shatter',.5,e.x,e.y,{pitch:.8}); snd('gl_sting',.6,e.x,e.y,{pitch:1.1-r*.08}); setTimeout(()=>snd('bst_wail',.5,player.x,player.y,{pitch:.95-r*.1}),2000);
   for(let k=0;k<26+r*8;k++){ const a=Math.random()*6.28, v=20+Math.random()*80; parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-30,life:.5+Math.random()*.6,max:1.1,c:Items.RARITY[r].col,glow:true}); }
-  if(first){ HUD2.say(BONE_KINDS[e.k].name); setTimeout(()=>HUD2.say(BONE_KINDS[e.k].story),2100);   // an answer to what you did: the only text of the hunt
-    if(!BN.all&&Object.keys(BH_K).every(k=>BN.got[k])){ BN.all=1; player.hpMax+=2; player.hp=player.hpMax; setTimeout(()=>{ HUD2.say('Every spirit is free · +1 heart',Items.iconURL('bone_flute')); snd('gl_sting',.8,player.x,player.y); },4600); } } }
+  if(first){ setTimeout(()=>HUD2.say(BONE_KINDS[e.k].name),2000); setTimeout(()=>HUD2.say(BONE_KINDS[e.k].story),4100);   // an answer to what you did: the only text of the hunt
+    if(!BN.all&&Object.keys(BH_K).every(k=>BN.got[k])){ BN.all=1; player.hpMax+=2; player.hp=player.hpMax; setTimeout(()=>{ HUD2.say('Every spirit is free · +1 heart',Items.iconURL('bone_flute')); snd('gl_sting',.8,player.x,player.y); },6600); } } }
 
 // ---------------------------------------------------------------- the flute: warm or cold, never where
 function bhFlute(){ if(BH.cd>0) return; BH.cd=1.8; const px=player.x+player.w/2, py=player.y+6; let d=1e9, b=null; for(const e of BN.list) if(!e.got){ const q=Math.hypot(e.x-px,e.y-py); if(q<d){ d=q; b=e; } }
@@ -80451,7 +80458,7 @@ function bhFlute(){ if(BH.cd>0) return; BH.cd=1.8; const px=player.x+player.w/2,
 
 // ---------------------------------------------------------------- every frame: eyes, spirits, charm powers
 function bhTick(dt){ BH.cd=Math.max(0,BH.cd-dt); if(BH.notes.length){ for(const n of BH.notes) n.t+=dt; BH.notes=BH.notes.filter(n=>n.t<1.7); }
-  if(BH.ghosts.length){ for(const g of BH.ghosts) g.t+=dt; BH.ghosts=BH.ghosts.filter(g=>g.t<5.2); }
+  if(BH.ghosts.length){ for(const g of BH.ghosts) g.t+=dt; BH.ghosts=BH.ghosts.filter(g=>g.t<7.2); for(const g of BH.ghosts) bhWisp(g,dt); }
   BH.t-=dt; if(BH.t<=0){ BH.t=.12; const px=player.x, py=player.y; BH.near=BN.list.filter(e=>!e.got&&Math.abs(e.x-px)<VW*.75&&Math.abs(e.y-py)<VH*.9);
     for(const e of BH.near){ const n=bhCount(e.x,e.y); e.open=0; for(let a=0;a<8&&!e.open;a++){ const i=Math.round(e.y+Math.sin(a*.785)*5)*W+Math.round(e.x+Math.cos(a*.785)*5); if(!mask[i]||PASS[mask[i]]) e.open=1; } if(!e.ok){ e.ok=1; if(n<e.n){ if(n<9) bhMove(e); else e.n=n; } continue; } bhWake(e); if(e.got) continue;   // rooms and roots made after it may have cut into it
       if(n<=e.n*.45) bhFree(e); }
@@ -80463,7 +80470,11 @@ function bhTick(dt){ BH.cd=Math.max(0,BH.cd-dt); if(BH.notes.length){ for(const 
 if(typeof lfFrame==='function'){ const _lf=lfFrame; lfFrame=function(dt){ _lf(dt); bhTick(dt); }; }
 
 const BH_ORE=['140,236,255','255,160,90','226,236,250','255,216,96'];
-const bhGhostAt=g=>{ const m=Math.max(0,g.t-1); return [g.x+g.d*m*m*9,g.y-Math.min(1,g.t)*3-m*m*6.5]; };
+// 0-.7 s light runs through the bones, .5-2 it rises out of them while they go dark, then it stands on them, and at 3 it goes
+const bhUp=g=>{ const u=clamp((g.t-.5)/1.5,0,1); return u*u*(3-2*u); }, bhGhostAt=g=>{ const m=Math.max(0,g.t-3), q=BEAST_INFO[g.k].fly?1:0; return [g.x+g.d*m*m*(q?6:10),g.y-(q?Math.min(1,Math.max(0,g.t-1.8)/2)*8:0)-m*m*(q?7:5.5)]; };
+function bhWisp(g,dt){ const u=bhUp(g), c='rgb('+bhRgb(g.col)+')', r=Math.random; if(g.P&&g.P.length&&g.t>.2&&u<.97) for(let k=0;k<3;k++){ const i=(r()*g.P.length>>1)*2, x=g.P[i], y=g.P[i+1], v=.5+r()*.4; parts.push({x,y,vx:(g.x+(x-g.x)*.6-x)/v,vy:-(14+r()*38)/v*(.4+u),life:v,max:v,c:k?c:'#fffbe8',glow:true,smoke:1}); }
+  if(!g.out&&g.t>2){ g.out=1; if(g.P){ shake=Math.max(shake,2.5); for(let k=0;k<40;k++){ const a=k/40*6.28; parts.push({x:g.x+Math.cos(a)*12,y:g.y-6+Math.sin(a)*3,vx:Math.cos(a)*95,vy:Math.sin(a)*16-8,life:.7,max:.7,c:k&1?c:'#fff6d8',glow:true,smoke:1}); } } }   // it is out: a ring of light over the ground
+  if(g.t>3&&r()<dt*40){ const [x,y]=bhGhostAt(g); parts.push({x:x-g.d*r()*20,y:y-r()*24,vx:-g.d*12,vy:6,life:.9,max:.9,c,glow:true,smoke:1}); } }
 const BH_TG={whale:.26,longneck:.3,giant:.3,wyrm:.28,tusker:.45,shellback:.45};
 function bhDraw(){ if(!BS.falls.length&&!(BH.near&&BH.near.length)&&!BH.notes.length&&!(BH.troph&&BH.troph.length)&&!BH.ghosts.length&&!BH.ore.length) return; const Sd=S*dpr, [CX,CY]=itCam(), q=(x,y,w,h,c,a)=>{ ctx.globalAlpha=a; ctx.fillStyle='rgb('+c+')'; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,w*Sd,h*Sd); };
   ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false;
@@ -80479,13 +80490,16 @@ function bhDraw(){ if(!BS.falls.length&&!(BH.near&&BH.near.length)&&!BH.notes.le
     g(-3,-2,7,5,c,.4*b); g(-2,-3,5,7,c,.4*b); g(-2,-1,5,3,'255,246,208',b); g(-1,-2,3,5,'255,246,208',b); g(0,0,1,1,'255,255,255',1); for(const [X,Y,w,h] of [[-R,-R,3,1],[-R,-R,1,3],[R-2,-R,3,1],[R,-R,1,3],[-R,R,3,1],[-R,R-2,1,3],[R-2,R,3,1],[R,R-2,1,3]]) g(X,Y,w,h,'255,255,255',.9); }
   for(const n of BH.notes){ if(n.t<0) continue; const a=Math.min(1,(1.7-n.t)/.6)*(n.on?1:.55), x=n.x+(n.i-1.5)*9+Math.sin(n.t*4+n.i)*2, y=n.y-9-n.t*13; q(x,y,3,2,n.c,a); q(x+2,y-5,1,5,n.c,a); q(x+3,y-5,2,1,n.c,a); q(x+4,y-4,1,2,n.c,a); if(n.on){ q(x,y,1,1,'255,255,255',a); const k=(time*9+n.i|0)%4; q(x+[-2,6,5,-1][k],y+[-3,-6,2,3][k],1,1,'255,255,255',a); } }
   const night=clamp((Math.abs(tod-.5)-.26)/.04,0,1); if(BH.troph&&night>0) for(const o of BH.troph){ const k=Object.keys(BH_K).find(k=>BH_K[k].tid===o.k), u=time*.3+o.x, dx=Math.cos(u), g=bsGhost(k,time*6,dx>0?1:-1,BH_TG[k]||.7), x=o.x+o.w/2+Math.sin(u)*30-g.w/2, y=o.y-24-g.h/2+Math.sin(u*2.3)*7; ctx.globalAlpha=night*.8*Math.min(1,Math.abs(dx)*4); ctx.drawImage(g.c,0,0,g.w,g.h,Math.round(x)*Sd,Math.round(y)*Sd,g.w*Sd,g.h*Sd); }
-  // a spirit steps out of its bones, looks around, then runs (or flies) up into the sky
-  for(const g of BH.ghosts){ const t=g.t, a=Math.min(1,t/.7)*clamp((5.2-t)/1.8,0,1), m=Math.max(0,t-1), f=bsGhost(g.k,m*(g.s<.8?9:13),g.d,g.s), [X,Y]=bhGhostAt(g), y=Math.round(Y-f.ay); ctx.globalAlpha=a*.92; if(t<.9){ const h=Math.ceil(f.h*Math.min(1,t/.8)); ctx.drawImage(f.c,0,f.h-h,f.w,h,Math.round(X-f.ax)*Sd,(y+f.h-h)*Sd,f.w*Sd,h*Sd); } else ctx.drawImage(f.c,0,0,f.w,f.h,Math.round(X-f.ax)*Sd,y*Sd,f.w*Sd,f.h*Sd); }
+  for(const g of BH.ghosts){ const t=g.t, u=bhUp(g), I=BEAST_INFO[g.k].poses, pose=t<3&&I.idle?'idle':'', f=bsGhost(g.k,pose?t*5:t<3&&!I.fly?0:(t-(I.fly?0:3))*(g.k==='whale'?7:13),g.d,g.s,pose), [X,Y]=bhGhostAt(g), x=Math.round(X-f.ax), foot=f.h-f.ay;
+    // the light in the bones: out from the eye, then up into the animal
+    if(g.bone&&u<1){ const w=g.bone.width, h=g.bone.height, w0=t/.6*g.R; for(let i=0;i<w;i+=3){ const D=Math.abs(g.bx+i-g.ex), on=clamp((w0-D)/14,0,1), a=on*(1-u*u)*(.8+.2*Math.sin(t*14-D*.2)); if(a<=.02) continue; ctx.globalAlpha=a; ctx.drawImage(g.bone,i,0,Math.min(3,w-i),h,(g.bx+i)*Sd,g.by*Sd,Math.min(3,w-i)*Sd,h*Sd); } }
+    if(u<=0) continue; const a=clamp((7.2-t)/1.8,0,1)*.92, show=Math.round((f.h-(1-u)*2)*u), y=Math.round(Y+(u<1?0:foot)-show), soft=u<1?Math.min(14,show):0;   // what is still inside the bones is not drawn, and the edge is mist
+    ctx.globalAlpha=a; if(show>soft) ctx.drawImage(f.c,0,0,f.w,show-soft,x*Sd,y*Sd,f.w*Sd,(show-soft)*Sd); for(let i=0;i<soft;i+=2){ const r=show-soft+i, o=Math.round(Math.sin(r*.6+t*9)*(i/soft)*3); ctx.globalAlpha=a*(1-i/soft*.85); ctx.drawImage(f.c,0,r,f.w,2,(x+o)*Sd,(y+r)*Sd,f.w*Sd,2*Sd); } }
   bsGlow(q);
   ctx.globalAlpha=1; ctx.restore(); }
 { const _id=itemsDraw; itemsDraw=function(){ _id(); bhDraw(); }; }
 if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L){ _cl(L); const put=(x,y,c,k,R)=>L.push({x:Math.round(x),y:Math.round(y),r:c[0]/255*k,g:c[1]/255*k,b:c[2]/255*k,radius:R});
-  for(const g of BH.ghosts) { const [X,Y]=bhGhostAt(g); put(X,Y-18,g.col,1.2*clamp((5.2-g.t)/2,0,1),100); } for(const e of BH.hold) if(e.sp&&!e.got) put(e.sp[0],e.sp[1],bhCol(BH_K[e.k].r).map(v=>v*.5+128),.9,44);   // it lights the skull, so you see what you hit
+  for(const g of BH.ghosts) { const [X,Y]=bhGhostAt(g); put(X,Y-6-18*bhUp(g),g.col,1.3*Math.min(1,g.t*2)*clamp((7.2-g.t)/2,0,1),110); } for(const e of BH.hold) if(e.sp&&!e.got) put(e.sp[0],e.sp[1],bhCol(BH_K[e.k].r).map(v=>v*.5+128),.9,44);   // it lights the skull, so you see what you hit
   if(BH.troph) for(const o of BH.troph) put(o.x+o.w/2+Math.sin(time*.3+o.x)*30,o.y-24,bhCol(BH_K[Object.keys(BH_K).find(k=>BH_K[k].tid===o.k)].r),.55,46); }; }
 
 // ---------------------------------------------------------------- charm powers that answer to the game
@@ -80496,7 +80510,7 @@ if(typeof campLights==='function'){ const _cl=campLights; campLights=function(L)
 
 // ---------------------------------------------------------------- Journal (Bones tab) and save
 if(typeof onrData==='function'){ const _od=onrData; onrData=function(){ const d=_od(); d.bones=Object.keys(BH_K).map(k=>{ const K=BH_K[k], R=Items.RARITY[K.r]; return {n:BN.got[k]|0,name:BONE_KINDS[k].name,col:R.col,rar:R.name,part:K.pid,charm:K.cid,what:K.charm[1],pic:typeof bsPic==='function'?bsPic(k):''}; }); return d; }; }
-if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,bx:e.bx,slip:e.slip,hp:e.hp,p:e.p,got:e.got|0})),got:BN.got,tip2:BN.tip2|0,all:BN.all|0,day:BH.day,seen:BN.seen||{},owe:BN.owe||[]}),
+if(typeof SaveSys!=='undefined') SaveSys.register('bones',{order:125,version:1,defaults:{},save:()=>({list:BN.list.map(e=>({k:e.k,x:e.x,y:e.y,s:e.s,c:e.c,n:e.n,ok:e.ok|0,bx:e.bx,f:e.f,slip:e.slip,hp:e.hp,p:e.p,got:e.got|0})),got:BN.got,tip2:BN.tip2|0,all:BN.all|0,day:BH.day,seen:BN.seen||{},owe:BN.owe||[]}),
   load:d=>{ d=d||{}; BN.seen=d.seen||{}; BN.owe=d.owe||[]; BS.list=[]; BS.far=null; BS.falls=[]; BN.got=d.got||{}; BN.all=d.all|0; BN.tip2=d.tip2|0; BH.hold=[]; BH.day=d.day==null?-1:d.day; BH.notes=[]; BH.ghosts=[]; BH.near=null; if(d.list) BN.list=d.list; else bhOld(); }, reset:()=>{ BN.got={}; BN.seen={}; BN.owe=[]; BS.list=[]; BS.far=null; BS.falls=[]; BN.all=0; BH.day=-1; BH.near=null; bhOld(); }});
 // ---------------------------------------------------------------- Debug > Features > Bones
 // one buried in plain stone at the camera, with a lit room at its head
@@ -80526,12 +80540,12 @@ const BS={list:[],fr:new Map(),wait:40,far:null,falls:[],warm:[],t:0,gh:new Map(
 function bsFrame(k,a,i,d,s){ const key=k+a+i+(d>0?'R':'L')+s; let f=BS.fr.get(key); if(f) return f; const n=BEAST_INFO[k].poses[a], q=beastArt(k,a,i/n,d,s), c=bsMk(q.w,q.h), g=c.getContext('2d');
   g.putImageData(new ImageData(new Uint8ClampedArray(q.px.buffer),q.w,q.h),0,0); f={c,ax:q.ax,ay:q.ay,eye:q.eye,w:q.w,h:q.h}; BS.fr.set(key,f); return f; }
 // its spirit: see-through, in the colour of its rarity
-function bsGhost(k,i,d,s){ const P=BEAST_INFO[k].poses, a=P.fly?'fly':P.run?'run':'walk', n=P[a]; i=((i|0)%n+n)%n; const key=k+i+(d>0?'R':'L')+s; let f=BS.gh.get(key); if(f) return f; const q=beastArt(k,a,i/n,d,s), c=bsMk(q.w,q.h), g=c.getContext('2d'), id=g.createImageData(q.w,q.h), D=id.data, col=bhCol(BH_K[k].r);
+function bsGhost(k,i,d,s,pose){ const P=BEAST_INFO[k].poses, a=pose||(P.fly?'fly':P.run?'run':'walk'), n=P[a]; i=((i|0)%n+n)%n; const key=k+a+i+(d>0?'R':'L')+s; let f=BS.gh.get(key); if(f) return f; const q=beastArt(k,a,i/n,d,s), c=bsMk(q.w,q.h), g=c.getContext('2d'), id=g.createImageData(q.w,q.h), D=id.data, col=bhCol(BH_K[k].r);
   for(let j=0;j<q.px.length;j++){ const v=q.px[j]; if(!v) continue; const l=((v&255)*.3+(v>>8&255)*.59+(v>>16&255)*.11)/255, o=j*4; for(let z=0;z<3;z++) D[o+z]=col[z]+(255-col[z])*Math.max(0,l-.3)*1.1; D[o+3]=l<.16?90:110+l*125; }
   g.putImageData(id,0,0); f={c,ax:q.ax,ay:q.ay,eye:q.eye,w:q.w,h:q.h,n,fps:a==='run'?13:9}; BS.gh.set(key,f); return f; }
 const BS_L=3;   // the walking ones pass just behind this backdrop layer and move with it: its ground and trees cover their feet
 const BS_FS={longneck:.74,giant:.7,whale:.76,wyrm:.8};   // they are far away
-const BS_GS={whale:.7,longneck:.7,giant:.7,wyrm:.75,tusker:.85,shellback:.85};
+
 // the Journal's picture of one you have seen alive
 function bsPic(k){ if(!(BN.seen&&BN.seen[k])) return ''; if(BS.pic[k]) return BS.pic[k]; const a=BEAST_INFO[k].fly?'fly':BEAST_INFO[k].poses.idle?'idle':'walk', q=beastArt(k,a,.1,-1,Math.min(1,26/BEAST_INFO[k].h,34/BEAST_INFO[k].w)), c=bsMk(q.w*3,q.h*3), t=bsMk(q.w,q.h), g=c.getContext('2d');
   t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(q.px.buffer),q.w,q.h),0,0); g.imageSmoothingEnabled=false; g.drawImage(t,0,0,c.width,c.height); return BS.pic[k]=c.toDataURL(); }
@@ -80578,7 +80592,7 @@ function bsRide(b){ const K=BS_K[b.k].back; if(!K||b.s<1) return; const m=b.d>0?
 
 // ---------------------------------------------------------------- weapons
 function bsHit(b,dmg,dir){ if(b.fl>.2) return; b.fl=.3; const x=b.x, y=b.y-b.h*.45; snd('cb_hit',.6,x,y,{pitch:b.w>60?.7:1}); hitstop=Math.max(hitstop,.05); shake=Math.max(shake,1.2); for(let i=0;i<7;i++) parts.push({x:x-dir*b.w*.3,y,vx:-dir*60*Math.random(),vy:-60*Math.random(),life:.4,max:.4,c:'#c89868'});
-  if(b.hp){ b.hp-=Math.max(1,dmg||1); if(b.hp<=0){ b.dead=1; itDrop({id:'raw_meat',n:2},x,y); itDrop({id:'soft_fur',n:2},x,y); itDrop({id:'bone',n:3},x,y); const g=bsGhost(b.k,0,dir,1); BH.ghosts.push({k:b.k,s:1,x:b.x,y:b.y,t:.3,d:dir,col:bhCol(BH_K[b.k].r)}); snd('bst_wail',.4,x,y,{pitch:1.2}); return; } }
+  if(b.hp){ b.hp-=Math.max(1,dmg||1); if(b.hp<=0){ b.dead=1; itDrop({id:'raw_meat',n:2},x,y); itDrop({id:'soft_fur',n:2},x,y); itDrop({id:'bone',n:3},x,y); BH.ghosts.push({k:b.k,s:1,x:b.x,y:b.y,t:.6,d:b.d,col:bhCol(BH_K[b.k].r)}); snd('bst_wail',.4,x,y,{pitch:1.2}); return; } }
   else if(b.w>50) snd('bst_wail',.6,x,y,{pitch:.6}); for(const o of BS.list) if(o.k===b.k&&Math.abs(o.x-b.x)<130) bsFlee(o,x-dir*20,b.w>60?5:8); }
 const bsIn=(b,x,y,r)=>Math.abs(x-b.x)<b.w*.4+r&&y>b.y-b.h*.8-r&&y<b.y+r;
 { const _s=cbSweep; cbSweep=function(a0,a1,r0,r1,f){ _s(a0,a1,r0,r1,f); const sh=rig.sh, k=CB.atk; if(!sh||!k||!BS.list.length) return; for(const b of BS.list) for(let i=0;i<=4&&!b.dead;i++){ const a=a0+(a1-a0)*i/4; if(bsIn(b,sh.x+f*Math.sin(a)*r1,sh.y+Math.cos(a)*r1,3)||bsIn(b,sh.x+f*Math.sin(a)*r1*.5,sh.y+Math.cos(a)*r1*.5,2)){ bsHit(b,k.s&&k.s.dmg,f); break; } } }; }
@@ -80590,7 +80604,7 @@ function bsFarTick(dt){ const F=BS.far, I=BEAST_INFO[F.k]; F.t+=dt; F.u+=I.speed
   if(!I.fly){ const h=F.p*2|0; if(h!==F.h){ F.h=h; if(in1){ shake=Math.max(shake,1); snd('thud',.35,player.x,player.y,{pitch:.6}); } } }
   F.next-=dt; if(in1&&F.next<0&&F.n<3+(BN.got[F.k]?2:0)){ F.next=5+Math.random()*4; F.n++; const big=F.k==='wyrm'&&F.n===2||F.k==='whale'&&F.n===3; BS.falls.push({x:clamp(camX+x+(Math.random()-.5)*60,12,W-12),y:camY+Math.max(8,y-(I.fly?20:70)),t:Math.random()*6,id:big&&Items.def('perfect_crystal')?'perfect_crystal':'glimmer',n:big?1:3+BH_K[F.k].r,c:bhCol(BH_K[F.k].r)}); }
   if(x<-I.w*.8-40||x>VW+I.w*.8+40){ if(F.u>VW*.5) BS.far=null; } }
-function bsFalls(dt){ for(const f of BS.falls){ f.t+=dt; f.y+=20*dt; f.x=clamp(f.x+Math.cos(f.t*1.7)*14*dt,6,W-7); if(Math.random()<dt*14) parts.push({x:f.x,y:f.y-1,vx:(Math.random()-.5)*8,vy:-8,life:.8,max:.8,c:'rgb('+bhRgb(f.c)+')',glow:true,g:0}); const px=player.x+3, py=player.y+9, got=Math.hypot(px-f.x,py-f.y)<13;
+function bsFalls(dt){ for(const f of BS.falls){ f.t+=dt; f.y+=20*dt; f.x=clamp(f.x+Math.cos(f.t*1.7)*14*dt,6,W-7); if(Math.random()<dt*14) parts.push({x:f.x,y:f.y-1,vx:(Math.random()-.5)*8,vy:-8,life:.8,max:.8,c:'rgb('+bhRgb(f.c)+')',glow:true,smoke:1}); const px=player.x+3, py=player.y+9, got=Math.hypot(px-f.x,py-f.y)<13;
     if(got||solid(Math.round(f.x),Math.round(f.y)+2)||f.y>H-20){ f.dead=1; itDrop({id:f.id,n:f.n+(got?2:0)},f.x,f.y-3,{}); snd('cr_ting',.6,f.x,f.y,{pitch:got?1.6:1.2}); for(let i=0;i<16;i++){ const a=Math.random()*6.28; parts.push({x:f.x,y:f.y,vx:Math.cos(a)*50,vy:Math.sin(a)*50-20,life:.6,max:.6,c:'rgb('+bhRgb(f.c)+')',glow:true}); } } } if(BS.falls.some(f=>f.dead)) BS.falls=BS.falls.filter(f=>!f.dead); }   // catch it in the air: a bit more
 
 function bsTick(dt){ if(BS.warm.length) bsFrame(...BS.warm.pop()); if(BS.far&&!BS.warm.length) bsFarTick(dt); if(BS.falls.length) bsFalls(dt);
