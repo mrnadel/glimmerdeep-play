@@ -52915,7 +52915,7 @@ function generate(){
   if(typeof cmpShape==='function') cmpShape(base); /* @@CAMPAIGN */
   const surfB=surf.slice(); hvReset(); try{ lfShape(base); }catch(e){ console.warn('landforms shape',e); } hvReserve(calmOcc()); /* villages: tools/villages_game.js */ if(typeof cmpVillage==='function') cmpVillage(); /* @@CAMPAIGN */
   for(let x=0;x<W;x++){ const u=x/W;
-    const dk=TG.dpv===3&&!single?3:1; stoneL[x]=surf[x]+Math.round((VH*.07+noise(x*.04,8)*VH*.05)*TG.dirt*dk);
+    const dk=TG.dpv===3&&!single?Math.max(1,(H-base)*.27/(VH*.34)):1; /* the soil fills the Topsoil */ stoneL[x]=surf[x]+Math.round((VH*.07+noise(x*.04,8)*VH*.05)*TG.dirt*dk);
     deepL[x]=single?Math.round(H*.8+(noise(x*.03,12)-.5)*H*.07):Math.min(H-8,surfB[x]+Math.round(VH*.34*dk+(noise(x*.03,12)-.5)*VH*.09+noise(x*.007,44)*VH*.12));
     bedL[x]=single?H-3:H-3-Math.round(noise(x*.06,90)*4);
   }
@@ -57771,7 +57771,7 @@ const DP_DEEP_DEF=1;   // new worlds: 0 classic, 1 deep (docs/depth.md "Tall lay
 function dpDeepPref(){ let v=DP_DEEP_DEF; try{ const q=new URLSearchParams(location.search).get('deep'); if(q!==null) v=+q?1:0; else { const st=localStorage.getItem('gd_deep'); if(st==='0'||st==='1') v=+st; } }catch(_){} return v; }
 if(TG.deep===undefined) TG.deep=dpDeepPref();
 const dpBed=()=>Math.round(6+4*VH/270);   // ~ the bedrock top above H (bedrock: 4 + noise*6R + noise*3 px)
-const dpBandT=()=>TG.worldW<=1&&TG.worldH<=1?32:TG.worldW<=4?190:window.MobPerf&&MobPerf.mobile?200:300;
+const dpBandT=()=>TG.worldW<=1&&TG.worldH<=1?32:window.MobPerf&&MobPerf.mobile?(TG.worldW<=4?190:200):TG.worldW<=4?380:600;
 // setup() of a new world (not a save restore): the height that gives 5 bands of dpBandT() under the surface baseline
 // widedeep: a world over 8 screens wide gets thicker layers the wider it is (16: ~170 px, 24: ~236, 48: ~420)
 const dpWideT=()=>TG.worldW<=8?0:Math.round(95*Math.pow(TG.worldW/8,.83));
@@ -57827,7 +57827,7 @@ function dpApplyTier(){ for(const m of DPGATED){ const M=MAT[m]; M.hard=dpTier>=
 dpApplyTier();
 // ---- layer geometry
 function dpBounds(){
-  const base0=HEAD+VH*TG.level, R=VH/270, v2=TG.dpv>=2, U=Math.max(40,(v2?H-dpBed():H)-base0), F=v2?[0,.185,.39,.595,.795]:[0,.2,.42,.63,.84], A=v2?.04:.1; /* depthbands: v2 = even bands, smaller wobble */
+  const base0=HEAD+VH*TG.level, R=VH/270, v2=TG.dpv>=2, U=Math.max(40,(v2?H-dpBed():H)-base0), F=v2?[0,.29,.53,.77,.885]:[0,.2,.42,.63,.84], A=v2?.04:.1; /* depthbands: v2 = even bands, smaller wobble */
   const B=[null]; /* smallfix VIS-004: built aside and swapped in whole, so dpB never holds fewer than 4 bounds */
   for(let k=1;k<=4;k++){ const a=new Int16Array(W), prev=B[k-1];
     for(let x=0;x<W;x++){ let y=base0+U*F[k]+(noise(x*.011,k*13.7+3)-.5)*U*A+(noise(x*.045,k*5.1+40)-.5)*14*R+(noise(x*.16,k*2.3+80)-.5)*4*R;
@@ -57857,7 +57857,7 @@ function dpOres(r){
         if(r()<expo){ let air=false; for(let q=0;q<8&&!air;q++){ const xx=(x+Math.cos(q*.785)*7*R)|0, yy=(y+Math.sin(q*.785)*7*R)|0; if(xx>0&&yy>0&&xx<W&&yy<H&&!mask[yy*W+xx]) air=true; } ok=air; } }
       if(ok) vein(x,y,steps(),mat,rad()); } };
   const B=k=>x=>dpB[k][x], lerpB=(k1,k0,f)=>x=>Math.round(dpB[k1][x]-(dpB[k1][x]-(k0===0?surf[x]:dpB[k0][x]))*f), bot=x=>H-14;
-  place(DPM.COPPER,lerpB(1,0,.4),B(2),26,()=>3+((r()*4)|0),()=>(2.2+r()*1.3)*Math.max(.8,R),.55);
+  place(DPM.COPPER,lerpB(1,0,TG.dpv===3?.88:.4),B(2),26,()=>3+((r()*4)|0),()=>(2.2+r()*1.3)*Math.max(.8,R),.55);
   place(DPM.IRON,lerpB(2,1,.45),B(3),22,()=>3+((r()*4)|0),()=>(2+r()*1.2)*Math.max(.8,R),.5);
   place(CRYS,B(2),B(3),18,()=>2+((r()*3)|0),()=>(2.4+r()*1.8)*Math.max(.8,R),.6);
   place(CRYS,B(3),B(4),9,()=>2+((r()*2)|0),()=>(2+r()*1.5)*Math.max(.8,R),.5);
@@ -66791,7 +66791,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
     if(tall) ry=cvRg(40,62)*R;
     const x=cvRg(rx*.6+10,W-rx*.6-10), fl=tall?.62:cvRg(.48,.66), y=cvRg(yMin(x)+ry*1.05,yMax-ry*fl-6);
     if(y-ry*1.05<yMin(x-rx*.5)||y-ry*1.05<yMin(x+rx*.5)) continue;
-    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<(CALM.on?.65:.45)||CALM.on&&(tall||rx>48*R||ry>23*R))||CALM.on&&y+ry<top(1,x)&&(tall||rx>60*R||ry>26*R)) continue; // topsoil stays sparser
+    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<(CALM.on?.65:.45)||CALM.on&&(tall||rx>48*R||ry>23*R))||CALM.on&&y+ry<(surf[clamp(x|0,0,W-1)]+top(1,x))/2&&(tall||rx>60*R||ry>26*R)) continue; // topsoil stays sparser
     if(nodes.some(o=>{ const dx=(o.x-x)/(o.rx+rx+14), dy=(o.y-y)/(o.ry+ry+12); return dx*dx+dy*dy<1; })) continue;
     const L=layerOf(x,y+ry*fl), K=KIND[L], kind=tall?'shaft':(rx>3.4*ry&&ry<21*R)?(L===3?'river':'gallery'):K.k;
     const n={id:nodes.length,L,x:Math.round(x),y:Math.round(y),rx:Math.round(rx),ry:Math.round(ry),fl,kind,arena:false,fy:Math.round(y+ry*fl)}; cvFloorInit(n); nodes.push(n); }
@@ -66865,7 +66865,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
     if(mn.length) for(const A of nodes.filter(n=>n.arena&&n.L>=1).sort((p,q)=>p.L-q.L)){
       let cur=mn.reduce((p,n)=>Math.abs(n.x-A.x)<Math.abs(p.x-A.x)?n:p), g=0;
       const has=(a,b)=>CAV.edges.some(e=>e.a===a.id&&e.b===b.id||e.a===b.id&&e.b===a.id);
-      while(cur!==A&&g++<(TG.dpv===3?20:7)){ let next=null;
+      while(cur!==A&&g++<(TG.dpv===3?40:7)){ let next=null;
         if(A.fy-cur.fy<=150*R&&Math.abs(A.x-cur.x)<VW*1.3) next=A;
         else { let best=1e9; for(const n of nodes){ if(n===cur||n.fy<cur.fy+16||n.fy>A.fy-10||Math.abs(n.x-cur.x)>VW*.9) continue;
             const c=Math.abs(n.x-A.x)+Math.abs(n.fy-(cur.fy+(TG.dpv===3?110:70)*R))*.8; if(c<best){ best=c; next=n; } }
@@ -77619,7 +77619,7 @@ var CALM={on:false,z:[],K:{},
   MIX:[.9,.6,.4,.25,.12],           // how much of a world's 1st, 2nd .. 5th family of surface content there is (1 = a packed world)
   SCENE:[0,.1,.35,.6,.8],           // share of caverns that are built or overgrown sets, Topsoil .. Ancient Ruins
   GLOW:[.05,.25,.8,1,1],            // share of glowing mushrooms, flowers and crystals kept
-  ROOM:[0,.6,1,1,1], CHEST:[.25,.7,1,1,1]};
+  ROOM:[0,.6,1,1,1], CHEST:[.5,.8,1,1,1]};
 TG.calm=.6;
 function calmStart(){ CALM.on=false; CALM.z=[]; CALM.K={}; const nS=W/VW, load=typeof SaveSys!=='undefined'&&SaveSys.loading||typeof SV!=='undefined'&&SV.pre;
   if(!load&&TG.force&&TG.force.length) TG.calm=0;   // Debug > Features > New: the forced feature gets all the ground
@@ -77639,6 +77639,8 @@ function calmLand(place,occ,rng){ if(!CALM.on) return; for(let i=occ.length-1;i>
   for(const z of CALM.z){ const k=['hills','valley','lake','hills',''][(rng()*5)|0]; if(!k) continue; const w0=LF_KINDS[k].w, w=Math.round(w0[0]+rng()*(w0[1]-w0[0])); if(w<z.b-z.a-20) place(k,Math.round(z.a+10+rng()*(z.b-z.a-20-w)),w,false,false); } }
 // meadows have a lone tree here and there
 function calmTree(x){ const z=calmAt(x); return !z||!z.open||!trees.some(t=>!t.bb&&Math.abs(t.x-x)<190); }
+// the lower half of the Topsoil already has what the next layer has
+function calmL(L,x,y){ x=clamp(x|0,0,W-1); return L===0&&dpB&&y>(surf[x]+dpB[1][x])/2?1:L; }
 function calmCave(S,L,h){ return !CALM.on||h<S[clamp(L|0,0,4)]; }
 { const t0=cavTG; cavTG=function(t){ t0(t); TG.calm=t&&t.calm||0; };
   const u0=cvUsed; cvUsed=function(u){ u0(u); for(const z of CALM.z) u.push([z.a,z.b]); };
@@ -77646,7 +77648,7 @@ function calmCave(S,L,h){ return !CALM.on||h<S[clamp(L|0,0,4)]; }
   const g0=clGen; clGen=function(){ const p=CVL.cfg.p; if(CALM.on) CVL.cfg.p*=.12; try{ return g0(); } finally{ CVL.cfg.p=p; } };
   const e0=efGen; efGen=function(){ if(CALM.on&&hash2(WSEED&0xffff,4245)>.35){ efReset2(); return; } return e0(); };   // the grotto is a rare find
   const d0=depthGenRuins; depthGenRuins=function(retro){ const on=CH_SLOT.map(s=>s.on); if(CALM.on) CH_SLOT.forEach((s,L)=>s.on*=CALM.CHEST[L]); try{ return d0(retro); } finally{ CH_SLOT.forEach((s,L)=>s.on=on[L]); } };
-  const c0=clCut; clCut=function(x,y,o,sp,kind){ if(CALM.on&&o&&(o.glow||o.light||CL_CRY[o.type])&&!calmCave(CALM.GLOW,clLayer(x,y),clH(x,y,51))) return true; return c0(x,y,o,sp,kind); }; clApplyCaps(); }
+  const c0=clCut; clCut=function(x,y,o,sp,kind){ if(CALM.on&&o&&(o.glow||o.light||CL_CRY[o.type])&&!calmCave(CALM.GLOW,calmL(clLayer(x,y),x,y),clH(x,y,51))) return true; return c0(x,y,o,sp,kind); }; clApplyCaps(); }
 window.__calm=()=>({on:CALM.on,z:CALM.z,K:CALM.K});
 // @@CALM end
 // ---------- setup ----------
@@ -81353,7 +81355,7 @@ function csTunnels(){ for(const e of CAV.edges){ if(!e.pts||e.k!=='tunnel'||!cal
       const R=CS_WOOD[T.w], b=csB(.6), yt=Math.max(S.c(xa),S.c(x),S.c(xb))+1; csBeam(xa,yt,xa-1,S.f(xa)+1,4,R,b); csBeam(xb,yt,xb+1,S.f(xb)+1,4,R,b); csBeam(xa-4,yt+1,xb+4,yt+1,4,R,b); csBeam(xa+1,yt+9,xa+7,yt+2,2,R,b); csBeam(xb-1,yt+9,xb-7,yt+2,2,R,b);
       CS.frames++; skip=46+(hash2(x,y)*40|0); } } } }
 function csGen(){ const t0=performance.now(); CS.scenes=[]; CS.frames=0; CS.why={}; if(!CS.on||!CAV.gen||typeof BKIT==='undefined') return; csTunnels();
-  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(!calmCave(CALM.SCENE,c.L,hash2(c.x,c.floorY+7))) continue; if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; let near=null, nd=1e9; for(const p of done){ const d=Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY); if(d<nd){ nd=d; near=p; } } const K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
+  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(!calmCave(CALM.SCENE,calmL(c.L,c.x,c.floorY),hash2(c.x,c.floorY+7))) continue; if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; let near=null, nd=1e9; for(const p of done){ const d=Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY); if(d<nd){ nd=d; near=p; } } const K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
   CS.ms=performance.now()-t0; }
 window.__cs=()=>({n:CS.scenes.length,frames:CS.frames,ms:CS.ms,why:CS.why,scenes:CS.scenes});
 // ---------- Land scenes: what ties the surface together (tools/landscene_game.js, docs/cavescenes.md "On the surface") ----------
