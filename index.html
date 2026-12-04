@@ -3544,6 +3544,15 @@ html.t2on .h2 .hb::before{display:none}
 .h2 .pq.deny{animation:h2bump2 .2s steps(2)}
 html.t2on .h2 .pq{left:50%;translate:-50% 0;bottom:calc(100% + var(--u)*3);width:calc(var(--u)*28);height:calc(var(--u)*28)}
 html.t2on .h2 .pq .k{display:none}
+/* the bag: opens and closes the inventory. On the bar's top edge, left of the ivy: right of the bar the open
+   inventory would cover it. Its key appears on hover */
+.h2 .bagb{position:absolute;right:calc(var(--u)*39);bottom:calc(100% - var(--u)*3);z-index:3;width:calc(var(--u)*18);height:calc(var(--u)*18);display:none;place-items:center;pointer-events:auto;cursor:pointer;image-rendering:pixelated}
+html:not(.t2on) .h2 .hb.on~.bagb{display:grid}
+.h2 .bagb:hover{filter:brightness(1.2)}
+.h2 .bagb:active .i{transform:translateY(var(--u))}
+.h2 .bagb .i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:var(--ic-bag) 0 0/100% 100%;image-rendering:pixelated}
+.h2 .bagb .k{visibility:hidden;position:absolute;right:calc(100% + var(--u)*2);bottom:calc(var(--u)*6);box-sizing:content-box;padding:var(--u) calc(var(--u)*2);background:#e0c69c;box-shadow:0 var(--u) 0 #a98762,0 0 0 var(--u) ${P.out},0 calc(var(--u)*2) 0 ${P.out}}
+.h2 .bagb:hover .k{visibility:visible}
 .h2 .flk{position:absolute;right:calc(100% - var(--u)*14);bottom:calc(var(--u)*-1);width:calc(var(--u)*${FLW});height:calc(var(--u)*${FLH});display:none;z-index:2}
 .h2 .hb.on~.flk{display:block}
 .h2 .flk.hit{animation:h2hit .5s steps(6)}
@@ -3722,7 +3731,7 @@ HUD2.onSlot = null;
 let hbKey='', hbSel=-1;
 HUD2.setBar = function(slots, selected){
   if(!root) return;
-  if(!el.hb.classList.contains('on')){ el.hb.classList.add('on'); el.bar.style.display='none'; }
+  if(!el.hb.classList.contains('on')){ el.hb.classList.add('on'); el.bar.style.display='none'; bagButton(); }
   const key=slots.map(s=>s?[s.key,s.count,s.lvl,s.xp==null?'':Math.round(s.xp*16),s.rc].join(','):'-').join('|')+'#'+selected;
   if(key===hbKey) return; hbKey=key;
   while(el.hb.children.length<slots.length){ const i=el.hb.children.length, s=document.createElement('div'); s.className='hs empty'; s.dataset.inv='player'; s.dataset.i=i;
@@ -3767,8 +3776,8 @@ HUD2.denySlot = function(i){ const s=el.hb&&el.hb.children[i]; if(s){ s.classLis
 // st = the potion's stack or null, sips 0..max. Called every frame: it returns at once unless a twelfth of a sip changed.
 // HUD2.onPotion(e) fires on a press.
 // the copper ring around it, lit from the top left like the flask's
-function pqDisc(){ const c=cv(22,22), g=c.getContext('2d');
-  for(let y=0;y<22;y++) for(let x=0;x<22;x++){ const dx=x-10.5, dy=y-10.5, r=Math.hypot(dx,dy), l=-(dx+dy)/r; if(r<=10.9) rect(g,x,y,1,1,r>9.9?'#14100f':r>8?(l>.6?'#f1b056':l>-.5?'#c2712f':'#814219'):'#1e1420'); }
+function pqDisc(n=22){ const c=cv(n,n), g=c.getContext('2d'), m=(n-1)/2;
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){ const dx=x-m, dy=y-m, r=Math.hypot(dx,dy), l=-(dx+dy)/r; if(r<=m+.4) rect(g,x,y,1,1,r>m-.6?'#14100f':r>m-2.5?(l>.6?'#f1b056':l>-.5?'#c2712f':'#814219'):'#1e1420'); }
   return c; }
 let pqEl=null, pqId, pqN=-1;
 HUD2.onPotion = null;
@@ -3784,6 +3793,15 @@ HUD2.setPotion = function(st, sips, max){
   [...pqEl.children[1].children].forEach((b,i)=>{ const f=Math.max(0,Math.min(12,n-i*12)); b.className=f===12?'f':''; b.firstChild.style.width=f/12*100+'%'; });
 };
 HUD2.denyPotion = function(){ if(pqEl){ pqEl.classList.remove('deny'); void pqEl.offsetWidth; pqEl.classList.add('deny'); } };
+
+// ---------- bag button ----------
+function bagButton(){
+  const b=document.createElement('div'); b.className='bagb'; b.setAttribute('role','button'); b.setAttribute('aria-label','Inventory');
+  b.innerHTML='<div class="i"></div><img class="k" alt="">'; b.style.background=`url(${url(pqDisc(18))}) 0 0/100% 100%`;
+  b.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); if(e.button===0&&window.Inventory) Inventory.toggle(); });
+  b.addEventListener('contextmenu',e=>e.preventDefault()); el.hb.parentNode.appendChild(b);
+  const key=()=>setPx(b.lastChild,window.Keys?Keys.label('inventory'):'I','#3a2028',1); key(); if(window.Settings&&Settings.onChange) Settings.onChange(key);
+}
 
 // ---------- health flask ----------
 // Left of the hotbar. Two pictures from UISys.art, full and empty; the level is where one turns into the other. Drawn only when
@@ -64421,17 +64439,17 @@ const LF_IDS=['forest','swamp','snow','autumn','desert'];
 const LF_KINDS={
   mountain:{label:'Mountain'}, lake:{label:'Lake',w:[56,150]}, cliff:{label:'Cliff',w:[150,220]}, waterfall:{label:'Waterfall',w:[170,240]},
   plateau:{label:'Plateau',w:[140,230]}, terraces:{label:'Terraces',w:[130,210]}, mesa:{label:'Mesa',w:[140,240]}, hoodoos:{label:'Hoodoos',w:[90,130]},
-  arch:{label:'Arch',w:[170,220]}, canyon:{label:'Canyon',w:[84,150]}, sinkhole:{label:'Sinkhole',w:[48,64]}, pedestal:{label:'Pedestal rock',w:[54,70]}, overhang:{label:'Overhang',w:[120,170]}, mudflat:{label:'Mud flat',w:[160,260],soft:1},
+  arch:{label:'Arch',w:[170,220]}, canyon:{label:'Canyon',w:[84,150]}, sinkhole:{label:'Sinkhole',w:[48,64]}, pedestal:{label:'Pedestal rock',w:[54,70],old:1 /* only in saved worlds */}, overhang:{label:'Overhang',w:[120,170]}, mudflat:{label:'Mud flat',w:[160,260],soft:1},
   // @@SCENES snow crag scenes (snow_cliffs_001.png)
   cragbridge:{label:'Arch bridge',w:[204,204]}, gatecrag:{label:'Gate crag',w:[160,160]}, runecrag:{label:'Rune crag',w:[104,104]}, gatehill:{label:'Gate hill',w:[92,92]}, grotto:{label:'Lantern cave',w:[142,142]}, snowramp:{label:'Snow ramp',w:[136,136]},
   bluffs:{label:'Bluffs',w:[170,280]}, hills:{label:'Hills',w:[150,300],soft:1}, valley:{label:'Valley',w:[230,360],soft:1}};
 // weights per biome (relative; the previous kind is down-weighted so neighbours differ)
 const LF_BIOME={
-  forest:{overhang:.6,pedestal:.3,hills:2,cliff:2,waterfall:1.1,plateau:1.1,terraces:1,lake:2,sinkhole:.8,canyon:.7,arch:.3,valley:1},
-  swamp:{overhang:.7,pedestal:.6,arch:.45,canyon:.4,waterfall:.5,mudflat:3,lake:2.2,sinkhole:.5,hills:.8,valley:.7},
+  forest:{overhang:.6,hills:2,cliff:2,waterfall:1.1,plateau:1.1,terraces:1,lake:2,sinkhole:.8,canyon:.7,arch:.3,valley:1},
+  swamp:{overhang:.7,arch:.45,canyon:.4,waterfall:.5,mudflat:3,lake:2.2,sinkhole:.5,hills:.8,valley:.7},
   snow:{cragbridge:2,gatecrag:2,runecrag:1.8,grotto:1.8,snowramp:1.6,cliff:1.4,waterfall:1.2,plateau:.6,lake:.8,hills:.5,canyon:.4},
-  autumn:{overhang:.8,pedestal:.5,bluffs:3,terraces:1.5,hills:1.3,cliff:1,waterfall:.8,lake:1.4,canyon:.8,valley:1,arch:.3},
-  desert:{overhang:.9,pedestal:1,mesa:2.6,hoodoos:2,arch:1.4,canyon:1.5,sinkhole:.25}};
+  autumn:{overhang:.8,bluffs:3,terraces:1.5,hills:1.3,cliff:1,waterfall:.8,lake:1.4,canyon:.8,valley:1,arch:.3},
+  desert:{overhang:.9,mesa:2.6,hoodoos:2,arch:1.4,canyon:1.5,sinkhole:.25}};
 // landmarks (placed first, a few per world): biome preference
 const LF_LAND={mountain:{forest:1.5,snow:2,autumn:1.4,desert:.6,swamp:0},lake:{forest:1.5,swamp:1.4,autumn:1.3,snow:1,desert:0},canyon:{desert:2,autumn:1,forest:.5,snow:.4,swamp:0}};
 function lfRng(s){ s|=0; return ()=>{ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^(s>>>15),s|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
@@ -64601,11 +64619,6 @@ const LF_BUILD={
       spires.push({x0:x,x1:x+w-1,top:t}); x+=w+gap; }
     for(let x2=a;x2<=b;x2++) lfZone(x2,lfS(x2)+(spires.some(s=>x2>=s.x0&&x2<=s.x1)?0:3),g+4);
     return {top:Math.min(...spires.map(s=>s.top)),spires,faces:[],lip:0,vx:a-8,noTree:[[a,b]]}; },
-  pedestal(a,b,k,rng,base,big){ const len=b-a+1, cx=Math.round((a+b)/2), capW=Math.min(len-8,34+Math.round(rng()*14)), nw=7+Math.round(rng()*3), nh=24+Math.round(rng()*5), ch=8+Math.round(rng()*3);
-    const c0=cx-(capW>>1), c1=c0+capW-1, orig=[]; for(let x=c0;x<=c1;x++) orig.push(lfS(x)); const g=Math.max(...orig), top=Math.min(...orig)-nh-ch; if(g-Math.min(...orig)>6) return null;
-    for(let x=c0;x<=c1;x++){ const e=Math.min(x-c0,c1-x); surf[x]=top+(e===0?2:e===1?1:0); }
-    for(let x=c0;x<=c1;x++) lfZone(x,lfS(x),g+4);
-    return {top,ped:{cx,c0,c1,nw,ch,top,orig},faces:[],lip:0,vx:a-6,noTree:[[a,b]],named:false}; },
   overhang(a,b,k,rng,base,big){ const side=rng()<.5?1:-1, len=b-a+1, col=u=>side>0?a+u:b-u, Hs=34+Math.round(rng()*6), legW=Math.round(len*(.38+rng()*.08)), sw=Math.round(legW*.62);
     const g=Math.round(lfAvg(a,b)), top=Math.min(g-Hs,lfLo(a,b)-6); if(g-top>44) return null; const tipU=len-6-Math.round(rng()*4);
     const g0=lfS(col(0)), orig=[]; for(let u=0;u<len;u++) orig.push(lfS(col(u)));
@@ -64682,7 +64695,7 @@ function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.
   // the rest: walk across the world; the gap shrinks with the frequency slider
   let x=ed+Math.round(rng()*VW*.2), prev='', jump=false;
   for(let guard=0;guard<4000&&x<W-ed;guard++){ if(!jump) x+=Math.round(VW*(.22+rng()*.5)/f); jump=false;
-    const k=lfBio(x+60), tab=LF_BIOME[LF_IDS[k]]; let tot=0; const wt=kk=>((kk==='pedestal'||kk==='overhang')&&!lfSc(k)?0:tab[kk])*(kk===prev?.25:1); for(const kk in tab) tot+=wt(kk); let q=rng()*tot, kind='hills';
+    const k=lfBio(x+60), tab=LF_BIOME[LF_IDS[k]]; let tot=0; const wt=kk=>(kk==='overhang'&&!lfSc(k)?0:tab[kk])*(kk===prev?.25:1); for(const kk in tab) tot+=wt(kk); let q=rng()*tot, kind='hills';
     for(const kk in tab){ q-=wt(kk); if(q<=0){ kind=kk; break; } }
     const kr=LF_KINDS[kind], w=Math.round((kr.w[0]+rng()*(kr.w[1]-kr.w[0]))*sc);
     if(x+w>=W-ed){ no('end'); break; }
@@ -64690,13 +64703,13 @@ function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.
     const hit=occ.find(([p,q2])=>x+w>p-gapMin&&x<q2+gapMin); if(hit){ no('occ'); x=hit[1]+gapMin+1; jump=true; continue; }
     let r=place(kind,x,w,false); if(!r){ const alt=Object.keys(tab).filter(kk=>kk!==kind&&wt(kk)>0); if(alt.length){ const k2=alt[(rng()*alt.length)|0], w2=Math.round((LF_KINDS[k2].w[0]+rng()*(LF_KINDS[k2].w[1]-LF_KINDS[k2].w[0]))*sc); if(x+w2<W-ed){ r=place(k2,x,w2,false); if(r) kind=k2; } } }
     if(r){ x=r.x1+gapMin+1; prev=kind; } else x+=20; }
-  // formations budget (separate from the landmarks): every biome stretch gets at least 2 sculpted formations of its own
-  // set, and one per ~1.75 screens of it; they may sit closer to other landforms (24 px) and only need the biome to
+  // formations budget (separate from the landmarks): every biome stretch gets at least 1 sculpted formation of its own
+  // set, and one per ~4 screens of it (snow: 2, one per .8); they may sit closer to other landforms (24 px) and only need the biome to
   // dominate at their centre. Small kinds first so they fit between the big ones on small screens.
-  const FSET={desert:['pedestal','overhang','hoodoos','pedestal','mesa'],swamp:['pedestal','overhang','pedestal'],snow:['cragbridge','gatecrag','runecrag','grotto','snowramp'],forest:['overhang','pedestal','overhang'],autumn:['overhang','pedestal','overhang']};
-  const isForm=r=>r.scene||/pedestal|overhang|arch|hoodoos|mesa/.test(r.kind);
+  const FSET={desert:['overhang','hoodoos','mesa'],swamp:['overhang'],snow:['cragbridge','gatecrag','runecrag','grotto','snowramp'],forest:['overhang'],autumn:['overhang']};
+  const isForm=r=>r.scene||/overhang|arch|hoodoos|mesa/.test(r.kind);
   const segs=BIO.on&&BIO.segs&&BIO.segs.length?BIO.segs:[{id:'forest',x0:0,x1:W-1}];
-  for(const sg of segs){ const k=LF_IDS.indexOf(sg.id); if(k<0||!lfSc(k)||!FSET[sg.id]) continue; const snw=sg.id==='snow', want=Math.max(2,Math.round((sg.x1-sg.x0)/(snw?Math.max(300,VW*.8):VW*1.75)*Math.min(1.5,f))); let sq=(rng()*5)|0;
+  for(const sg of segs){ const k=LF_IDS.indexOf(sg.id); if(k<0||!lfSc(k)||!FSET[sg.id]) continue; const snw=sg.id==='snow', want=Math.max(snw?2:1,Math.round((sg.x1-sg.x0)/(snw?Math.max(300,VW*.8):VW*4)*Math.min(1.5,f))); let sq=(rng()*5)|0;
     let have=LF.list.filter(r=>isForm(r)&&r.cx>=sg.x0&&r.cx<=sg.x1).length;
     for(let t=0;t<(snw?160:80)&&have<want;t++){ const set=FSET[sg.id], kind=snw?set[(sq+(t>>3)+have)%set.length]:set[(rng()*set.length)|0], kr=LF_KINDS[kind], w=Math.round(kr.w[0]+rng()*(kr.w[1]-kr.w[0])*.4);
       const a=Math.round(sg.x0+rng()*Math.max(1,sg.x1-sg.x0-w)); if(place(kind,a,w,false,true)) have++; }
@@ -64779,16 +64792,6 @@ function lfCarve(){ const t0=performance.now();
         const foot=u<O.legU+3?g-2-Math.round((O.legU+3-u)*.8):g;
         for(let y=y0;y<foot;y++) if(u>=O.legU||y<g-3) lfSetAir(x,y); }
       if(lfSc(r.bio)&&r.bio!==4) lfVines(Math.min(col(O.legU),col(O.tipU)),Math.max(col(O.legU),col(O.tipU)),r.top,Math.max(...O.orig),r.bio,(r.bio===1||r.bio===5)?.8:.5); }
-    // pedestal rock: cut the space under the cap down to the old ground, leaving the neck; desert caps are caprock
-    if(r.ped){ const P=r.ped, half=P.nw/2;
-      for(let x=P.c0;x<=P.c1;x++){ const g=P.orig[x-P.c0], e=Math.abs(x-P.cx)/((P.c1-P.c0)/2), ub=P.top+Math.round(P.ch*(1-.45*e*e))+Math.round((noise(x*.3,57)-.5)*2);
-        for(let y=ub;y<g;y++){ const t=(y-ub)/Math.max(1,g-ub), w=Math.max(2,half-2.2*Math.sin(Math.PI*clamp(t*1.25,0,1))+(t>.82?(t-.82)*16:0)); if(Math.abs(x+.5-P.cx)>w) lfSetAir(x,y); } }
-      if((r.bio===1||r.bio===5)&&lfSc(r.bio)&&hash2(P.cx,661)<(r.bio===5?.8:.6)){ r.banyan=1; const BK=['#2e2418','#4a3a26','#6a5434','#8a7048'].map(h=>packc(hex(h)));
-        for(let x=P.c0-3;x<=P.c1+3;x++) for(let y=P.top+2;y<Math.max(...P.orig)+1;y++){ const i=y*W+x; if(!mask[i]||mask[i]===LEAF) continue; if(y<P.top+P.ch-1&&x>P.c0+1&&x<P.c1-1) continue; mask[i]=LOG; treeCol[i]=BK[((x*3+((y/3)|0))&3)]; }
-        for(const sd of [-1,1]) for(let k=0;k<3;k++){ const bx=P.cx+sd*(3+k*3), g=P.orig[clamp(bx-P.c0,0,P.orig.length-1)]; for(let j=0;j<6-k*2;j++){ const x=bx+sd*j, y=g-1-Math.max(0,(5-k*2-j)); for(let yy=y;yy<g;yy++){ const i=yy*W+x; if(!mask[i]){ mask[i]=LOG; treeCol[i]=BK[1+(j&1)]; } } } }
-        const AR=['#4a3a26','#6a5434','#3f7a2e'].map(h=>packc(hex(h))); for(let x=P.c0+1;x<P.c1;x++){ if(hash2(x,663)>.35) continue; let y=P.top; while(y<H-2&&mask[y*W+x]) y++; const L=6+((hash2(x,664)*14)|0); for(let k=0;k<L;k++){ const i=(y+k)*W+x; if(mask[i]) break; mask[i]=LEAF; treeCol[i]=AR[k%7===6?2:(k&1)]; } } }
-      if(r.bio===4) for(let x=P.c0;x<=P.c1;x++) for(let y=lfS(x);y<P.top+P.ch;y++){ const i=y*W+x; if(mask[i]) mask[i]=STONE; }
-      else { for(let x=P.c0;x<=P.c1;x++) for(let y=lfS(x);y<lfS(x)+(r.bio===2?3:2);y++){ const i=y*W+x; if(mask[i]===STONE) mask[i]=r.bio===2?ICE:DIRT; } lfZone(P.c0,P.top+2,P.top+P.ch); if(lfSc(r.bio)) lfVines(P.c0,P.c1,P.top,P.orig[0]+0,r.bio,(r.bio===1||r.bio===5)?.85:.55); } }
     if(lfSc(r.bio)&&(r.kind==='mesa'||(r.kind==='plateau'&&r.bio===4))){ r.dark=[];
       for(const f of r.faces){ if(f.h<12) continue; let y=f.y+5+((hash2(f.x,71)*4)|0);
         while(y<f.y+f.h-3){ const xa=f.x; if(!mask[y*W+xa+f.sd]){ for(let k=1;k<=2;k++){ const yy=y+k; if(yy>=f.y+f.h-1) break; const i0=yy*W+xa; if(mask[i0]&&!mask[i0+f.sd]){ lfSetAir(xa,yy); for(const d of [1,2]){ const j=yy*W+xa-f.sd*d; if(mask[j]){ mask[j]=STONE; r.dark.push(j); } } } } }
@@ -65125,7 +65128,7 @@ function lfRegen(){ const lk=TG.lock; TG.lock=true; try{ regen(); } finally{ TG.
 function lfDbg(){ if(typeof Debug==='undefined'||!Debug.add) return; LF.dbg=true;
   Debug.add('World',{id:'lfFreq',type:'slider',label:'Landform frequency',min:0,max:2,step:.1,get:()=>+TG.lfFreq,fmt:v=>(+v).toFixed(1)+'x',
     set:v=>{ TG.lfFreq=clamp(+v,0,2); try{ localStorage.setItem('glimmerdeep.lf',String(TG.lfFreq)); }catch(_){} clearTimeout(LF.regT); LF.regT=setTimeout(lfRegen,450); }});
-  Debug.add('World',{id:'lfTp',type:'row',label:'Landform: teleport to the nearest',buttons:Object.keys(LF_KINDS).map(k=>({label:LF_KINDS[k].label,onClick:()=>lfTp(k)}))});
+  Debug.add('World',{id:'lfTp',type:'row',label:'Landform: teleport to the nearest',buttons:Object.keys(LF_KINDS).filter(k=>!LF_KINDS[k].old).map(k=>({label:LF_KINDS[k].label,onClick:()=>lfTp(k)}))});
   Debug.add('World',{id:'lfInfo',type:'info',text:()=>{ const c={}; for(const r of LF.list) c[r.kind]=(c[r.kind]||0)+1; return `landforms ${LF.list.length} (${Object.keys(c).map(k=>k+' '+c[k]).join(', ')||'none'}) · ${LF.ms+LF.carveMs+LF.finMs} ms`+(LF.old?' · old save: none':''); }}); }
 
 // ---- save: records + strata zone; a save without this part keeps its terrain and gets no landform extras ----
@@ -72309,9 +72312,8 @@ function dfRegister(){
   const lfDef=(id,kind,name,pred,bios,n)=>dfAdd({id,name,grp:'Landforms',tags:'landform formation '+kind,lf:{kind,pred,bios,n:n||1},
     find:n=>typeof LF==='undefined'?null:dfNearest(LF.list.filter(r=>r.kind===kind&&(!pred||pred(r))),n,lfStand),
     can:()=>story()?'story mode: the island is fixed':null, newWhy:noStory});
-  if(typeof LF_KINDS!=='undefined') for(const k in LF_KINDS) lfDef('lf:'+k,k,LF_KINDS[k].label);
+  if(typeof LF_KINDS!=='undefined') for(const k in LF_KINDS) if(!LF_KINDS[k].old) lfDef('lf:'+k,k,LF_KINDS[k].label);
   lfDef('lf:twinfall','waterfall','Twin waterfall',r=>typeof LF!=='undefined'&&LF.falls.some(f=>f.twin&&f.r===r),['forest','swamp','autumn','jungle'],2);
-  lfDef('lf:banyan','pedestal','Banyan root column',r=>!!r.banyan,['swamp','jungle'],3);
   lfDef('lf:ropebridge','canyon','Canyon rope bridge',r=>r.bridge==='rope',null,2);
   lfDef('lf:rockbridge','canyon','Canyon rock bridge',r=>r.bridge==='rock',null,3);
   // --- caves: large caverns and boss arenas per layer, cavern formations
@@ -75863,7 +75865,7 @@ const jgCol=x=>BIO.on&&Biomes.pickCol(clamp(x|0,0,W-1))===JGI;
 
 // ---- landform tables: the jungle gets its own landform mix (waterfalls, river valleys, cliffs, terraces, table rocks) ----
 if(typeof LF_IDS!=='undefined'&&!LF_IDS.includes('jungle')){ LF_IDS.push('jungle'); LF_SCULPT.jungle=1;
-  LF_BIOME.jungle={waterfall:2.6,valley:1.5,cliff:1.3,terraces:1.5,overhang:1,pedestal:1.2,arch:.7,lake:.35,hills:1.3,canyon:.55,sinkhole:.35};
+  LF_BIOME.jungle={waterfall:2.6,valley:1.5,cliff:1.3,terraces:1.5,overhang:1,arch:.7,lake:.35,hills:1.3,canyon:.55,sinkhole:.35};
   LF_LAND.mountain.jungle=0; LF_LAND.lake.jungle=.3; LF_LAND.canyon.jungle=.6;
   LF_PAL[6]=['#1c2418','#283324','#36432e','#46553a','#586a46','#6e8254','#879a64'].map(hex);   // mossy, green-grey rock
   LF_WARM[6]=hex('#5a6a2e');
@@ -76272,7 +76274,7 @@ window.JG_TREE=(x,seed,h)=>{ const q=Biomes.hash(seed,377); if(x<80||x>W-80) ret
   return null; };
 // less landform crowding: soft hills and valleys dominate, hard forms (cliffs, terraces, table rocks) are rarer
 if(typeof LF_LAND!=='undefined'&&LF_LAND.lake) LF_LAND.lake.jungle=0;   // no landmark lake eating a jungle stretch
-if(typeof LF_BIOME!=='undefined'&&LF_BIOME.jungle) Object.assign(LF_BIOME.jungle,{waterfall:1.7,valley:2,hills:3.2,cliff:.8,terraces:1,overhang:.6,pedestal:.8,arch:.5,lake:.25,canyon:.35,sinkhole:.2});
+if(typeof LF_BIOME!=='undefined'&&LF_BIOME.jungle) Object.assign(LF_BIOME.jungle,{waterfall:1.7,valley:2,hills:3.2,cliff:.8,terraces:1,overhang:.6,arch:.5,lake:.25,canyon:.35,sinkhole:.2});
 
 // ---- debug: Jungle rain auto / on / off next to the biome buttons ----
 function jgDbg(){ if(JG.dbg) return; const d=document.getElementById('dbg'); if(!d) return; const r=d.querySelector('button[data-bio]'); if(!r) return; JG.dbg=true;
