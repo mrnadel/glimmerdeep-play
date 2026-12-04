@@ -298,6 +298,15 @@ function devRect(x, y, w, h) { // user rect -> device corners (any transform)
   const a = S.a, b = S.b, c = S.c, d = S.d, e = S.e, f = S.f, x1 = x + w, y1 = y + h;
   XS[0] = a * x + c * y + e; YS[0] = b * x + d * y + f; XS[1] = a * x1 + c * y + e; YS[1] = b * x1 + d * y + f;
   XS[2] = a * x1 + c * y1 + e; YS[2] = b * x1 + d * y1 + f; XS[3] = a * x + c * y1 + e; YS[3] = b * x + d * y1 + f; }
+const TBOX = new Map(); // font|align|baseline|text -> [left, up, right, down] in user units
+function textBox(t, x, y, pad) { // device box of a text, with a margin; undefined (= the whole target) with a shadow or filter
+  if (S.sb > 0 || S.sox || S.soy || (S.filter && S.filter !== 'none')) return undefined;
+  const k = S.font + '|' + S.ta + '|' + S.tb + '|' + t; let b = TBOX.get(k);
+  if (!b) { const f = sx.font, a = sx.textAlign, l = sx.textBaseline; sx.font = S.font; sx.textAlign = S.ta; sx.textBaseline = S.tb; const m = sx.measureText(t); sx.font = f; sx.textAlign = a; sx.textBaseline = l;
+    b = [m.actualBoundingBoxLeft, Math.max(m.actualBoundingBoxAscent, m.fontBoundingBoxAscent || 0), m.actualBoundingBoxRight, Math.max(m.actualBoundingBoxDescent, m.fontBoundingBoxDescent || 0)];
+    if (!b.every(Number.isFinite)) return undefined; if (TBOX.size > 600) TBOX.clear(); TBOX.set(k, b); }
+  const p = 3 + (pad || 0); devRect(x - b[0] - p, y - b[1] - p, b[0] + b[2] + 2 * p, b[1] + b[3] + 2 * p); const r = bboxOf(); r[0] -= 2; r[1] -= 2; r[2] += 2; r[3] += 2; return r; }
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => TBOX.clear());
 function bboxOf() { return [Math.min(...XS), Math.min(...YS), Math.max(...XS), Math.max(...YS)]; }
 const RCACHE = new Map(); // stop list -> ramp row (rows live across frames; the cache is reset between frames when full)
 function gradInfo(g) { const gi = GRD.get(g); if (!gi) return null;
@@ -556,8 +565,8 @@ const M = {
     if (P2) { G2._ox = 0; G2._oy = 0; return slow('fill Path2D', g => rule ? g.fill(P2, rule) : g.fill(P2)); } slowPath('fill path', g => { replayPath(g); rule ? g.fill(rule) : g.fill(); }); },
   stroke(a) { if (!live_) return NATIVE.stroke.apply(ctx, arguments); if (a && typeof a === 'object') { G2._ox = 0; G2._oy = 0; return slow('stroke Path2D', g => g.stroke(a)); } slowPath('stroke', g => { replayPath(g); g.stroke(); }, strokeExtra()); },
   strokeRect(x, y, w, h) { if (!live_) return NATIVE.strokeRect.call(ctx, x, y, w, h); devRect(x, y, w, h); const e = strokeExtra(), bb = bboxOf(); slow('strokeRect', g => g.strokeRect(x, y, w, h), [bb[0] - e, bb[1] - e, bb[2] + e, bb[3] + e]); },
-  fillText(t, x, y, mw) { if (!live_) return NATIVE.fillText.apply(ctx, arguments); slow('fillText', g => mw === undefined ? g.fillText(t, x, y) : g.fillText(t, x, y, mw)); },
-  strokeText(t, x, y, mw) { if (!live_) return NATIVE.strokeText.apply(ctx, arguments); slow('strokeText', g => mw === undefined ? g.strokeText(t, x, y) : g.strokeText(t, x, y, mw)); },
+  fillText(t, x, y, mw) { if (!live_) return NATIVE.fillText.apply(ctx, arguments); slow('fillText', g => mw === undefined ? g.fillText(t, x, y) : g.fillText(t, x, y, mw), textBox(t, x, y)); },
+  strokeText(t, x, y, mw) { if (!live_) return NATIVE.strokeText.apply(ctx, arguments); slow('strokeText', g => mw === undefined ? g.strokeText(t, x, y) : g.strokeText(t, x, y, mw), textBox(t, x, y, S.lw * 2)); },
   measureText(t) { if (!live_) return NATIVE.measureText.call(ctx, t); sx.font = S.font; return sx.measureText(t); },
   setLineDash(d) { if (!live_) return NATIVE.setLineDash.call(ctx, d); S.dash = Array.from(d); },
   getLineDash() { if (!live_) return NATIVE.getLineDash.call(ctx); return S.dash.slice(); },
