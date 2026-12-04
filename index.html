@@ -50379,7 +50379,7 @@ html:not(.ipoe) .gdinv .wrap:has(.cp:not([hidden])) .cdock,html.t2port .gdinv .w
   const SWORD = ['', '.............##.', '............###.', '...........###..', '..........###...', '.........###....', '........###.....', '..##...###......', '...##.###.......', '....####........', '.....##.........', '....#.##........', '...##..##.......', '..##............', '..#.............', ''];
 
   // the canvas at the column's top left corner (HUD px): its size, and how much of its width lies over the column
-  const HG = { w: 150, h: 190, in: 60 };
+  const HG = { w: 150, h: 190, in: 60, lw: 270, lh: 230, lx: 40 };   // lw, lh: the canvas with its light, which starts lx further left
 
   // ------------------------------------------------------------------ CSS
   // gear slots by place: 0 head, 1 body, 2 feet, 3 back, 4 5 charms, 6 shield; .hand = what he holds (the selected hotbar slot)
@@ -50398,6 +50398,7 @@ ${W}{display:block;position:absolute;inset:0;gap:0;--ipw:520px;--ipph:300px;--ip
 ${S} .shade{background:linear-gradient(to right,rgba(14,9,16,.42),rgba(14,9,16,0) 26%,rgba(14,9,16,0) 52%,rgba(14,9,16,.5))}
 ${W}::before{content:'';position:absolute;right:0;top:0;height:min(100%,var(--iph,100%));width:var(--ipw);${panel};${root.UISys.frame(0)};box-shadow:${u(-3)} 0 0 rgba(10,6,8,.45);pointer-events:auto}
 ${W} > .iphang{position:absolute;right:calc(var(--ipw) - ${u(HG.in)});top:${u(-2)};width:${u(HG.w)};height:${u(HG.h)};image-rendering:pixelated;pointer-events:none;z-index:1}
+${W} > .iphang.light{right:calc(var(--ipw) - ${u(HG.in + HG.lw - HG.lx - HG.w)});width:${u(HG.lw)};height:${u(HG.lh)};mix-blend-mode:color-dodge}
 html.t2port body .gdinv .iphang,html:not(.ipoe) .iphang{display:none}
 ${W} > .pnl.gp,${W} > .pnl.ipk{position:absolute;right:0;width:var(--ipw);box-sizing:border-box;margin:0;${bare}}
 
@@ -50596,6 +50597,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       wrapEl.style.setProperty('--ipw', ipw + 'px'); H.style.setProperty('--ipcw', ipw + 'px');   // --ipcw: the trader docks against the column
       wrapEl.style.setProperty('--ipgh', m.gh + 'px'); wrapEl.style.setProperty('--ipph', m.ph + 'px'); wrapEl.style.setProperty('--iph', (cdb ? Hh : gpH) + 'px');
       IP.z = pick.z; IP.w = ipw; IP.ph = m.ph; IP.gh = m.gh; IP.flat = pick.flat; IP.ik = pick.ik; IP.slot = 16 * pick.ik / d + 6 * u;
+      edge = dk && !cdb && dk.offsetWidth ? 0 : 87; if (key) { key = ''; paint(); }   // a craft dock beside the column is lit too
       t2(ipw);
       repan();
     } finally { laying = false; }
@@ -50693,7 +50695,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   const X = new Float32Array(N + 1), Y = new Float32Array(N + 1), PX = new Float32Array(N + 1), PY = new Float32Array(N + 1);
   const LEN = i => i === N ? 22 : LINK, MASS = i => i === 0 ? 0 : i === N ? .12 : i === N - 1 ? .5 : 1;   // MASS: 1 / weight, 0 = fixed
   const leaves = [], LEAF = [['.##.##.', '#aa#ab#', '#aaabb#', '.#abc#.', '..#b#..', '...#...'], ['..####.', '.#aabb#', '#aabbc#', '.##bc#.', '...##..'], ['.......', '.#####.', '#aaabb#', '.#bcc#.', '..###..']];
-  let hc = null, hg = null, art = null, raf = 0, gustT = 0, last = 0, lit = 0, vine = 0, vineV = 0, key = '', mx = 0, my = 0, mt = 0;
+  let hc = null, hg = null, lg = null, edge = 87, art = null, raf = 0, gustT = 0, last = 0, lit = 0, vine = 0, vineV = 0, key = '', mx = 0, my = 0, mt = 0;
   function reset() { for (let i = 0; i <= N; i++) { X[i] = PX[i] = HOOK[0]; Y[i] = PY[i] = HOOK[1] + (i < N ? i * LINK : (N - 1) * LINK + 22); } vine = vineV = 0; leaves.length = 0; }
   // a sprite turned by whole pixels (three shears), so it stays as crisp as the painting. Each angle is drawn once and kept.
   function turner(src, px, py, step) {
@@ -50721,7 +50723,10 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
       for (let i = 0; i < p.length; i += 4) if (p[i] > 235 && p[i + 1] > 215) { const top = (i / 4 / off.width | 0) < 20; p[i] = top ? 217 : 125; p[i + 1] = top ? 175 : 84; p[i + 2] = top ? 80 : 27; }
       g.putImageData(q, 0, 0);
       const M = { '#': '#150c13', a: '#d9af50', b: '#c6963c', c: '#7d541b' }, st = Math.PI / 36;
-      art = { ivy, on: turner(lan, 12, 2, st), off: turner(off, 12, 2, st),
+      // the light: flat steps of a warm colour. The canvas is blended with color-dodge, so it multiplies what is under it
+      const glow = cv(240, 240), q2 = glow.getContext('2d');
+      for (let j = 0; j < 240; j += 2) for (let i = 0; i < 240; i += 2) { const d = Math.hypot(i - 119, j - 119) / 118, b = Math.ceil((1 - d) * 8) / 8; if (b > 0) { q2.fillStyle = `rgba(170,162,104,${(Math.pow(b, 1.25) * .95).toFixed(3)})`; q2.fillRect(i, j, 2, 2); } }
+      art = { ivy, glow, on: turner(lan, 12, 2, st), off: turner(off, 12, 2, st),
         ring: turner(draw1(['.###.', '#aab#', '#a#b#', '#a#b#', '#a#c#', '#bcc#', '.###.'], M), 2, 3, st * 2), bar: turner(draw1(['###', '#a#', '#a#', '#b#', '#b#', '#c#', '###'], M), 1, 3, st * 2),
         leaf: LEAF.map(r => draw1(r, { '#': '#17410f', a: '#caee45', b: '#8bc52d', c: '#3b7524' })) };
     });
@@ -50745,12 +50750,25 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     k += '|' + Math.round(vine * 2); for (const f of leaves) k += ';' + Math.round(f.x) + ',' + Math.round(f.y);
     if (k === key) return; key = k; IP.stats.hangDraws = (IP.stats.hangDraws || 0) + 1;
     const g = hg; g.clearRect(0, 0, HG.w, HG.h);
-    if (glow) { const x = Math.round(X[N]), y = Math.round(Y[N]); g.fillStyle = 'rgba(255,196,84,.09)'; for (const r of [14, 21, 28]) { const q = r + glow * 2; for (let j = -q; j <= q; j += 2) { const w = Math.round(Math.sqrt(q * q - j * j) / 2) * 2; g.fillRect(x - w, y + j, 2 * w, 2); } } }
+    if (glow) {   // a haze in the air, left of the column
+      const x = Math.round(X[N]), y = Math.round(Y[N]); g.fillStyle = 'rgba(255,196,84,.09)';
+      for (const r of [14, 21, 28]) { const q = r + glow * 2; for (let j = -q; j <= q; j += 2) { const w = Math.round(Math.sqrt(q * q - j * j) / 2) * 2, e = Math.min(x + w, edge); if (e > x - w) g.fillRect(x - w, y + j, e - x + w, 2); } }
+    }
     for (let i = 1; i < N; i++) (i % 2 ? art.bar : art.ring)(g, (X[i] + X[i - 1]) / 2, (Y[i] + Y[i - 1]) / 2, Math.atan2(X[i] - X[i - 1], Y[i] - Y[i - 1]));
     (glow ? art.on : art.off)(g, X[N - 1], Y[N - 1], la);
-    const v = art.ivy;   // the ivy's hanging end bends in whole pixels, more the lower it is
-    for (let y = 0, y0 = 0, s0 = 0; y <= v.height; y++) { const s = y < 32 ? 0 : Math.round(vine * Math.pow((y - 32) / (v.height - 32), 1.4)); if (s !== s0 || y === v.height) { if (y > y0) g.drawImage(v, 0, y0, v.width, y - y0, IVX + s0, y0, v.width, y - y0); y0 = y; s0 = s; } }
+    ivy(g); shine(glow, la);
     for (const f of leaves) if (f.t > 0) g.drawImage(art.leaf[(f.t * 4 + f.p | 0) % 3], Math.round(f.x), Math.round(f.y));
+  }
+  // the light falls on the column (right of `edge`) and on the ivy, not on the world behind them
+  function shine(glow, la) {
+    const g = lg; g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(-HG.lx, 0, HG.lw, HG.lh); if (!glow) return;
+    g.fillStyle = '#000'; g.fillRect(edge || -HG.lx, 0, HG.lw, HG.lh); ivy(g);
+    g.globalCompositeOperation = 'source-in'; g.globalAlpha = [0, .5, .85, 1][glow]; g.drawImage(art.glow, Math.round(X[N]) - 120, Math.round(Y[N]) - 120);
+    g.globalCompositeOperation = 'destination-out'; g.globalAlpha = 1; art.on(g, X[N - 1], Y[N - 1], la);
+  }
+  function ivy(g) {   // its hanging end bends in whole pixels, more the lower it is
+    const v = art.ivy;
+    for (let y = 0, y0 = 0, s0 = 0; y <= v.height; y++) { const s = y < 32 ? 0 : Math.round(vine * Math.pow((y - 32) / (v.height - 32), 1.4)); if (s !== s0 || y === v.height) { if (y > y0) g.drawImage(v, 0, y0, v.width, y - y0, IVX + s0, y0, v.width, y - y0); y0 = y; s0 = s; } }
   }
   const live = () => open() && IP.on() && !port();
   let acc = 0;
@@ -50772,7 +50790,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function hang(on) {
     on = on && IP.on(); if (on === hung) return; hung = on;
     if (!on) { removeEventListener('pointermove', knock); clearTimeout(gustT); return; }
-    if (!hc) { hc = cv(HG.w, HG.h); hc.className = 'iphang'; hg = hc.getContext('2d'); document.querySelector('.gdinv .wrap').appendChild(hc); }
+    if (!hc) { hc = cv(HG.w, HG.h); hc.className = 'iphang'; hg = hc.getContext('2d'); const l = cv(HG.lw, HG.lh); l.className = 'iphang light'; lg = l.getContext('2d'); lg.translate(HG.lx, 0); document.querySelector('.gdinv .wrap').append(hc, l); }
     if (!art) { loadArt().then(() => { if (hung) { hung = false; hang(true); } }); return; }
     reset(); key = ''; acc = 0;
     if (rm()) { lit = 9; paint(); return; }
