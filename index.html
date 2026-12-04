@@ -53980,7 +53980,7 @@ function shade(rx0,ry0,rx1,ry1){
     else if(m){ const P=MAT[m], da=dA[li]>>1, t=td[li], b=bd[li], tx=TEXT[((y&511)<<9)|(x&511)]; let col, f=1;
       let boundary=false;
       if(da>1&&(t>3||m>2)){ const pm=PRI[m]; let n=x>0?mask[i-1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=x<W-1?mask[i+1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y>0?mask[i-W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y<H-1?mask[i+W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; } /*perf7: no array per pixel*/
-      if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da; TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(sc?6:Biomes.tk(bb),col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
+      if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da; TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(t<14&&DGS===surf&&TI.depth!==99&&dgBare(x,y-t+1)) TI.depth=t+4; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(sc?6:Biomes.tk(bb),col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
       else if(P.soft) col=P.fcol(x,y,da,t,tx);
       else if(da<=1) col=(m===DIRT&&t<=1)?P.topOut:P.out;
       else if(boundary) col=(typeof TERRAIN2_PAL!=='undefined'&&TERRAIN2_PAL[m])?TERRAIN2_PAL[m][m===CRYS?0:1]:P.out;
@@ -54004,7 +54004,7 @@ function shade(rx0,ry0,rx1,ry1){
   // decor: grass blades, flowers, roots, drips (only into air inside the rect)
   const put=(x,y,c)=>{ if(x<rx0||x>rx1||y<ry0||y>ry1||!RES(x,y)) return; const i=y*W+x; if(!mask[i]) T32[(y%RCH)*RCW+(x%RCW)]=packc(BIO.on?Biomes.tint(Biomes.tk(Biomes.pick(x,y)),c):c); };
   for(let x=Math.max(0,rx0-2);x<=Math.min(W-1,rx1+2);x++) for(let y=Math.max(1,ry0-20);y<=Math.min(H-2,ry1+7);y++){ const i=y*W+x, m=mask[i]; if(BL&&x>=rx0&&x<=rx1) BL[i]=0; if(!m) continue; /*perf5a: sources 2 px beyond the rect (blades reach 2 px sideways)*/
-    if(!mask[i-W]&&m===DIRT&&!(BKF&&(BKF[i]&3)===1)){ for(const sd of [1,-1]){ if(mask[i+sd]||mask[i+sd+W]) continue; const h=2+Math.floor(hash2(x*3+sd,y+5)*5); for(let k=0;k<h;k++) put(x+sd,y+k,k===h-1?DECO.tipB:k===0?DECO.blade:DECO.bladeD); if(h>3) for(let k=0;k<h-2;k++) put(x+sd*2,y+k+1,k===h-3?DECO.tipA:DECO.blade); } }
+    if(!mask[i-W]&&m===DIRT&&!(BKF&&(BKF[i]&3)===1)){ for(const sd of [1,-1]){ if(mask[i+sd]||mask[i+sd+W]||dgBare(x,y)) continue; const h=2+Math.floor(hash2(x*3+sd,y+5)*5); for(let k=0;k<h;k++) put(x+sd,y+k,k===h-1?DECO.tipB:k===0?DECO.blade:DECO.bladeD); if(h>3) for(let k=0;k<h-2;k++) put(x+sd*2,y+k+1,k===h-3?DECO.tipA:DECO.blade); } }
     if(!mask[i-W]){ const hs=hash2(x,y*7+3);
       if(typeof Foliage==='undefined'&&m===DIRT){ if(hs<.3) BL[i]=1+Math.floor(hash2(x,91)*9); else if(hs>.965) BL[i]=20+Math.floor(hash2(x,5)*3); }
       else if(m===STONE&&hs<.1) put(x,y-1,DECO.bladeD);
@@ -55324,7 +55324,7 @@ function movePlayer(dt){
 // ---------- terrain edits ----------
 function unpackCss(p){ return `rgb(${p&255},${(p>>8)&255},${(p>>16)&255})`; }
 function removePx(x,y,debris,settle,vx=0,vy=0){
-  const i=y*W+x, m=mask[i]; if(!m||m===BED||DREQ[m]>dpTier) return;
+  const i=y*W+x, m=mask[i]; if(!m||m===BED||DREQ[m]>dpTier) return; dgNote(x,y,m);
   if(m>=PLANK&&m<=DOOR&&x>=house.x0-8&&x<=house.x1+8) markDirty(house.x0-2,0,house.x1+2,H-1);
   const col=termAt(x,y), M=MAT[m]; if(RF&&RF.arm) rfNote(i,m); /* rockfall */ mask[i]=0; if(fire[i]) fire[i]=0; if(F2) Fire2.clearPx(x,y); if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.wake(x,y,2); if(m===CRYS){ glimmer++; cyVeinPx(x,y); }
   if(parts.length>5000) return;
@@ -58870,6 +58870,16 @@ function bkDepth(TI,i,t){
   if(f&2) TI.depth=t-1;                 // runTop 0: grass / moss cap
   else { TI.depth=t+4; if(t===1&&BK.on) BK.cand.add(ti); }   // runTop 5: no grass, no cave moss
 }
+// ---- dug ground is bare earth. surf[] follows the floor of a hole (snow, water and light need that), so the grass cap
+// can't ask surf[] alone: each column remembers the grass line when digging began (DGL, 0 = never dug) and the deepest
+// row dug (DGB). Floors between the two get no grass, no moss and no plants. DGS: the world (its surf array) they belong to.
+var DGL=null, DGB=null, DGS=null;
+function dgNew(){ DGL=new Int16Array(W); DGB=new Int16Array(W); DGS=surf; }
+// removePx() hook: a terrain pixel at or under the ground line is dug away
+function dgNote(x,y,m){ if(y<surf[x]||m===SNOW) return; if(DGS!==surf) dgNew();
+  if(!DGL[x]){ let s=surf[x]; while(s<y&&(mask[s*W+x]===SNOW||!mask[s*W+x])) s++; DGL[x]=s; }   // the ground under a snow cap
+  if(y>DGB[x]) DGB[x]=y; }
+function dgBare(x,y){ return DGS===surf&&DGL[x]>0&&y>DGL[x]+3&&y<=DGB[x]+1; }
 // a dab = disc of radius r; returns the planned pixel set for material m
 // mode 'fill': only air.  mode 'paint': air everywhere, other materials inside the core (0.7 r)
 function bkPlan(pts,r,m,mode,avoidPlayer){
@@ -58961,7 +58971,7 @@ function bkPaint(cx,cy,r,m){
 function bkSky(x,y){ for(let k=1;k<=60;k++){ const yy=y-k; if(yy<0) return true; if(bkSolid(yy*W+x)) return false; } return true; }
 function bkTopNear(x,y){ if(x<0||x>=W) return -1; for(let d=0;d<=4;d++) for(const yy of d?[y-d,y+d]:[y]){ if(yy<1||yy>=H) continue; const k=yy*W+x; if(bkSolid(k)&&!bkSolid(k-W)) return k; } return -1; }
 function bkGrassy(k){ if(k<0) return false; const x=k%W, y=(k/W)|0, m=mask[k]; if(m!==DIRT&&m!==STONE) return false;
-  if(BKF&&BKF[k]&1) return !!(BKF[k]&2); return y-surf[x]<=3; }
+  if(BKF&&BKF[k]&1) return !!(BKF[k]&2); return y-surf[x]<=3&&!dgBare(x,y); }
 function bkGrow(maxN){
   if(!BKF||!BK.cand.size) return 0; let grown=0, seen=0; const drop=[];
   for(const k of BK.cand){ if(++seen>maxN) break; const m=mask[k], x=k%W, y=(k/W)|0;
@@ -58984,11 +58994,13 @@ function bkFrame(dt){
 // shade(): an empty pixel forgets that it was placed
 function bkClear(i){ BKF[i]=0; }
 // foliage only grows on grass that has grown
-function bkFolMat(x,y){ const k=y*W+x, m=mask[k]; if(BKF&&m===DIRT&&BKF[k]&1&&!(BKF[k]&2)&&!bkSolid(k-W)) return 0; return m; }
+function bkFolMat(x,y){ const k=y*W+x, m=mask[k]; if(BKF&&m===DIRT&&BKF[k]&1&&!(BKF[k]&2)&&!bkSolid(k-W)) return 0;
+  if((m===DIRT||m===STONE)&&dgBare(x,y)&&!(BKF&&BKF[k]&1)&&!bkSolid(k-W)) return 0; return m; }
 try{ SaveSys.register('blocks',{order:130,version:1,
-  save:()=>({f:BKF&&BKF.length===W*H?BKF:null}),
-  load:d=>{ BK.cand.clear(); BK.ld=d?(d.f?(d.f.constructor.name+':'+d.f.length+'/'+W*H):'nof'):'nod'; if(d&&d.f&&d.f.length===W*H){ BKF=Uint8Array.from(d.f); for(let i=0;i<BKF.length;i++) if(BKF[i]&&!mask[i]) BKF[i]=0; } else BKF=null; },
-  reset:()=>{ BKF=null; BK.cand.clear(); } }); }catch(e){}
+  save:()=>({f:BKF&&BKF.length===W*H?BKF:null,gl:DGS===surf?DGL:null,gb:DGS===surf?DGB:null}),
+  load:d=>{ DGS=null; if(d&&d.gl&&d.gb&&d.gl.length===W){ dgNew(); DGL.set(d.gl); DGB.set(d.gb); }
+    BK.cand.clear(); BK.ld=d?(d.f?(d.f.constructor.name+':'+d.f.length+'/'+W*H):'nof'):'nod'; if(d&&d.f&&d.f.length===W*H){ BKF=Uint8Array.from(d.f); for(let i=0;i<BKF.length;i++) if(BKF[i]&&!mask[i]) BKF[i]=0; } else BKF=null; },
+  reset:()=>{ BKF=null; DGS=null; BK.cand.clear(); } }); }catch(e){}
 // ---- probes (tests and screenshots)
 window.__blk=()=>({ld:BK.ld,on:BK.on,put:BK.put||0,cand:BK.cand.size,grown:BK.grown,removed:BK.removed,carry:BK.carry,placed:BKF?BKF.reduce((a,v)=>a+(v&1),0):0,grass:BKF?BKF.reduce((a,v)=>a+(v>>1&1),0):0});
 window.__blkMouse=()=>[mx,my];
