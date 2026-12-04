@@ -2267,8 +2267,6 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
     if (lv && xb && xb.className === 'xb') {
       const tool = !!(st && st.lvl != null);
       s.classList.toggle('tl', tool);
-      const lt = tool && st.lvl > 1 ? 'L' + st.lvl : '';
-      if (lv.textContent !== lt) lv.textContent = lt;
       if (tool && I) { const r = I.rarity(st); s.style.setProperty('--rc', r.col); s.style.setProperty('--rb', r.col + '99'); xb.firstChild.style.width = Math.round(I.xpFrac(st) * 100) + '%'; }
       else s.style.removeProperty('--rb');
     }
@@ -3681,7 +3679,7 @@ HUD2.setBar = function(slots, selected){
     else{
       s.classList.remove('empty');
       if(s._id!==sl.key){ setIcon(im,anyIcon(sl.icon,'bar:'+sl.key)||itemIcon(sl.key)); s._id=sl.key; s._lv=null; }
-      const c=sl.tool?(sl.lvl>1?'L'+sl.lvl:''):sl.count>1?(sl.count>9999?(Math.floor(sl.count/1000))+'k':String(sl.count)):''; // @@GEARPANEL3 short counts
+      const c=sl.tool?'':sl.count>1?(sl.count>9999?(Math.floor(sl.count/1000))+'k':String(sl.count)):''; // @@GEARPANEL3 short counts
       if(n._v!==c){ if(!sl.tool&&n._v&&c&&+c>+n._v){ s.classList.remove('pick'); void s.offsetWidth; s.classList.add('pick'); } n._v=c; const q=!sl.tool&&c?HUD2.num(c):null; n.classList.toggle('px',!!q); if(q){ n._k=''; n.style.display=''; setIcon(n,q); n.style.setProperty('--nw',q.w); n.style.setProperty('--nh',q.h); } else setPx(n,c,sl.rc||P.gold); }
       s.classList.toggle('tool',!!sl.tool);
       setPx(lv,'','');
@@ -47923,7 +47921,7 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
 /* @@A11Y begin */
 // a11y: accessibility pass (tools/a11y.js, embedded by tools/patch_a11y.py as its own <script> block right before the
 // game script; docs/settings.md "Accessibility"). Global `A11Y`.
-//   1. Rarity without colour: every rare-or-better slot (pack, chest, gear, HUD hotbar) shows 1-4 small pips in its top
+//   1. Rarity without colour: with Colourblind rarity colours on (2.), every rare-or-better slot (pack, chest, gear, HUD hotbar) shows 1-4 small pips in its top
 //      right corner (Uncommon 1 .. Legendary 4), and item tooltips name the rarity after the type word ("Lv 3 · Rare").
 //   2. Settings > Video > "Rarity colours": Standard / Colourblind. Colourblind swaps Items.RARITY to a palette that
 //      stays apart under deuteranopia and protanopia (min CIELAB dE 37 between any two, Machado 2009 simulation; the
@@ -47947,9 +47945,9 @@ html.t2on .h2 .jrn .jy{max-height:calc(100vh - var(--sat,0px) - var(--sab,0px) -
   // ------------------------------------------------------------------ 1. pips (pure CSS on the existing data-r)
   const PIP = n => { const s = []; for (let i = 1; i < n; i++) s.push(`calc(var(--u,2px)*${-2 * i}) 0 0 var(--rcol,#e4dccc)`);
     for (let i = 0; i < n; i++) s.push(`calc(var(--u,2px)*${-2 * i}) 0 0 var(--u,2px) rgba(20,12,16,.85)`); return s.join(','); };
-  const SEL = (n, x) => `html .gdinv .s[data-r="${n}"]${x || ''}::after,html .gdinv .gp .s.full[data-r="${n}"]::after,html .h2 .hs[data-r="${n}"]::after`;
-  const PIPCSS = `/* @@A11Y rarity pips: 1-4 dots, top right (colour-free cue; docs/settings.md) */
-html .gdinv .s[data-r]:not(.trash)::after,html .gdinv .gp .s.full[data-r]::after,html .h2 .hs[data-r]::after{content:'';display:block;position:absolute;left:auto;bottom:auto;
+  const SEL = (n, x) => `html.a11y-cb .gdinv .s[data-r="${n}"]${x || ''}::after,html.a11y-cb .gdinv .gp .s.full[data-r="${n}"]::after,html.a11y-cb .h2 .hs[data-r="${n}"]::after`;
+  const PIPCSS = `/* @@A11Y rarity pips: 1-4 dots, top right, only with Colourblind rarity colours (colour-free cue; docs/settings.md) */
+html.a11y-cb .gdinv .s[data-r]:not(.trash)::after,html.a11y-cb .gdinv .gp .s.full[data-r]::after,html.a11y-cb .h2 .hs[data-r]::after{content:'';display:block;position:absolute;left:auto;bottom:auto;
   right:calc(var(--u,2px)*2);top:calc(var(--u,2px)*2);width:var(--u,2px);height:var(--u,2px);margin:0;background:var(--rcol,#e4dccc);opacity:1;pointer-events:none;z-index:3;filter:none}
 ${[1, 2, 3, 4].map(n => `${SEL(n)}{box-shadow:${PIP(n)}}`).join('\n')}`;
   function pipStyle() {
@@ -60050,17 +60048,32 @@ function trvGrab(mode,L,r){ const p=player; TRV.mode=mode; TRV.lad=L?{cx:L.cx}:n
   p.vy=0; p.onGround=true; p.coyote=.1; p.airJumps=1; TRV.stats.grabs=(TRV.stats.grabs||0)+1; }
 function trvDetach(){ if(TRV.mode==='climb'||TRV.mode==='rope'||TRV.mode==='mantle'){ const p=player; p.onGround=false; } TRV.mode=null; TRV.lad=null; TRV.rope=null; TRV.vine=null; TRV.mant=null; }
 
+// ---- (wade) water up to the chest is walked through ------------------------------------------------------------------
+// TRV.wade = how deep the feet are (px) while the bed is within reach, else 0. Depth = water on the body + the gap down to the
+// bed, so it is the same standing or jumping. Two columns, the lower one counts: a thin stream from above is not depth.
+// Returns the share of the body the game's gravity treats as under water: 0 while wading (no buoyancy).
+var TRV_WADE={on:17,off:19,slow:.45};
+function trvWade(sub){ const p=player, was=TRV.wade; TRV.wade=0;
+  if(sub<.02||TRV.mode||trvJet()||(typeof DBG!=='undefined'&&DBG.fly)) return sub;
+  const lim=was?TRV_WADE.off:TRV_WADE.on, f=Math.floor(p.y+p.h+.001), xa=Math.floor(p.x), xb=Math.floor(p.x+p.w-.001); let a=0, b=0;
+  for(let y=f-lim-2;y<f;y++){ if(Fluids.at(xa,y)) a++; if(Fluids.at(xb,y)) b++; }
+  const wet=Math.min(a,b); let gap=0; while(wet+gap<=lim&&boxFree(p.x,f+gap,p.w,1)&&!platAt(p,gap+1)) gap++;
+  if(wet+gap>lim) return sub;
+  TRV.wade=Math.max(1,wet); return 0; }
+function trvWadeK(){ return TRV.wade?1-TRV_WADE.slow*clamp((TRV.wade-2)/14,0,1):1; }
+
 // ---- after gravity (and the gear): climbing, swimming, grapple pull, ledge grab --------------------------------------
 function trvPhys(dt,ax,sp,sub){ const p=player; trvRopes(dt); trvHookStep(dt);
   if(typeof DBG!=='undefined'&&DBG.fly){ TRV.swim=0; TRV.dive=0; TRV.diving=false; return; }
   if(trvJet()&&TRV.mode){ trvDetach(); if(TRV.hook&&TRV.hook.st==='latch') TRV.hook.st='back'; }
   // ---- water ----
   const cx=p.x+p.w/2, wat=typeof Fluids!=='undefined'&&Fluids.count();
-  TRV.head=!!(wat&&Fluids.at(Math.floor(cx),Math.floor(p.y+3)));
+  TRV.head=!!(wat&&!(TRV.wade&&!p.crouch)&&Fluids.at(Math.floor(cx),Math.floor(p.y+3)));
   if(!wat) sub=0;
   if(TRV.wasSub<.12&&sub>=.12&&p.vy>50) trvSplash(clamp(p.vy/220,.45,1.6),false);
   if(TRV.wasSub>=.3&&sub<.12&&p.vy<-40) trvSplash(.6,true);
-  TRV.wasSub=sub; TRV.swim=TRV.mode?0:sub;
+  TRV.wasSub=sub; TRV.swim=TRV.mode||TRV.wade?0:sub;
+  if(TRV.wade&&p.vy>70) p.vy+=(70-p.vy)*Math.min(1,dt*12*sub); // water still breaks a fall
   if(TRV.head){ TRV.breath=Math.max(0,TRV.breath-dt/(TRV_BREATH*(typeof GearLook!=='undefined'?GearLook.k('breath'):1))); if(Math.random()<dt*(TRV.breath<.25?3:1.4)) trvBubble(cx+p.face*2,p.y+4,1); }
   else TRV.breath=Math.min(1,TRV.breath+dt/2.5);
   if(TRV.breath<=0){ TRV.drownT-=dt; if(TRV.drownT<=0){ TRV.drownT=1.5; const h=fluidHost(); if(h.hurt(1)){ TRV.stats.drown=(TRV.stats.drown||0)+1; for(let k=0;k<6;k++) trvBubble(cx+(Math.random()-.5)*4,p.y+4,1); trvSnd('bubble',.6); } } } else TRV.drownT=1.5;
@@ -60500,6 +60513,9 @@ window.__trvTest=(only)=>{ const p=player; if(!p.onGround){ p.y=surf[Math.round(
   run('grapple',()=>{ block(x0+80,x0+220,g-112,g-100); place(x0+100); const ox=mx, oy=my; mx=x0+160; my=g-100; trvHookFire(); mx=ox; my=oy; let lat=null, near=null;
     trvSim(120,{},f=>{ if(lat===null&&TRV.mode==='grapple') lat=f; const k=TRV.hook; if(k&&k.st==='latch'&&near===null&&Math.hypot(k.x-(p.x+p.w/2),k.y-(p.y+6))<12) near=f; return near!==null; });
     const hang=st(); trvSim(20,{}); const held=st(); trvSim(1,{Space:true,press:'Space'}); const fl=st(); trvSim(15,{}); return {latchFrame:lat,nearFrame:near,hang,held,fling:fl,after15:st(),hook:TRV.hook&&TRV.hook.st}; });
+  // 5b: wading: feet stay on the bed with no keys, walking and W held; slower the deeper
+  run('wade',()=>{ if(typeof Fluids==='undefined') return 'no Fluids'; const a=x0+40, b=x0+200, res={}; for(const d of [6,12,16]){ clr(); block(a-6,a-1,g-50,g-1); block(b+1,b+6,g-50,g-1); for(let y=g-d;y<g;y++) for(let x=a;x<=b;x++) Fluids.add(x,y,0);
+      place(x0+60); trvSim(30,{}); let off=0, v=0; const c=()=>{ if(!p.onGround) off++; v=Math.max(v,Math.abs(p.vx)); return false; }; trvSim(60,{},c); trvSim(60,{KeyD:true},c); trvSim(90,{KeyW:true},c); res[d]={offGround:off,speed:R(v),sub:R(TRV.wasSub)}; } return res; });
   // 6: swimming: fall into a 40 px deep pool, float, dive (breath drops), swim up, jump out over the bank
   run('swim',()=>{ if(typeof Fluids==='undefined') return 'no Fluids'; const a=x0+40, b=x0+160; block(a-6,a-1,g-50,g-1); block(b+1,b+6,g-50,g-1); for(let y=g-40;y<g;y++) for(let x=a;x<b;x++) Fluids.add(x,y,0);
     place(x0+100,g-80); let inW=null; trvSim(150,{},f=>{ if(inW===null&&TRV.swim>.12) inW=f; return false; }); const float=Object.assign(st(),{head:TRV.head,sub:R(TRV.swim)});
@@ -73317,7 +73333,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   const invOpen=imMoveBlock(); /*@@INVMOVE move with panels open*/
   const p=player, ax=invOpen?0:(Keys.is('right')?1:0)-(Keys.is('left')?1:0), sp=ffRun(Keys.is('sprint')?84:52)*gearMod('move');
   const onMud=p.onGround&&mudUnder(p);
-  p.vx+=(ax*sp*(onMud?.55:1)-p.vx)*Math.min(1,dt*mvfAccel(ax,onMud)); if(ax) p.face=ax; if(lmb) p.face=mx<p.x+3?-1:1;
+  p.vx+=(ax*sp*(onMud?.55:1)*trvWadeK()-p.vx)*Math.min(1,dt*mvfAccel(ax,onMud)); if(ax) p.face=ax; if(lmb) p.face=mx<p.x+3?-1:1;
   if(p.onGround) p.coyote=mvfCoyote(); else p.coyote-=dt;
   if(p.onGround) p.airJumps=1;
   mvfPre(dt,ax); trvPre(dt,ax); mvfWall(dt,ax);
@@ -73327,8 +73343,8 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   if(jumpPressed&&p.coyote>0){ p.vy=-178*Math.sqrt(GVH/270); p.coyote=0; if(typeof Audio2!=='undefined') Audio2.play('jump'); else sfx(300,.07,'square',.02,520); }
   else if(jumpPressed&&p.airJumps>0&&!DBG.fly){ p.airJumps--; p.vy=-165*Math.sqrt(GVH/270); if(typeof Audio2!=='undefined') Audio2.play('jump',{pitch:1.25}); else sfx(420,.08,'square',.02,700); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:.7}); for(let k=0;k<8;k++) parts.push({x:p.x+p.w/2,y:p.y+p.h,vx:(Math.random()-.5)*60,vy:20+Math.random()*30,life:.35,max:.35,c:'#e8f4ff',glow:true}); }
   mvfPostJump(dt);
-  const held=Keys.is('jump'); const sub=typeof Fluids!=='undefined'&&Fluids.count()?Fluids.playerBuoyancy(p.x,p.y,p.w,p.h):0;
-  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*GVH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,sub); trvPhys(dt,ax,sp,sub); mvfPhys(dt,ax,sp,sub);
+  const held=Keys.is('jump'); const wet=typeof Fluids!=='undefined'&&Fluids.count()?Fluids.playerBuoyancy(p.x,p.y,p.w,p.h):0, sub=trvWade(wet); /* wade */
+  p.vy=Math.min(p.vy+(held||p.vy>0?520:1100)*mvfGrav(held,sub)*GVH/270*dt*(1-.85*sub),mvfCap(sub)*(1-.6*sub)); if(sub>.4){ if(held) p.vy=Math.max(p.vy-260*dt,-70); p.vx*=Math.pow(.25,dt); } gearPhys(dt,ax,sp,wet); trvPhys(dt,ax,sp,wet); mvfPhys(dt,ax,sp,wet);
   const wasG=p.onGround, preVy=p.vy;
   useWand(dt); if(DBG.fly){ p.vx=ax*110; p.vy=((keys.KeyS?1:0)-(keys.KeyW||keys.Space?1:0))*110; p.x=clamp(p.x+p.vx*dt,0,W-p.w); p.y=clamp(p.y+p.vy*dt,0,H-p.h); p.onGround=false; } else if(!trvMove(dt)) movePlayer(dt); const cuS=!wasG&&p.onGround?cuLand(preVy):0; /* @@CUSHION */ mvfAfter(dt,wasG,preVy*(1-.3*cuS)); if(!wasG&&p.onGround&&preVy>120){ rig.landT=.12; polLand(preVy); if(typeof Audio2!=='undefined') Audio2.play('land',{vol:1-.7*cuS}); if(typeof VFX!=='undefined') VFX.emit('land_dust',p.x+p.w/2,p.y+p.h,{power:clamp(preVy/250,.5,1.6)}); }
   if(typeof Audio2!=='undefined'&&p.onGround&&Math.abs(p.vx)>20){ p.strideT=(p.strideT||0)-dt; if(p.strideT<=0){ p.strideT=Math.abs(p.vx)>60?.24:.32; const fm=mask[Math.min(H-1,Math.round(p.y+p.h+1))*W+clamp(Math.round(p.x+p.w/2),0,W-1)]; mvfStep(fm,p); } }
