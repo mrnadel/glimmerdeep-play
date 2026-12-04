@@ -66006,6 +66006,8 @@ function bstGlowRemains(ctx,Sd,halo){ for(const q of BST.remains){ if(q.x>=camX-
 // ---- per frame (from updateMobs, after combat)
 function bstUpdate(dt){ try{ bstUpdate0(dt); }catch(e){ if(!BST.err){ BST.err=String(e&&e.stack||e).slice(0,400); console.error('bestiary update',e); } } }
 function bstUpdate0(dt){ if(!bstOk()) return; const t0=performance.now(); if(!BST.boot) bstBoot();
+  // a new map (a load sets scanMask to null and keeps its records): the old arenas would spawn bosses anywhere, even at ground level, until the scan ends
+  if(BST.scanMask&&BST.scanMask!==mask){ BST.scanMask=null; BST.gen=null; BST.recs=[]; BST.remains=[]; BST.arenas=[]; BST.mid=[]; BST.intro=null; }
   Mobs.view=[camX,camY,camX+VW,camY+VH]; BST.days+=dt/Math.max(60,typeof stgDayLen==='function'?stgDayLen():240);
   // web slow: undo part of this frame's walk (movePlayer ran before us), and damp jumps
   const sl=Bestiary.slow; if(sl>0&&BST.px!=null&&!CB.dead){ const dx=player.x-BST.px; if(Math.abs(dx)<6&&dx){ const nx=BST.px+dx*(1-.55*sl); if(boxFree(nx,player.y,player.w,player.h)) player.x=nx; } if(player.vy<-100) player.vy=Math.max(player.vy,-100-60*(1-sl)); }
