@@ -51191,7 +51191,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     if (v === PAN.to) return; const now = performance.now(); PAN.from = panVal(now); PAN.to = v; PAN.t0 = now + 120;   // after the column has slid in: not both in the same frames
 
   }
-  IP.repan = repan;
+  IP.repan = () => { if (open() && IP.w) t2(IP.w); repan(); };   // the craft dock changed size: the touch buttons make room too
   IP.panPx = () => panVal(performance.now());
   // world px at the right of the view that nobody sees: behind the column, once it has slid in and reaches the floor
   let inAt = 0, lastS = 0;
@@ -51201,7 +51201,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   // moves into the free strip of world left of the panels (a chest / trader, the dock, the column)
   function t2(ipw) {
     const bar = document.querySelector('.t2t');
-    if (!bar || !bar.offsetWidth || !open() || port()) { H.classList.remove('ipoe-t2', 'ipoe-t2low'); return; }
+    if (!bar || !open() || port()) { H.classList.remove('ipoe-t2', 'ipoe-t2low'); return; }
+    if (!bar.offsetWidth) return;   // hidden for a moment: it keeps its place
     const [L, Rr] = free(ipw);
     const bw = bar.offsetWidth, x = Math.round(Math.max(4, Math.min(Rr - bw - 4, L + (Rr - L - bw) / 2)));
     setV('--ipt2x', x + 'px'); H.classList.add('ipoe-t2');
@@ -51237,6 +51238,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function onInvClass() {
     const o = open(); hang(o);
     if (o && !wasOpen) { inAt = performance.now(); requestAnimationFrame(lay); }   // before the first picture, after everything else has changed: one layout, not four
+    else if (o) requestAnimationFrame(() => IP.w && t2(IP.w));   // the opening animation ended
     else { H.classList.remove('ipoe-t2', 'ipoe-t2low', 'ipoe-pcraft'); repan(); }
     wasOpen = o;
     if (!o && H.classList.contains('ipoe-trade') && root.Villagers && Villagers.trade.isOpen()) Villagers.trade.close();   // Esc / I closed the inventory: the trade goes too
