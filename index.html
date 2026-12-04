@@ -42538,7 +42538,7 @@ const geoShell=(V,x,y,a,tall)=>{ const C=Math.cos(a), N=Math.sin(a), k=tall?1:.6
   cry([[-4,2,12*k,5,-.3],[4,0,25*k,8,.12],[12,0,18*k,6,.55]]); cry([[0,4,9*k,4,-.1],[9,4,10*k,5,.3]]);
   V.push({d:['Sf~3 -9 2 -5 1 -2 4 -4 8 -9 6','Sf+~3 -2 4 3 2 7 4 5 9 -1 8','Sf~3 7 4 12 2 16 2 15 7 10 9 6 8'],x,y,r:a}); };
 SPEC.geode={ W:130, H:115, OX:55, OY:90, out:'#08040c', line:'#150a20', acc:'#b060ff',
-  ramps:{ S:['#1c142c','#3a3150','#5c5474','#86809c','#b6b2c6','#eae8f2'], C:['#30105c','#5a1ea4','#8a3cdc','#b96cf6','#e0a6ff','#fdf2ff'], A:['#260a18','#521824','#882c2e','#bc4a36','#e27e4c','#fac488'] },
+  ramps:{ S:['#3a2e58','#564a76','#766c92','#9892ae','#b6b2c6','#eae8f2'], C:['#30105c','#5a1ea4','#8a3cdc','#b96cf6','#e0a6ff','#fdf2ff'], A:['#42142a','#6c2030','#963434','#bc4a36','#e27e4c','#fac488'] },
   glowK:{C:3}, pal:{ '*':'#f08cff', '+':'#ffffff', t:'#180828', k:'#0c0612' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
   pose(a,i){ let sy=0, sx=0, sa=0, wx=23, wy=-17, wr=-.12, op=.22, eye='*', drop=0, L=[0,0,0], up=[0,0,0], small=0, hide=0, jit=0;
     if(a==='sleep') hide=1;
@@ -42569,8 +42569,8 @@ SPEC.geode={ W:130, H:115, OX:55, OY:90, out:'#08040c', line:'#150a20', acc:'#b0
 
 // OLD KILN, the Ember Depths: a toad with a brick kiln for a back and furnace bars for teeth. Its throat swells before every attack.
 SPEC.kiln={ ex:-.1, W:130, H:115, OX:55, OY:85, out:'#050206', line:'#0e0610', acc:'#ff8a28',
-  ramps:{ A:['#17122a','#352d4c','#5a5274','#857d9c','#b0a8c2','#dad5e4'], R:['#1e0a12','#481c26','#743038','#9a4a44','#c07258','#e2a67c'], I:['#16121c','#322e3a','#545060','#7e7a88','#aeacb6','#e0dfe6'], F:['#b02c0c','#e4560e','#fb8620','#ffb83a','#ffe27e','#fff8d8'], D:['#4a3a40','#7a645c','#a89080','#ccb69c','#e8d8c0','#fbf4e4'], B:['#3a2438','#64425a','#946a78','#c09894','#e2c4b0','#f6e6d2'] },
-  glowK:{F:2}, pal:{ '*':'#ffb030', '+':'#fff4c0', k:'#0c060c', m:'#3a0c0c', h:'#5a5274' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
+  ramps:{ A:['#382f56','#544a72','#736a8e','#968eac','#b0a8c2','#dad5e4'], R:['#1e0a12','#481c26','#743038','#9a4a44','#c07258','#e2a67c'], I:['#16121c','#322e3a','#545060','#7e7a88','#aeacb6','#e0dfe6'], F:['#b02c0c','#e4560e','#fb8620','#ffb83a','#ffe27e','#fff8d8'], D:['#4a3a40','#7a645c','#a89080','#ccb69c','#e8d8c0','#fbf4e4'], B:['#3a2438','#64425a','#946a78','#c09894','#e2c4b0','#f6e6d2'] },
+  glowK:{F:2}, pal:{ '*':'#ffb030', '+':'#fff4c0', k:'#0c060c', m:'#3a0c0c', h:'#544a72' }, emis:'*+', emisHi:'+', parts:{}, anims:BOSS_ANIMS,
   pose(a,i){ let by=0, hx=0, hy=0, hr=0, jr=0, th=0, fire=1, eye='*', ff=0, bf=0, lift=0, fl=i%3, flame=0;
     if(a==='sleep'){ by=2; hy=2; fire=0; eye='k'; }
     else if(a==='idle'){ th=pick([0,0,.15,.25,.15,0],i); hy=pick([0,0,-1,-1,0,0],i); eye=i===5?'k':'*'; }
