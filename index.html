@@ -1799,7 +1799,7 @@ const BLUEPRINTS={"cut_1":{"name":"cut_1","w":135,"h":111,"roles":["............
   // @@SMALLFIX2 equip sound: gear worn or taken off in the gear panel
   function eqSnd(k) { try { if (root.Audio2 && root.Audio2.play) root.Audio2.play('equip', k === 'unequip' ? { vol: .75, pitch: .9 } : {}); } catch (_) {} }
   function changed(reason) {
-    render(); if (reason === 'equip' || reason === 'unequip') eqSnd(reason); // @@SMALLFIX2
+    render(); if (reason === 'equip' || reason === 'unequip') eqSnd(reason); else if (root.UiSound) root.UiSound.item(reason); // @@SMALLFIX2 @@UISND
     if (typeof API.onChange === 'function') { try { API.onChange(reason); } catch (e) { console.error(e); } }
   }
 
@@ -13336,7 +13336,30 @@ function createEngine(ctx, seed, opt) {
         nburst(o, SR, r, 0, .08, .08, .01, .03, 9000, 3000); }, len: .26 },
     jc_thunk: { v: 4, g: .55, j: 1.1, max: 3, wet: .05, gen(o, r) { tone(o, SR, 0, .09, 170 + r() * 30, 80, .6, .0015, .028); nburst(o, SR, r, 0, .03, .35, .0004, .008, 2400, 120); }, len: .12 },
     // @@JUICE-SFX end
+    // @@UISND begin: leather, paper, wood and a real flame (tools/patch_uisound.py)
+    inv_open: { v: 4, g: .42, j: .8, max: 1, ui: 1, wet: .05, gen(o, r) { uiAir(o, r, 0, .17, t => 500 + 1300 * t, 1, .5, 22); tone(o, SR, .01, .09, 150, 105, .35, .004, .03);
+        for (const [t, a] of [[.1, .2], [.145, .12]]) { const f = 1900 + r() * 300; modal(o, SR, r, t, [f, f * 1.51, f * 2.6], [a, a * .5, a * .3], [.045, .03, .015]); } }, len: .36 },
+    inv_close: { v: 4, g: .42, j: .8, max: 1, ui: 1, wet: .05, gen(o, r) { uiAir(o, r, 0, .13, t => 1600 - 1100 * t, 1, .42, 20); tone(o, SR, .09, .12, 135, 70, .6, .002, .035); nburst(o, SR, r, .09, .05, .4, .001, .012, 1300);
+        const f = 1500 + r() * 200; modal(o, SR, r, .125, [f, f * 2.3], [.14, .06], [.025, .012]); }, len: .3 },
+    item_up: { v: 5, g: .34, j: 1.4, max: 2, ui: 1, gen(o, r) { uiAir(o, r, 0, .05, t => 900 + 900 * t, 1.1, .25, 0); tone(o, SR, .005, .06, 260, 400, .45, .003, .018); }, len: .1 },
+    item_down: { v: 5, g: .4, j: 1.4, max: 2, ui: 1, gen(o, r) { tone(o, SR, 0, .08, 250, 150, .6, .001, .02); nburst(o, SR, r, 0, .025, .4, .0004, .006, 1800, 200); }, len: .12 },
+    lamp_on: { v: 4, g: .55, j: .7, max: 1, ui: 1, wet: .06, gen(o, r) { // flint, flint, the flame catches and settles
+        for (const [t, a] of [[0, .35], [.085, .5]]) { nburst(o, SR, r, t, .035, a, .003, .009, 0, 2600); const f = 3100 + r() * 500; modal(o, SR, r, t, [f], [.08], [.01]); }
+        uiAir(o, r, .12, .46, t => 260 + 900 * Math.sin(Math.PI * Math.min(1, t * 1.35)), .8, .6, 13); tone(o, SR, .12, .2, 85, 150, .35, .02, .06);
+        for (let i = 0; i < 7; i++) nburst(o, SR, r, .2 + r() * .5, .004, .1 + r() * .16, .0002, .0012, 0, 1500); }, len: .8 },
+    lamp_off: { v: 4, g: .55, j: .7, max: 1, ui: 1, wet: .06, gen(o, r) { // a breath, the flame flutters out, the wick hisses, the little door clicks
+        uiAir(o, r, 0, .2, t => 1500 - 1050 * t, .8, .6, 0); uiAir(o, r, .07, .2, t => 420 - 240 * t, .9, .45, 27); tone(o, SR, .06, .14, 130, 58, .35, .006, .04);
+        const n = .42 * SR | 0, s = .17 * SR | 0; for (let i = 0, y = 0; i < n && s + i < o.length; i++) { const w = r() * 2 - 1; o[s + i] += (w - y) * .05 * Math.min(1, i / (.03 * SR)) * Math.exp(-i / (.11 * SR)); y = w; }
+        const f = 1700 + r() * 200; modal(o, SR, r, .3, [f, f * 2.4, f * 3.7], [.12, .06, .03], [.03, .02, .01]); }, len: .66 },
+    map_open: { v: 4, g: .42, j: .8, max: 1, ui: 1, wet: .04, gen(o, r) { uiAir(o, r, 0, .32, t => 1300 + 1500 * t, .8, .32, 17); for (let i = 0; i < 26; i++) nburst(o, SR, r, Math.pow(r(), .8) * .3, .006, .06 + r() * .16, .0003, .002, 7000, 1100); nburst(o, SR, r, .31, .03, .3, .0005, .008, 2600, 300); }, len: .42 },
+    map_close: { v: 4, g: .42, j: .8, max: 1, ui: 1, wet: .04, gen(o, r) { uiAir(o, r, 0, .2, t => 2600 - 1500 * t, .8, .32, 21); for (let i = 0; i < 16; i++) nburst(o, SR, r, r() * .18, .006, .06 + r() * .14, .0003, .002, 6000, 1000); tone(o, SR, .18, .06, 190, 120, .3, .001, .016); }, len: .3 },
+    menu_open: { v: 3, g: .5, j: .4, max: 1, ui: 1, wet: .12, gen(o, r) { uiAir(o, r, 0, .1, t => 500 + 500 * t, 1, .12, 0); modal(o, SR, r, .03, [174, 398, 712], [.55, .25, .1], [.07, .04, .02]); modal(o, SR, r, .12, [232, 530, 940], [.4, .2, .08], [.07, .04, .02]); nburst(o, SR, r, .03, .01, .2, .0003, .003, 2200); }, len: .4 },
+    menu_close: { v: 3, g: .5, j: .4, max: 1, ui: 1, wet: .12, gen(o, r) { modal(o, SR, r, 0, [232, 530, 940], [.4, .2, .08], [.06, .04, .02]); modal(o, SR, r, .08, [155, 356, 640], [.55, .22, .08], [.07, .04, .02]); nburst(o, SR, r, .08, .01, .2, .0003, .003, 2000); }, len: .36 },
+    // @@UISND end
   };
+  // @@UISND moving air or cloth: swept noise under a half-sine; fl = flutter in Hz (0 = smooth)
+  function uiAir(o, r, t0, d, fc, q, a, fl) { const n = d * SR | 0, s = t0 * SR | 0, x = new Float32Array(n), ph = r() * TAU; for (let i = 0; i < n; i++) x[i] = r() * 2 - 1; sweepBP(x, SR, fc, q);
+    for (let i = 0; i < n; i++) x[i] *= Math.sin(Math.PI * Math.sqrt(i / n)) * (fl ? .6 + .4 * Math.sin(ph + TAU * fl * i / SR) : 1); normalize([x], a); for (let i = 0; i < n && s + i < o.length; i++) o[s + i] += x[i]; }
   function creak(o, r, t0, d, f, a) { const s = t0 * SR | 0, n = d * SR | 0, x = new Float32Array(n); let ph = 0; for (let i = 0; i < n; i++) { const t = i / n, ff = f * (1 + .35 * Math.sin(TAU * (1.5 + r() * .02) * t) + .08 * (r() - .5)); ph += ff / SR; if (ph >= 1) { ph -= 1; x[i] = 1; } }
     bq(x, bqc('bp', SR, 900, 3)); const y = Float32Array.from(x); bq(y, bqc('bp', SR, 1700, 4)); for (let i = 0; i < n; i++) x[i] = (x[i] + .6 * y[i]) * Math.sin(Math.PI * i / n); normalize([x], .35 * a); for (let i = 0; i < n && s + i < o.length; i++) o[s + i] += x[i]; }
   const sfxCache = {};
@@ -13348,27 +13371,31 @@ function createEngine(ctx, seed, opt) {
   const sfxVoices = [], perVoices = {};
   let pick_ = { t: -9, k: 0 };
   function duckMusic(t, depth) { duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(depth, t, .03); duck.gain.setTargetAtTime(1, t + .35, .9); }
-  // @@NATURE begin: the land speaks, a slow bass murmur on the music's chord (tools/patch_windvoice.py). o.n = syllables
-  let nat = null;
-  function natureVoice(t, vol, n, pan) {
-    const pc = M.chord ? M.chord.r : 2, f = mtof(pc >= 8 ? 24 + pc : 36 + pc), per = 1.3, end = t + .1 + n * per + 1, stop = end + 4;   // G#1..G2
+  // @@NATURE begin: the land speaks, a slow bass murmur on the music's chord (tools/patch_windvoice.py). o.n = syllables, o.pitch
+  // The lowest note (49-98 Hz) is felt; overdrive puts its overtones at 100-500 Hz, so small speakers speak too. The music hushes.
+  let nat = null; const THROAT = new Float32Array(513); for (let i = 0; i < 513; i++) { const x = i / 256 - 1; THROAT[i] = Math.tanh(3.2 * x + .5) - Math.tanh(.5); }
+  function natureVoice(t, vol, n, pan, pitch) {
+    const pc = M.chord ? M.chord.r : 2, f = mtof(pc >= 8 ? 24 + pc : 36 + pc) * pitch, per = 1.55, end = t + .1 + n * per + 1, stop = end + 4;
     if (nat) nat.gain.setTargetAtTime(0, t, .5);
-    const out = nat = G(1), env = G(0), p = P(pan), dry = G(.5 * vol), wet = G(.5 * vol); env.connect(out).connect(p); p.connect(dry).connect(sfxBus); p.connect(wet).connect(sfxWet);
-    const lo = F('lowpass', 240, .5), f1 = F('bandpass', 300, 4), f2 = F('bandpass', 700, 6), mouth = G(1), w = [], VOW = [[290, 620], [430, 820], [350, 960], [520, 900]];
-    mouth.connect(lo).connect(G(.5)).connect(env); mouth.connect(f1).connect(G(1.1)).connect(env); mouth.connect(f2).connect(G(.8)).connect(env);
+    const out = nat = G(1), env = G(0), p = P(pan), dry = G(.62 * vol), wet = G(.6 * vol); env.connect(out).connect(p); p.connect(dry).connect(sfxBus); p.connect(wet).connect(sfxWet);
+    const thr = ctx.createWaveShaper(); thr.curve = THROAT; const dc = F('highpass', 35, .5), lo = F('lowpass', 260, .5), f1 = F('bandpass', 300, 3), f2 = F('bandpass', 700, 6), mouth = G(1), w = [], VOW = [[260, 560], [380, 760], [310, 880], [440, 820]];
+    mouth.connect(thr).connect(dc); dc.connect(lo).connect(G(.5)).connect(env); dc.connect(f1).connect(G(.85)).connect(env); dc.connect(f2).connect(G(.4)).connect(env);
     const osc = (mul, det, g, dest) => { const o = ctx.createOscillator(); if (dest === mouth) o.setPeriodicWave(WAVES.warm); o.frequency.value = f * mul; o.detune.value = det; o.connect(G(g)).connect(dest); o.start(t); o.stop(stop); w.push([o, mul]); return o; };
-    osc(1, -5, .34, mouth); osc(1, 6, .34, mouth); osc(1.5, 2, .1, mouth); const last = osc(1, 0, .3, env);
-    const br = F('bandpass', 300, 1.1); if (BUF.pink) { const s = ctx.createBufferSource(); s.buffer = BUF.pink; s.loop = true; s.connect(br).connect(G(.5)).connect(env); s.start(t, R() * 3); s.stop(stop); }   // breath
-    for (let k = 0; k < n; k++) { const at = t + .1 + k * per, v = pick(VOW), st = k === 0 || k === n - 1 ? 0 : pick([-5, 0, 2]);
-      env.gain.setTargetAtTime(k ? .85 : 1, at, .38); env.gain.setTargetAtTime(.4, at + .8, .3);
+    osc(1, -7, .34, mouth); osc(1, 8, .34, mouth); osc(1.5, 2, .1, mouth); const last = osc(1, 0, .34, env);
+    const lfo = ctx.createOscillator(), lg = G(.16); lfo.frequency.value = 5.3; lfo.connect(lg).connect(mouth.gain); lfo.start(t); lfo.stop(stop);   // a slow rattle in the throat
+    const br = F('bandpass', 300, 1.1); if (BUF.pink) { const s = ctx.createBufferSource(); s.buffer = BUF.pink; s.loop = true; s.connect(br).connect(G(.4)).connect(env); s.start(t, R() * 3); s.stop(stop); }   // breath
+    for (let k = 0; k < n; k++) { const at = t + .1 + k * per, v = pick(VOW), st = k === n - 1 ? -2 : k ? pick([-5, 0, 2]) : 0;
+      env.gain.setTargetAtTime(k ? .85 : 1, at, .3); env.gain.setTargetAtTime(.3, at + .95, .28);
       f1.frequency.setTargetAtTime(v[0], at, .3); f2.frequency.setTargetAtTime(v[1], at, .35); br.frequency.setTargetAtTime(260 + 420 * R(), at, .5);
-      for (const [o, mul] of w) o.frequency.setTargetAtTime(f * mul * Math.pow(2, st / 12), at, .25); }
-    env.gain.setTargetAtTime(0, end - .6, .8); last.onended = () => { try { p.disconnect(); } catch (_) { } if (nat === out) nat = null; };
+      for (const [o, mul] of w) { o.frequency.setTargetAtTime(f * mul * Math.pow(2, st / 12), at, .2); o.frequency.setTargetAtTime(f * mul * Math.pow(2, (st - 1.5) / 12), at + .8, .4); } }   // each word sinks
+    env.gain.setTargetAtTime(0, end - .6, .8);
+    duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(1 - .55 * Math.min(1, vol), t, .5); duck.gain.setTargetAtTime(1, end - .4, 1.4);
+    last.onended = () => { try { p.disconnect(); } catch (_) { } if (nat === out) nat = null; };
   }
   // @@NATURE end
   E.play = function (name, o) {
     o = o || {}; const t = Math.max(now(), o.when != null ? o.when : now()), vol = o.vol != null ? o.vol : 1;
-    if (name === 'nature') { natureVoice(t, vol, o.n || 3, clamp(o.pan || 0, -1, 1)); return; }
+    if (name === 'nature') { natureVoice(t, vol, o.n || 3, clamp(o.pan || 0, -1, 1), o.pitch || 1); return; }
     if (name === 'pickup') { // climbing in-key notes when picked up in quick succession
       if (t - pick_.t < .9) pick_.k = Math.min(pick_.k + 1, 7); else pick_.k = 0; pick_.t = t;
       const d = [4, 5, 6, 7, 9, 11, 12, 14][pick_.k], m1 = degMidi(d + 7, LYD), m2 = degMidi(d + 9, LYD), pan = o.pan || 0;
@@ -13509,6 +13536,7 @@ function createEngine(ctx, seed, opt) {
     for (const k in ST) ST[k] += (TG[k] - ST[k]) * (1 - Math.exp(-dt / TAUS[k]));
     ambTick(n, dt); musicTick(n);
   };
+  E.ui = name => { const d = SFXDEF[name]; return d && d.ui ? { b: sfxBuf(name)[0], g: d.g * UV.sfx * UV.sfx * UV.master * UV.master, j: d.j } : null; };   // @@UISND for menuPlay
   E.setMuted = (b, t, tc) => mute.gain.setTargetAtTime(b ? 0 : 1, t != null ? t : now(), tc || .05);   // @@BGMUTE tc: fade time constant
   // user volume per bus; v = slider position 0..1, gain = v^2 (perceptual), 1 = the mix as designed
   E.setVolume = function (bus, v, t) { if (!(bus in UV)) return; v = clamp(+v || 0, 0, 1); UV[bus] = v; const g = v * v, at = t != null ? t : now(), sm = n => n.gain.setTargetAtTime(g, at, .04);
@@ -13550,7 +13578,7 @@ Audio2._work = function (sr, seed) { const N = new Proxy(function () { }, { get:
 if (typeof document !== 'undefined' && !global.__AUTOMATED) supStart(document.currentScript && document.currentScript.text);
 Audio2.prepare = function () { if (!eng) Audio2.start(true); }; // @@SMOOTHSTART build the engine while loading (silent until a click resumes it)
 Audio2.start = function (quiet) { if (window.__AUTOMATED) return;
-  if (eng) { if (ctx.state !== 'running') ctx.resume(); return; }
+  if (eng) { if (ctx.state !== 'running') ctx.resume(); held = false; return; }
   try { ctx = new (global.AudioContext || global.webkitAudioContext)({ latencyHint: 'playback' }); } catch (_) { return; }
   eng = createEngine(ctx, (Math.random() * 2 ** 31) | 0, { defer: true, sup: SUP, busy: () => supBusy });
   try { localStorage.setItem('gd_asr', ctx.sampleRate); } catch (_) { }
@@ -13561,7 +13589,13 @@ Audio2.start = function (quiet) { if (window.__AUTOMATED) return;
 };
 let pending = null;
 Audio2.setState = function (s) { if (eng) eng.setState(s); else pending = Object.assign(pending || {}, s); };
-Audio2.play = function (name, opts) { if (eng && !muted && !bgOff && ctx.state === 'running') eng.play(name, opts); };
+// @@UISND pausing stops the whole sound engine, so the pause menu's own sounds go through a small second context (it sleeps when idle)
+let held = false, mctx = null, mT = 0;
+function menuPlay(name, o) { const q = !document.hidden && eng.ui(name), ua = navigator.userActivation; if (!q || (ua && !ua.hasBeenActive)) return; o = o || {};
+  try { if (!mctx) mctx = new (global.AudioContext || global.webkitAudioContext)(); if (mctx.state !== 'running') mctx.resume();
+    const s = mctx.createBufferSource(), g = mctx.createGain(); s.buffer = q.b; s.playbackRate.value = (o.pitch || 1) * Math.pow(2, (Math.random() * 2 - 1) * q.j / 12); g.gain.value = q.g * (o.vol != null ? o.vol : 1) * .52;   // .52: the master chain
+    s.connect(g).connect(mctx.destination); s.start(); clearTimeout(mT); mT = setTimeout(() => mctx.suspend(), 1500); } catch (_) { } }
+Audio2.play = function (name, opts) { if (!eng || muted || bgOff) return; if (ctx.state === 'running' && !held) eng.play(name, opts); else if (mctx || held) menuPlay(name, opts); };
 Audio2.underwater = function (k) { if (eng && eng.underwater) eng.underwater(k); };
 Audio2.setMuted = function (b) { muted = !!b; if (eng) eng.setMuted(muted || bgOff); };
 // @@BGMUTE the background gate (tools/bgmute.js): off = silence, tc = fade time constant in s
@@ -13570,8 +13604,8 @@ Audio2.isBackground = function () { return bgOff; };
 const VOLS = { master: 1, music: 1, ambience: 1, sfx: 1 };
 Audio2.setVolume = function (bus, v) { if (!(bus in VOLS)) return; VOLS[bus] = clamp(+v || 0, 0, 1); if (eng) eng.setVolume(bus, VOLS[bus]); };
 Audio2.getVolume = function (bus) { return VOLS[bus]; };
-Audio2.suspend = function () { if (ctx && ctx.state === 'running') ctx.suspend(); };
-Audio2.resume = function () { if (ctx && ctx.state !== 'running') ctx.resume(); };
+Audio2.suspend = function () { if (ctx && ctx.state === 'running') { held = true; ctx.suspend(); } };
+Audio2.resume = function () { if (ctx && (held || ctx.state !== 'running')) ctx.resume(); held = false; };
 Audio2.info = function () { return eng ? eng.info() : null; };
 Audio2.skip = function () { if (eng) eng.skip(); };
 Audio2.SFX = ['ff_roll', 'ff_slam', 'ff_parry', 'ff_crit', 'ff_bash', 'ff_spore', 'ff_aim', 'jc_pop', 'jc_soul', 'jc_thunk', 'mvf_dash', 'mvf_walljump', 'mvf_slide', 'step_snow', 'step_sand', 'step_mud', 'step_glass', 'dig_dirt', 'dig_stone', 'dig_wood', 'glass', 'crystal', 'swing', 'step_grass', 'step_stone', 'step_wood', 'jump', 'land', 'blast', 'fire', 'place', 'pickup', 'chest_open', 'chest_close', 'ui_click', 'ui_open', 'thunder', 'splash', 'creak', 'crash', 'thud', 'rustle', 'chime', 'whoosh', 'tick', 'hiss', 'bubble', 'sizzle', 'jet_loop', 'jet_start', 'jet_stop', 'jet_sputter', 'glide_open', 'glide_fold', 'glide_flap', 'grapple_fire', 'grapple_latch', 'grapple_reel'];
@@ -41071,7 +41105,7 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     let n = m ? +m[2] : 0;
     if (old && old.t < old.life) {
       if (m) { old.n += n; old.text = m[1] + old.n + ' ' + m[3]; old.pages = [[old.text]]; setArt(old); }
-      if (at) old.anchor = at; if (m) old.t = Math.min(old.t, FADE_IN); else if (old.pages.length === 1) old.t = Math.min(old.t, WIN); return true;
+      if (at) old.anchor = at; if (m) old.t = Math.min(old.t, FADE_IN); else if (old.pages.length === 1) old.t = Math.min(old.t, WIN); if (at && !m && clock - spoke > 3) voice(text, at); return true;
     }
     if (!m) {   // one big text at a time: the rest waits its turn, a thing you just used goes before messages with no place
       const cur = bigNow();
@@ -41085,12 +41119,12 @@ ${icons('.ifx-on.ifx-dn')}{transform:none;animation:none;filter:${ring} drop-sha
     const pages = m ? [[text]] : paginate(text, BIGW); let wd = 0; try { wd = Weather2.state().wind || 0; } catch (_) {}
     const it = { key, at: !!at, wt: m ? 1 : 2, k: m ? 1 : 2, n, text, name: '', col: o.color || (m ? '#d8f4b0' : '#fff0c4'), anchor: at || (m ? byPlayer : overPlayer), born: clock, t: 0, pages, page: 0,
       life: m ? 1.9 : (pages.length === 1 && o.sec || pageLife(pages[0])) + WIN * .7, sec: 0, dir: wd < 0 ? -1 : 1, drawn: -9, dist: 0, mode: 'full', ox: 0, oy: 0, fresh: true };
-    items.set(key, it); setArt(it); if (!m) voice(text); return true;
+    items.set(key, it); setArt(it); if (!m) voice(text, at); return true;
   };
-  /** the land speaks: a slow bass voice, as long as the text, softer when it spoke a moment ago */
+  /** the land speaks: a slow bass voice, as long as the text; messages with no place are softer when it spoke a moment ago */
   let spoke = -99;
-  function voice(text) {
-    if (!window.Audio2 || !Audio2.play) return; const soft = clock - spoke < 10; spoke = clock;
+  function voice(text, at) {
+    if (!window.Audio2 || !Audio2.play) return; const soft = !at && clock - spoke < 10; spoke = clock;
     try { Audio2.play('nature', { vol: soft ? .5 : 1, n: Math.max(2, Math.min(4, Math.round(text.length / 14))) }); } catch (_) {}
   }
   if (window.HUD2) HUD2.say = function (text, icon, o) {   // HUD2.toast's arguments; a toast only while there is no world on screen
@@ -46392,12 +46426,12 @@ html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
     if (el.classList.contains('gdinv') && !document.documentElement.classList.contains('ipoe')) cascade(el);   // the column (invpoe.js) slides in as one piece
     el.classList.remove('um-close'); el.classList.add('um-open');
     clearTimeout(el._umT); el._umT = setTimeout(() => el.classList.remove('um-open'), 750);   // the longest one (the last slot of a cascade) ends at 540 ms
-    snd('whoosh', { vol: .18 });
+    setTimeout(() => root.UiSound && root.UiSound.soft('whoosh', { vol: .18 }), 0);
   }
   function closed(el) {
     if (quiet()) return; el.classList.remove('um-open'); el.classList.add('um-close');
     clearTimeout(el._umT); el._umT = setTimeout(() => el.classList.remove('um-close'), 160);
-    snd('tick', { vol: .25 });
+    setTimeout(() => root.UiSound && root.UiSound.soft('tick', { vol: .25 }), 0);
   }
   function watchOpen(el, isOpen) {
     if (!el || el._umW) return; el._umW = 1; let was = isOpen(el);
@@ -49929,7 +49963,6 @@ html.hdg-on,html.hdg-on *{cursor:grabbing!important}`;
     const ok = drop && (D.make || (I.get(D.i) || {}).id === D.st.id);      // not if the slot changed under the drag
     const r = ok ? I.drop(D.make ? D.st : { inv: 'player', i: D.i }, x, y) : '';
     if (r === 'trash' && bin && bin.classList.contains('on')) binKeep(D); else binHide();
-    if (r === 'move') snd('place', { vol: .45, pitch: 1.4 }); else if (!r) snd('ui_click', { vol: .3, pitch: .8 });   // thrown or trashed: those play their own sound
   }
 
   // press on a slot (or on an element that hands out new items): a mouse drag starts on move, a touch drag after a long press
@@ -51311,7 +51344,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function flip() {
     if (!art) return; dark = !dark; try { localStorage.setItem('gd_lantern', dark ? '0' : '1'); } catch (_) {}
     lit = rm() ? 9 : .3; still = true; key = lkey = ''; paint(); still = false;
-    try { root.Audio2 && Audio2.play('ui_click', { vol: .4, pitch: dark ? .8 : 1.25 }); } catch (_) {}
+    try { root.Audio2 && Audio2.play(dark ? 'lamp_off' : 'lamp_on'); } catch (_) {}
     if (!rm()) { push(dark ? -22 : 22); wake(); }
   }
   IP.lantern = () => !dark;
@@ -52127,6 +52160,45 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
   const t = setInterval(() => { const e = document.querySelector(`.gdinv .gp .s[data-inv="gear"][data-i="${S.slot}"]`); if (!e || !root.GearPanel || !GearPanel.ready) return; clearInterval(t); e.style.setProperty('--gph', `url(${GearPanel.ghost(GH)})`); }, 600);
 })(window);
 /* @@SHIELDS end */
+</script>
+<script>
+/* @@UISOUND begin */
+// UiSound (docs/audio_mix.md "Interface sounds"): the interface is made of things, and they sound like it: the pack is
+// leather, the map paper, menus wood, the lamp has a real flame. Sounds live in Audio2's SFXDEF (tools/patch_uisound.py).
+//   UiSound.soft(name, opts)  plays it unless another interface sound just started (one action = one sound)
+//   UiSound.item(reason)      the pack's onChange reasons      UiSound.menu(on) / UiSound.map(on)
+// Every button without a sound of its own gets the normal click. Nothing runs per frame.
+(function () {
+  'use strict';
+  const U = window.UiSound = {}, A = window.Audio2; if (!A || !A.play) { U.soft = U.item = U.menu = U.map = () => {}; return; }
+  const OWN = /^(ui_|item_|inv_|lamp_|map_|menu_|equip|craft|place|thud|pickup|chest_|whoosh|tick)/, now = () => performance.now();
+  let at = -1e9, paused = false, openAt = null;
+  const play0 = A.play; A.play = function (n, o) { if (!(o && o.vol < .2) && OWN.test(n)) at = now(); return play0.apply(A, arguments); };   // quiet hover ticks do not count
+  U.soft = (n, o) => { if (now() - at > 50) A.play(n, o); };
+  U.item = why => {
+    const V = window.Inventory; if (!V || !V.isOpen || !V.isOpen()) return;
+    if (why === 'pick' || why === 'split') U.soft(document.querySelector('.gdinv.holding') ? 'item_up' : 'item_down');
+    else if (why === 'drop' || why === 'swap' || why === 'move' || why === 'return') U.soft('item_down');
+    else if (why === 'sort') U.soft('inv_close', { vol: .7, pitch: 1.25 });
+  };
+  U.menu = on => { if (on === paused) return; paused = on; if (!document.hidden) U.soft(on ? 'menu_open' : 'menu_close'); };
+  U.map = on => U.soft(on ? 'map_open' : 'map_close');
+  // the pack: chests and traders that open it have their own sound
+  function boot(n) {
+    const r = document.querySelector('.gdinv'); if (!r) { if (n < 120) setTimeout(() => boot(n + 1), 500); return; }
+    new MutationObserver(() => {
+      const on = r.classList.contains('open'); if (on === !!openAt) return;
+      if (on) { openAt = r.querySelector('.cp:not([hidden])') ? 'chest' : 'pack'; if (openAt === 'pack') U.soft('inv_open'); }
+      else { if (openAt === 'pack') U.soft('inv_close'); openAt = null; }
+    }).observe(r, { attributes: true, attributeFilter: ['class'] });
+  }
+  boot(0);
+  addEventListener('click', e => {
+    const b = e.target && e.target.closest && e.target.closest('button,[role=button],summary'); if (!b || b.disabled || b.closest('.t2')) return;   // .t2: the touch controls
+    const t = now(); setTimeout(() => { if (at < t - 60) A.play('ui_click', { vol: .6 }); }, 0);
+  }, true);
+})();
+/* @@UISOUND end */
 </script>
 <script>
 (() => {
@@ -62256,7 +62328,7 @@ function mfPut(){ const r=MF.cd, I=MF.img; if(!I) return null; if(r){ MF.cd=null
 // everything pending, now (opening the map)
 function mfFlush(){ mfRows(Infinity); }
 // god mode (debug menu open, or a god/creative tool in hand): the map shows everything, view only (nothing is marked seen)
-const mfGodOn=()=>{ try{ const D=document.getElementById('dbg'); if(D&&!D.hidden) return true; const q=window.__itemsProbe&&window.__itemsProbe(); return !!(q&&(q.wand===3||/god|creat|eras|brush|wand/i.test(q.id||''))); }catch(_){ return false; } };
+const mfGodOn=()=>{ try{ if(DBG.open||DBG.fly||DBG.bright||DBG.fast||DBG.infTorch) return true; const D=document.getElementById('dbg'); if(D&&!D.hidden) return true; const q=window.__itemsProbe&&window.__itemsProbe(); return !!(q&&(q.wand===3||/god|creat|eras|brush|wand/i.test(q.id||''))); }catch(_){ return false; } };
 const mfAll=()=>MF.revealAll||!!MF.godView;
 const mfSeen=(x,y)=>{ if(mfAll()||!MF.fog) return true; const cx=clamp(Math.floor(x/MAPS),0,MPW-1), cy=clamp(Math.floor(y/MAPS),0,MPH-1); return !!MF.fog[cy*MPW+cx]; };
 
@@ -62462,7 +62534,7 @@ function mfHoverTip(){ if(!mapOpen||!mapHover||MF.drag) return null; const x=map
 }
 function mfPinAt(x,y){ const L=MF.geo; if(!L) return -1; const r=10*(window.devicePixelRatio||1)/(MF.v.s||L.s0); for(let i=0;i<MF.pins.length;i++){ const p=MF.pins[i]; if(Math.abs(p.x-x)<r&&y<=p.y+r*.5&&y>=p.y-r*1.6) return i; } return -1; }
 // travel to a world point (seen places only, except in god mode)
-function mfTravel(w){ if(!w) return; if(!mfGodOn()&&!mfSeen(w.x,w.y)){ if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('You have not been there yet'); return; } teleport(w.x,w.y); setMap(false); }
+function mfTravel(w){ if(!w) return; if(!mfGodOn()&&!mfSeen(w.x,w.y)){ const q=MF.hov; q.key=''; q.txt='You have not been there yet'; q.t0=performance.now(); q.x=mapGeo.x+w.x*mapGeo.s; q.y=mapGeo.y+w.y*mapGeo.s; return; } teleport(w.x,w.y); setMap(false); }
 function mfPinToggle(cx,cy,w){ if(!w) return; const i=mfPinAt(w.x,w.y);
   if(i>=0){ MF.pins.splice(i,1); MF.pinVer++; if(typeof Audio2!=='undefined') Audio2.play('ui_click'); return; }
   if(MF.pins.length>=10){ HUD2.toast&&HUD2.toast('10 pins at most · right-click one to remove it'); return; }
@@ -62497,7 +62569,7 @@ function mfPUp(e){ const G=MF.ges, p=G.get(e.pointerId), L=MF.geo; if(!p) return
   if(G.size>=1){ if(MF.pinch){ MF.pinch=null; const q=[...G.values()][0]; q.x0=q.x; q.y0=q.y; } return; }
   MF.drag=false; clearTimeout(MF.lpT);
   if(MF.pinch){ MF.pinch=null; const V=MF.v; let best=L.lv[0]; for(const q of L.lv) if(Math.abs(Math.log(q/V.s))<Math.abs(Math.log(best/V.s))) best=q; mfZoomTo(L,best,p.x,p.y); return; }
-  if(performance.now()-p.t>600&&!MF.moved) MF.moved=true; // a long still press is not a click
+  if(p.touch&&performance.now()-p.t>600&&!MF.moved) MF.moved=true; // a long still press is not a click
   if(MF.moved||MF.lpFired||e.type==='pointercancel'){ if(performance.now()-(p.tm||0)>90){ MF.v.velx=MF.v.vely=0; } return; }
   // a click or tap: a second one soon after zooms in there; otherwise travel
   const now=performance.now(), cx=e.clientX, cy=e.clientY;
@@ -76621,7 +76693,7 @@ function mapEl(){ if(mapCv) return; mapCv=document.createElement('canvas'); mapC
 }
 let mapGeo={x:0,y:0,s:1};
 function mapToWorld(cx,cy){ const g=mapGeo, x=(cx*(window.devicePixelRatio||1)-g.x)/g.s, y=(cy*(window.devicePixelRatio||1)-g.y)/g.s; if(x<0||y<0||x>=W||y>=H) return null; return {x:Math.round(x),y:Math.round(y)}; }
-function setMap(v){ mapEl(); if(v===mapOpen) return; if(v&&paused) return; if(v&&typeof Inventory!=='undefined'&&Inventory.isOpen()) Inventory.close(); if(v&&typeof Crafting!=='undefined'&&Crafting.isOpen()) Crafting.close(); /* @@UI-005 */ mapOpen=v; mapCv.hidden=!v;
+function setMap(v){ mapEl(); if(v===mapOpen) return; if(v&&paused) return; if(v&&typeof Inventory!=='undefined'&&Inventory.isOpen()) Inventory.close(); if(v&&typeof Crafting!=='undefined'&&Crafting.isOpen()) Crafting.close(); /* @@UI-005 */ mapOpen=v; mapCv.hidden=!v; if(window.UiSound) UiSound.map(v);
   if(v){ mapPrevPaused=paused; if(!paused){ paused=true; for(const k in keys) keys[k]=false; lmb=false; } }
   else if(!mapPrevPaused){ paused=false; last=performance.now(); } }
 function plLetGo(){ try{ if(typeof trvDetach==='function'){ trvDetach(); TRV.hook=null; } }catch(_){} } /* @@PLAY-001 */
@@ -76717,14 +76789,14 @@ let lastCam=[0,0];
 // ---------- input ----------
 const pos=e=>{ smx=e.clientX; smy=e.clientY; mx=smx/S+camX+csMX(); my=smy/S+camY+csMY(); };
 let paused=false;
-function setPaused(v){ paused=v; if(typeof Audio2!=='undefined'){ if(v) Audio2.suspend(); else Audio2.resume(); } if(typeof HUD2!=='undefined') HUD2.showPause(v); else document.getElementById('paused').hidden=!v; for(const k in keys) keys[k]=false; lmb=false; if(ac){ if(v) ac.suspend(); else ac.resume(); } }
+function setPaused(v){ paused=v; if(typeof Audio2!=='undefined'){ if(v) Audio2.suspend(); else Audio2.resume(); if(window.UiSound) UiSound.menu(v); } if(typeof HUD2!=='undefined') HUD2.showPause(v); else document.getElementById('paused').hidden=!v; for(const k in keys) keys[k]=false; lmb=false; if(ac){ if(v) ac.suspend(); else ac.resume(); } }
 document.addEventListener('visibilitychange',()=>{ if(document.hidden&&!paused) setPaused(true); });
 addEventListener('keydown',e=>{
   if(IMV.on&&imTextEl(e.target)) return; /*@@INVMOVE typing*/
   if(Keys.is('crafting',e.code)&&typeof Crafting!=='undefined'&&!DBG.open){ e.preventDefault(); if(window.CraftDock&&!CraftDock.off) CraftDock.key(nearStations()); else Crafting.toggle(nearStations()); return; }
   if((typeof Keys!=='undefined'&&Keys.has&&Keys.has('map'))?Keys.is('map',e.code):e.code==='Tab'){ e.preventDefault(); setMap(!mapOpen); return; }
   if(mapOpen&&e.code==='Escape'){ e.preventDefault(); setMap(false); return; }
-  if(mapOpen) return;
+  if(mapOpen){ if(e.code==='Backquote'&&dbgKey(e)) e.preventDefault(); return; } // debug on the map: see and travel anywhere
   if(Keys.is('inventory',e.code)&&typeof Inventory!=='undefined'){ e.preventDefault(); Inventory.toggle(); return; }
   if(e.code==='Escape'&&typeof Inventory!=='undefined'&&Inventory.isOpen()){ e.preventDefault(); Inventory.close(); return; }
   if(Keys.is('pause',e.code)||(paused&&e.code==='Escape')){ e.preventDefault(); setPaused(!paused); return; }
@@ -79827,6 +79899,24 @@ function gtTick(dt){ if(GT.cd>0) GT.cd-=dt; GT.t-=dt; if(GT.mask!==mask){ GT.mas
   const _i=vlInteract; vlInteract=function(){ return _i()||gtUse(); }; }
 window.__gates=()=>({ms:GT.ms,err:GT.err,list:GT.list.map(o=>({id:o.id,k:o.k,x:o.x,y:o.y+o.h,gen:o.gen,bio:gtBio(o.x)}))});
 // @@RUNEGATES end
+// @@WORLDVOICE begin
+// ---------- The land murmurs (tools/worldvoice_game.js, docs/speech.md "Places that speak") ----------
+// Come near something old or unnatural and the voice of the land says a word or two, deep and slow. A place speaks again
+// only after some minutes, and never two at once. Twice a second, a short list of places; nothing is drawn.
+const WV={t:0,next:0,said:new Map(),mask:null,AGAIN:240,GAP:25};
+function wvSpeak(x,vol,n,pitch){ if(typeof Audio2==='undefined') return; WV.next=time+WV.GAP; Audio2.play('nature',{vol,n,pitch,pan:clamp((x-player.x)/VW,-.7,.7)}); }
+function wvNear(px,py){ let b=null, bd=1; const at=(k,x,y,rx,ry,n,pitch)=>{ const d=Math.max(Math.abs(x-px)/rx,Math.abs(y-py)/ry); if(d<bd&&!(WV.said.get(k)>time)){ bd=d; b={k,x,n,pitch}; } };
+  for(const o of GT.list) if(!o.dead){ const g=FU_K[o.k].gt===1; at('g'+o.id,o.x+o.w/2,o.y+o.h,g?75:48,60,g?3:2,g?1:1.19); }   // gates low, rune stones a little higher
+  for(const t of trees) if(t.ruin&&t.bb&&bnKind(t)) at('b'+t.bb[0],(t.bb[0]+t.bb[1])/2,t.bb[3],(t.bb[1]-t.bb[0])/2+15,t.bb[3]-t.bb[2]+30,3,.89);   // the bones of the old world, lowest
+  for(const s of CH.sites) if(CH_STY[s.type]) at('m'+s.id,s.cx,s.cy,85,50,3,1.06);   // shrines, tombs, crypts
+  if(typeof GLF!=='undefined'&&GLF.tr) at('tree',GLF.tr.x,GLF.tr.y,110,90,4,.94);
+  return b; }
+function wvFrame(dt){ WV.t+=dt; if(WV.t<.5) return; WV.t=0; if(WV.mask!==mask){ WV.mask=mask; WV.said.clear(); WV.next=time+6; }   // a new world is quiet first
+  if(time<WV.next||GT.fx) return; const b=wvNear(player.x+player.w/2,player.y+player.h); if(!b) return;
+  WV.said.set(b.k,time+WV.AGAIN); wvSpeak(b.x,.6,b.n,b.pitch); }
+{ const _lf=lfFrame; lfFrame=function(dt){ _lf(dt); wvFrame(dt); }; }
+{ const _w=gtWake; gtWake=function(o){ if(!FU_K[o.k].on) wvSpeak(o.x+o.w/2,1,3,.89); return _w(o); }; }   // a gate wakes
+// @@WORLDVOICE end
 // @@WORLDPROMPT begin
 // ---------- the E prompt stands in the world, under the thing it is about (tools/worldprompt_game.js, docs/ui.md "E in the world") ----------
 // The prompt functions return text only ('E Wake the gate'). wpFind says which thing that text is about; a new source without a line
