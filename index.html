@@ -19756,7 +19756,7 @@ function init(w, vw, seed, opt){
   const R=rng(SEED), SX=W/VW; segs=[]; let JB=1;   // JB: blend width factor on jungle borders (layout v4)
   if(!ON||SX<1.9) segs=[{x0:0,x1:W,b:0}];
   else {
-    const V1=opt.v===1, V2=opt.v===2, V3=!V1&&!V2, V4=V3&&opt.v!==3, K=SX<5.5?3:V1?Math.max(4,Math.round(SX/2.6)):SX<7.5?4:Math.max(V2?5:6,Math.round(SX/2.6));   // v:1 = the 4-biome layout of older saves, v:2 = the 5-biome one (before the jungle)   // v:1 = the 4-biome layout of older saves
+    const V1=opt.v===1, V2=opt.v===2, V3=!V1&&!V2, V4=V3&&opt.v!==3, K=SX<5.5?3:V1?Math.max(4,Math.round(SX/2.6)):SX<7.5?4:opt.few||Math.max(V2?5:6,Math.round(SX/2.6));   // v:1 = the 4-biome layout of older saves, v:2 = the 5-biome one (before the jungle)   // v:1 = the 4-biome layout of older saves
     // the spawn (world centre) sits well inside a forest segment (with opt.only every segment gets that biome below)
     const fw=Math.min(W*.5,Math.max((V4?2:2.2)*VW,W/K)), fx0=Math.round(W/2-fw/2+(R()-.5)*VW*.4), fx1=Math.round(fx0+fw);
     let kl=clamp(Math.round((K-1)*fx0/Math.max(1,W-fw)),1,K-2); const kr=K-1-kl;
@@ -19766,7 +19766,7 @@ function init(w, vw, seed, opt){
     if(V3&&kl+kr>=5){ // jungle (patch_jungle.py): every biome fits, so the jungle borders the spawn forest and the swamp lies beyond it
       const n=kl+kr, sw=(a,b)=>{ [others[a],others[b]]=[others[b],others[a]]; }, t=V4&&kl>0&&kr>0&&kl!==kr?(kr<kl?0:kr):kr>0&&(kl===0||R()<.5)?0:kr, t2=t===0?(kr>=2?1:-1):(kl>=2?kr+1:-1);
       sw(t,others.indexOf(5)); if(t2>=0&&t2<n) sw(t2,others.indexOf(1)); }
-    else if(!V1){ const n=kl+kr, d=others.indexOf(4); if(d>=n){ const j=Math.floor(R()*n); [others[d],others[j]]=[others[j],others[d]]; } }  // the desert always makes it in
+    else if(!V1&&!opt.few){ const n=kl+kr, d=others.indexOf(4); if(d>=n){ const j=Math.floor(R()*n); [others[d],others[j]]=[others[j],others[d]]; } }  // the desert always makes it in
     const C=[...others,0], SEQ=k=>others[k%others.length];
     for(let i=0;i<kl;i++) segs.push({x0:L[i],x1:L[i+1],b:0});
     segs.push({x0:fx0,x1:fx1,b:0});
@@ -52807,11 +52807,11 @@ function generate(){
   mask=new Uint8Array(N); bg=new Uint8Array(N); bgCol=new Uint32Array(N); treeCol=new Uint32Array(N); grassInit(); crysCell=new Uint8Array(LW*LH);
   treeOwn=new Uint16Array(N); treeClu=new Uint16Array(N); treeBk=new Uint8Array(N); treeLeaf=new Uint8Array(N); treeLeafC.clear();
   tm('alloc');
-  bioInit(); surf=new Int16Array(W); farTop=new Int16Array(W); nearTop=new Int16Array(W); forestTop=new Int16Array(W);
+  calmStart(); bioInit(); surf=new Int16Array(W); farTop=new Int16Array(W); nearTop=new Int16Array(W); forestTop=new Int16Array(W);
   const stoneL=new Int16Array(W), deepL=new Int16Array(W), bedL=new Int16Array(W), base=HEAD+VH*TG.level;
   for(let x=0;x<W;x++) surf[x]=bioSurf(x,shapeY(x,x/W,base),base);
   if(typeof cmpShape==='function') cmpShape(base); /* @@CAMPAIGN */
-  const surfB=surf.slice(); hvReset(); try{ lfShape(base); }catch(e){ console.warn('landforms shape',e); } hvReserve(null); /* villages: tools/villages_game.js */ if(typeof cmpVillage==='function') cmpVillage(); /* @@CAMPAIGN */
+  const surfB=surf.slice(); hvReset(); try{ lfShape(base); }catch(e){ console.warn('landforms shape',e); } hvReserve(calmOcc()); /* villages: tools/villages_game.js */ if(typeof cmpVillage==='function') cmpVillage(); /* @@CAMPAIGN */
   for(let x=0;x<W;x++){ const u=x/W;
     stoneL[x]=surf[x]+Math.round((VH*.07+noise(x*.04,8)*VH*.05)*TG.dirt);
     deepL[x]=single?Math.round(H*.8+(noise(x*.03,12)-.5)*H*.07):Math.min(H-8,surfB[x]+Math.round(VH*.34+(noise(x*.03,12)-.5)*VH*.09+noise(x*.007,44)*VH*.12));
@@ -52856,13 +52856,13 @@ function generate(){
   if(cvNew){ entr.length=0; try{ cavGen(entr); }catch(e){ console.warn('caves',e); } }
   tm('caves');
   // crystals: the two hero geodes per screen, more with depth
-  window.__vtyP=[]; // variety probe: props recorded at generation
-  const crys=(cx,cy,r)=>{ for(let y=cy-r-3;y<=cy+r+3;y++) for(let x=cx-r-3;x<=cx+r+3;x++){ if(x<0||y<0||x>=W||y>=H-3) continue; const i=y*W+x; if(!Number.isInteger(i)) continue; // fastgen: mask[fractional] is undefined
+  let cqG=1; window.__vtyP=[]; // variety probe: props recorded at generation
+  const crys=(cx,cy,r)=>{ if(CALM.on&&cqG&&dpB&&cy<dpB[2][clamp(cx|0,0,W-1)]+r) return; for(let y=cy-r-3;y<=cy+r+3;y++) for(let x=cx-r-3;x<=cx+r+3;x++){ if(x<0||y<0||x>=W||y>=H-3) continue; const i=y*W+x; if(!Number.isInteger(i)) continue; // fastgen: mask[fractional] is undefined
     if(mask[i]&&mask[i]!==BED&&Math.hypot(x-cx,y-cy)<r*(.6+.7*noise(x*.35,y*.35))) mask[i]=CRYS; } };
   for(let sc=0;sc<SX;sc++){ const ox=sc*VW, yb=single?0:HEAD+(rnd()<.5?0:Math.round(rnd()*Math.max(0,H-HEAD-VH)));
     { const g1=hash2(sc,1201), g2=hash2(sc,1213), gx1=Math.round(ox+VW*(.78+.18*g1)), gx2=Math.round(ox+VW*(.5+.22*g2)); crys(gx1,Math.round(Math.min(H-8,yb+VH*(.8+.1*g2))),(7.5+3*g2)*R); crys(gx2,Math.round(Math.min(H-8,yb+VH*(.86+.08*g1))),(4+2.5*g1)*R); window.__vtyP.push({t:'geode',x:gx1,y:yb,v:'g'+gx1,a:250},{t:'geode',x:gx2,y:yb,v:'g'+gx2,a:80}); }
     for(let k=0;k<5*SY;k++) crys(Math.round(ox+VW*(.1+rnd()*.8)),Math.round(single?H*(.7+rnd()*.18):Math.min(H-8,HEAD+VH*.7+rnd()*(H-HEAD-VH*.75))),(2+rnd()*3+(single?0:Math.min(k,6)*.4))*R); }
-  tm('crystals'); try{ dfHook('crys',crys); }catch(e){} /* @@DBGFEAT */ bioTerrain(); tm('biomes'); depthGenTerrain(); tm('depth'); try{ lfCarve(); }catch(e){ console.warn('landforms carve',e); } tm('landforms'); try{ if(typeof ledgeBake==='function') ledgeBake(); }catch(e){ console.warn('ledges',e); }
+  tm('crystals'); cqG=0; try{ dfHook('crys',crys); }catch(e){} /* @@DBGFEAT */ bioTerrain(); tm('biomes'); depthGenTerrain(); tm('depth'); try{ lfCarve(); }catch(e){ console.warn('landforms carve',e); } tm('landforms'); try{ if(typeof ledgeBake==='function') ledgeBake(); }catch(e){ console.warn('ledges',e); }
   const houseX=Math.round(W*.16);
   trees=[]; torches=[]; chests=[]; stations=[]; openChestId=null;
   SPAWN.x=single?Math.round(W*.29):Math.round(W*.5); if(typeof cmpSpawnX==='function') SPAWN.x=cmpSpawnX(SPAWN.x); /* @@HEARTHISLE */
@@ -52891,7 +52891,7 @@ function generate(){
   // trees: groves and clearings across the world (one screen keeps the original spacing). Only their positions are
   // chosen here; their pixels are materialised when the camera comes near (see treesIn)
   trees=trees.filter(t=>t.bb);
-  const okX=x=>{ if(entr.some(e=>Math.abs(x-e)<14)) return false; if(x>house.x0-6&&x<house.x1+6) return false; if(trees.some(t=>t.bb&&x>t.bb[0]-8&&x<t.bb[1]+8)) return false; if(x<3||x>W-4) return false; return true; };
+  const okX=x=>{ if(!calmTree(x)) return false; if(entr.some(e=>Math.abs(x-e)<14)) return false; if(x>house.x0-6&&x<house.x1+6) return false; if(trees.some(t=>t.bb&&x>t.bb[0]-8&&x<t.bb[1]+8)) return false; if(x<3||x>W-4) return false; return true; };
   const addTree=x=>{ const t={x,y:surf[x],seed:(rnd()*1e9)|0,h:Math.round((40+Math.pow(rnd(),1.25)*(TG.trees>8?90:80))*R),alive:true}; if(lfTreeOk(t)&&bioTree(t)) trees.push(t); };
   if(single){ let tp=[.12,.42,.69,.95]; if(TG.trees>4){ tp=[]; for(let k=0;k<TG.trees;k++) tp.push((k+.5+(rnd()-.5)*.7)/TG.trees); }
     for(const u of tp.slice(0,TG.trees)){ const x=Math.round(W*(u+(rnd()-.5)*.04)); if(Math.abs(x-W*.555)<14) continue; if(!okX(x)) continue; addTree(x); } }
@@ -52912,7 +52912,7 @@ function generate(){
   if(typeof cmpBuild==='function') cmpBuild(); /* @@CAMPAIGN */ hlGen(); /* @@HEARTHLOOK pond */ campGen(); if(vtyLanPending){ vtyLanPending=false; vtyLanterns(); } tm('trees'); bioCover(); try{ lfSnow(); }catch(e){ console.warn('landforms snow',e); } tm('biocover');
   torches=torches.filter(t=>t.lamp);
   const wallTorch=x=>{ x=clamp(Math.round(x),0,W-1); let y=surf[x]+10; while(y<H-4&&mask[y*W+x]) y++; while(y<H-4&&!mask[y*W+x]) y++; if(y<H-4) torches.push({x,y:y-Math.round(10*R),wall:true}); };
-  for(let sc=0;sc<SX;sc++) [.14,.32,.74,.88].forEach((u,k)=>wallTorch(sc*VW+VW*(u+(hash2(sc*4+k,7211)-.5)*.14)));
+  if(!CALM.on) for(let sc=0;sc<SX;sc++) [.14,.32,.74,.88].forEach((u,k)=>wallTorch(sc*VW+VW*(u+(hash2(sc*4+k,7211)-.5)*.14)));
   if(house.x0>=0) torches.push({x:Math.round((house.x0+house.x1)/2),y:house.torchY});
   // sky things (only the fallback backdrop uses these; sky2 has its own)
   clouds=[]; stars=[]; islands=[];
@@ -56150,6 +56150,7 @@ function dbgInit(){
   <label class="cb"><input type="checkbox" id="tgLive"> Update while dragging</label>
   <label class="sl">Cave size <input type="range" id="tgCaveSize" min="0" max="2" step=".05"><b></b></label>
   <label class="sl">Houses <input type="range" id="tgHouses" min="-1" max="4" step="1"><b></b></label>
+  <label class="sl">Quiet land <input type="range" id="tgCalm" min="0" max="0.8" step="0.05"><b></b></label>
   <label class="sl">Ruins <input type="range" id="tgRuins" min="0" max="3" step="1"><b></b></label>
   <label class="sl">Ruin decay <input type="range" id="tgDecay" min="-.05" max="1" step=".05"><b></b></label>
   <label class="sl">Creatures <input type="range" id="tgMobs" min="0" max="14" step="1"><b></b></label>
@@ -56169,7 +56170,7 @@ function dbgInit(){
   tgDbg(d); const liveBox=d.querySelector('#tgLive'); let liveBusy=false, livePending=false;
   // rebuild at most once per frame while dragging; the layout keeps its seed so only the slider's effect changes
   const liveRebuild=()=>{ if(liveBusy){ livePending=true; return; } liveBusy=true; requestAnimationFrame(()=>{ TG.liveNow=true; regen(); TG.liveNow=false; liveBusy=false; if(livePending){ livePending=false; liveRebuild(); } }); };
-  const SL={tgHeight:'height',tgRough:'rough',tgLevel:'level',tgDirt:'dirt',tgCaves:'caves',tgTrees:'trees',tgCaveSize:'caveSize',tgHouses:'houseCount',tgRuins:'ruinCount',tgDecay:'ruinDecay'};
+  const SL={tgHeight:'height',tgRough:'rough',tgLevel:'level',tgDirt:'dirt',tgCaves:'caves',tgTrees:'trees',tgCaveSize:'caveSize',tgHouses:'houseCount',tgRuins:'ruinCount',tgCalm:'calm',tgDecay:'ruinDecay'};
   const fmt=(id,v)=>(id==='tgHouses'&&v<0)||(id==='tgDecay'&&v<0)?'rnd':(['tgTrees','tgHouses','tgRuins','tgMobs'].includes(id)?String(Math.round(v)):(+v).toFixed(2));
   // live sliders that don't rebuild the world
   const LIVE={tgMobs:v=>{ TG.mobMax=v; if(typeof Mobs!=='undefined'){ const l=Mobs.list(); if(l.length>v) Mobs.clear(); } }, tgTime:v=>{ tod=v/24; }, tgRain:v=>{ weather.target=v; weather.timer=1e9; if(typeof Weather2!=='undefined') Weather2.set({rain:v},true); else weather.rain=v; }};
@@ -56553,7 +56554,7 @@ function stampRuin(r,x0,gy){ if(r.type&&r.type.startsWith('bones:')) return bnSt
 }
 function placeRuins(){
   if(typeof generateRuin==='undefined'||!TG.ruins) return;
-  const SXn=Math.max(1,Math.round(W/VW)), nR=SXn===1?TG.ruinCount:Math.round(TG.ruinCount*SXn*.5); for(let n=0;n<nR;n++) placeOneRuin();
+  const SXn=Math.max(1,Math.round(W/VW)), nR=SXn===1?TG.ruinCount:Math.round(TG.ruinCount*SXn*.5*calmK('ruin')); for(let n=0;n<nR;n++) placeOneRuin();
 }
 function placeOneRuin(){
   // find the widest gap on the surface between houses
@@ -64691,9 +64692,9 @@ const LF_BUILD={
 
 // ---- the heightmap pass ----
 function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.shores=[]; LF.falls=[]; LF.fog=null; LF.stats={}; LF.why={}; LF.disc={}; LF.base=base; LF.ver++; LFZ0=LFZ1=LFZK=null; LF_CB=null;
-  const f=+TG.lfFreq||0, nS=W/VW; if((f<=0||nS<2.2)&&!(typeof dfLfAny==='function'&&dfLfAny())||!surf){ LF.ms=0; return; } /* @@DBGFEAT forced landforms come in any world */
+  const f=(+TG.lfFreq||0)*calmK('land'), nS=W/VW; if((f<=0||nS<2.2)&&!(typeof dfLfAny==='function'&&dfLfAny())||!surf){ LF.ms=0; return; } /* @@DBGFEAT forced landforms come in any world */
   LFZ0=new Int16Array(W).fill(32767); LFZ1=new Int16Array(W).fill(-1); LFZK=new Uint8Array(W);
-  const rng=lfRng(WSEED^0x4c46a5e1), occ=[], spA=W*.5-VW*.5, spB=W*.5+VW*.5, ed=Math.max(24,Math.round(VW*.12)), gapMin=Math.max(30,Math.round(VW*.13/Math.max(.5,f))), sc=clamp(VW/480,.85,1.2);
+  const rng=lfRng(WSEED^0x4c46a5e1), occ=calmOcc(), spA=W*.5-VW*.5, spB=W*.5+VW*.5, ed=Math.max(24,Math.round(VW*.12)), gapMin=Math.max(30,Math.round(VW*.13/Math.max(.5,f))), sc=clamp(VW/480,.85,1.2);
   const free=(a,b,gm)=>{ gm=gm==null?gapMin:gm; if(LF.dfFree) return a>=8&&b<=W-9&&!occ.some(([p,q])=>b>p-8&&a<q+8); /* @@DBGFEAT */ return a>=ed&&b<=W-1-ed&&!(b>spA&&a<spB)&&!occ.some(([p,q,sf])=>!(sf&&gm<30)&&b>p-gm&&a<q+gm); };
   const pure=(a,b,k)=>!BIO.on||(lfBw(a,k)>=.5&&lfBw(b,k)>=.5&&lfBw((a+b)>>1,k)>=.5);
   const no=why=>{ LF.why[why]=(LF.why[why]||0)+1; return null; };
@@ -64743,6 +64744,7 @@ function lfShape(base){ const t0=performance.now(); LF.list=[]; LF.pools=[]; LF.
     for(let t=0;t<(snw?160:80)&&have<want;t++){ const set=FSET[sg.id], kind=snw?set[(sq+(t>>3)+have)%set.length]:set[(rng()*set.length)|0], kr=LF_KINDS[kind], w=Math.round(kr.w[0]+rng()*(kr.w[1]-kr.w[0])*.4);
       const a=Math.round(sg.x0+rng()*Math.max(1,sg.x1-sg.x0-w)); if(place(kind,a,w,false,true)) have++; }
     LF.stats['form_'+sg.id]=have; }
+  calmLand(place,occ,rng);
   LF.ms=+(performance.now()-t0).toFixed(1); }
 
 // ---- detail pass (after caves, biomes, depth) ----
@@ -66657,7 +66659,7 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
     {k:'hall',rx:[46,80],ry:[27,35],fl:[.48,.58],sp:.85,rough:.9},
     {k:'chamber',rx:[30,52],ry:[24,32],fl:[.5,.6],sp:.8,rough:.6}];
   // arenas: count per layer and their half-width (in screens) and half-height (R units)
-  const AR=[{n:SX/9,rx:[.22,.3],ry:[24,28]},{n:SX*.22,rx:[.3,.4],ry:[28,34]},{n:SX*.2,rx:[.26,.36],ry:[36,44]},{n:SX*.2,rx:[.55,.75],ry:[32,40]},{n:SX/5,rx:[1,1.45],ry:[44,60]}];
+  const AR=[{n:CALM.on?0:SX/9,rx:[.22,.3],ry:[24,28]},{n:SX*.22,rx:[.3,.4],ry:[28,34]},{n:SX*.2,rx:[.26,.36],ry:[36,44]},{n:SX*.2,rx:[.55,.75],ry:[32,40]},{n:SX/5,rx:[1,1.45],ry:[44,60]}];
   const lastT=[];
   const fit=(L,x,ry,fl,up)=>{ // y of a node centre so it sits inside its band (ceiling may reach up into the layer above by `up` px)
     let a=Infinity,b=-Infinity; for(const xx of [x-ry,x,x+ry]){ a=Math.min(a,top(L,xx)); b=Math.max(b,bot(L,xx)); }
@@ -66678,14 +66680,14 @@ function cavGen(entr){ const t0=performance.now(); CAV.gen=2; cvS=(WSEED^0x3c6ef
   // small pockets (many small, some medium, a few big), shapes from flat galleries to tall vertical caverns spanning layers
   const layerOf=(x,y)=>{ for(let L=4;L>=0;L--) if(y>=top(L,x)-4) return L; return 0; };
   const yMin=x=>surf[clamp(x|0,0,W-1)]+Math.round(30*R), yMax=CAV.ymax-6;
-  const want=Math.round(W*(H-(HEAD+VH*TG.level))/(VW*VH)*5*D); let tries=0;
+  const want=Math.round(W*(H-(HEAD+VH*TG.level))/(VW*VH)*(CALM.on?3.8:5)*D); let tries=0;
   while(nodes.filter(n=>!n.arena).length<want&&tries++<want*40){
     const u=cvR(), sz=Math.pow(u,2.4), tall=cvR()<.12;
     let ry=(15+sz*24)*R*Math.min(1.25,C), rx=ry*(tall?cvRg(.55,.85):cvRg(1,3.2)); if(!tall&&cvR()<.12){ rx=cvRg(55,115)*R*C; ry=cvRg(15,19)*R; } // a gallery
     if(tall) ry=cvRg(40,62)*R;
     const x=cvRg(rx*.6+10,W-rx*.6-10), fl=tall?.62:cvRg(.48,.66), y=cvRg(yMin(x)+ry*1.05,yMax-ry*fl-6);
     if(y-ry*1.05<yMin(x-rx*.5)||y-ry*1.05<yMin(x+rx*.5)) continue;
-    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<.45)) continue; // topsoil stays sparser
+    if(y<surf[clamp(x|0,0,W-1)]+90*R&&(nearSpawn(x,VW*.4)||cvR()<(CALM.on?.65:.45)||CALM.on&&(tall||rx>48*R||ry>23*R))) continue; // topsoil stays sparser
     if(nodes.some(o=>{ const dx=(o.x-x)/(o.rx+rx+14), dy=(o.y-y)/(o.ry+ry+12); return dx*dx+dy*dy<1; })) continue;
     const L=layerOf(x,y+ry*fl), K=KIND[L], kind=tall?'shaft':(rx>3.4*ry&&ry<21*R)?(L===3?'river':'gallery'):K.k;
     const n={id:nodes.length,L,x:Math.round(x),y:Math.round(y),rx:Math.round(rx),ry:Math.round(ry),fl,kind,arena:false,fy:Math.round(y+ry*fl)}; cvFloorInit(n); nodes.push(n); }
@@ -69035,7 +69037,7 @@ function hvRng(s){ s|=0; return ()=>{ s=(s+0x6D2B79F5)|0; let t=Math.imul(s^(s>>
 // occ: landforms' occupied list ([a,b,soft]); reservations are pushed into it so the rest of lfShape keeps off them
 function hvReserve(occ){ if(HV.done) return; HV.done=true;
   const SXn=Math.max(1,Math.round(W/VW)); if(SXn<2||!TG.houses||TG.houseCount===0||!surf) return;
-  const r=hvRng(WSEED^0x7a11a6e5), want=TG.houseCount>=0?Math.round(TG.houseCount*SXn*.5):Math.round(SXn*(.6+r()*.38));
+  const r=hvRng(WSEED^0x7a11a6e5), want=TG.houseCount>=0?Math.round(TG.houseCount*SXn*.5):Math.max(1,Math.round(SXn*(.6+r()*.38)*calmK('house')));
   HV.want=want; if(want<=0) return;
   const sizes=[]; for(let n=want;n>0;){ let s=n===1?1:n===3||(n>=5&&r()<.45)?3:2; if(n>=4&&r()<.18) s=1; sizes.push(s); n-=s; }
   sizes.sort((a,b)=>b-a);
@@ -75938,7 +75940,7 @@ function jgTerrain0(){ JG.bz={}; JG.rz={}; JG.rivers=[]; JG.palms=[]; JG.bananas
 // temple sites are chosen right after the rivers, before houses: houses and camps keep off them (lfUsed below)
 function jgSites(){ JG.sites=[]; JG.tz={};
   for(const sg of BIO.segs){ if(sg.id!=='jungle'||(sg.x1-sg.x0<VW*.6&&!(typeof dfWant==='function'&&dfWant('jtemple')))) continue; /* @@DBGFEAT */ const seed=(Biomes.hash(sg.x0,301)*1e9)|0, w=jgTempleSpec(seed).w, tz=JG.tz, no=k=>{ tz[k]=(tz[k]||0)+1; };
-    let best=null; for(let x=sg.x0+24;x<sg.x1-24-w;x+=4){ if(Math.abs(x+w/2-SPAWN.x)<VW*.5){ no('spawn'); continue; } if(typeof lfOver==='function'&&lfOver(x-10,x+w+10)){ no('lf'); continue; }
+    let best=null; for(let x=sg.x0+24;x<sg.x1-24-w;x+=4){ if(Math.abs(x+w/2-SPAWN.x)<VW*.5||calmAt(x+w/2,w/2)){ no('spawn'); continue; } if(typeof lfOver==='function'&&lfOver(x-10,x+w+10)){ no('lf'); continue; }
       if(BIO.pools.some(p=>x<p.x1+12&&x+w>p.x0-12)){ no('pool'); continue; }
       let lo=1e9,hi=-1e9; for(let k=0;k<w;k++){ const v=surf[clamp(x+k,0,W-1)]; lo=Math.min(lo,v); hi=Math.max(hi,v); } if(hi-lo>28){ no('steep'); continue; }
       const sc=hi-lo+Biomes.hash(x,302)*3; if(!best||sc<best[1]) best=[x,sc]; }
@@ -77420,7 +77422,7 @@ window.__setWorld=(w,h)=>setWorldSize(w,h);
 const TGR={on:!window.__AUTOMATED||/[?&]tgrand=1/.test(location.search),pin:{},size:null,
   R:{shape:['hills',['hills','flat','mountains','cliffs','valley','plateaus']],height:[1,.6,1.4,.05,'tgHeight'],rough:[1,.5,1.8,.1,'tgRough'],level:[.48,.43,.53,.01,'tgLevel'],
     dirt:[1,.6,1.6,.05,'tgDirt'],caves:[1,.5,2,.25,'tgCaves'],trees:[4,2,6,1,'tgTrees'],caveSize:[1,.75,1.25,.05,'tgCaveSize'],houseCount:[-1,-1,-1,1,'tgHouses'],ruinCount:[1,1,2,1,'tgRuins'],
-    ruinDecay:[-1,-1,-1,1,'tgDecay'],biomeBlend:[1,.6,1.6,.05,'tgBioBlend'],lfFreq:[1,.6,1.5,.1,'lfFreq'],cvDensity:[1,.75,1.3,.05,'cvDen'],cvCavern:[1,.8,1.3,.05,'cvCav'],cvTunnel:[1,.85,1.3,.05,'cvTun']}};
+    ruinDecay:[-1,-1,-1,1,'tgDecay'],biomeBlend:[1,.6,1.6,.05,'tgBioBlend'],lfFreq:[1,.6,1.5,.1,'lfFreq'],cvDensity:[1,.75,1.3,.05,'cvDen'],cvCavern:[1,.8,1.3,.05,'cvCav'],cvTunnel:[1,.85,1.3,.05,'cvTun'],calm:[.6,.45,.7,.05,'tgCalm']}};
 (function(){ for(const k in TGR.R) TG_DEF[k]=TGR.R[k][0];
   try{ const q=new URLSearchParams(location.search), p=JSON.parse(localStorage.getItem('gd_tgpin')||'{}'); for(const k in p) if(TGR.R[k]&&typeof p[k]===typeof TGR.R[k][0]) TGR.pin[k]=p[k];
     if(localStorage.getItem('glimmerdeep.world')||q.has('w')||q.has('h')) TGR.size=[TG.worldW,TG.worldH];
@@ -77455,6 +77457,45 @@ function tgDbg(d){
     delete TGR.pin[k]; tgSave(); if(k==='lfFreq') try{ localStorage.removeItem('glimmerdeep.lf'); }catch(_){}
     tgApply(k); TG.keepPlayer=true; try{ regen(); } finally { TG.keepPlayer=false; } },true); }
 // @@TGRANDOM end
+// @@CALM begin
+// ---------- Quiet land and plain caves (tools/calm_game.js, docs/calm.md) ----------
+// A world is mostly nature with a few places in it. TG.calm = the share of its width where nothing is built: every placer
+// asks for that ground through calmOcc, cvUsed or calmAt. Each world also rolls what it has much of and what is rare, and
+// caves start as plain burrows: what is built, lit or made of crystal gets more common with depth. Old saves have calm 0.
+var CALM={on:false,z:[],K:{},
+  MIX:[.9,.6,.4,.25,.12],           // how much of a world's 1st, 2nd .. 5th family of surface content there is (1 = a packed world)
+  SCENE:[0,.1,.35,.6,.8],           // share of caverns that are built or overgrown sets, Topsoil .. Ancient Ruins
+  GLOW:[.05,.25,.8,1,1],            // share of glowing mushrooms, flowers and crystals kept
+  ROOM:[0,.4,.75,1,1], CHEST:[.25,.7,1,1,1]};
+TG.calm=.6;
+function calmStart(){ CALM.on=false; CALM.z=[]; CALM.K={}; const nS=W/VW, load=typeof SaveSys!=='undefined'&&SaveSys.loading||typeof SV!=='undefined'&&SV.pre;
+  if(!load&&TG.force&&TG.force.length) TG.calm=0;   // Debug > Features > New: the forced feature gets all the ground
+  if(!(TG.calm>0)||nS<4||typeof cmpOn==='function'&&cmpOn()||TG.onlyBiome==='futuristic') return; CALM.on=true;
+  const r=bkRng(W,H,WSEED+4242), F=['house','ruin','bone','land','scene']; for(let i=4;i>0;i--){ const j=(r()*(i+1))|0; [F[i],F[j]]=[F[j],F[i]]; }
+  F.forEach((k,i)=>CALM.K[k]=CALM.MIX[i]); CALM.K.house=Math.max(.5,CALM.K.house); CALM.K.land=Math.max(.4,CALM.K.land);   // villagers and some landforms everywhere
+  // places and quiet stretches take turns; of 16 tries the one closest to the wanted share
+  const f=clamp(TG.calm,.1,.8), sa=W/2-VW*.45, sb=W/2+VW*.45; let best=1e9;
+  for(let t=0;t<16;t++){ const Z=[]; let n=0; const add=(a,b)=>{ if(b-a>VW*.6){ Z.push({a:Math.round(a),b:Math.round(b),open:r()<.6}); n+=b-a; } };
+    for(let x=r()<.5?0:VW*(.5+r()*.5);x<W;){ const p=VW*(.75+r()*.55), b=Math.min(W,x+p*f/(1-f)*(.85+r()*.5)); if(b<=sa||x>=sb) add(x,b); else { add(x,Math.min(b,sa)); add(Math.max(x,sb),b); } x=b+p; }
+    const d=Math.abs(n-f*W); if(d<best){ best=d; CALM.z=Z; } } }
+function calmAt(x,m){ m=m||0; for(const z of CALM.z) if(x>z.a-m&&x<z.b+m) return z; return null; }
+function calmK(k){ return CALM.on?CALM.K[k]:1; }
+function calmOcc(){ return CALM.z.map(z=>[z.a,z.b,0,1]); }
+// the last landforms: soft hills, a valley or a lake in the quiet land
+function calmLand(place,occ,rng){ if(!CALM.on) return; for(let i=occ.length-1;i>=0;i--) if(occ[i][3]) occ.splice(i,1);
+  for(const z of CALM.z){ const k=['hills','valley','lake','hills',''][(rng()*5)|0]; if(!k) continue; const w0=LF_KINDS[k].w, w=Math.round(w0[0]+rng()*(w0[1]-w0[0])); if(w<z.b-z.a-20) place(k,Math.round(z.a+10+rng()*(z.b-z.a-20-w)),w,false,false); } }
+// meadows have a lone tree here and there
+function calmTree(x){ const z=calmAt(x); return !z||!z.open||!trees.some(t=>!t.bb&&Math.abs(t.x-x)<190); }
+function calmCave(S,L,h){ return !CALM.on||h<S[clamp(L|0,0,4)]; }
+{ const t0=cavTG; cavTG=function(t){ t0(t); TG.calm=t&&t.calm||0; };
+  const u0=cvUsed; cvUsed=function(u){ u0(u); for(const z of CALM.z) u.push([z.a,z.b]); };
+  const b0=Biomes.init; Biomes.init=function(w,vw,s,o){ return b0(w,vw,s,CALM.on&&o&&!o.v?Object.assign({few:3+(hash2(s&0xffff,77)<.5?0:1)},o):o); };
+  const g0=clGen; clGen=function(){ const p=CVL.cfg.p; if(CALM.on) CVL.cfg.p*=.12; try{ return g0(); } finally{ CVL.cfg.p=p; } };
+  const e0=efGen; efGen=function(){ if(CALM.on&&hash2(WSEED&0xffff,4245)>.35){ efReset2(); return; } return e0(); };   // the grotto is a rare find
+  const d0=depthGenRuins; depthGenRuins=function(retro){ const on=CH_SLOT.map(s=>s.on); if(CALM.on) CH_SLOT.forEach((s,L)=>s.on*=CALM.CHEST[L]); try{ return d0(retro); } finally{ CH_SLOT.forEach((s,L)=>s.on=on[L]); } };
+  const c0=clCut; clCut=function(x,y,o,sp,kind){ if(CALM.on&&o&&(o.glow||o.light||CL_CRY[o.type])&&!calmCave(CALM.GLOW,clLayer(x,y),clH(x,y,51))) return true; return c0(x,y,o,sp,kind); }; clApplyCaps(); }
+window.__calm=()=>({on:CALM.on,z:CALM.z,K:CALM.K});
+// @@CALM end
 // ---------- setup ----------
 // @@RENV-008 snap: integer device px per art px. z = zoom level; returns S (CSS px per art px) and the backing dpr
 function vbScale(z){ const dR=window.devicePixelRatio||1, d=Math.min(2,dR,window.Settings&&Settings.dprCap?Settings.dprCap():2);
@@ -79319,7 +79360,7 @@ function ugRooms(){ const t0=performance.now(); UG.rooms=[]; UG.stats={cells:0,o
   for(let c=0;c*cw<W;c++) for(let bi=0;bi<S.bands.length;bi++){ UG.stats.cells++; const r=ugRng(c*7+bi,90211), band=S.bands[bi]; if(r()>S.on) continue; UG.stats.on++;
     const tx=Math.round(c*cw+cw*(.12+.76*r())), fr=band[0]+(band[1]-band[0])*r(), bio=typeof biomeAt==='function'?biomeAt(clamp(tx,0,W-1)):'forest', th=D.biomeTheme[bio]||'forest';
     if(UG.themes&&!UG.themes.includes(th)) continue;
-    let sM0=0; for(let x=Math.max(0,tx-80);x<=Math.min(W-1,tx+80);x+=4) sM0=Math.max(sM0,surf[x]); const L=layerAt(tx,Math.round(sM0+S.minBelowSurface+59+Math.max(0,H-34-35-(sM0+S.minBelowSurface+59))*fr)), pool=D.rooms.filter(e=>e.theme===th&&(!e.layers||e.layers.includes(L))); if(!pool.length) continue;
+    let sM0=0; for(let x=Math.max(0,tx-80);x<=Math.min(W-1,tx+80);x+=4) sM0=Math.max(sM0,surf[x]); const L=layerAt(tx,Math.round(sM0+S.minBelowSurface+59+Math.max(0,H-34-35-(sM0+S.minBelowSurface+59))*fr)), pool=D.rooms.filter(e=>e.theme===th&&(!e.layers||e.layers.includes(L))); if(!pool.length||!calmCave(CALM.ROOM,L,hash2(c*7+bi,4243))) continue;
     const rec=ugPick(pool,tx,used,S,r), T=D.themes[th]; const w=Math.round(rec.w[0]+(rec.w[1]-rec.w[0])*r()), h=Math.round(rec.h[0]+(rec.h[1]-rec.h[0])*r());
     let sMax=0; for(let x=Math.max(0,tx-w);x<=Math.min(W-1,tx+w);x+=4) sMax=Math.max(sMax,surf[x]); const yLo=sMax+S.minBelowSurface+24+h/2, yHi=H-34-h/2; if(yHi<=yLo){ UG.stats.rej.thin=(UG.stats.rej.thin||0)+1; continue; }
     const ty=Math.round(yLo+(yHi-yLo)*fr), txc=clamp(tx,(w>>1)+40,W-(w>>1)-40);
@@ -80245,7 +80286,7 @@ function bnPlace(){ const r=bnRng((WSEED|0)^0x60BE5), SX=W/VW, Q=[], at=[], busy
   for(const t of trees) if(t.bb) mark(t.bb[0]-8,t.bb[1]+8); mark(SPAWN.x-30,SPAWN.x+30); for(const p of BIO.pools) mark(p.x0-8,p.x1+8);
   if(typeof LF!=='undefined') for(const q of LF.list) if(q.kind==='lake'||q.kind==='gatehill') mark(q.x0,q.x1); if(typeof JG!=='undefined'&&JG.sites) for(const t of JG.sites) mark(t.x0-12,t.x0+t.w+12);
   const u=[]; if(typeof cvUsed==='function') cvUsed(u); for(const [a,b] of u) mark(a-8,b+8);
-  for(const [size,per] of [[3,.75],[2,.4],[1,.7]]){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===size&&k!=='wyrm'), bag=[]; for(let j=Math.max(1,Math.round(SX*per*TG.ruinCount));j>0;j--){ if(!bag.length) bag.push(...ks); Q.push(bag.splice((r()*bag.length)|0,1)[0]); } }
+  for(const [size,per] of [[3,.75],[2,.4],[1,.7]]){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===size&&k!=='wyrm'), bag=[]; for(let j=Math.max(1,Math.round(SX*per*TG.ruinCount*calmK('bone')));j>0;j--){ if(!bag.length) bag.push(...ks); Q.push(bag.splice((r()*bag.length)|0,1)[0]); } }
   ruinGround(busy);
   // how uneven [a,a+w) is, or -1 when a skeleton can't lie there
   const drop=(a,w,size)=>{ if(a<16||a+w>W-16) return -1; let lo=1e9, hi=-1; for(let q=a;q<=a+w;q+=3){ if(busy[q]) return -1; const s=surf[q]; if(s<lo) lo=s; if(s>hi) hi=s; } return hi-lo>(size===3?w*.2:size===2?14:8)?-1:hi-lo; };
@@ -81125,12 +81166,12 @@ function csScene(c,kind){ const s=c.spots[c.spots.length>>1]; if(!s) return 'no 
     else if(kind==='works') for(let k=0;k<2;k++) csProp(S,tim?['minecart','crate','barrel'][(r()*3)|0]:['pot','brazier'][(r()*2)|0],P[(r()*(P.length-1))|0]+13); }
   CS.scenes.push(rec); return rec; }
 // timber frames along the tunnels between the rooms: somebody came this way
-function csTunnels(){ for(const e of CAV.edges){ if(!e.pts||e.k!=='tunnel') continue; let skip=20; for(let q=1;q<e.pts.length;q++){ const [ax,ay]=e.pts[q-1], [bx,by]=e.pts[q]; for(let t=0,n=Math.abs(bx-ax);t<n;t++){ if(--skip>0) continue; const x=Math.round(ax+(bx-ax)*t/n), y=Math.round(ay+(by-ay)*t/n);
-      if(x<30||x>W-30||solid(x,y)) continue; const T=csTheme(x,y); if(T.frame!=='timber') break; const S=csSpace(x,y+5,x-12,x+12,60); skip=8; if(!S||S.x1-S.x0<22) continue; const xa=x-9, xb=x+9, h=S.f(x)-S.c(x); if(h<19||h>40||Math.abs(S.f(xa)-S.f(xb))>7||bg[(S.c(x)+6)*W+x]>3) continue;
+function csTunnels(){ for(const e of CAV.edges){ if(!e.pts||e.k!=='tunnel'||!calmCave(CALM.SCENE,layerAt(e.pts[0][0],e.pts[0][1]),hash2(e.pts[0][0],e.pts[0][1]))) continue; let skip=20; for(let q=1;q<e.pts.length;q++){ const [ax,ay]=e.pts[q-1], [bx,by]=e.pts[q]; for(let t=0,n=Math.abs(bx-ax);t<n;t++){ if(--skip>0) continue; const x=Math.round(ax+(bx-ax)*t/n), y=Math.round(ay+(by-ay)*t/n);
+      if(x<30||x>W-30||solid(x,y)||CALM.on&&layerAt(x,y)<1) continue; const T=csTheme(x,y); if(T.frame!=='timber') break; const S=csSpace(x,y+5,x-12,x+12,60); skip=8; if(!S||S.x1-S.x0<22) continue; const xa=x-9, xb=x+9, h=S.f(x)-S.c(x); if(h<19||h>40||Math.abs(S.f(xa)-S.f(xb))>7||bg[(S.c(x)+6)*W+x]>3) continue;
       const R=CS_WOOD[T.w], b=csB(.6), yt=Math.max(S.c(xa),S.c(x),S.c(xb))+1; csBeam(xa,yt,xa-1,S.f(xa)+1,4,R,b); csBeam(xb,yt,xb+1,S.f(xb)+1,4,R,b); csBeam(xa-4,yt+1,xb+4,yt+1,4,R,b); csBeam(xa+1,yt+9,xa+7,yt+2,2,R,b); csBeam(xb-1,yt+9,xb-7,yt+2,2,R,b);
       CS.frames++; skip=46+(hash2(x,y)*40|0); } } } }
 function csGen(){ const t0=performance.now(); CS.scenes=[]; CS.frames=0; CS.why={}; if(!CS.on||!CAV.gen||typeof BKIT==='undefined') return; csTunnels();
-  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; let near=null, nd=1e9; for(const p of done){ const d=Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY); if(d<nd){ nd=d; near=p; } } const K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
+  const done=[]; for(const c of CAV.caverns.slice().sort((a,b)=>b.area-a.area)){ if(!calmCave(CALM.SCENE,c.L,hash2(c.x,c.floorY+7))) continue; if(done.some(q=>c.x0<q.x1&&c.x1>q.x0&&Math.abs(c.floorY-q.y)<50)) continue; let near=null, nd=1e9; for(const p of done){ const d=Math.abs(p.x-c.x)+Math.abs(p.y-c.floorY); if(d<nd){ nd=d; near=p; } } const K=['works','wild','works','camp'].filter(k=>!near||k!==near.kind), q=csScene(c,K[(hash2(c.x,c.floorY)*K.length)|0]); if(typeof q==='string') CS.why[q]=(CS.why[q]||0)+1; else done.push(q); }
   CS.ms=performance.now()-t0; }
 window.__cs=()=>({n:CS.scenes.length,frames:CS.frames,ms:CS.ms,why:CS.why,scenes:CS.scenes});
 // ---------- Land scenes: what ties the surface together (tools/landscene_game.js, docs/cavescenes.md "On the surface") ----------
@@ -81192,6 +81233,7 @@ function lsBusy(){ const B=new Uint8Array(W), m=(a,b,v)=>{ for(let x=Math.max(0,
   for(const q of LF.list) if(q.kind==='pedestal') m(q.x0+8,q.x1-8,5); else if(q.rune&&q.rune.x!=null) m(q.rune.x-16,q.rune.x+16,5);   // rune stones stand alone
   if(typeof JG!=='undefined'&&JG.palms) for(const q of JG.palms.concat(JG.bananas||[])) m(q.x-8,q.x+8,5);
   for(let x=0;x<W;x++){ const y=surf[x]; if(x<12||x>W-13||Math.abs(surf[Math.min(W-1,x+5)]-surf[Math.max(0,x-5)])>10||!solid(x,y+6)||mask[y*W+x]&&PASS[mask[y*W+x]]) B[x]=B[x]||6; }
+  for(const z of CALM.z) m(z.a,z.b,8);   // quiet land: no scenes
   return B; }
 function lsGen(){ const t0=performance.now(); LS.list=[]; LS.trees=0; if(!LS.on||W<VW*2||typeof CMP!=='undefined'&&CMP.on&&CMP.gen) return; const r=bkRng(W,H,WSEED+911), B=lsBusy(), used={}, G=[];
   for(let x=0,a=-1;x<=W;x++){ if(x<W&&!B[x]){ if(a<0) a=x; } else if(a>=0){ if(x-a>=18) G.push([a,x-1]); a=-1; } }
@@ -81200,9 +81242,10 @@ function lsGen(){ const t0=performance.now(); LS.list=[]; LS.trees=0; if(!LS.on|
   const pick=(w,f)=>{ const N=Object.keys(LS_KIND).filter(k=>LS_KIND[k].w<=w&&f(LS_KIND[k])&&!LS.list.some(q=>q.k===k&&Math.abs(q.x-cur)<VW*1.6)); N.sort((p,q)=>(used[p]||0)-(used[q]||0)||LS_KIND[q].w-LS_KIND[p].w); return N.length?N[(r()*Math.min(2,N.filter(k=>(used[k]||0)===(used[N[0]]||0)).length))|0]:null; }; let cur=0;
   for(const [a,b] of G){ const w=b-a+1, far=(x,d)=>{ for(let k=1;k<16;k++){ const v=B[clamp(x+d*k,0,W-1)]; if(v&&v<5) return v; if(v===5||v===7) return 0; } return 0; }, nl=far(a,-1), nr=far(b,1), bio=look((a+b)/2).b; if(bio==='futuristic') continue; cur=(a+b)/2; const near=v=>nl===v?-1:nr===v?1:0; let k=null, side=0;
     if((side=near(4))&&w>=40&&(k=pick(w,K=>K.at==='mouth'))){} else if((side=near(1))&&(k=pick(w,K=>K.at==='house'))){} else { side=0; k=pick(w,K=>K.in&&K.in.includes(bio)); if(k&&LS_KIND[k].w<20&&r()<.35) k=null; }
-    if(!k) continue; const K=LS_KIND[k]; let x=side<0?a+K.w/2+1:side>0?b-K.w/2-1:a+K.w/2+(w-K.w)*(.3+r()*.4), lvl=0; put(k,x,side||1,lvl); }
+    if(!k||CALM.on&&r()>calmK('scene')) continue; const K=LS_KIND[k]; let x=side<0?a+K.w/2+1:side>0?b-K.w/2-1:a+K.w/2+(w-K.w)*(.3+r()*.4), lvl=0; put(k,x,side||1,lvl); }
   // a jetty on the calmer bank of every second lake
   for(const p of BIO.pools){ if(p.x1-p.x0<80||p.lvl==null||r()<.4) continue; const S=[1,-1].filter(d=>{ const e=d>0?p.x0:p.x1; for(let k=2;k<14;k++){ const v=B[clamp(e-d*k,0,W-1)]; if(v&&v!==3&&v!==6) return false; } return Math.abs(lsG(e-d*8)-p.lvl)<9&&!trees.some(t=>t.bb&&e+d*40>t.bb[0]&&e-d*14<t.bb[1]); }); if(S.length){ const d=S[(r()*S.length)|0]; put('jetty',d>0?p.x0:p.x1,d,p.lvl); } }
+  for(const z of CALM.z) if(!z.open) for(let x=Math.max(0,z.a);x<=Math.min(W-1,z.b);x++) if(B[x]===8) B[x]=0;   // quiet woods get trees, meadows stay open
   lsGroves(B,r); LS.ms=performance.now()-t0; }
 // groves: a tall tree with smaller ones leaning on it, at the edges of scenes and buildings and on ground nothing else uses
 function lsGroves(B,r){ const ok=x=>x>14&&x<W-14&&B[x-9]!==5&&B[x+9]!==5&&(B[x]===0||B[x]===7)&&B[x-9]!==3&&B[x+9]!==3&&!LS.list.some(q=>Math.abs(q.x-x)<Math.max(12,LS_KIND[q.k].w/2-2))&&!trees.some(t=>t.bb?x>t.bb[0]-8&&x<t.bb[1]+8:Math.abs(t.x-x)<8);
