@@ -15624,7 +15624,7 @@ const ui={open:false,root:null,box:null,tab:'audio',sel:0,rows:[],listen:null,fr
   // @@STGTIP the description as a tooltip under the row (above it when there is no room below), list-wide, over the rows
   tipAt(R,h){ const tp=this.els.tip; if(!tp) return; if(!h){ tp.classList.remove('on'); tp.innerHTML=''; return; }
     const u=parseFloat(getComputedStyle(this.box).getPropertyValue('--u'))||2, bx=this.box.getBoundingClientRect(), rr=R.row.getBoundingClientRect(), lr=this.els.list.getBoundingClientRect();
-    if(rr.bottom<lr.top||rr.top>lr.bottom){ tp.classList.remove('on'); return; }
+    if(!rr.height||rr.bottom<lr.top||rr.top>lr.bottom){ tp.classList.remove('on'); return; }   // no height: the menu is still opening
     tp.innerHTML=h; tp.style.left=Math.round(lr.left-bx.left+u*6)+'px'; tp.style.width=Math.round(lr.width-u*12)+'px'; tp.classList.add('on');
     const th=tp.offsetHeight; let y=rr.bottom-bx.top+u; if(rr.bottom+u+th>bx.bottom-u*2) y=rr.top-bx.top-th-u; tp.style.top=Math.round(Math.max(0,y))+'px'; },
   refresh(){ if(!this.open) return; if(this.tab==='controls'){ const st=this.els.list.scrollTop; this.render(); this.els.list.scrollTop=st; } else { for(const R of this.rows) R.upd(); this.mark(false); } },
@@ -19650,17 +19650,22 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 .vltr .x{${F('btn')}background:none;font:inherit;font-size:var(--fs,9px);color:${text};padding:0 calc(var(--u,2px)*2);min-height:calc(var(--u,2px)*11);cursor:pointer;text-shadow:${T};align-self:flex-start}
 .vltr .x:hover{${F('btnOn')}color:#2e1a10;text-shadow:none}
 .vltr .say{margin:0 0 calc(var(--u,2px)*4);color:${text};font-size:var(--fs,9px);line-height:calc(var(--fs,9px)*1.5);text-shadow:${T};min-height:calc(var(--fs,9px)*1.5)}
-.vltr .ofs{display:grid;gap:var(--u,2px)}
-.vltr .of{${F('slot')}display:grid;grid-template-columns:auto 1fr auto auto auto;align-items:center;gap:calc(var(--u,2px)*3);padding:var(--u,2px) calc(var(--u,2px)*2)}
-.vltr .of.no{filter:saturate(.45) brightness(.8)}
+.vltr .ofs{display:grid;grid-template-columns:auto auto auto 1fr auto;gap:var(--u,2px)}
+.vltr .of{${F('slot')}display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;gap:calc(var(--u,2px)*3);padding:var(--u,2px) calc(var(--u,2px)*2)}
+.vltr .of.no .it img{opacity:.55}
 .vltr .of .k{color:${muted};font-size:var(--fs,9px);width:calc(var(--u,2px)*6);text-shadow:${T}}
 .vltr .it{position:relative;display:inline-block;width:calc(var(--u,2px)*16);height:calc(var(--u,2px)*16);vertical-align:middle;margin-right:calc(var(--u,2px)*2)}
 .vltr .it img{width:100%;height:100%;image-rendering:pixelated;filter:drop-shadow(0 var(--u,2px) 0 rgba(10,6,10,.5))}
 .vltr .it b{position:absolute;right:calc(var(--u,2px)*-2);bottom:calc(var(--u,2px)*-2);font-size:var(--fs,9px);line-height:var(--fs,9px);font-weight:normal;color:${text};text-shadow:${T}}
+.vltr .of .it b.px{width:calc(var(--gi,var(--u,2px)*16)/16*var(--nw));height:calc(var(--gi,var(--u,2px)*16)/16*var(--nh));right:calc(var(--u,2px)*-1);bottom:calc(var(--u,2px)*-1);background:center/100% 100% no-repeat;image-rendering:pixelated;color:transparent;text-shadow:none;overflow:hidden}
 .vltr .it.miss b{color:#ff7a62}
-.vltr .pay{display:flex;align-items:center;flex-wrap:wrap}
-.vltr .ar{color:${brass};font-size:var(--fl,16px);text-shadow:${T}}
-.vltr .st{color:${muted};font-size:var(--fs,9px);text-shadow:${T};min-width:calc(var(--u,2px)*24);text-align:right}
+.vltr .of .it.miss b.px{color:transparent;filter:brightness(.6) sepia(1) saturate(9) hue-rotate(-52deg)}
+.vltr .pay{display:flex;align-items:center;justify-content:flex-end}
+.vltr .of .it{margin-right:0}
+.vltr .pay .it+.it{margin-left:calc(var(--u,2px)*3)}
+.vltr .ar{width:calc(var(--u,2px)*4);height:calc(var(--u,2px)*7);margin:0 var(--u,2px);background:var(--ptr) center/100% 100% no-repeat;image-rendering:pixelated}
+.vltr .buy{display:grid;justify-items:center;gap:var(--u,2px);grid-column:5}
+.vltr .st{color:${muted};font-size:var(--fs,9px);text-shadow:${T};text-align:center;white-space:nowrap}
 .vltr .st.out{color:#ff7a62}
 .vltr .go{${F('btnOn')}background:none;font:inherit;font-size:var(--fs,9px);line-height:var(--fs,9px);color:#2e1a10;padding:calc(var(--u,2px)*1) calc(var(--u,2px)*3);min-height:calc(var(--u,2px)*12);cursor:pointer;text-shadow:0 var(--u,2px) 0 rgba(255,240,190,.5)}
 .vltr .go:hover{filter:brightness(1.12)}
@@ -19699,6 +19704,8 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
   const tr = { el: null, rec: null, api: null };
   function keyCap(k) { return `<i>${esc(k)}</i>`; }
   V.keyCap = keyCap;
+  // an amount in the pack's pixel digits (the text stays for readers)
+  function amount(n) { const q = root.HUD2 && HUD2.num && HUD2.num(String(n)); return q ? `<b class="px" style="background-image:url(${q.src});--nw:${q.w};--nh:${q.h}">${n}</b>` : `<b>${n}</b>`; }
   function iconImg(api, id) { return `<img alt="" src="${api.iconURL(id)}">`; }
   function build() {
     style();
@@ -19728,15 +19735,15 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     const api = tr.api, rec = tr.rec; if (!api || !rec) return;
     const P = V.PROFS[rec.prof] || { name: '?' };
     tr.el.querySelector('.nm b').textContent = rec.name;
-    tr.el.querySelector('.nm small').textContent = P.name + ' · new stock every dawn';
+    tr.el.querySelector('.nm small').textContent = P.name;
     const offers = V.offers(rec);
     tr.el.querySelector('.ofs').innerHTML = offers.map((o, i) => {
       const c = canDo(o, i), left = rec.stock[i] | 0;
-      const pay = o.pay.map(([id, n]) => `<span class="it${api.count(id) < n ? ' miss' : ''}" title="${esc(api.name(id))}">${iconImg(api, id)}<b>${n}</b></span>`).join('');
-      return `<div class="of${c.ok ? '' : ' no'}" data-i="${i}"><span class="k">${i + 1}</span><span class="pay">${pay}<span class="ar">&#9656;</span><span class="it get" title="${esc(api.name(o.get[0]))}">${iconImg(api, o.get[0])}<b>${o.get[1]}</b></span></span>
-        <span class="st${left ? '' : ' out'}">${left ? left + ' left' : 'sold out'}</span><span></span><button class="go" data-i="${i}"${c.ok ? '' : ' disabled'}>Trade</button></div>`;
+      const pay = o.pay.map(([id, n]) => `<span class="it${api.count(id) < n ? ' miss' : ''}" title="${esc(api.name(id))}">${iconImg(api, id)}${amount(n)}</span>`).join('');
+      return `<div class="of${c.ok ? '' : ' no'}" data-i="${i}"><span class="k">${i + 1}</span><span class="pay">${pay}</span><span class="ar"></span><span class="it get" title="${esc(api.name(o.get[0]))}">${iconImg(api, o.get[0])}${amount(o.get[1])}</span>
+        <span class="buy"><button class="go" data-i="${i}"${c.ok ? '' : ' disabled'}>Trade</button><span class="st${left ? '' : ' out'}">${left ? left + ' left' : 'sold out'}</span></span></div>`;
     }).join('');
-    tr.el.querySelector('.ft').innerHTML = `<span class="it">${iconImg(api, 'glimmer')}</span><span>You have <b>${api.count('glimmer')}</b> glimmer</span><span>${keyCap('1')}-${keyCap(String(offers.length))} trade · ${keyCap('Esc')} close</span>`;
+    tr.el.querySelector('.ft').innerHTML = `<span class="it">${iconImg(api, 'glimmer')}</span><span><b>${api.count('glimmer')}</b></span><span>New stock at dawn</span>`;
     const pc = tr.el.querySelector('.pt'); if (api.portrait) { const g = pc.getContext('2d'); g.clearRect(0, 0, pc.width, pc.height); try { api.portrait(g, pc.width, pc.height); } catch (e) {} }
   }
   function fly(src, id, n) {
@@ -48292,10 +48299,15 @@ ${H} .h2 .ts.fr-thin,${H} .h2 .prm>div.fr-thin,${H} .h2 .pol-hint.fr-thin{border
 ${H} .h2 .ts{animation-timing-function:steps(4)}
 /* trade: the villager name sits on the shared title tab */
 ${H} .vltr .nm b{border-image-source:var(--ui-img-tab)}
-/* chapter card: the title ornament */
+/* appearance: the frame image has no middle, so the panel needs the walnut body (no open motion: it is centred with a transform) */
+${H} .ofw .ow-box{background:${body};background-clip:padding-box;box-shadow:var(--ui-shadow);padding-bottom:${u(8)}!important}
+/* chapter card: the title ornament; over the scenery it sits on a dark band between two brass lines */
+${H} #gdCard .ci{text-shadow:0 var(--u,2px) 0 ${C.ink}}
+${H} #gdCard.fd .ci{visibility:hidden}
+${H} #gdCard:not(.blk) .ci{box-sizing:border-box;width:100%;padding:${u(14)} 0;background:linear-gradient(90deg,transparent,${C.brassLo} 30% 70%,transparent) top/100% var(--u,2px) no-repeat,linear-gradient(90deg,transparent,${C.brassLo} 30% 70%,transparent) bottom/100% var(--u,2px) no-repeat,linear-gradient(90deg,rgba(14,9,16,0),rgba(14,9,16,.86) 30% 70%,rgba(14,9,16,0))}
 ${H} #gdCard .cl{height:${u(5)};background:var(--ui-img-orn) center/100% 100% no-repeat;image-rendering:pixelated;box-shadow:none}
 ${H} #gdCard.on .cl{width:${u(61)}}
-${H} #gdCard .ck,${H} #gdCard .cs{color:var(--t-label)}
+${H} #gdCard .ck,${H} #gdCard .cs{color:var(--t-text);letter-spacing:.12em}
 /* debug panel header: same wood + brass rule, still compact */
 ${H} #dbg .dx-head{box-shadow:0 1px 0 ${C.brassLo},0 2px 0 ${C.ink};margin-bottom:3px}
 ${H} #dbg .dx-head h3{color:var(--t-title);letter-spacing:1px}
