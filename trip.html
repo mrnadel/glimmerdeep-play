@@ -54448,7 +54448,7 @@ function ovCol(x,g){ let t=g+8; const m=g>=0&&g<H?mask[g*W+x]:0, dk=OVL[x]===2||
 function ovDirty(a,b){ if(!OVG) return; for(let x=Math.max(0,a-1);x<=Math.min(W-1,b+1);x++) OVG[x]=-32768; }
 function ovBandRow(){ const ll=typeof LF!=='undefined'?LF.list:null;
   if(!OVB||OVB.length!==W||OVM!==mask||OVLL!==ll){ OVB=new Int16Array(W); OVG=new Int16Array(W).fill(-32768); OVL=new Uint8Array(W); OVM=mask; OVLL=ll;
-    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires||r.scene||r.bridge)){ const rp=r.bridge==='rope'||r.bridge==='log', e=rp?0:6; for(let x=Math.max(0,r.x0-e);x<=Math.min(W-1,r.x1+e);x++) OVL[x]=rp?2:r.bridge?3:1; }   /* 2, 3: a canyon bridge, also where it was cut away */ }
+    if(ll) for(const r of ll) if(r.x1!=null&&(r.ped||r.ov||r.hole||r.spires||r.scene||r.bridge)){ const rp=r.bridge==='rope', e=rp?0:6; for(let x=Math.max(0,r.x0-e);x<=Math.min(W-1,r.x1+e);x++) OVL[x]=rp?2:r.bridge?3:1; }   /* 2, 3: a canyon bridge, also where it was cut away */ }
   if(!OVS||OVS.length<VW+1) OVS=new Int16Array(VW+1);
   for(let k=0;k<8;k++){ OVR=OVR>=VW?0:OVR+1; OVG[clamp(OVR+camX,0,W-1)]=-32768; }   // rolling re-check
   for(let x=0;x<=VW;x++){ const wx=clamp(x+camX,0,W-1), g=surf[wx]; OVS[x]=OVG[wx]===g?OVB[wx]:ovCol(wx,g); } }
