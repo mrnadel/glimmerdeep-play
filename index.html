@@ -3467,12 +3467,12 @@ html:not(.t2on) .h2 .hbw{margin-left:calc(var(--u)*54)}
 html.t2on .h2 .hb::before{display:none}
 .h2 .hb{display:none;gap:var(--u);padding:calc(var(--u)*7) calc(var(--u)*12) calc(var(--u)*9) calc(var(--u)*16);border-style:solid;border-width:0;border-image:var(--ui-img-bar) 10 12 fill / calc(var(--u)*10) calc(var(--u)*12) stretch;image-rendering:pixelated}
 .h2 .hb.on{display:flex}
-.h2 .hs{position:relative;width:calc(var(--u)*18);height:calc(var(--u)*18);display:grid;place-items:center;pointer-events:auto;cursor:pointer;
+.h2 .hs{position:relative;isolation:isolate;width:calc(var(--u)*18);height:calc(var(--u)*18);display:grid;place-items:center;pointer-events:auto;cursor:pointer;
   border-style:solid;border-width:0;border-image:var(--ui-img-slotHas) 4 fill / calc(var(--u)*4) stretch;image-rendering:pixelated;transition:transform .08s steps(2)}
 .h2 .hs.empty{border-image-source:var(--ui-img-slot)}
 .h2 .hs.on{z-index:1;transform:translateY(calc(var(--u)*-2));border-image-source:var(--ui-img-slotOn)}
 .h2 .hs:hover{filter:brightness(1.15)}
-.h2 .hs[data-r]::before{content:'';position:absolute;inset:calc(var(--u)*2);border:var(--u) solid var(--rcol);opacity:.55;pointer-events:none}
+.h2 .hs[data-r]::before{content:'';position:absolute;inset:calc(var(--u)*2);border:var(--u) solid var(--rcol);opacity:.55;pointer-events:none;z-index:-1}   /* under the icon */
 .h2 .hs img.i{width:calc(var(--u)*16);height:calc(var(--u)*16);image-rendering:pixelated;filter:drop-shadow(0 var(--u) 0 rgba(10,6,10,.5))}
 .h2 .hs.empty img.i{display:none}
 .h2 .hs .k{position:absolute;left:50%;top:100%;translate:-50% 0;box-sizing:content-box;padding:var(--u) calc(var(--u)*2);margin-top:var(--u);background:#e0c69c;
@@ -46026,7 +46026,7 @@ html.um .gdinv.open .s[data-r="4"] .ic::before{content:'';position:absolute;left
 /* HUD: the selection ring slides between hotbar slots */
 .h2 .hb{position:relative}
 html:not(.um) .um-sel{display:none}   /* reduced motion: the slot draws its own ring */
-.um-sel{position:absolute;left:0;top:0;pointer-events:none;z-index:3;transition:transform .09s steps(3);
+.um-sel{position:absolute;left:0;top:0;pointer-events:none;z-index:0;transition:transform .09s steps(3);
   border-style:solid;border-width:0;border-image:var(--ui-img-slotOn) 4 / calc(var(--u)*4) stretch;image-rendering:pixelated;box-shadow:0 0 calc(var(--u)*4) rgba(255,200,110,.45)}
 html.um .h2 .ts img{animation:umPop .3s steps(1,end) .12s both}
 /* map: the parchment unrolls from the top with a rod */
@@ -50541,6 +50541,9 @@ html.ipoe:not(.t2port) body .gdinv .wrap > .pnl.cp,html.ipoe:not(.t2port) body .
 /* ---- the HUD hotbar and the trader's offers use the same bigger icons (--gi / --ghs on <html>, desktop) ---- */
 html.gslot:not(.t2on) body .h2 .hs{width:var(--ghs);height:var(--ghs)}
 html.gslot:not(.t2on) body .h2 .hs img.i{width:var(--gi)!important;height:var(--gi)!important}   /* hud2 sets 16 HUD px inline */
+/* the selected item is drawn a whole zoom step bigger (--gup: 16 art px x 1 device px) and breaks out over its slot's frame */
+html.gslot:not(.t2on) body .h2 .hs.on img.i{width:calc(var(--gi) + var(--gup))!important;height:calc(var(--gi) + var(--gup))!important;margin:calc(var(--gup)/-2)}
+html.gslot:not(.t2on) body .gdinv .s.hot.sel .ic{--isz2:calc(var(--isz) + var(--gup));width:var(--isz2);height:var(--isz2);margin:calc(var(--isz2)/-2) 0 0 calc(var(--isz2)/-2)}
 html.gslot body .vltr .of .it{width:var(--gi)!important;height:var(--gi)!important}
 html.gslot body .vltr .pnl{width:min(calc(var(--u,2px)*176 + var(--gi)*2 - var(--u,2px)*32),calc(100vw - 16px))!important}
 /* with a side panel open the HUD's bottom bar centres on the world left in view (as the camera does) */
@@ -50628,7 +50631,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function sizes() {
     if (IP.off) { H.classList.remove('gslot'); return; }
     const u = U(), d = dprOf(), gi = 16 * hiOf(Kof()) / d;
-    H.style.setProperty('--gi', gi + 'px'); H.style.setProperty('--ghs', (gi + 2 * u) + 'px'); H.classList.add('gslot');
+    H.style.setProperty('--gi', gi + 'px'); H.style.setProperty('--ghs', (gi + 2 * u) + 'px'); H.style.setProperty('--gup', 16 / d + 'px'); H.classList.add('gslot');
     H.style.setProperty('--gci', 16 * Math.max(1, Math.floor(Kof() / 2)) / d + 'px');   // tiny chips (craft dock ingredients): 1 device px per art px at K=2/3
   }
   IP.sizes = sizes;
