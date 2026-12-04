@@ -53004,7 +53004,7 @@ window.SHIELDS_ICONS = {"oak_shield":[["#1e1418","#969db0","#e6edf2","#361819","
   for (const id in DEFS) { const D = DEFS[id];
     G.register({ id, name: D.name, slot: 'shield', gtier: D.tier, rarity: D.tier, color: D.color, desc: D.desc, thumb: () => thumb(id),
       ability: 'Right click: hold to block, raise it just before a hit to parry. ' + D.does, short: D.does,
-      rows: () => [['Blocks', D.guard * 10 + ' damage'], ['Parry time', D.win.toFixed(2) + ' s'], ['Stun', D.stun + ' s']],
+      rows: () => [['damage blocked', D.guard * 10], ['Parry time', D.win.toFixed(2) + ' s'], ['Stun', D.stun + ' s']],
       drawRig(g, A) { if (!S.pose && !S.away && !A.hide && A.view !== 'back' && !(A.crawl > .3) && !(Math.abs(A.tilt) > .7) && !G.slots[3]) draw(g.rput, D, A.back[0] - 3, A.back[1]); }, // slung on his back, unless something else is there
       drawFront(g, A) { if (S.away) return; if (S.pose && S.pose.ride) ride(g.rput, D, S.pose.slope); else if (S.pose) draw(g.rput, D, S.pose.x + 1, -S.pose.up, S.pose.flash); else if (A.view === 'back' && !A.hide && !G.slots[3]) draw(g.rput, D, 0, A.back[1] + 1); } }); }
   function recipes() { const C = root.Crafting; if (C && C.RECIPES) for (const id in DEFS) if (!C.RECIPES.some(r => r.id === id)) { const D = DEFS[id]; C.RECIPES.push({ id, name: D.name, needs: Object.assign({}, D.needs), gives: { item: id, count: 1 }, station: D.station, cat: 'tool' }); } }
@@ -68304,7 +68304,7 @@ function glTalk(ev,a){ const r=glWardenRec(GLF.tr); if(!r) return; glRestock();
 // ---------------------------------------------------------------- items and gear the warden trades
 function glItems(){ if(GLF.items) return; GLF.items=1;
   try{ if(typeof Events!=='undefined'&&Events.items){
-    Events.items.define({id:'gl_acorn',name:'Elder Acorn',type:'consumable',stack:20,heal:3,color:'#c89a4a',desc:'A rare seed from the Old Tree. Sweet, and full of its strength. Heals 3 hearts.',
+    Events.items.define({id:'gl_acorn',name:'Elder Acorn',type:'consumable',stack:20,heal:3,color:'#c89a4a',desc:'A rare seed from the Old Tree. Sweet, and full of its strength. Restores health.',
       icon:{rows:['....kk....','...kKKk...','..kKKKKk..','.oyyyyyyo.','oyYyyyyyyo','oyYyyyyyyo','oyyyyyyyyo','.oyyyyyyo.','..oyyyyo..','...oyyo...','....oo....'],pal:{k:'#5a3a1a',K:'#8a5a2a',o:'#3a2410',y:'#c89a4a',Y:'#f0d08a'}}});
     Events.items.define({id:'gl_feather',name:'Owl Feather',type:'material',stack:20,color:'#c8b088',desc:'A soft barred feather from the Old Tree\'s owls. The warden knows what to make of it.',
       icon:{rows:['........o.','.......ow.','......owb.','.....owbw.','....owbwo.','...owbwo..','..owbwo...','.owbwo....','.obwo.....','.kko......','k.........'],pal:{o:'#5a4a3a',w:'#e8d8b8',b:'#a88a60',k:'#6a5a4a'}}}); } }catch(e){ console.warn('[giantlife] items',e); }
