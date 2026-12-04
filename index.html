@@ -55310,18 +55310,25 @@ function handPos(){ return rig.hand; }
 // ---------- physics ----------
 function boxFree(x,y,w,h){ const x0=Math.floor(x),x1=Math.floor(x+w-.001),y0=Math.floor(y),y1=Math.floor(y+h-.001);
   for(let yy=y0;yy<=y1;yy++) for(let xx=x0;xx<=x1;xx++) if(solid(xx,yy)) return false; return true; }
+// plank decks (timber platform, stone ledge): a steep rope bridge rises up to 10 px from one 6 px plank to the next
+const DECK_STEP=10;
+function deckPx(x,r){ if(x<0||x>=W||r<1||r>=H) return false; const m=mask[r*W+x]; return (m===39||m===58)&&platTop(x,r); }
+function onDeck(p,k=1){ const r=Math.floor(p.y+p.h-.001)+k, b=Math.floor(p.x+p.w-.001); for(let x=Math.floor(p.x);x<=b;x++) if(deckPx(x,r)) return true; return false; }
+// only a plank that goes on where this one ends: a shelf above the same floor is not a step
+function deckUp(p){ const f=Math.floor(p.y+p.h-.001)+1, a=Math.floor(p.x), b=Math.floor(p.x+p.w-.001);
+  for(let up=4;up<=DECK_STEP;up++) for(let x=a;x<=b;x++) if(deckPx(x,f-up)&&!deckPx(x,f)&&!solid(x,f)&&boxFree(p.x,f-up-p.h,p.w,p.h)){ p.y=f-up-p.h; p.hfVy=Math.min(6,(p.hfVy||0)+up); return; } }
 function movePlayer(dt){
   hfCrouchStep(dt);
-  const p=player, wasG=p.onGround;
+  const p=player, wasG=p.onGround, deck=wasG&&p.vy>=0&&!Keys.is('down')&&onDeck(p);
   let dx=p.vx*dt*sloDx(); const sx=Math.sign(dx);
   while(Math.abs(dx)>1e-6){ const s=Math.abs(dx)>1?sx:dx;
-    if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===88||mask[r*W+x]===39||mask[r*W+x]===58||mask[r*W+x]===BP_ROOF||mask[r*W+x]===BP_STONE)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } }
+    if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===88||mask[r*W+x]===39||mask[r*W+x]===58||mask[r*W+x]===BP_ROOF||mask[r*W+x]===BP_STONE)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } if(deck) deckUp(p); }
     else { let ok=false; for(let up=1;up<=4;up++) if(boxFree(p.x+s,p.y-up,p.w,p.h)){ p.x+=s; p.y-=up; p.hfVy=Math.min(6,(p.hfVy||0)+up); ok=true; break; }
       if(!ok&&wasG&&p.vy>=0) for(let dn=1;dn<=4&&!ok;dn++){ if(!boxFree(p.x+s,p.y+dn,p.w,p.h)) continue; const q={x:p.x+s,y:p.y,w:p.w,h:p.h}; let pl=false; for(let k=1;k<=dn&&!pl;k++) if(platAt(q,k)) pl=true; if(pl) break; p.x+=s; p.y+=dn; p.hfVy=Math.max(-6,(p.hfVy||0)-dn); ok=true; } /* @@PLAY-004 step down into a lower opening */
       if(!ok&&hfHop(s)) break; if(!ok&&hfAutoCrouch(s)) ok=true; if(!ok){ p.vx=0; break; } }
     dx-=s; }
   if(wasG&&p.vy>=0){ let d=0; while(d<3&&boxFree(p.x,p.y+1,p.w,p.h)&&!platAt(p,1)&&!boxFree(p.x,p.y+1+3-d,p.w,p.h)){ p.y+=1; d++; } if(d) p.hfVy=Math.max(-6,(p.hfVy||0)-d); }
-  if(wasG&&p.vy>=0&&!Keys.is('down')&&boxFree(p.x,p.y+1,p.w,p.h)&&!platAt(p,1)) for(let k=2;k<=4;k++){ if(platAt(p,k)){ p.y=Math.floor(p.y+p.h-.001+k)-p.h; break; } }
+  if(wasG&&p.vy>=0&&!Keys.is('down')&&boxFree(p.x,p.y+1,p.w,p.h)&&!platAt(p,1)) for(let k=2;k<=DECK_STEP;k++){ if(k<5?platAt(p,k):onDeck(p,k)&&boxFree(p.x,p.y+k-1,p.w,p.h)){ p.y=Math.floor(p.y+p.h-.001+k)-p.h; if(k>4) p.hfVy=Math.max(-6,(p.hfVy||0)-k); break; } }
   let dy=p.vy*dt; const sy=Math.sign(dy); p.onGround=false;
   while(Math.abs(dy)>1e-6){ const s=Math.abs(dy)>1?sy:dy;
     if(boxFree(p.x,p.y+s,p.w,p.h)&&!(s>0&&platAt(p,s))) p.y+=s; else if(s<0&&mvfCorner(s)) p.y+=s; else { if(s>0) p.onGround=true; p.vy=0; break; }
@@ -79331,9 +79338,10 @@ function bkRng(x,y,s){ let h=(Math.imul(x|0,73856093)^Math.imul(y|0,19349663)^Ma
 const BKP={};
 BKP.rope_bridge={name:'Rope bridge',mode:'drag',span:48,desc:'Drag from one ledge to the other: a sagging plank deck you can walk on, rope rails and end posts.',
   build(a,b){ const P=new Map(); let [ax,ay]=a, [bx,by]=b; if(bx<ax){ [ax,bx]=[bx,ax]; [ay,by]=[by,ay]; } const L=bx-ax; if(L<8) return P; const sag=Math.min(12,L*.12);
-    const yAt=x=>{ const xs=ax+Math.min(L,Math.floor((x-ax)/6)*6+3), t=(xs-ax)/L; return Math.round(ay+(by-ay)*t+sag*4*t*(1-t)); };
+    const rw=(L+1)/Math.max(1,Math.floor((L+1)/6));   // plank width: 6+ px, a narrower one does not hold you
+    const yAt=x=>{ const t=Math.min(1,(Math.floor((x-ax)/rw)+.5)*rw/L); return Math.round(ay+(by-ay)*t+sag*4*t*(1-t)); };
     for(let x=ax;x<=bx;x++){ const y=yAt(x); bkPlanPut(P,x,y,39); bkPlanPut(P,x,y+1,39); if(x>ax+1&&x<bx-1){ const t=(x-ax)/L, ry=Math.round(ay+(by-ay)*t+sag*4*t*(1-t)*1.15)-7; bkPlanPut(P,x,ry,59); if((x-ax)%5===0) for(let k=ry+1;k<y;k++) bkPlanPut(P,x,k,59); } }
-    for(const px of [ax,ax+1,bx-1,bx]){ const y=yAt(px); for(let k=y-9;k<=y+2;k++) bkPlanPut(P,px,k,32); }
+    for(const px of [ax,ax+1,bx-1,bx]){ const y=yAt(px); for(let k=y-9;k<=y+2;k++) if(k<y||k>y+1) bkPlanPut(P,px,k,32); }
     return P; }};
 BKP.railing={name:'Rope railing',mode:'drag',span:40,desc:'Drag along a floor or platform: posts every 8 px with two ropes.',
   build(a,b){ const P=new Map(), y=a[1], x0=Math.min(a[0],b[0]), x1=Math.max(a[0],b[0]); if(x1-x0<4) return P;
