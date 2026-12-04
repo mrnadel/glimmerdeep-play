@@ -39,7 +39,7 @@
 (() => {
 'use strict';
 const Q = new URLSearchParams(location.search);
-const G2 = window.GL2D = { skipUp: Q.get('gl2dskip') !== '0', slowBatch: Q.get('gl2dbatch') !== '0', _ox: 0, _oy: 0, slowMs: {}, rotAA: true, rotFast: false /* edges differ from Skia's AA quads (max 20-56 on small sprites): off */, fgOn: true, BC: [1 / 3, 1 / 3] /* Skia 'high' upscale = Mitchell (matched: 113 px by 1) */, cubic: true, on: false, ok: false, why: '', stats: { draws: 0, quads: 0, slow: 0, uploads: 0, upKpx: 0, frames: 0 }, slowWhy: {} };
+const G2 = window.GL2D = { skipUp: Q.get('gl2dskip') !== '0', slowBatch: Q.get('gl2dbatch') !== '0', _ox: 0, _oy: 0, slowMs: {}, rotAA: true, rotFast: Q.get('rotfast') !== '0' /* smoothfps: edges differ a little from Skia's AA quads */, fgOn: true, BC: [1 / 3, 1 / 3] /* Skia 'high' upscale = Mitchell (matched: 113 px by 1) */, cubic: true, on: false, ok: false, why: '', stats: { draws: 0, quads: 0, slow: 0, uploads: 0, upKpx: 0, frames: 0 }, slowWhy: {} };
 let want = true; try { const v = Q.get('gl2d'); if (v != null) want = v !== '0'; else if (localStorage.getItem('gd_gl2d') === '0') want = false; } catch (_) {}
 G2.want = want;
 // ---- canvas versions: any 2D draw into a canvas bumps canvas.__gv (texture cache key) ----
@@ -62,7 +62,8 @@ for (const k of ['fillRect', 'clearRect', 'strokeRect', 'drawImage', 'putImageDa
     else if (R && R.length > 5 && R[5] === g0) { const u0 = Math.min(R[0], x0), v0 = Math.min(R[1], y0); R[2] = Math.max(R[0] + R[2], x1) - u0; R[3] = Math.max(R[1] + R[3], y1) - v0; R[0] = u0; R[1] = v0; R[5] = g0 + 1; }
     else c.__gvr = [x0, y0, x1 - x0, y1 - y0, g0, g0 + 1]; }
     return f.apply(this, arguments); }; }
-{ const gc0 = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t) { const r = gc0.apply(this, arguments); if (r && /webgl/.test(t)) this.__isGL = true; return r; };
+{ const gc0 = HTMLCanvasElement.prototype.getContext; const CPU = Q.get('cpucv') !== '0'; HTMLCanvasElement.prototype.getContext = function (t, o) { // smoothfps: small sprites in plain memory
+    const r = CPU && t === '2d' && o === undefined && this.width * this.height <= 65536 && !(this.width === 300 && this.height === 150) && !this.isConnected ? gc0.call(this, '2d', { willReadFrequently: true }) : gc0.apply(this, arguments); if (r && /webgl/.test(t)) this.__isGL = true; return r; };
   if (typeof OffscreenCanvas !== 'undefined') { const oc0 = OffscreenCanvas.prototype.getContext; OffscreenCanvas.prototype.getContext = function (t) { const r = oc0.apply(this, arguments); if (r && /webgl/.test(t)) this.__isGL = true; return r; }; } }
 for (const k of ['width', 'height']) { const d = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, k);
   if (d && d.set) Object.defineProperty(HTMLCanvasElement.prototype, k, { get: d.get, set(v) { this.__gv = (this.__gv | 0) + 1; d.set.call(this, v); }, configurable: true, enumerable: d.enumerable }); }
@@ -393,7 +394,7 @@ function rotImage(img, sx_, sy_, sw, sh, dx, dy, dw, dh, iw, ih, bl) {
     dx += (x0 - sx_) * kx; dy += (y0 - sy_) * ky; dw = (x1 - x0) * kx; dh = (y1 - y0) * ky; sx_ = x0; sy_ = y0; sw = x1 - x0; sh = y1 - y0; }
   const a = S.alpha; if (a <= 0) return; if (dw < 0) { dx += dw; dw = -dw; sx_ += sw; sw = -sw; } if (dh < 0) { dy += dh; dh = -dh; sy_ += sh; sh = -sh; }
   const kx = Math.hypot(S.a, S.b), ky = Math.hypot(S.c, S.d); if (!kx || !ky) return; const mx = 1 / kx, my = 1 / ky;
-  const e = texFor(img, 0); useState(e.t, bl); devRect(dx - mx, dy - my, dw + 2 * mx, dh + 2 * my);
+  const e = texFor(img, S.smooth ? 1 : 0); useState(e.t, bl); devRect(dx - mx, dy - my, dw + 2 * mx, dh + 2 * my);
   const su = sw / dw / e.w, sv = sh / dh / e.h, u0 = (sx_ - mx * sw / dw) / e.w, v0 = (sy_ - my * sh / dh) / e.h, u1 = u0 + (dw + 2 * mx) * su, v1 = v0 + (dh + 2 * my) * sv;
   US[0] = u0; VS_[0] = v0; US[1] = u1; VS_[1] = v0; US[2] = u1; VS_[2] = v1; US[3] = u0; VS_[3] = v1;
   // per-corner local coordinates (user units from the rect origin) go in G0/G1: quad() writes one G per quad, so draw the 2 triangles by hand
