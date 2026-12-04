@@ -4714,6 +4714,17 @@ function generateRuin(spec, rnd) {
       let i = a[RI(0, Math.min(a.length - 1, 6))], x = i % w, y = (i / w) | 0; const b = sBlk[i], L = RI(3, 8);
       for (let s = 0; s < L; s++) { y++; x += RI(-1, 1); if (!inb(x, y)) break; const j = y * w + x; if (sOn[j] !== 1 || sBlk[j] !== b) break; crack[j] = 1; if (x + 1 < w && sBlk[j + 1] === b && !crack[j + 1]) crack[j + 1] = 2; } } }
   const S = [2, 3, 4, 5, 6], X = [23, 24, 25, 26];
+  const backCol = (x, y) => { // colour of the back masonry at a cell (also where front stone or moss hides it)
+    const i = y * w + x, bone = bKind[i] === 7, b = bBlk[i];
+    const nb4 = j => j >= 0 && j < N && (bOn[j] || sOn[j]);
+    if (!(y > 0 && nb4(i - w)) || !(y === h - 1 || nb4(i + w)) || !(x > 0 && nb4(i - 1)) || !(x < w - 1 && nb4(i + 1))) return bone ? 29 : 7;
+    if (bone) return bDk[i] < .45 ? 31 : 30;
+    if ((y < h - 1 && bOn[i + w] && bBlk[i + w] !== b) || (x < w - 1 && bOn[i + 1] && bBlk[i + 1] !== b)) return 8;
+    let lv = bDk[i] < .4 ? 2 : bDk[i] < .58 ? 1 : 0; if (y > 0 && bBlk[i - w] !== b) lv++;
+    for (let q = 1; q <= 2; q++) if (y - q >= 0 && sOn[i - q * w]) { lv--; break; }
+    if (hh(x, y) < .05) lv--;
+    return 9 + cl(lv, 0, 2);
+  };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x;
     if (sOn[i]) {
@@ -4752,27 +4763,16 @@ function generateRuin(spec, rnd) {
       const r = fRow[i]; col[i] = out && (r !== 0 || y === 0 || !fOn[i - w]) && (r === 0 ? false : true) ? 18 : r === 0 ? 21 : r === 2 ? 19 : (x * 7 + seed) % 9 === 0 ? 18 : hh(x, y) < .15 ? 19 : 20;
       if ((x === 0 || (!fOn[i - 1] && !sOn[i - 1])) || (x === w - 1 || (!fOn[i + 1] && !sOn[i + 1]))) col[i] = 18;
       if (r === 0 && (y === 0 || (!fOn[i - w] && !sOn[i - w]))) col[i] = 21;
-    } else if (bOn[i]) {
-      const bone = bKind[i] === 7, b = bBlk[i];
-      const nb4 = j => j >= 0 && j < N && (bOn[j] || sOn[j]);
-      const out = !(y > 0 && nb4(i - w)) || !(y === h - 1 || nb4(i + w)) || !(x > 0 && nb4(i - 1)) || !(x < w - 1 && nb4(i + 1));
-      if (out) { col[i] = bone ? 29 : 7; continue; }
-      if (bone) { col[i] = bDk[i] < .45 ? 31 : 30; continue; }
-      if ((y < h - 1 && bOn[i + w] && bBlk[i + w] !== b) || (x < w - 1 && bOn[i + 1] && bBlk[i + 1] !== b)) { col[i] = 8; continue; }
-      let lv = bDk[i] < .4 ? 2 : bDk[i] < .58 ? 1 : 0; if (y > 0 && bBlk[i - w] !== b) lv++;
-      let shade = false; for (let q = 1; q <= 2; q++) if (y - q >= 0 && sOn[i - q * w]) shade = true; if (shade) lv--;
-      if (hh(x, y) < .05) lv--;
-      col[i] = 9 + cl(lv, 0, 2);
-    }
+    } else if (bOn[i]) col[i] = backCol(x, y);
   }
   // ---- output ----
-  const roles = [], colors = [];
-  for (let y = 0; y < h; y++) { let rr = '', cc = '';
-    for (let x = 0; x < w; x++) { const i = y * w + x;
+  const roles = [], colors = [], back = [];   // back: masonry hidden behind front stone
+  for (let y = 0; y < h; y++) { let rr = '', cc = '', bb = '';
+    for (let x = 0; x < w; x++) { const i = y * w + x; bb += bOn[i] && sOn[i] ? RUIN_KEYS[backCol(x, y)] : '.';
       rr += sOn[i] === 1 ? 'S' : sOn[i] === 4 ? 'R' : mOn[i] ? 'M' : fOn[i] ? 'F' : bOn[i] ? 'B' : '.';
       cc += col[i] === 255 ? '.' : RUIN_KEYS[col[i]]; }
-    roles.push(rr); colors.push(cc); }
-  return { w, h, type, roles, colors, palette: RUIN_PALETTE.slice(), slots };
+    roles.push(rr); colors.push(cc); back.push(bb); }
+  return { w, h, type, roles, colors, back, palette: RUIN_PALETTE.slice(), slots };
 }
 
 </script>
@@ -51523,7 +51523,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
     for (let i = 3; i <= (slow ? N - 2 : N); i++) { const R0 = i === N ? 13 : 3; if (y > Y[i] - (i === N ? 18 : 4) && y < Y[i] + (i === N ? 18 : 4) && Math.max(x, ox) > X[i] - R0 && Math.min(x, ox) < X[i] + R0) { const c = v => Math.max(-260, Math.min(260, v * .35)); push((c(vx) - (X[N] - PX[N]) / REST) * .5, c(vy) * .2); wake(); return; } }
   }
   return m => {
-    if (m.t === 'init') { [ug, rg, lg, hg] = m.cv.map(c => c.getContext('2d', { willReadFrequently: true })); dark = m.dark; reset(); loadArt(m.urls).then(() => { post({ t: 'ready', w: art.vine.w, h: art.vine.h }); redraw(); if (on) open(); }); }
+    if (m.t === 'init') { [ug, rg, lg, hg] = m.cv.map(c => c.getContext('2d', { willReadFrequently: !/Android/i.test(navigator.userAgent) /* smoothfps: not possible there, and the failure kills the page's WebGL */ })); dark = m.dark; reset(); loadArt(m.urls).then(() => { post({ t: 'ready', w: art.vine.w, h: art.vine.h }); redraw(); if (on) open(); }); }
     else if (m.t === 'open') { on = true; calm = m.calm; open(); }
     else if (m.t === 'close') { on = false; clearTimeout(timer); clearTimeout(gustT); gustT = 0; }
     else if (m.t === 'marks') { marks = m.marks; redraw(); }
@@ -56294,7 +56294,7 @@ function stampRuin(r,x0,gy){ if(r.type&&r.type.startsWith('bones:')) return bnSt
   for(const s of r.slots||[]){ const sx=x0+s.x, sy=y0+s.y;
     if(s.kind==='chest'){ const P=typeof PROPS!=='undefined'&&PROPS.chest; if(P){ const rr2=stampProp('chest',sx-(P.w>>1),sy); if(rr2) chests.push({id:'chest@'+(sx-(P.w>>1))+','+sy,...rr2}); if(typeof Inventory!=='undefined'&&Inventory.addToChest){ const id='chest@'+(sx-(P.w>>1))+','+sy; Inventory.addToChest(id,'glimmer',2+(rnd()*5|0)); if(rnd()<.6) Inventory.addToChest(id,'torch',3); } } }
     else if(s.kind==='lantern'&&typeof PROPS!=='undefined'&&PROPS.lantern){ stampProp('lantern',sx-(PROPS.lantern.w>>1),sy+PROPS.lantern.h); } }
-  hfEntry(x0,x0+w,g,'ruin',null,r.type);
+  hfEntry(x0,x0+w,g,'ruin',null,r.type); if(r.back){ const q={x0,y0,r,m:mask}; ruinBack(q); if(RBK.length>60) RBK.shift(); RBK.push(q); }   // again after hfFixAll, which clears more
   trees.push({x:x0+(w>>1),y:g,h,alive:true,bb:[x0-2,x0+w+2,y0-4,g+3],ruin:true,hfType:r.type||''});
   markDirty(x0-4,y0-4,x0+w+4,g+4);
   return {x0,x1:x0+w,y0,g};
@@ -57041,7 +57041,13 @@ function hfEntry(x0,x1,g,kind,tr,type){
   markDirty(x0-46,fy-HF_DH-6,x1+46,g+4);
   return res;
 }
-function hfFixAll(){ for(const t of trees){ if(!t.bb||t.alive===false) continue; hfEntry(t.bb[0]+2,t.bb[1]-2,t.y,t.ruin?'ruin':'house',t); } }
+function hfFixAll(){ for(const t of trees){ if(!t.bb||t.alive===false) continue; hfEntry(t.bb[0]+2,t.bb[1]-2,t.y,t.ruin?'ruin':'house',t); } for(const q of RBK) ruinBack(q); RBK.length=0; }
+// clearing the way into a ruin takes front stone only: the back pillar or wall behind it stays (walk-through)
+var RBK=[];
+function ruinBack(q){ if(q.m!==mask) return 0; let n=0; const r=q.r;
+  for(let j=0;j<r.h;j++){ const b=r.back[j]; for(let i=0;i<r.w;i++){ if(b[i]==='.') continue; const x=q.x0+i, y=q.y0+j; if(x<0||y<0||x>=W||y>=H-3) continue; const k=y*W+x;
+    if(!mask[k]){ mask[k]=BP_STONE; treeCol[k]=packc(hex(r.palette[RUIN_KEYS.indexOf(b[i])])); n++; } } }
+  if(n) markDirty(q.x0-2,q.y0-2,q.x0+r.w+2,q.y0+r.h+2); return n; }
 
 // ---------- housefeel: what you can stand on, walk through or bump into ----------
 // Baked into the tile shading (shade -> T32), so it costs nothing per frame:
@@ -75396,7 +75402,7 @@ function dsStorm(ctx,Sd){ const s=DS.storm; if(s<.01) return; const dl=typeof da
 function dsShimmer(ctx,Sd){ if(DS.w<.08||typeof backC==='undefined') return; const dl=typeof daylight01==='function'?daylight01():1; if(dl<.35) return;
   const cxw=clamp(Math.round(camX+VW/2),0,W-1), gy=Math.round(surf[cxw]-camY), y0=Math.max(0,gy-30), y1=Math.min(VH-1,gy+4); if(y1<=y0) return;
   const amp=Math.min(1,(dl-.35)*2.2)*DS.w*(1-DS.storm*.6);
-  for(let y=y0;y<y1;y+=2){ const u=(y-y0)/(y1-y0), o=Math.sin(time*1.7+y*.6)*amp*(.25+u)*Sd*.9; ctx.drawImage(backC,0,y,VW,2,o,y*Sd,VW*Sd,2*Sd); }
+  if(!(typeof csBdSub==='function'&&csBdSub())) /*bottoms: else backC is bare sky*/ for(let y=y0;y<y1;y+=2){ const u=(y-y0)/(y1-y0), o=Math.sin(time*1.7+y*.6)*amp*(.25+u)*Sd*.9; ctx.drawImage(backC,0,y,VW,2,o,y*Sd,VW*Sd,2*Sd); }
   const gr=ctx.createLinearGradient(0,y0*Sd,0,y1*Sd); /*nolines-shimmer*/ const yb=Math.min(VH,y1+14), gb=ctx.createLinearGradient(0,y0*Sd,0,yb*Sd); gb.addColorStop(0,'rgba(255,224,160,0)'); gb.addColorStop((y1-y0)/(yb-y0),'rgba(255,220,150,'+(.16*amp)+')'); gb.addColorStop(1,'rgba(255,220,150,0)'); ctx.fillStyle=gb; ctx.fillRect(0,y0*Sd,VW*Sd,(yb-y0)*Sd); }
 function dsFrame(dt){ if(!DS.on){ DS.w=0; DS.storm=0; DS.tw.length=0; return; }
   if(typeof mobWorld!=='undefined'&&!mobWorld.skinAt) mobWorld.skinAt=x=>BIO.on&&Biomes.idx(x)===4?'scorpion':null;
