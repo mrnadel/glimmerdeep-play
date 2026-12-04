@@ -20558,9 +20558,9 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
   // the third swing of a combo. Powers: bounce times, pierce enemies, home turn speed, boom radius px, chain lightning jumps, split shards, star = a star falls
   const SHOT = {
     sling: [{ k: 'stone' }, { say: 'Stones skip off the ground', k: 'stone', bounce: 2 }, { say: 'Throws two skipping stones', k: 'stone', n: 2, fan: .16, bounce: 2, d: .8 },
-      { say: 'Three crystals hunt enemies and shatter', k: 'gem', n: 3, fan: .5, home: 5, split: 3, d: .7 }, { say: 'Five meteors hunt enemies and explode', k: 'meteor', n: 5, fan: .42, home: 7, boom: 26, d: .6 }],
+      { say: 'Three crystals hunt enemies and shatter', k: 'gem', n: 3, fan: .5, home: 10, split: 3, d: .7 }, { say: 'Five meteors hunt enemies and explode', k: 'meteor', n: 5, fan: .42, home: 12, boom: 26, d: .6 }],
     bow: [{ k: 'arrow' }, { say: 'Arrows pierce an enemy', k: 'arrow', pierce: 1 }, { say: 'Shoots two piercing arrows', k: 'arrow', n: 2, fan: .09, pierce: 2, d: .8 },
-      { say: 'Three light arrows hunt enemies', k: 'arrow', n: 3, fan: .36, pierce: 3, home: 5, d: .75 }, { say: 'Five sun arrows, each calls down a star', k: 'arrow', n: 5, fan: .3, pierce: 5, home: 6, star: 1, d: .6 }],
+      { say: 'Three light arrows hunt enemies', k: 'arrow', n: 3, fan: .36, pierce: 3, home: 10, d: .75 }, { say: 'Five sun arrows, each calls down a star', k: 'arrow', n: 5, fan: .3, pierce: 5, home: 13, star: 1, d: .28 }],
     sword: [null, { say: 'Third slash throws a wind blade', k: 'wave', third: 1, v: 190, life: .34, pierce: 1, d: .6 }, { say: 'Every slash throws a wind blade', k: 'wave', v: 210, life: .42, pierce: 3, d: .5 },
       { say: 'Wind blades strike with lightning', k: 'wave', v: 240, life: .5, pierce: 4, chain: 2, d: .55 }, { say: 'Three blades of light and a lightning storm', k: 'wave', n: 3, fan: .34, v: 300, life: .6, pierce: 9, chain: 4, d: .55 }],
     spear: [null, { say: 'Thrusts send out a gust', k: 'lance', v: 230, life: .2, pierce: 1, d: .5 }, { say: 'Thrusts send out a piercing lance', k: 'lance', v: 260, life: .38, pierce: 4, d: .6 },
@@ -20593,6 +20593,13 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
       scale(s, m, l) { const t = power('sling', s, m, l); s.radius = [180, 205, 240, 290, 350][t] * (1 + .01 * (l - 1)); s.kb *= 1 + .2 * t; },
       rows: s => special(s, [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s']]),
       onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'sling'); },
+    },
+    bow: {   // the items are outfit weapons (tools/rig3d_outfits.js)
+      label: 'Bow', hint: 'click · shoot an arrow', xpLabel: 'hit',
+      base: { dmg: 2, radius: 240, cooldown: 1.9, kb: .8 },
+      scale(s, m, l) { const t = power('bow', s, m, l); s.radius = [240, 275, 315, 365, 430][t] * (1 + .01 * (l - 1)); s.kb *= 1 + .2 * t; },
+      rows: s => special(s, [['Damage', Math.round(s.dmg * 10)], ['Throw speed', Math.round(s.radius)], ['Speed', (1 / s.cooldown).toFixed(1) + '/s']]),
+      onUse(G, it, inp, s) { if (G.combat) G.combat(it, inp, s, 'bow'); },
     },
   };
   for (const k in WEAPONS) I.KINDS[k] = WEAPONS[k];
@@ -20733,7 +20740,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
   }
 
   // attack phases as fractions of the weapon's cooldown
-  const TIMING = { sword: { wind: .24, sweep: .3 }, spear: { wind: .3, thrust: .16, hold: .16 }, sling: { wind: .5 }, combo: .32 };
+  const TIMING = { sword: { wind: .24, sweep: .3 }, spear: { wind: .3, thrust: .16, hold: .16 }, sling: { wind: .62 }, combo: .32 };
   root.Combat = { WEAPONS, SHOT, power, special, RECIPES, LOOT_ITEMS, TIMING, weaponKind, drawHeld, loot, num, tick, drawNums, installRecipes, nums };
 })(typeof window !== 'undefined' ? window : globalThis);
 /* @@COMBAT end */
@@ -57531,7 +57538,7 @@ function cbBoom(p,x,y){ const R=p.o.boom; cbFx({k:'ring',a:[x,y],R,t:.22,c:p.s.t
   for(const m of Mobs.list().slice()){ if(m.dead||m.iframe>0||p.hit.has(m.id)) continue; const q=cbMid(m); if(Math.hypot(q[0]-x,q[1]-y)<R+m.w/2) cbZap(p,m,p.s.dmg*p.d*.6,Math.atan2(q[1]-y,q[0]-x)); } }
 function cbProj(dt){
   for(const p of CB.proj){ p.life-=dt; p.age=(p.age||0)+dt; const o=p.o||{};
-    if(o.home&&p.age>(p.kid?.06:.11)){ const t=cbNear(p.x,p.y,120,p.hit); if(t){ const q=cbMid(t), v=Math.hypot(p.vx,p.vy), a=Math.atan2(p.vy,p.vx), w=Math.atan2(q[1]-p.y,q[0]-p.x), d=Math.atan2(Math.sin(w-a),Math.cos(w-a)), b=a+Math.max(-o.home*dt*2,Math.min(o.home*dt*2,d)); p.vx=Math.cos(b)*v; p.vy=Math.sin(b)*v; p.g=0; } }
+    if(o.home&&p.age>(p.kid?.06:.07)){ const t=cbNear(p.x,p.y,120,p.hit); if(t){ const q=cbMid(t), v=Math.hypot(p.vx,p.vy), a=Math.atan2(p.vy,p.vx), w=Math.atan2(q[1]-p.y,q[0]-p.x), d=Math.atan2(Math.sin(w-a),Math.cos(w-a)), b=a+Math.max(-o.home*dt*2,Math.min(o.home*dt*2,d)); p.vx=Math.cos(b)*v; p.vy=Math.sin(b)*v; p.g=0; } }
     const n=Math.max(1,Math.ceil(Math.hypot(p.vx,p.vy)*dt/1.5));
     for(let i=0;i<n&&p.life>0;i++){ const x0=p.x, y0=p.y; p.vy+=p.g*dt/n; p.x+=p.vx*dt/n; p.y+=p.vy*dt/n;
       if(p.x<0||p.x>=W||p.y>=H){ p.life=0; break; }
