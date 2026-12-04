@@ -13826,6 +13826,7 @@ function createEngine(ctx, seed, opt) {
     geode: { bpm: 104, lead: 'kalimba', alt: 'musicbox', pad: 'glass', root: [0, 3, 8, 7], kick: [0, 4, 7], th: [[0, 4, 1], [1, 7, 1], [3, 6, 1], [4, 4, 2], [7, 3, 1], [8, 4, 1], [9, 7, 1], [11, 8, 1], [12, 7, 3]] },
     kiln: { bpm: 98, lead: 'guitar', alt: 'marimba', pad: 'warm', root: [0, 1, 0, 10], kick: [0, 2, 4, 6], th: [[0, 0, 2], [2, 1, 1], [3, 0, 1], [4, 4, 2], [6, 3, 2], [8, 0, 2], [10, 1, 1], [11, 0, 1], [12, 6, 2], [14, 4, 2]] },
     owl: { bpm: 86, lead: 'piano', alt: 'musicbox', pad: 'choir', root: [0, 8, 3, 10], kick: [0, 4], th: [[0, 7, 4], [4, 6, 2], [6, 4, 2], [8, 5, 4], [12, 4, 3], [15, 6, 1]] } };
+  for (const k in BOSS) STY['boss_' + k] = Object.assign({}, STY.tense, { bpm: BOSS[k].bpm, lp: 8000, gain: .82 });   // the mix settings the engine looks up
   const MIN = [0, 2, 3, 5, 7, 8, 10], bDeg = d => 62 + 12 * Math.floor(d / 7) + MIN[((d % 7) + 7) % 7];
   let nzBuf = null;
   function drum(kind, t, v) { const g = ctx.createGain(); g.connect(musicBus); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .004);
