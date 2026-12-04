@@ -755,15 +755,6 @@ body{background:var(--ink);overflow:hidden;user-select:none;-webkit-user-select:
 </style>
 
 <canvas id="game" aria-label="Glimmerdeep world"></canvas>
-<div id="gdLoad" role="status" aria-live="polite"><div class="gl-in">
-<div class="gl-gem"></div>
-<div class="gl-t">GLIMMERDEEP</div>
-<div class="gl-bar"><div class="gl-fill"></div></div>
-<div class="gl-s">Waking the forest</div>
-<button class="gl-new" id="glNew" hidden>Start new world</button>
-</div></div>
-<script>(function(){ try{ var has=Object.keys(localStorage).some(function(k){ return /\.save\.hint$/.test(k); }); var b=document.getElementById("glNew"); if(!b) return; b.hidden=!has;
-  b.addEventListener("click",function(e){ e.stopPropagation(); window.__startNew=true; b.textContent="New world after loading..."; b.disabled=true; }); }catch(e){} })();</script>
 <style>
 #gdLoad{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:radial-gradient(ellipse 70% 60% at 50% 42%,#1d1634 0%,#100c1e 46%,#07060c 100%);transition:opacity .55s ease;font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;pointer-events:auto}
 #gdLoad.out{opacity:0;pointer-events:none}
@@ -790,7 +781,24 @@ body{background:var(--ink);overflow:hidden;user-select:none;-webkit-user-select:
 #gdLoad .gl-s{color:#d8b878;letter-spacing:.3em}
 #gdLoad .gl-new{background:#5e3c24;box-shadow:0 0 0 2px #1a1012,0 0 0 4px #c98e36,0 0 0 6px #1a1012;letter-spacing:.2em}
 #gdLoad .gl-new:hover{background:#704a2c;color:#ffd47e}
+/* @@LOAD-STEADY: the loader has its final text size from its first paint (--lfs, set just below); later style sheets can't resize it */
+#gdLoad .gl-in>*{font-size:var(--lfs,16px)!important;line-height:1.25!important}
+#gdLoad .gl-in>.gl-t{font-size:calc(var(--lfs,16px)*2)!important;line-height:1.15!important}
 </style>
+<script>/* @@LOAD-STEADY: the same body text size Typo.css() gives once the game's scripts have run (HUD2 scale(), Touch2.hudK) */
+(function(){ try{ var d=window.devicePixelRatio||1, w=innerWidth, h=innerHeight, m=function(q){ return matchMedia(q).matches; }, f=/[?&]touch=([01])(&|$)/.exec(location.search);
+  var t=f?f[1]==='1':m('(pointer:coarse)')||(m('(hover:none)')&&(navigator.maxTouchPoints||0)>0);
+  var K=t?Math.floor(Math.max(1,Math.min(1.9,(Math.min(w,h)-16)/245))*d+.15):Math.min(Math.floor(Math.round(w*d)/640),Math.floor(Math.round(h*d)/360));
+  K=Math.max(1,Math.min(8,K)); document.documentElement.style.setProperty('--lfs',8*(t?Math.max(1,Math.round(K*3/4)):Math.max(2,Math.floor(K*2/3)))/d+'px'); }catch(e){} })();</script>
+<div id="gdLoad" role="status" aria-live="polite"><div class="gl-in">
+<div class="gl-gem"></div>
+<div class="gl-t">GLIMMERDEEP</div>
+<div class="gl-bar"><div class="gl-fill"></div></div>
+<div class="gl-s">Waking the forest</div>
+<button class="gl-new" id="glNew" hidden>Start new world</button>
+</div></div>
+<script>(function(){ try{ var has=Object.keys(localStorage).some(function(k){ return /\.save\.hint$/.test(k); }); var b=document.getElementById("glNew"); if(!b) return; b.hidden=!has;
+  b.addEventListener("click",function(e){ e.stopPropagation(); window.__startNew=true; b.textContent="New world after loading..."; b.disabled=true; }); }catch(e){} })();</script>
 <script>
 // fastboot (tools/patch_fastboot.py, docs/perf.md): loading view + staged boot. GDL.stage(text,p) shows a stage and
 // glides the bar towards p over the time that stage took last time (a compositor transition, so it keeps moving while
@@ -49227,7 +49235,7 @@ html.gd-cine body>*:not(canvas):not(#gdMenu):not(#gdLoad):not(#gdCard):not(#gdVo
   T.refresh = vars;
 
   // titles: the only text that is not body size
-  const TITLES = ['.h2 .pz h2', '.stg h2', '#gdMenu .mt', '#gdCard .ct', '#gdLoad .gl-t', '.cpTitle b', '#paused', '.h2 .h2title', '.typo-title'];
+  const TITLES = ['.h2 .pz h2', '.stg h2', '#gdMenu .mt', '#gdCard .ct', '.cpTitle b', '#paused', '.h2 .h2title', '.typo-title'];
   // always-on HUD widgets drawn with zoom:var(--z) (ui_compact.js): their own CSS px are --z times smaller
   const ZOOMED = ['.h2 .clk', '.h2 .dpq', '.h2 .tst', '.h2 .lbl', '.h2 .pol-hint', '.h2 .prm>div'];
   // developer panels keep their compact sizes
