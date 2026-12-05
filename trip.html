@@ -57516,6 +57516,15 @@ function drawFallers(){
   nctx.restore();
 }
 // ---------- living canopies: tree leaves live on their own layer and sway in small strips ----------
+// A crown in the wind changes its shape: the top leans downwind, the downwind side draws out into a point, the upwind side flattens.
+// lev -6..6 (sign: where the wind blows); each shape is made once per pixel array and kept on it (px._bd), nearest pixel, no new colours
+const LC_BEND=6;
+function lcBend(px,w,h,lev){ let M=px._bd; if(!M) M=px._bd=new Map(); let o=M.get(lev); if(o) return o;
+  const a=Math.abs(lev)/LC_BEND, d=lev<0?-1:1, sh=a*Math.min(9,h*.5), st=a*1.2, sq=a*.4, cx=w/2, ex=Math.ceil(sh+cx*st)+1, W2=w+ex, out=new Uint32Array(W2*h);
+  for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), off=sh*Math.pow(t,1.5), bump=Math.sin(Math.PI*(r+.5)/h), fp=1+st*bump, fm=1-sq*bump, row=r*w, orow=r*W2;
+    for(let X=0;X<W2;X++){ const s=X-off, src=s>=cx?cx+(s-cx)/fp:cx-(cx-s)/fm, sx=Math.floor(src); if(sx<0||sx>=w) continue;
+      const v=px[row+(d>0?sx:w-1-sx)]; if(v) out[orow+(d>0?X:W2-1-X)]=v; } }
+  o={px:out,w:W2,x0:d>0?0:-ex}; if(M.size>2*LC_BEND+1) M.clear(); M.set(lev,o); return o; }
 let leaf32=null, leafImg=null, treeLeaf=null, leafStrips=null; const leafC=document.createElement('canvas'), leafX=leafC.getContext('2d');
 const LSW=24, LSH=3;
 function leafInit(){ leaf32=null; if(!treeLeaf||treeLeaf.length!==W*H) treeLeaf=new Uint8Array(W*H); }
@@ -57603,7 +57612,7 @@ function lcFlush(){ if(LC.bx1<0) return; if(LC.inc){ if(LC.k<16){ lcFlushInc(); 
   const x0=LC.bx0, y0=LC.by0, w=LC.bx1-x0+1, h=LC.by1-y0+1;
   LC.x.putImageData(LC.img,0,0,x0,y0,w,h); nctx.drawImage(LC.c,x0,y0,w,h,x0-LC.e,y0-LC.f,w,h);
   const B=LC.buf, cw=LC.w; for(let r=y0;r<y0+h;r++) B.fill(0,r*cw+x0,r*cw+x0+w); LC.bx0=LC.by0=1e9; LC.bx1=LC.by1=-1; }
-function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ lcPut(ldRimPx(cp,cp.px,cp.w,cp.h),cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
+function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ const px=ldRimPx(cp,cp.px,cp.w,cp.h); if(cp.bend){ const B=lcBend(px,cp.w,cp.h,cp.bend); lcPut(B.px,B.w,cp.h,x+B.x0,y,null); } else lcPut(px,cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
 function drawLeaves(back){ if(!treeOwn) return; lcBegin(); LC.k=back?0:8; LC.q.length=0; try{ drawLeaves_0(back); } finally { if(LC.on) lcFlush(); LC.on=false; } }
 function drawLeaves_0(back){
   if(!treeOwn) return;
@@ -57626,7 +57635,9 @@ function drawLeaves_0(back){
       let dx=0, dy=0;
       if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over and thrash */
         const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+Math.sin(time*(6+cp.sp*3)+cp.ph*2)*hard*.9+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
-        dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0); }
+        dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0);
+        const bl=a<.6?0:(a-.6)/1.6*(.6+.4*cp.amp/1.6)+Math.sin(time*(5+cp.sp*4)+cp.ph)*Math.min(.35,hard*.25); cp.bend=clamp(Math.round(bl*LC_BEND),0,LC_BEND)*(w<0?-1:1); }
+      else cp.bend=0;
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
       cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
   }
@@ -74795,10 +74806,12 @@ const mbKey=a=>{ try{ const l=typeof Keys!=='undefined'&&Keys.has&&Keys.has(a)?K
 // [id, label, key, run, shown?] in the order they show; null = a divider
 function mbItems(){
   const has=n=>typeof window[n]!=='undefined';
+  const rd=typeof RDG!=='undefined'&&!!RDG.ready&&typeof RoadMap!=='undefined';
   return [
     ['inv','Inventory',mbKey('inventory')||'I',()=>Inventory.toggle(),()=>has('Inventory')],
     ['craft','Crafting',mbKey('crafting')||'C',()=>{ if(window.CraftDock&&!CraftDock.off) CraftDock.key(nearStations()); else Crafting.toggle(nearStations()); },()=>has('Crafting')],
-    ['map','World map',mbKey('map')||'Tab',()=>setMap(true)],
+    ['map',rd?'Map':'World map',mbKey('map')||'Tab',()=>setMap(true)],
+    ['worldmap','World map','N',()=>dispatchEvent(new CustomEvent('hud2',{detail:{action:'rdmap'}})),()=>rd],   // roads/game.js listens (its pause entry)
     ['journal','Journal',mbKey('journal')||'J',()=>onrJournal(true),()=>{ try{ return onrOK(); }catch(e){ return false; } }],
     ['outfit','Appearance',mbKey('wardrobe')||'Shift '+(mbKey('crafting')||'C'),()=>Outfit.open(),()=>has('Outfit')],
     null,
