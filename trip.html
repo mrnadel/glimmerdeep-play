@@ -52,7 +52,7 @@
     bone: { icon: 'bone', name: 'warm bone', found: 'Warm, after all this time.', mem: 'The fire remembers a beast the cold could not touch.' }, ember: { icon: 'ember_core', name: 'stubborn ember', found: 'It should have gone out long ago.', mem: 'The fire greets an old friend. Thorns remember it, too.' } };
   const GIFTS = [['charm_azure', 'frozen bell', 'It rings without a sound.'], ['feather', 'black feather', 'Lighter than air.'], ['charm_violet', 'night pearl', 'There is a tiny moon inside.'], ['charm_verdant', 'green seed', 'It beats, slowly.'], ['charm_amber', 'amber tear', 'Something is asleep in it.'], ['relic_amulet', 'broken crown', 'Too small for any head.']];
   // how a stone names a land and a place's picture on the map
-  const LAND_N = { forest: 'the forest', autumn: 'the autumn woods', jungle: 'the jungle', desert: 'the desert', swamp: 'the swamp', snow: 'the snow' }, LOOK_N = { tree: 'the great tree', falls: 'the waterfall', tower: 'the tower', hole: 'the cave', bones: 'the bones', hall: 'the hall', peak: 'the mountain', temple: 'the temple', spires: 'the stone spires' };
+  const LAND_N = { futuristic: 'a strange land', forest: 'the forest', autumn: 'the autumn woods', jungle: 'the jungle', desert: 'the desert', swamp: 'the swamp', snow: 'the snow' }, LOOK_N = { tree: 'the great tree', falls: 'the waterfall', tower: 'the tower', hole: 'the cave', bones: 'the bones', hall: 'the hall', peak: 'the mountain', temple: 'the temple', spires: 'the stone spires' };
   const rnd = s => { const f = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 9; i++) f(); return f; }, mix = (a, b) => { let h = Math.imul(a, 0x9E3779B1) ^ Math.imul(b + 1, 0x85EBCA6B); h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); return ((h ^ h >>> 15) >>> 1) % 2147483646 + 1; };
   const deal = (a, r) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
   // ---- one world. Tries until the rules hold (usually a few tries, under 5 ms); every world that comes out can be finished
@@ -115,7 +115,7 @@
   if (q.has('new')) { q.delete('new'); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '')); }   // a reload must not start over
   const me = J.players.me, WD = world(J.world.seed), P = WD.P, ROADS = WD.roads, KEEP = WD.keep, write = () => { try { localStorage.setItem(KEY, JSON.stringify(J)); return true; } catch (e) { console.warn('[roads] journey not saved', e); return false; } };
   window.RD = {
-    PLACES: P, ROADS, WALLS, KEEP, TRAITS, LANDS, J, me, world, place: me.place, db: dbOf(J.world.id), auto: !/[?&]silent=1(&|$)/.test(location.search) || /[?&]save=1(&|$)/.test(location.search),
+    PLACES: P, ROADS, WALLS, KEEP, TRAITS, LANDS, LAND_N, J, me, world, place: me.place, db: dbOf(J.world.id), auto: !/[?&]silent=1(&|$)/.test(location.search) || /[?&]save=1(&|$)/.test(location.search),
     seedOf: p => { let h = J.world.seed | 0; for (const c of p) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 1) || 1; },
     next: p => ROADS.filter(e => e.includes(p)).map(e => e[0] === p ? e[1] : e[0]),
     side: (a, b) => P[b].x < P[a].x ? 'left' : 'right',
@@ -57519,15 +57519,29 @@ function drawFallers(){
   nctx.restore();
 }
 // ---------- living canopies: tree leaves live on their own layer and sway in small strips ----------
-// A crown in the wind changes its shape: the top leans downwind and a band below it reaches further out into a point.
-// Rows of pixels only move sideways, never stretch: every pixel stays one art pixel, no new colours (pixel-art rule).
-// lev -6..6 (sign: where the wind blows); each shape is made once per pixel array and kept on it (px._bd)
-const LC_BEND=6;
-function lcBend(px,w,h,lev){ let M=px._bd; if(!M) M=px._bd=new Map(); let o=M.get(lev); if(o) return o;
-  const a=Math.abs(lev)/LC_BEND, d=lev<0?-1:1, sh=a*Math.min(7,h*.4), tp=a*Math.min(4,h*.25), ex=Math.ceil(sh+tp)+1, W2=w+ex, out=new Uint32Array(W2*h);
-  for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), q=(t-.6)/.22, off=Math.round(sh*Math.pow(t,1.4)+tp*Math.exp(-q*q)), row=r*w, orow=r*W2;
-    for(let x=0;x<w;x++){ const v=px[row+x]; if(v) out[orow+(d>0?x+off:ex+x-off)]=v; } }
-  o={px:out,w:W2,x0:d>0?0:-ex}; if(M.size>2*LC_BEND+1) M.clear(); M.set(lev,o); return o; }
+// A crown in the wind, drawn the way a pixel artist would: held poses, not a skew.
+//   the top bends over in a curve (the trunk end stays), the windward edge shows the pale undersides of the leaves,
+//   and tufts stream from the downwind edge in a 3-frame flutter. Only the cluster's own colours; every pixel stays one art pixel.
+// lev -4..4 (sign: where the wind blows), fr 0..2; each pose is made once per pixel array and kept on it (px._bd)
+const LC_BEND=4, LC_TUFT=[[[1,0,1],[2,0,0]],[[1,0,1],[2,-1,1],[3,-1,0]],[[1,0,1],[2,0,1],[3,1,0]]];   // [dx,dy,body?] from the edge
+function lcPal(px){ let P=px._pal; if(P) return P; const seen=new Set(); for(let k=0;k<px.length;k++) if(px[k]) seen.add(px[k]);
+  const L=v=>(v&255)*.3+(v>>8&255)*.59+(v>>16&255)*.11, C=[...seen].sort((a,b)=>L(a)-L(b)), up=new Map(); for(let k=0;k<C.length;k++) up.set(C[k],C[Math.min(C.length-1,k+1)]);
+  return px._pal={dark:C[0],up}; }
+function lcBend(px,w,h,lev,fr){ let M=px._bd; if(!M) M=px._bd=new Map(); const key=lev*3+fr; let o=M.get(key); if(o) return o;
+  const n=Math.abs(lev), d=lev<0?-1:1, a=n/LC_BEND, lean=a*Math.min(4,h*.22), ex=Math.ceil(lean)+4, W2=w+ex, T=new Uint32Array(W2*h), P=lcPal(px), salt=px.length*7+w;
+  // the pose, worked out as if the wind blew to the right, mirrored at the end
+  for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), off=Math.round(lean*t*t), row=r*w, o2=r*W2+off; for(let x=0;x<w;x++){ const v=px[row+(d>0?x:w-1-x)]; if(v) T[o2+x]=v; } }
+  const sv=n>=3?2:1;
+  for(let r=1;r<h-1;r++){ const o2=r*W2; let xl=-1, xr=-1; for(let x=0;x<W2;x++) if(T[o2+x]){ if(xl<0) xl=x; xr=x; } if(xl<0) continue;
+    // the windward edge turns its leaves over (a shimmer: not every row, and the rows change with the frame)
+    if((r+fr)%3) for(let k=1;k<=sv;k++){ const q=o2+xl+k, v=T[q]; if(v&&v!==P.dark) T[q]=P.up.get(v)||v; }
+    // tufts stream from the lee side
+    if(n>=2&&r%2===0&&hash2(r,salt)<a*.6){ let c=T[o2+xr-1]; if(!c||c===P.dark) c=T[o2+xr-2]||c; if(!c||c===P.dark) continue; const sh=LC_TUFT[(fr+r)%3];
+      T[o2+xr]=c; for(const [u,v,body] of sh){ const y=r+v, x=xr+u; if(y<0||y>=h||x>=W2||T[y*W2+x]) continue; T[y*W2+x]=body?c:P.dark; } } }
+  // the top shows its pale side too, on the windward half
+  if(n>=2) for(let x=0;x<W2*.6;x++){ if((x+fr)%3===0) continue; for(let r=0;r<h-1;r++) if(T[r*W2+x]){ const q=(r+1)*W2+x, v=T[q]; if(v&&v!==P.dark) T[q]=P.up.get(v)||v; break; } }
+  let out=T; if(d<0){ out=new Uint32Array(W2*h); for(let r=0;r<h;r++){ const o2=r*W2; for(let x=0;x<W2;x++) out[o2+W2-1-x]=T[o2+x]; } }
+  o={px:out,w:W2,x0:d>0?0:w-W2}; if(M.size>=14) M.clear(); M.set(key,o); return o; }
 let leaf32=null, leafImg=null, treeLeaf=null, leafStrips=null; const leafC=document.createElement('canvas'), leafX=leafC.getContext('2d');
 const LSW=24, LSH=3;
 function leafInit(){ leaf32=null; if(!treeLeaf||treeLeaf.length!==W*H) treeLeaf=new Uint8Array(W*H); }
@@ -57615,11 +57629,12 @@ function lcFlush(){ if(LC.bx1<0) return; if(LC.inc){ if(LC.k<16){ lcFlushInc(); 
   const x0=LC.bx0, y0=LC.by0, w=LC.bx1-x0+1, h=LC.by1-y0+1;
   LC.x.putImageData(LC.img,0,0,x0,y0,w,h); nctx.drawImage(LC.c,x0,y0,w,h,x0-LC.e,y0-LC.f,w,h);
   const B=LC.buf, cw=LC.w; for(let r=y0;r<y0+h;r++) B.fill(0,r*cw+x0,r*cw+x0+w); LC.bx0=LC.by0=1e9; LC.bx1=LC.by1=-1; }
-function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ const px=ldRimPx(cp,cp.px,cp.w,cp.h); if(cp.bend){ const B=lcBend(px,cp.w,cp.h,cp.bend); lcPut(B.px,B.w,cp.h,x+B.x0,y,null); } else lcPut(px,cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
+function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ const px=ldRimPx(cp,cp.px,cp.w,cp.h); if(cp.bend){ const B=lcBend(px,cp.w,cp.h,cp.bend,cp.fr|0); lcPut(B.px,B.w,cp.h,x+B.x0,y,null); } else lcPut(px,cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
 function drawLeaves(back){ if(!treeOwn) return; lcBegin(); LC.k=back?0:8; LC.q.length=0; try{ drawLeaves_0(back); } finally { if(LC.on) lcFlush(); LC.on=false; } }
 function drawLeaves_0(back){
   if(!treeOwn) return;
   const bent=WND.bent.size>0;   // a tree about to fall strains
+  const dtL=clamp(time-(LC.tl==null?time:LC.tl),0,.1); LC.tl=time;
   for(const tr of trees){ if(!tr.alive||tr.bb||!tr.box||!treeNear(tr)) continue; const b=tr.box, bh=b[3]-b[1]+1; if(bh<=0) continue;
     let e=treeLeafC.get(tr); if(!e){ e={dirty:true,comps:[]}; treeLeafC.set(tr,e); }
     const lfHold=e.hot>3&&Math.abs(time-e.tb)<.1; /* smoothfps: a crown that changes frame after frame (fire, blasts) is redrawn ~10 times a second */
@@ -57636,10 +57651,13 @@ function drawLeaves_0(back){
     if(back) snaTree(tr,e);
     for(const cp of e.comps){ if(cp.back!==!!back) continue;
       let dx=0, dy=0;
-      if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over and thrash */
-        const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+Math.sin(time*(6+cp.sp*3)+cp.ph*2)*hard*.9+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
+      if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over */
+        const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
         dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0);
-        const bl=a<.6?0:(a-.6)/1.6*(.6+.4*cp.amp/1.6)+Math.sin(time*(5+cp.sp*4)+cp.ph)*Math.min(.35,hard*.25); cp.bend=clamp(Math.round(bl*LC_BEND),0,LC_BEND)*(w<0?-1:1); }
+        /* the pose eases toward the wind and steps one pose at a time, held a moment (hand-animated, never flickering between two) */
+        const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6))*(w<0?-1:1); cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
+        if(time-(cp.lt||0)>.14){ if(cp.bt>cp.bend+.6){ cp.bend++; cp.lt=time; } else if(cp.bt<cp.bend-.6){ cp.bend--; cp.lt=time; } }
+        if(Math.abs(cp.bend)>=2){ if(time-(cp.fl||0)>.22-.03*Math.abs(cp.bend)){ cp.fl=time; cp.fi=((cp.fi|0)+1)%4; } cp.fr=[0,1,2,1][cp.fi|0]; } else cp.fr=0; }
       else cp.bend=0;
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
       cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
@@ -76514,9 +76532,9 @@ function bodyPose(v,dt,ax,sp){ const b=v.body||(v.body=bodyNew()); if(!ax&&!b.bu
 window.__body=()=>({keys:BODY.K.length,stats:Object.assign({},BODY.stats)});
 // @@NPCBODY end
 // ---- Home and Roads (docs/roads.md). Runs only in a journey: everything here needs window.RD (src/roads/boot.js).
-var RDG={read:{},ready:false,wrapped:false,trip:-1,loads:[],hearth:null,lamp:null,keep:null,hold:0,deepT:0,busy:false,gl:[],humT:0,stormT:-99,askP:-1e9,spr:{},mask:null};
+var RDG={read:{},said:{},ready:false,wrapped:false,trip:-1,loads:[],hearth:null,lamp:null,keep:null,hold:0,deepT:0,busy:false,gl:[],humT:0,stormT:-99,askP:-1e9,spr:{},mask:null};
 if(window.RD){
-const rdHome=()=>RD.place==='home', rdP=()=>RD.PLACES[RD.place], rdSay=(t,at)=>{ try{ Speech.say('rd:'+(at?'fire':'me'),t,{anchor:()=>at?{x:at.x,y:at.y-24}:{x:player.x+3,y:player.y-3}}); }catch(e){ HUD2.say(t); } }, rdSnd=(n,o)=>{ try{ Audio2.play(n,o); }catch(e){ globalThis.softFail?.(e); } }, rdWait=ms=>new Promise(r=>setTimeout(r,ms));
+const rdHome=()=>RD.place==='home', rdP=()=>RD.PLACES[RD.place], rdSay=(t,at)=>{ const n=performance.now(); if(RDG.said[t]>n) return; RDG.said[t]=n+(4.6+t.length*.075)*1e3; const a=at?{x:at.x,y:at.y-26}:{x:player.x+player.w/2,y:player.y-20}; try{ if(!Speech.world(t,a)) HUD2.say(t); }catch(e){ HUD2.say(t); } /* big words in the world with the land's deep voice (docs/speech.md); a line never starts again while it still shows */ }, rdSnd=(n,o)=>{ try{ Audio2.play(n,o); }catch(e){ globalThis.softFail?.(e); } }, rdWait=ms=>new Promise(r=>setTimeout(r,ms));
 const rdOn=s=>RD.roads(RD.place,s), rdWall=s=>{ const a=rdOn(s); return a.length&&a.every(p=>!RD.open(p))?RD.WALLS[RD.PLACES[a[0]].wall]:null; };   // the roads off an edge; what closes them
 const rdK=()=>typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E', rdCx=()=>player.x+player.w/2, rdFeet=()=>player.y+player.h;
 // ---- the world of this place: one land, and only as many layers as it has
@@ -76620,15 +76638,20 @@ function rdArrive(){ const me=RD.me, first=RDG.trip<0; rdPlaceAll();
     const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd==='left'?14:sd==='right'?W-24:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
 
 // ---- what E does here
+// what a stone says: where its road goes, and how to get there or what closes it
+const rdStone=a=>{ const N=p=>RD.PLACES[p].name+', '+RD.LAND_N[RD.PLACES[p].land], op=a.filter(p=>RD.open(p)), sh=a.filter(p=>!RD.open(p)), t=[];
+  if(op.length) t.push((op.length>1?'These roads go to ':'This road goes to ')+op.map(N).join(' and ')+'. Walk off the edge of the land to travel'+(op.length>1?', and choose on the map.':'.'));
+  for(const p of sh) t.push('The road to '+N(p)+' is closed by '+RD.WALLS[RD.PLACES[p].wall].n+'. '+RD.clue(RD.PLACES[p].wall));
+  return t.join(' '); };
 const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:40; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it
 function rdNear(x,y,r){ return Math.abs(x-rdCx())<r&&Math.abs(y-rdFeet())<22; }
 function rdAct(){ if(!RDG.ready||RDG.busy) return null; const h=RDG.hearth, J=RD.J, L=RDG.lamp, K=rdKeepsake();
   for(const b of RDG.loads) if(rdNear(b.x,b.y,14)) return ['Pick up what you lost',()=>{ b.items=b.items.map(s=>{ const n=Inventory.addStack(s); return n?Object.assign(s,{n}):null; }).filter(Boolean); if(b.items.length) HUD2.say('Your pack is full'); else RDG.loads.splice(RDG.loads.indexOf(b),1); rdSnd('pickup',{vol:.8}); SaveSys.auto&&SaveSys.save('manual'); }];
   if(K&&rdNear(K.x,K.y,14)) return ['Take the '+RD.KEEP[K.k].name,()=>{ RD.takeKeepsake(K.k); rdSnd('crystal',{vol:.6,pitch:.8}); rdSay(RD.KEEP[K.k].found); }];
-  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago.',h); }];
+  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago. Walk to the edge of the land to follow it.',h); }];
     const k=RD.me.holding[0]; if(k) return ['Lay the '+RD.KEEP[k].name+' by the fire',async()=>{ RD.wakeKeepsake(k); rdSnd('crystal',{vol:.8,pitch:1.1}); VFX.emit('sparkle',h.x,h.y-12,{power:5}); const m=RD.KEEP[k].memory; if(RD.KEEP[k].gift){ player.hpMax+=2; player.hp=player.hpMax; } rdSay(m[0],h); await rdWait(7000); if(rdHome()) rdSay(m[1],h); }]; }
   if(L&&!J.world.lamp.lit&&rdNear(L.x,L.y,18)) return ['Light the great lamp',async()=>{ RD.lightLamp(); rdSnd('crystal',{vol:1,pitch:.6}); VFX.emit('sparkle',L.x,L.top-8,{power:8}); rdSay('Far above, a star comes back.'); }];
-  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(a.map(p=>{ const P=RD.PLACES[p]; return P.name+(RD.seen(p)?'.':!RD.open(p)?'. '+RD.clue(P.wall):'. "'+P.rumor+'"'); }).join(' '))]; }
+  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]})]; }
   return null; }
 
 // one road: keep walking. Several: the paper map opens and you choose
@@ -76636,11 +76659,12 @@ async function rdLeave(a,sd){ if(a.length===1&&rdOn(sd).length===1) return rdGo(
 function rdWorld(){ if(!RDG.ready||RDG.busy||RoadMap.isOpen()) return; for(const k in keys) keys[k]=false; RoadMap.open(); }
 // ---- every frame: the storm, the edges, and the hum of what is hidden
 // home is quiet until you bring back the first thing: nobody visits and nothing hunts you
+const rdWay=()=>{ const a=['left','right'].filter(s=>rdOn(s).some(p=>RD.open(p))); return a.length===2?'east or west':a.length?(a[0]==='left'?'west':'east'):''; };   // the sides you can leave by
 const rdCalm=()=>rdHome()&&!RD.J.home.keepsakes.length;
 const rdKey=a=>{ for(const c in keys) if(keys[c]&&Keys.is(a,c)) return true; return false; };
 function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
   for(const s of ['left','right']){ const w=rdWall(s); if(!w) continue; const lim=s==='right'?W-70-player.w:70, over=s==='right'?player.x-lim:lim-player.x, d=s==='right'?1:-1;   // turned back without damage, at any height, whatever you wear
-    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); rdSay(w.say+' '+RD.clue(k)); /* the wall says what its stone says: you may have walked past it */ } } }
+    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); const go=rdWay(); rdSay(w.say+' '+RD.clue(k)+(go?' The way '+go+' is open: walk off the edge of the land there.':''),{x:rdSign(s),y:surf[rdSign(s)]}); /* the wall says what its stone says, and which way is open */ } } }
   const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
   if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
   { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='dusk') tod=.735; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
