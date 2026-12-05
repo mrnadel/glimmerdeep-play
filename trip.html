@@ -203,7 +203,7 @@
   function tree(d, x, y, L, v) {
     if (L === 'desert') { if (v) { d(x - 3, y, 7, 1, '#b98f4a'); d(x - 2, y - 1, 4, 1, '#f7e6ae'); } else { d(x, y - 4, 2, 5, '#4c7d48'); d(x - 2, y - 3, 2, 1, '#4c7d48'); d(x + 2, y - 2, 2, 1, '#3a6440'); } return; }
     if (L === 'snow') { d(x, y, 1, 1, '#4a3222'); d(x - 2, y - 1, 5, 1, '#2f5550'); d(x - 2, y - 2, 4, 1, '#5d8a86'); d(x - 1, y - 3, 3, 1, '#2f5550'); d(x - 1, y - 4, 2, 1, '#fff'); d(x, y - 5, 1, 1, '#fff'); return; }
-    if (L === 'swamp') { d(x, y - 5, 1, 6, '#3c352c'); d(x - 2, y - 5, 2, 1, '#3c352c'); d(x + 1, y - 4, 2, 1, '#3c352c'); if (v) { d(x - 2, y - 4, 1, 2, '#5c7a54'); d(x + 2, y - 3, 1, 2, '#5c7a54'); } return; }
+    if (L === 'swamp') { d(x, y - 3, 1, 4, '#3c352c'); d(x - 2, y - 5, 5, 2, '#46603e'); d(x - 1, y - 6, 3, 1, '#6e8a5a'); d(x - 1, y - 5, 2, 1, '#6e8a5a'); if (v) { d(x - 2, y - 3, 1, 2, '#5c7a54'); d(x + 2, y - 3, 1, 1, '#5c7a54'); }   /* a mossy crown, not a cross */ return; }
     if (L === 'jungle') { d(x, y - 3, 1, 4, '#5a3c26'); d(x - 3, y - 4, 7, 1, '#1c5236'); d(x - 2, y - 5, 5, 1, '#58b45c'); d(x - 3, y - 3, 1, 1, '#2f7e46'); d(x + 3, y - 3, 1, 1, '#1c5236'); d(x, y - 6, 1, 1, '#7ccf6c'); return; }   // palms
     const C = { forest: ['#86b650', '#4f7f3a', '#335a30'], autumn: [['#f2b64e', '#cf6f2c', '#8c4224'], ['#e88a4a', '#b8452c', '#74291f'], ['#f6cf62', '#d99a34', '#96602a']][v] }[L];
     d(x, y - 1, 1, 2, '#4a3222'); d(x - 2, y - 4, 5, 3, C[2]); d(x - 1, y - 5, 3, 1, C[1]); d(x - 2, y - 4, 4, 2, C[1]); d(x - 1, y - 5, 2, 1, C[0]); d(x - 2, y - 4, 2, 1, C[0]);
@@ -232,9 +232,10 @@
     const HA = L.HL.map(([x, y]) => { const j = (L.m(x / 9, y / 9) - .5) * 26; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); return [a + j, b + j]; });
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, z = q * 4, j = (L.m(x / 9, y / 9) - .5) * 26, s = L.sd[q]; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); a += j; b += j;
       const rim = Math.min(x, y, W - 1 - x, H - 1 - y) - 9; if (rim < 0) a = b = 1e9; else if (rim < 13) { const f = (13 - rim) * 2.6 * (.4 + L.m(x / 6 + 40, y / 6)); a += f; b += f; }   // the paint frays out before the frame
-      if (L.hid[q]) { const h = HA[L.hid[q] - 1]; a = h[0]; b = h[1]; }
+      const a0 = a; if (L.hid[q]) { const h = HA[L.hid[q] - 1]; a = h[0] < 20 ? h[0] : Math.max(h[0], 40); b = h[1]; }   // a mountain at the edge of what you know stays a sketch
       const own = kn[L.bi[q]] === 2 || s > 0 || a < 2; let k = x % 100 === 0 || y % 72 === 0 ? fold : L.m(x / 40 + 5, y / 40) > .56 ? pa2 : pap;   // colour only lands you have stood in
       if (own && (a < 31 || s > 0 && s < 9 && a < 46)) k = [L.px[z], L.px[z + 1], L.px[z + 2]]; else if (a < 32.5 && own && s <= 0) k = ink;
+      else if (L.hid[q] && own && a0 < 31) { const l = L.px[z] * .3 + L.px[z + 1] * .59 + L.px[z + 2] * .11, T = TONE[P[L.bi[q]].land] || TONE.forest; k = l < 64 ? ink : hex(T[1]); }   /* a sketched mountain inside painted land keeps the land's colour */
       else if (b < 27 || a < 42) { const l = L.px[z] * .3 + L.px[z + 1] * .59 + L.px[z + 2] * .11; k = Math.abs(s) < .9 ? ink : s > 0 ? (y % 4 === 0 && (x + y) % 9 < 6 ? mid : k) : l < 64 ? ink : k; }   // one firm ink, no stipple
       else if (a < 74 && Math.abs(s) < .7 && (x * 3 + y) % 5 < 2) k = mid;   // the coast goes on, faintly
       o[z] = k[0]; o[z + 1] = k[1]; o[z + 2] = k[2]; o[z + 3] = 255; }
@@ -260,7 +261,7 @@
     return a.filter(Boolean).join(String.fromCharCode(10)); };
   RM.open = function (o) {
     if (ui) return ui.p; o = o || {}; ALL = !!o.all; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => kw(p.id)); ov.id = 'roadMap';
-    ov.innerHTML = "<style>#roadMap,#roadMap *{cursor:var(--gc-arrow,default)}#roadMap button{cursor:var(--gc-hand,pointer)!important}#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative}#roadMap canvas.sr{position:absolute;pointer-events:none;z-index:2}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap .rmw{position:relative}#roadMap b{position:absolute;left:50%;top:-50px;transform:translateX(-50%);z-index:3;white-space:nowrap;padding:5px 20px;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #e8b250;font-weight:400;font-size:16px;line-height:1.1;color:#ffd47e}html.rm-open .h2:not(.stg-host){visibility:hidden}#roadMap p{white-space:pre-line;margin:0;font-size:16px;line-height:1.45;min-height:4.4em;width:min(92vw,900px);box-sizing:border-box;padding:.55em 1.2em;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #8a6a3e}#roadMap .pp{overflow:hidden;background:#cdb680;animation:rmIn .26s cubic-bezier(.2,.8,.3,1)}@keyframes rmIn{from{transform:translateY(14px) scale(.97);opacity:0}}#roadMap small{font-size:16px;color:#cdb98e}@media (prefers-reduced-motion:reduce){#roadMap .pp{animation:none}}#roadMap .pp canvas{position:absolute;left:0;top:0}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:16px;display:block;margin-bottom:.15em}#roadMap button{position:absolute;right:-14px;top:-56px;z-index:3;font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.me{color:#fff6d8;background:#9c2a1e}#roadMap i.on{color:#2a1a12;background:#ffd47e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
+    ov.innerHTML = "<style>#roadMap,#roadMap *{cursor:var(--gc-arrow,default)}#roadMap button{cursor:var(--gc-hand,pointer)!important}#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative}#roadMap canvas.sr{position:absolute;pointer-events:none;z-index:2}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap .rmw{position:relative}#roadMap b{position:absolute;left:50%;top:-50px;transform:translateX(-50%);z-index:3;white-space:nowrap;padding:5px 20px;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #e8b250;font-weight:400;font-size:16px;line-height:1.1;color:#ffd47e}html.rm-open .h2:not(.stg-host){visibility:hidden}#roadMap p{white-space:pre-line;margin:0;font-size:16px;line-height:1.45;min-height:4.4em;width:min(92vw,900px);box-sizing:border-box;padding:.55em 1.2em;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #8a6a3e}#roadMap .pp{overflow:hidden;background:#cdb680;animation:rmIn .26s cubic-bezier(.2,.8,.3,1)}@keyframes rmIn{from{transform:translateY(14px) scale(.97);opacity:0}}#roadMap small{font-size:16px;color:#cdb98e}@media (prefers-reduced-motion:reduce){#roadMap .pp{animation:none}}#roadMap .pp canvas{position:absolute;left:0;top:0}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:16px;display:block;margin-bottom:.15em}#roadMap button{position:absolute;right:-74px;top:-34px;z-index:3;font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.me{color:#fff6d8;background:#9c2a1e}#roadMap i.on{color:#2a1a12;background:#ffd47e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
     const wrap = ov.appendChild(D.createElement('div')), t = wrap.appendChild(D.createElement('b')), box2 = wrap.appendChild(D.createElement('div')), info = D.createElement('p'),   /* no card: the map shows enough (user, 2026-12-05) */ keys = ov.appendChild(D.createElement('small')), x = wrap.appendChild(D.createElement('button')); wrap.className = 'rmw'; D.documentElement.classList.add('rm-open'); try { if (typeof Audio2 !== 'undefined') Audio2.play('rustle', { vol: .5 }); } catch (e) { globalThis.softFail?.(e); } const gl = mk(), gg = gl.getContext('2d'); box2.className = 'pp'; const ed = edges(); ed.className = 'sr'; box2.append(cv, gl, ed); const rl = roller(H), rr = roller(H); rl.className = rr.className = 'sr'; wrap.append(rl, rr); t.textContent = o.title || 'The world you remember'; keys.textContent = (pick.length ? 'Click a place to go · ' : '') + 'Drag: move · Wheel: zoom · Right-click: cross out · ' + (pick.length ? 'Esc to stay' : 'N or Esc to close'); x.textContent = 'X'; x.title = 'Close';
     const HINT = pick.length ? 'Choose where the road goes. Arrow keys and Enter work too.' : 'Right-click a place to cross it out. N opens this map.', draw = () => g.drawImage(paper(pick), 0, 0); draw();
     const tags = P.filter(p => RD.seen(p.id)).map(p => { const e = D.createElement('i'); e.textContent = p.name; if (p.id === RD.place) e.className = 'me'; box2.appendChild(e); return [p, e]; });
@@ -270,7 +271,7 @@
     const zoom = (S, cx, cy) => { S = clamp(snap(S), V.s, V.s * 4); const wx = (cx - V.ox) / V.S, wy = (cy - V.oy) / V.S; V.S = S; V.ox = cx - wx * S; V.oy = cy - wy * S; place(); };
     const tagsAt = () => { const S = V.S, f = S >= 8 ? 32 : S >= 5 ? 24 : 16, put = [];   // names keep out of each other's way
       for (const [p, e] of tags) { e.style.fontSize = f + 'px'; const w = p.name.length * f * .72 + 10, opt = [[p.x * S, (p.y + 8) * S], [p.x * S, (p.y - 15) * S - f], [p.x * S + w / 2 + 14 * S, p.y * S - f / 2], [p.x * S - w / 2 - 14 * S, p.y * S - f / 2]], hit = q => put.reduce((n, r) => n + (Math.abs(r[0] - q[0]) < (r[2] + w) / 2 && Math.abs(r[1] - q[1]) < f + 4 ? 1 : 0), 0) + Object.values(P).reduce((n, r) => n + (r !== p && Math.abs(r.x * S - q[0]) < w / 2 + 8 * S && Math.abs(r.y * S - q[1]) < 9 * S ? .6 : 0), 0), b = opt.map((q, i) => [hit(q) + i * .1, q]).sort((a, c) => a[0] - c[0])[0][1];
-        put.push([b[0], b[1], w]); const X = clamp(b[0] + V.ox, w / 2 + 10, V.bw - w / 2 - 10), Y = clamp(b[1] + V.oy, 10, V.bh - f - 12); e.style.left = Math.round(X) + 'px'; e.style.top = Math.round(Math.max(Y, 6 * V.s)) + 'px'; e.style.display = X < -w / 2 || X > V.bw + w / 2 || Y < -f || Y > V.bh ? 'none' : ''; } };
+        put.push([b[0], b[1], w]); const X = clamp(b[0] + V.ox, w / 2 + 10, V.bw - w / 2 - 10), Y = clamp(b[1] + V.oy, 8 * V.s, V.bh - f - 8 * V.s); e.style.left = Math.round(X) + 'px'; e.style.top = Math.round(Math.max(Y, 6 * V.s)) + 'px'; e.style.display = X < -w / 2 || X > V.bw + w / 2 || Y < -f || Y > V.bh ? 'none' : ''; } };
     const fit = () => { const k = Math.min((innerWidth - 180) / (W + 14), (innerHeight - 150) / (H + 16)), s = k >= 1 ? Math.max(1, Math.floor(k * dpr()) / dpr()) : k; V.s = s; V.bw = Math.round(W * s); V.bh = Math.round(H * s); box2.style.width = V.bw + 'px'; box2.style.height = V.bh + 'px'; ed.style.cssText = 'left:0;top:0;width:' + V.bw + 'px;height:' + V.bh + 'px'; rl.style.cssText = 'left:' + Math.round(-12 * s) + 'px;top:' + Math.round(-10 * s) + 'px;width:' + Math.round(18 * s) + 'px;height:' + Math.round((H + 20) * s) + 'px'; rr.style.cssText = 'left:' + Math.round(V.bw - 6 * s) + 'px;top:' + Math.round(-10 * s) + 'px;width:' + Math.round(18 * s) + 'px;height:' + Math.round((H + 20) * s) + 'px';
       const K = P.filter(p => kw(p.id) || p.id === RD.place), x0 = Math.min(...K.map(p => p.x)) - 46, x1 = Math.max(...K.map(p => p.x)) + 46, y0 = Math.min(...K.map(p => p.y)) - 40, y1 = Math.max(...K.map(p => p.y)) + 34;   // open on the places you know
       V.S = clamp(snap(s * Math.min(W / (x1 - x0), H / (y1 - y0), 2.5)), s, s * 4); V.ox = V.bw / 2 - (x0 + x1) / 2 * V.S; V.oy = V.bh / 2 - (y0 + y1) / 2 * V.S; const h = RD.PLACES[RD.place], hx = V.ox + h.x * V.S, hy = V.oy + h.y * V.S, m = 60; if (hx < m) V.ox += m - hx; if (hx > V.bw - m) V.ox -= hx - V.bw + m; if (hy < m) V.oy += m - hy; if (hy > V.bh - m) V.oy -= hy - V.bh + m; place(); }; fit();
@@ -279,9 +280,10 @@
     addEventListener('pointerup', V.up = () => { drag = null; setTimeout(() => { dragged = false; }, 0); });
     box2.addEventListener('dblclick', () => fit()); box2.addEventListener('wheel', e => { e.preventDefault(); const r = box2.getBoundingClientRect(); const h = RD.PLACES[RD.place], hx = V.ox + h.x * V.S, hy = V.oy + h.y * V.S, inn = hx > 0 && hy > 0 && hx < V.bw && hy < V.bh; zoom(V.S * (e.deltaY < 0 ? 1.25 : .8), inn ? hx : e.clientX - r.left, inn ? hy : e.clientY - r.top); }, { passive: false });
     const at = e => { const r = cv.getBoundingClientRect(), X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; return P.map(p => [p, Math.hypot(p.x - X, p.y - Y)]).filter(q => q[1] < 17).sort((a, b) => a[1] - b[1]).map(q => q[0])[0]; };
-    let cur = null, tick = 0, curT = 0; const glow = () => { gg.clearRect(0, 0, W, H); const G = box(gg), t = tick++; for (const q of pick) { const p = RD.PLACES[q], on = cur === p; if (!on && cur && pick.includes(cur.id)) continue; if (on) road(RD.PLACES[RD.place], p, (x, y, k) => { if ((k - t + 4000) % 8 < 5) G(x - 1, y - 1, 4, 4, K); }); road(RD.PLACES[RD.place], p, (x, y, k) => { if ((k - t + 4000) % 8 < (on ? 5 : 2)) G(x, y, 2, 2, on ? '#ffcf5a' : '#f6e6ba'); if (on && (k - t + 4000) % 8 === 4) G(x, y, 2, 2, '#fff8dc'); }); /* the road you are about to take: gold on a dark edge */ if (on) { G(p.x - 11, p.y + 6, 23, 2, '#ffcf5a'); G(p.x - 9, p.y + 8, 19, 1, K); } }
+    let cur = null, tick = 0, curT = 0; const glow = () => { gg.clearRect(0, 0, W, H); const G = box(gg), t = tick++; for (const q of pick) { const p = RD.PLACES[q], on = cur === p; if (!on && cur && pick.includes(cur.id)) continue; const A0 = RD.PLACES[RD.place], off = (x, y) => Math.hypot(x - p.x, y - p.y + 3) < 13 || Math.hypot(x - A0.x, y - A0.y + 3) < 11;   /* the road stops short of both icons */
+        if (on) road(A0, p, (x, y, k) => { if (!off(x, y) && (k - t + 4000) % 8 < 5) G(x - 1, y - 1, 4, 4, K); }); road(A0, p, (x, y, k) => { if (off(x, y)) return; if ((k - t + 4000) % 8 < (on ? 5 : 2)) G(x, y, 2, 2, on ? '#ffcf5a' : '#f6e6ba'); if (on && (k - t + 4000) % 8 === 4) G(x, y, 2, 2, '#fff8dc'); }); /* the road you are about to take: gold on a dark edge */ if (on) { G(p.x - 11, p.y + 6, 23, 2, '#ffcf5a'); G(p.x - 9, p.y + 8, 19, 1, K); } }
       if (cur) { let h = 7; for (const c of cur.id) h = h * 31 + c.charCodeAt(0) & 65535; const a0 = h % 628 / 100, go = Math.min(1, (t - curT) / 7), n = Math.round(150 * go);   // circled by hand in red ink: a wobbly loop, its ends overlap, inked in a moment
-        for (let i = 0; i < n; i++) { const q = a0 + i / 128 * 6.283, w = 1 + .07 * Math.sin(q * 3 + h) + .04 * Math.sin(q * 5 + h * 2) + i / 128 * .06, x = Math.round(cur.x + Math.cos(q) * 19 * w), y = Math.round(cur.y - 3 + Math.sin(q) * 15 * w); G(x, y, 1, 1, '#6e1c14'); if (Math.sin(q - a0 + 1) > .2) G(x, y + 1, 1, 1, '#6e1c14'); } } };
+        for (let i = 0; i < n; i++) { const q = a0 + i / 128 * 6.283, w = 1 + .07 * Math.sin(q * 3 + h) + .04 * Math.sin(q * 5 + h * 2) + .035 * Math.sin(q * 11 + h * 3) + i / 128 * .06, x = Math.round(cur.x + Math.cos(q) * 19 * w), y = Math.round(cur.y - 3 + Math.sin(q) * 15 * w); G(x, y, 1, 1, '#6e1c14'); if (Math.sin(q - a0 + 1) > .2) G(x, y + 1, 1, 1, '#6e1c14'); } } };
     const say = p => { if ((p || null) !== cur) curT = tick; cur = p || null; info.textContent = ''; if (p) { const u = D.createElement('u'); u.textContent = (RD.seen(p.id) ? p.name : (LN[p.land][0] === 'a' && p.land !== 'autumn' ? '' : 'Unknown ') + LN[p.land]) + (p.id === RD.place ? ' · you are here' : pick.includes(p.id) ? ' · go' : ''); info.append(u, RM.about(p)); } else info.textContent = HINT; cv.style.cursor = p && pick.includes(p.id) ? 'var(--gc-hand, pointer)' : 'var(--gc-arrow, default)'; for (const [q, e] of tags) e.classList.toggle('on', q === p && q.id !== RD.place); glow(); }; const rest = pick.length ? RD.PLACES[pick[0]] : RD.PLACES[RD.place]; say(rest); const beat = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? setInterval(glow, 90) : 0;
     let hold = 0, held = false; const cross = p => { if (p && p.id !== 'home') { RD.mark(p.id); draw(); } };
     cv.onpointermove = e => { const p = at(e); if (p || !pick.length) say(p || rest); }; cv.oncontextmenu = e => { e.preventDefault(); if (!held) cross(at(e)); }; cv.onpointerdown = e => { held = false; if (e.pointerType !== 'mouse') { say(at(e)); hold = setTimeout(() => { held = true; cross(at(e)); }, 550); } }; cv.onpointerup = () => clearTimeout(hold);
@@ -12679,7 +12681,7 @@ function cover(f,x){ const u=clamp((f.x-x)*f.d/EDGE+.5,0,1); return u*u*(3-2*u);
 function mix(w,x,what){ let v=0; const L=w.fronts; if(L) for(let i=0;i<L.length;i++){ const f=L[i]; if(f.x!=null) v+=((KINDS[f.k][what]||0)-v)*cover(f,x); } return v; }
 
 // ---- the wind
-function update(dt,to,x0,vw,W){ t+=dt; S.v+=(to-S.v)*Math.min(1,dt*.4); const a=Math.abs(S.v), d=S.dir=S.v<0?-1:1; S.drift+=dt*clamp(S.v*2,-3,3);
+function update(dt,to,x0,vw,W){ t+=dt; S.v+=(to-S.v)*Math.min(1,dt*.4); const a=Math.abs(S.v), d=S.dir=S.v<0?-1:1; S.drift+=dt*clamp(S.v*2,-14,14);   // the clouds: still in a calm, racing in a gale
   // gusts cross the land; each is seen in the trees, then in the grass, then felt
   if((gustT-=dt)<=0){ gustT=(2.2+R()*4)/(.45+a); if(gusts.length<10&&a>.04){ const q=(.5+R()*.5)*(.35+a*.7); if(q>.55) S.gust++;
       gusts.push({x:d>0?x0-120:x0+vw+120,v:d*(50+a*70+R()*30),w:(28+R()*55)*(1+a*.6),a:q*d}); } }
@@ -12901,7 +12903,7 @@ function stepFinish(){
 }
 const isFlat=x=>x>1&&x<W-2&&!coverTop[x]&&topV[x-1]===topV[x]&&topV[x+1]===topV[x]&&topV[x-2]===topV[x]&&topV[x+2]===topV[x];
 // puddle: flat spans fill as the ground gets wet
-const puddleAt=x=>wet>.35&&isFlat(x)&&h1(x*13+topV[x]*7)<(wet-.35)*1.3;
+const puddleAt=x=>wet>.35&&isFlat(x)&&isFlat(x-1)&&isFlat(x+1)&&h1((x>>2)*13+topV[x]*7)<(wet-.35)*1.5;   /* pools a few pixels wide on flat ground, not specks */
 
 // ---------- particles ----------
 function addSpl(x,y,vx,vy,life,kind){ if(sn>=SPMAX) return; sx[sn]=x; sy[sn]=y; svx[sn]=vx; svy[sn]=vy; sl[sn]=sm[sn]=life; sk[sn]=kind; sn++; }
@@ -12942,7 +12944,7 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   ease('rain',.25,dt); ease('snow',.25,dt); ease('fog',.12,dt); ease('wind',3,dt); ease('storm',.3,dt); /*perfweather: no closure per frame*/
   gust=C.wind+(n1(time*.23)*.6+n1(time*.9+7.3)*.28)*(.12+.28*Math.abs(C.wind)+.4*C.storm);
   air=gust+(API.air==null?0:API.air-C.wind); leans();
-  wet=clamp(wet+(C.rain>wet?(C.rain-wet)*dt*.09:-dt*.006),0,1);
+  wet=clamp(wet+(C.rain>wet?(C.rain-wet)*dt*.09:-dt*.0035),0,1);   /* puddles stay a few minutes after the rain */
   scanCols(); /*fogsolid*/ { const ax=CX-prevC[0], ay=CY-prevC[1]; prevC[0]=CX; prevC[1]=CY;
     if(Math.abs(ax)>80||Math.abs(ay)>80){ camV[0]=camV[1]=0; } else { camV[0]+=(ax-camV[0])*.3; camV[1]+=(ay-camV[1])*.3; }
     if(fstage<0&&haveV){ const mL=CX-FB[0]+2, mR=FB[0]+4*FW-2-CX-W, mT=CY-FB[1]+2, mB_=FB[1]+4*FH-2-CY-H, vx=camV[0], vy=camV[1], need=(m,v)=>m<5*Math.max(0,v)+6; /* rebuild before the margin ahead runs out (fields take 4 frames) */
@@ -13016,7 +13018,7 @@ function drawWorld(nctx){
   if(haveV){
     // wet sheen on exposed tops, puddles on flat ground with rain rings
     if(anyWet) for(let x=0;x<W;x++){ const y=topV[x]; if(y>=H||coverTop[x]) continue; if(API.isWater&&API.isWater(x,y)) continue;
-      if(puddleAt(x)){ const sh=.5+.5*Math.sin(time*2.3+x*.55)*Math.sin(time*1.1-x*.21); put(x,y,sh>.82?C_PUDHI:C_PUD,(120+sh*70)*Math.min(1,wet*1.4)|0); }
+      if(puddleAt(x)){ const sh=.5+.5*Math.sin(time*2.3+x*.55)*Math.sin(time*1.1-x*.21); put(x,y,sh>.82?C_PUDHI:C_PUD,(170+sh*70)*Math.min(1,wet*1.4)|0); }
       else put(x,y,C_SHEEN,(wet*(isFlat(x)?44:30)*(.7+.3*Math.sin(time*1.7+x*.9)))|0); }
     for(let i=0;i<rn;i++){ const r=Math.min(3,1+(rt[i]*7|0)), a=(1-rt[i]/.45)*220|0; put(rx[i]-r,ry[i],C_PUDHI,a); put(rx[i]+r,ry[i],C_PUDHI,a); if(r===1) put(rx[i],ry[i]-1,C_PUDHI,a>>1); }
     // snow cover
@@ -13999,6 +14001,7 @@ function createEngine(ctx, seed, opt) {
     ui_open: { v: 2, g: .4, j: 0, max: 1, ui: 1, wet: .1, gen(o, r) { const n = .12 * SR | 0, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = r() * 2 - 1; sweepBP(x, SR, t => 800 + 1400 * t, 1.5); for (let i = 0; i < n; i++) x[i] *= Math.sin(Math.PI * i / n); normalize([x], .12); for (let i = 0; i < n; i++) o[i] += x[i]; for (const [t, m] of [[0, 84], [.065, 89]]) { const f = mtof(m); modal(o, SR, r, t, [f, f * 2.76, f * 2], [.35, .06, .04], [.35, .1, .2]); } }, len: .6 },
     splash: { v: 4, g: .5, j: 1.2, max: 3, wet: .14, gen(o, r) { nburst(o, SR, r, 0, .06, .6, .001, .03, 3000, 300); const n = .35 * SR | 0, x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = r() * 2 - 1; sweepBP(x, SR, t => 1500 - 1000 * t, 1); for (let i = 0; i < n; i++) x[i] *= Math.exp(-i / n * 4); normalize([x], .4); for (let i = 0; i < n; i++) o[i] += x[i]; for (let i = 0, k = 6 + (r() * 6 | 0); i < k; i++) { const f = 300 + r() * 800; tone(o, SR, .02 + r() * .35, .04, f, f * 1.7, .2, .001, .015); } for (let i = 0; i < 5; i++) { const f = 1500 + r() * 1500; tone(o, SR, .3 + r() * .5, .05, f, f * 1.5, .12, .0005, .012); } }, len: 1 },
     blast: { v: 3, g: 1, j: 1, max: 2, wet: .3, duck: .45, stereo: 1, gen(o, r, ch) { const n = o.length; nburst(o, SR, r, 0, .08, .55, .0003, .015, 8000); const x = new Float32Array(n); let br = 0; for (let i = 0; i < n; i++) { br = (br + .03 * (r() * 2 - 1)) / 1.03; x[i] = br; } sweepLP(x, SR, t => 700 * Math.pow(.17, Math.min(1, t * 1.5)) + 60); for (let i = 0; i < n; i++) { const t = i / SR; x[i] *= Math.min(1, t / .006) * Math.exp(-t / .55); } normalize([x], 1); for (let i = 0; i < n; i++) o[i] += x[i]; if (!ch) tone(o, SR, 0, 1.2, 72, 30, .9, .003, .35); for (let i = 0, k = 30 + (r() * 30 | 0); i < k; i++) { const t = .15 + Math.pow(r(), 1.5) * 1.5; nburst(o, SR, r, t, .01, .12 * Math.exp(-t * 1.2) + .03, .0002, .003 + r() * .006, 5000, 900); } }, len: 2.4 },
+    gust: { v: 1, g: .55, j: 1, max: 2, wet: .2, stereo: 1, gen(o, r) { const n = o.length, x = new Float32Array(n); let br = 0; for (let i = 0; i < n; i++) { br = (br + .2 * (r() * 2 - 1)) / 1.2; x[i] = br; } sweepBP(x, SR, t => 380 + 520 * Math.sin(Math.PI * t), .8); for (let i = 0; i < n; i++) { const t = i / n; x[i] *= Math.pow(Math.sin(Math.PI * t), 1.6); } normalize([x], .5); for (let i = 0; i < n; i++) o[i] += x[i]; }, len: 1.8 },   // a gust coming through: a swell of air
     thunder: { v: 2, g: 1, j: .8, max: 2, wet: .25, duck: .7, stereo: 1, env: 1, gen(o, r, ch, shared) { const n = o.length, x = new Float32Array(n); let br = 0; for (let i = 0; i < n; i++) { br = (br + .025 * (r() * 2 - 1)) / 1.025; x[i] = br; }
         const sw = shared.sw; for (let i = 0; i < n; i++) { const t = i / SR; let e = 0; for (const [c, w, a] of sw) e += a * Math.exp(-Math.pow((t - c) / w, 2)); x[i] *= e; }
         sweepLP(x, SR, t => 900 * Math.pow(.16, t) + 60); normalize([x], .9); for (let i = 0; i < n; i++) o[i] += x[i]; if (shared.close) nburst(o, SR, r, shared.sw[0][0] - .1, .25, .5, .002, .06, 4000, 200); }, len: 6.5,
@@ -55162,7 +55165,7 @@ const L2=typeof Lighting2!=='undefined';
 var crysRow=null, crysRowOf=null; // perfrender: non-zero crysCell count per light row (var: the shading code may run first)
 function collectLights(P){
   const L=[], add=(x,y,r,g,b,rad)=>L.push({x,y,r,g,b,radius:rad||12});
-  for(const t of torches){ if(t.bp) add(t.x,t.y-4,2.2,1.35,.62,70); else if(t.slamp) add(t.x,t.y-4,1.25,.8,.4,40); else if(t.lamp) add(t.x,t.y-4,1.8,1.3,.7,70); else L.push({x:t.x,y:t.y-4,r:2.1,g:1.38,b:.62,radius:92,flicker:true}); }
+  for(const t of torches){ if(t.bp) add(t.x,t.y-4,2.2,1.35,.62,70); else if(t.slamp) add(t.x,t.y-4,1.25,.8,.4,40); else if(t.lamp) add(t.x,t.y-4,1.8,1.3,.7,70); else L.push({x:t.x,y:t.y-4,r:2.1,g:1.38,b:.62,radius:92*wxlTorch(t),flicker:true}); }
   if(!CAMP.noTorch) L.push(clTorchLight(rig.torch.x,rig.torch.y-2)); clLights(L); /* @@CAVELIGHT torch */ if(typeof Outfit!=='undefined') for(const l of Outfit.lights(rig.frame,L2W)) L.push(l); gearLights(L);
   for(const pr of projs) add(pr.x|0,pr.y|0,2,.85,.55,30);
   for(const f of flashes){ const k=f.life/f.max; add(f.x|0,f.y|0,3*k,1.8*k,1.1*k,60); }
@@ -56933,7 +56936,7 @@ function applyWeather(P){
     P.light=P.light.map(v=>v*(1-.38*r)); P.star*=1-r; }
   if(weather.flash>0){ const f=weather.flash*weather.flash; for(const k of ['top','bot','far','near','cl','cm','cs']) P[k]=mixc(P[k],[214,224,255],f*.55); P.light=P.light.map(v=>v+f*.7); }
 }
-function thunder(){ if(typeof Audio2!=='undefined'){ Audio2.play('thunder'); return; } if(!ac||muted||!AU) return; const t=ac.currentTime, n=ac.sampleRate*3|0, b=ac.createBuffer(1,n,ac.sampleRate), d=b.getChannelData(0);
+function thunder(){ if(typeof Audio2!=='undefined'){ Audio2.play('thunder',{vol:wxIndoors(player.x|0,player.y|0)?.45:1}); return; }   /* muffled indoors */ if(!ac||muted||!AU) return; const t=ac.currentTime, n=ac.sampleRate*3|0, b=ac.createBuffer(1,n,ac.sampleRate), d=b.getChannelData(0);
   let v=0; for(let i=0;i<n;i++){ v+=(Math.random()*2-1)*.08; v*=.995; d[i]=v*Math.pow(1-i/n,1.6)*(1+.6*Math.sin(i/ac.sampleRate*7)); }
   const s=ac.createBufferSource(); s.buffer=b; const f=ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=260; const g=ac.createGain(); g.gain.value=.9*(1-AU.under*.6);
   s.connect(f).connect(g).connect(AU.dry); g.connect(AU.rev); s.start(t); }
@@ -57793,7 +57796,8 @@ function drawLeaves_0(back){
         dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0);
         if(a>3){ const q=Math.min(3.5,(a-3)*.5*cp.amp), f=2.2+cp.sp*.8; dx=Math.round(clamp(v*cp.amp,-m,m)+q*(Math.sin(time*f+cp.ph)*.75+Math.sin(time*f*1.7+cp.ph*3)*.25)); }   /* a gale buffets the crowns: a smooth sway on top of the lean, every pixel in between, never a two-place jump */
         /* the pose eases toward the wind and steps one pose at a time, held a moment (hand-animated, never flickering between two) */
-        const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6)+Math.min(LC_WILD-LC_BEND,Math.max(0,a-2)/2.2))*(w<0?-1:1); cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
+        const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6)+Math.min(LC_WILD-LC_BEND,Math.max(0,a-2)/2.2))*(w<0?-1:1); const tgo=WXL.omen&&Math.abs(tg)<1.2?(weather.dir||1)*1.2:tg;   /* before a storm the leaves turn over toward where it will come from */
+        cp.bt=cp.bt==null?tgo:cp.bt+(tgo-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
         if(time-(cp.lt||0)>.14){ if(cp.bt>cp.bend+.6){ cp.bend++; cp.lt=time; } else if(cp.bt<cp.bend-.6){ cp.bend--; cp.lt=time; } }
         if(Math.abs(cp.bend)>=2){ if(time-(cp.fl||0)>.22-.03*Math.abs(cp.bend)){ cp.fl=time; cp.fi=((cp.fi|0)+1)%4; } cp.fr=[0,1,2,1][cp.fi|0]; } else cp.fr=0; }
       else if(cp.hang){ const w=Wind.at(cp.x), a=Math.abs(w), tg=a<.8?0:Math.min(LC_WILD,(a-.8)*1.6)*(w<0?-1:1);   /* strands answer the wind too, eased and held like the crowns */
@@ -83886,7 +83890,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
     for(const t of trees) if(t.bb&&!t.ruin&&t.alive!==false&&t.bb[1]>camX&&t.bb[0]<camX+VW&&t.bb[2]<camY+4&&t.bb[3]>camY) WND.roofs.push([t.bb[0]+3,t.bb[1]-3]); }
   for(const [tr,t] of WND.bent){ if(t>q) WND.bent.set(tr,t-q); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
   if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1)*(1+WXX.over.wind))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
-  wndTear(dt); wxXFrame(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
+  wndTear(dt); wxXFrame(dt); wxlFrame(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
 // in a hard wind the crowns lose leaves, and they go with the wind (bounded: a few dozen a second, only trees in view)
 function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(Math.min(a,4)-1.1)*45;
   while(WND.tearT>=1){ WND.tearT--; const tr=L[Math.random()*L.length|0], b=tr.box; for(let k=0;k<4;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])*.6|0, i=y*W+x;
@@ -83907,7 +83911,7 @@ function wndDraught(x,y){ if(hash2(x>>6,y>>6)>.4) return 0;
 // what the player feels: pushing into a storm is slow, and a draught carries dust out of the wall
 function wndFeel(){ const p=player, x=p.x+p.w/2, y=p.y+p.h-8, a=WND.air=wndAir(x,y); WND.drag=clamp((Math.abs(a)-1)/1.5,0,1)*Math.sign(a);
   if(a&&y>surf[clamp(x|0,0,W-1)]+10&&Math.random()<.3){ const s=-Math.sign(a); let d=1; while(d<16&&!wndWall(x+s*d,y)) d++; if(parts.length<3000) parts.push({x:x+s*(d-1),y:y-3+Math.random()*8,vx:a*14,vy:-2,life:1.6,max:1.8,c:'#b8ac98',bounce:false,glow:false,smoke:true}); } }
-function wndWalk(){ const k=WND.drag; return !k||!player.onGround?1:player.vx*k<0?1-.28*Math.abs(k):1+.1*Math.abs(k); }
+function wndWalk(){ const k=WND.drag; return (!k||!player.onGround?1:player.vx*k<0?1-.28*Math.abs(k):1+.1*Math.abs(k))*wxlStep(); }   // and mud makes the step heavier
 // wind against rising ground goes up: 0..1, for the glider
 function wndLift(x,y){ const a=WND.air, s=Math.sign(a), i=clamp(x|0,0,W-1), up=surf[i]-surf[clamp(i+s*44,0,W-1)]; return Math.abs(a)<.3||up<8?0:clamp(Math.abs(a)*up/70,0,.8)*clamp(1.6-(surf[i]-y)/110,0,1); }
 
@@ -84094,7 +84098,7 @@ function wxPose(p){ if(!WX.hero||!player.onGround||WX.shake<=0&&Math.abs(WND.dra
 
 
 // ---- drawing, saving, debug
-function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxFlakes(Sd); wxSheets(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); wxXDraw(Sd); ctx.restore(); }
+function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxFlakes(Sd); wxSheets(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); wxlDraw(Sd); wxXDraw(Sd); ctx.restore(); }
 lootDraw=extendFn(lootDraw,base=>function(Sd){ wxDraw(Sd); return base.apply(this,arguments); });
 campLights=extendFn(campLights,base=>function(L){ base(L); wxLights(L); });
 SaveSys.register('weather',{order:140,defaults:{ice:[],ponds:[]},save:()=>({v:1,ice:WX.ice.slice(),ponds:[...WX.ponds]}),load(d){ WX.mask=mask; WX.ice=(d.ice||[]).slice(); WX.ponds=new Map(d.ponds||[]); WX.stag=null; },reset(){ WX.ice=[]; WX.ponds.clear(); WX.stag=null; }});
@@ -84161,7 +84165,7 @@ function wxXBury(dt,e){ const A=WXX.acc, top=e*14; A.snow+=dt*e*70; let n=0;
   while(A.snow>=1&&n<24){ A.snow--; n++; let x=wxView(0); if(x<3||x>W-4) continue;
     for(let k=0;k<8;k++){ const l=surf[x-1], r=surf[x+1]; if(l>surf[x]&&l>=r) x--; else if(r>surf[x]) x++; else break; if(x<3||x>W-4) break; }
     const y=surf[x]-1, i=y*W+x; if(y<3||mask[i]||surf0[x]-y>top||Math.abs(x-player.x-3)<6&&y>player.y-4||!wndFree(x,x)) continue;
-    mask[i]=SNOW; treeCol[i]=0; surf[x]=y; markDirty(x,y,x,y); } }
+    mask[i]=SNOW; treeCol[i]=0; surf[x]=y; markDirty(x,y,x,y); WXL.pile=1; } }
 // water freezes from its top down: a cell turns to ice when there is no water above it; the frost list thaws it again later
 function wxXFreeze(dt,e){ const A=WXX.acc; A.cold+=dt*e*220; let n=0;
   while(A.cold>=1&&n<60){ A.cold--; n++; const x=wxView(0), y=camY+Math.random()*VH|0; if(x<2||x>W-3||y<3||y>H-3) continue; const i=y*W+x;
@@ -84178,6 +84182,43 @@ function wxXDraw(Sd){ const O=WXX.over; if(!O.fog&&!WXX.tint) return; const x=ca
     ctx.globalCompositeOperation='screen'; ctx.globalAlpha=WXX.tint*.18; ctx.fillRect(x,y,w,h); ctx.globalCompositeOperation='source-over'; }
   if(O.fog>0&&!wxUnder()){ const k=.45+.55*daylight01(); ctx.globalAlpha=Math.min(.92,O.fog*.42); ctx.fillStyle=`rgb(${210*k|0},${216*k|0},${222*k|0})`; ctx.fillRect(x,y,w,h); }
   ctx.globalAlpha=1; }
+// Weather links (docs/weather.md "One air"): the weathers act on the rest of the world, each a small bounded job.
+//   rain: outdoor torches sputter, outdoor campfires burn down fast and a downpour puts them out, wet ground turns to mud
+//         (footprints, a slower step); wind: waves on the water, clouds, a gust you hear when it comes through;
+//   thunder is muffled indoors; before a storm the birds leave and the leaves turn their pale side to the coming wind;
+//   deep snow piles stay white. Fire, smoke and fire spread read the wind in src/modules/fire2.js and updateParts.
+// Cost is timed into WXL.ms (Debug: window.__wxl()).
+const WXL={ms:0,t:0,prints:[],fx:0,mud:0,gust:0,gT:0,omen:0,hushWas:false,pile:0};
+function wxlFrame(dt){ const t0=performance.now(), rain=weather.rain;
+  if(typeof Fluids!=='undefined') Fluids.wind=wxUnder()?0:Wind.at(camX+VW/2|0);
+  WXL.t-=dt; if(WXL.t<=0){ WXL.t=.25; wxlSlow(.25); }
+  wxlPrints(dt); wxlGust();
+  if(rain>.4) for(const t of torches) if(t.x>camX-20&&t.x<camX+VW+20&&wxlTorch(t)<.99&&Math.random()<dt*.8) parts.push({x:t.x+(Math.random()-.5)*2,y:t.y-7,vx:0,vy:-6,life:1.2,max:1.4,c:'#cdd5dc',smoke:true});   // steam off a wet flame
+  WXL.ms=WXL.ms*.95+(performance.now()-t0)*.05; }
+// four times a second: campfires in the rain, mud underfoot, storm signs
+function wxlSlow(dt){ const rain=weather.rain, wet=Weather2.state().wet||0;
+  if(rain>.2) for(const f of CAMP.fires){ if(f.lit!==1||!wxlOpen(f.x,f.yb-2)) continue; f.fuel-=dt*rain*4; if(rain>.75&&Math.random()<dt*.25){ f.fuel=0; } }   // a downpour drowns a fire in the open
+  const p=player, gx=clamp(p.x+p.w/2|0,0,W-1), gy=clamp(p.y+p.h+1|0,0,H-1); WXL.mud=wet>.5&&mask[gy*W+gx]===DIRT&&!wxIndoors(gx,gy-4)?Math.min(1,(wet-.5)*2.5):0;
+  // the hush before a storm: the birds go, the leaves turn over toward where the wind will come from
+  const hush=WND.hush>.3||weather.kind==='hush'; WXL.omen=hush?1:0; if(hush&&!WXL.hushWas&&typeof Critters!=='undefined') Critters.disturb(p.x,p.y,260); WXL.hushWas=hush; }
+const wxlOpen=(x,y)=>y<=surf[clamp(x|0,0,W-1)]+3&&!wxIndoors(x|0,y|0);
+// an outdoor torch in the rain: how much of its light is left (kept per torch for a second)
+function wxlTorch(t){ const r=weather.rain; if(r<.3) return 1; if(!(t._wt>time)){ t._wt=time+1; t._wo=wxlOpen(t.x,t.y-6); } return t._wo?1-.45*r*(.75+.25*Math.sin(time*13+t.x)):1; }
+// mud: a print every stride, a dark dent that dries away; the step is heavier
+function wxlPrints(dt){ const P=WXL.prints; for(let k=P.length-1;k>=0;k--){ if((P[k].t-=dt)<=0) P.splice(k,1); }
+  const p=player; if(!WXL.mud||!p.onGround||Math.abs(p.vx)<15) return; const cx=p.x+p.w/2; if(Math.abs(cx-WXL.fx)<6) return; WXL.fx=cx;
+  const x=Math.round(cx+(((cx/6)|0)&1?-2:1)), y=Math.round(p.y+p.h); if(P.length>=60) P.shift(); P.push({x,y,t:40}); }
+const wxlStep=()=>1-.18*WXL.mud;
+// a gust you see crossing the trees is a gust you hear, once it gets to you
+function wxlGust(){ if(Wind.gust===WXL.gust) return; WXL.gust=Wind.gust; const a=Math.abs(Wind.v); if(a<.7||wxUnder()||time<WXL.gT||typeof Audio2==='undefined') return;
+  WXL.gT=time+1.4; const home=wxIndoors(player.x|0,player.y|0); setTimeout(()=>Audio2.play('gust',{vol:Math.min(1,.35+a*.25)*(home?.35:1),pan:-Wind.dir*.5,pitch:.9+Math.random()*.2}),900); }
+function wxlDraw(Sd){ const P=WXL.prints; if(P.length){ ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#2a1a12'; for(const f of P){ if(f.x<camX-2||f.x>camX+VW+2) continue; ctx.globalAlpha=Math.min(.55,f.t/40*.7); ctx.fillRect((f.x-1)*Sd,f.y*Sd,2*Sd,Sd); } ctx.globalAlpha=1; }
+  if(WXL.pile) wxlPile(Sd); }
+// deep snow: the light that lies on the ground does not reach into a tall heap, so it would go dark like earth; it is snow
+function wxlPile(Sd){ const k=.4+.6*daylight01(); let any=0; ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${226*k|0},${234*k|0},${246*k|0})`; ctx.globalAlpha=.6;
+  for(let x=Math.max(0,camX|0),e=Math.min(W-1,camX+VW|0);x<=e;x++){ const s=surf[x], d=surf0[x]-s; if(d<6||mask[s*W+x]!==SNOW) continue; any=1; ctx.fillRect(x*Sd,(s+4)*Sd,Sd,(d-4)*Sd); }
+  ctx.globalAlpha=1; if(!any&&Math.random()<.01) WXL.pile=0; }
+window.__wxl=()=>({ms:+WXL.ms.toFixed(3),mud:WXL.mud,prints:WXL.prints.length,omen:WXL.omen,pile:WXL.pile});
 // Debug > Weather & Time: one place to call up any weather, or mix your own, far past anything nature brings (src/game/weather_extreme.js).
 // The mix is the spell 'custom' (or 'custom2') of the Wind module, never chosen by the cycle: the sliders write its row and start it here.
 // "Hold" keeps whatever is on until "Back to normal"; "Havoc" speeds up what a wild storm does to the land (debug only).
