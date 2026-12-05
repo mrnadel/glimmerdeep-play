@@ -57538,26 +57538,31 @@ function drawFallers(){
 // A crown in the wind, drawn the way a pixel artist would: held poses, not a skew.
 //   the top bends over in a curve (the trunk end stays), the windward edge shows the pale undersides of the leaves,
 //   and tufts stream from the downwind edge in a 3-frame flutter. Only the cluster's own colours; every pixel stays one art pixel.
-// lev -4..4 (sign: where the wind blows), fr 0..2; each pose is made once per pixel array and kept on it (px._bd)
-const LC_BEND=4, LC_TUFT=[[[1,0,1],[2,0,0]],[[1,0,1],[2,-1,1],[3,-1,0]],[[1,0,1],[2,0,1],[3,1,0]]];   // [dx,dy,body?] from the edge
+// lev -7..7 (sign: where the wind blows; past 4 a wind no storm brings: the top folds over, a tuft on every row, the windward edge stripped), fr 0..2; each pose is made once per pixel array and kept on it (px._bd)
+const LC_BEND=4, LC_WILD=7, LC_TUFT=[[[1,0,1],[2,0,0]],[[1,0,1],[2,-1,1],[3,-1,0]],[[1,0,1],[2,0,1],[3,1,0]]];   // [dx,dy,body?] from the edge
+// hanging strands (willow, vines) blow out from where they hang: the bottom swings furthest, nothing else changes
+function lcHang(px,w,h,lev,M,key){ const n=Math.abs(lev), d=lev<0?-1:1, sw=Math.min(n/LC_WILD,1)*Math.min(10,h*.6), ex=Math.ceil(sw)+1, W2=w+ex, out=new Uint32Array(W2*h);
+  for(let r=0;r<h;r++){ const t=r/Math.max(1,h-1), off=Math.round(sw*t*t), row=r*w, o2=r*W2; for(let x=0;x<w;x++){ const v=px[row+x]; if(v) out[o2+(d>0?x+off:ex+x-off)]=v; } }
+  const o={px:out,w:W2,x0:d>0?0:-ex}; if(M.size>=24) M.clear(); M.set(key,o); return o; }
 function lcPal(px){ let P=px._pal; if(P) return P; const seen=new Set(); for(let k=0;k<px.length;k++) if(px[k]) seen.add(px[k]);
   const L=v=>(v&255)*.3+(v>>8&255)*.59+(v>>16&255)*.11, C=[...seen].sort((a,b)=>L(a)-L(b)), up=new Map(); for(let k=0;k<C.length;k++) up.set(C[k],C[Math.min(C.length-1,k+1)]);
   return px._pal={dark:C[0],up}; }
-function lcBend(px,w,h,lev,fr){ let M=px._bd; if(!M) M=px._bd=new Map(); const key=lev*3+fr; let o=M.get(key); if(o) return o;
-  const n=Math.abs(lev), d=lev<0?-1:1, a=n/LC_BEND, lean=a*Math.min(4,h*.22), ex=Math.ceil(lean)+4, W2=w+ex, T=new Uint32Array(W2*h), P=lcPal(px), salt=px.length*7+w;
+function lcBend(px,w,h,lev,fr,hang){ let M=px._bd; if(!M) M=px._bd=new Map(); const key=lev*3+fr; let o=M.get(key); if(o) return o; if(hang) return lcHang(px,w,h,lev,M,key);
+  const n=Math.abs(lev), d=lev<0?-1:1, a=Math.min(1,n/LC_BEND), x4=Math.max(0,n-LC_BEND)/(LC_WILD-LC_BEND), lean=a*Math.min(4,h*.22)+x4*Math.min(6,h*.3), ex=Math.ceil(lean)+4, W2=w+ex, T=new Uint32Array(W2*h), P=lcPal(px), salt=px.length*7+w;
   // the pose, worked out as if the wind blew to the right, mirrored at the end
   for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), off=Math.round(lean*t*t), row=r*w, o2=r*W2+off; for(let x=0;x<w;x++){ const v=px[row+(d>0?x:w-1-x)]; if(v) T[o2+x]=v; } }
   const sv=n>=3?2:1;
   for(let r=1;r<h-1;r++){ const o2=r*W2; let xl=-1, xr=-1; for(let x=0;x<W2;x++) if(T[o2+x]){ if(xl<0) xl=x; xr=x; } if(xl<0) continue;
     // the windward edge turns its leaves over (a shimmer: not every row, and the rows change with the frame)
+    for(let s=0;s<Math.round(x4*2)&&xl+2<xr;s++){ T[o2+xl]=0; xl++; if(T[o2+xl]) T[o2+xl]=P.dark; }   /* the gale strips the windward leaves, the outline stays */
     if((r+fr)%3) for(let k=1;k<=sv;k++){ const q=o2+xl+k, v=T[q]; if(v&&v!==P.dark) T[q]=P.up.get(v)||v; }
     // tufts stream from the lee side
-    if(n>=2&&r%2===0&&hash2(r,salt)<a*.6){ let c=T[o2+xr-1]; if(!c||c===P.dark) c=T[o2+xr-2]||c; if(!c||c===P.dark) continue; const sh=LC_TUFT[(fr+r)%3];
+    if(n>=2&&(r%2===0||x4>0)&&hash2(r,salt)<a*.6+x4*.35){ let c=T[o2+xr-1]; if(!c||c===P.dark) c=T[o2+xr-2]||c; if(!c||c===P.dark) continue; const sh=LC_TUFT[(fr+r)%3];
       T[o2+xr]=c; for(const [u,v,body] of sh){ const y=r+v, x=xr+u; if(y<0||y>=h||x>=W2||T[y*W2+x]) continue; T[y*W2+x]=body?c:P.dark; } } }
   // the top shows its pale side too, on the windward half
   if(n>=2) for(let x=0;x<W2*.6;x++){ if((x+fr)%3===0) continue; for(let r=0;r<h-1;r++) if(T[r*W2+x]){ const q=(r+1)*W2+x, v=T[q]; if(v&&v!==P.dark) T[q]=P.up.get(v)||v; break; } }
   let out=T; if(d<0){ out=new Uint32Array(W2*h); for(let r=0;r<h;r++){ const o2=r*W2; for(let x=0;x<W2;x++) out[o2+W2-1-x]=T[o2+x]; } }
-  o={px:out,w:W2,x0:d>0?0:w-W2}; if(M.size>=14) M.clear(); M.set(key,o); return o; }
+  o={px:out,w:W2,x0:d>0?0:w-W2}; if(M.size>=24) M.clear(); M.set(key,o); return o; }
 let leaf32=null, leafImg=null, treeLeaf=null, leafStrips=null; const leafC=document.createElement('canvas'), leafX=leafC.getContext('2d');
 const LSW=24, LSH=3;
 function leafInit(){ leaf32=null; if(!treeLeaf||treeLeaf.length!==W*H) treeLeaf=new Uint8Array(W*H); }
@@ -57645,7 +57650,7 @@ function lcFlush(){ if(LC.bx1<0) return; if(LC.inc){ if(LC.k<16){ lcFlushInc(); 
   const x0=LC.bx0, y0=LC.by0, w=LC.bx1-x0+1, h=LC.by1-y0+1;
   LC.x.putImageData(LC.img,0,0,x0,y0,w,h); nctx.drawImage(LC.c,x0,y0,w,h,x0-LC.e,y0-LC.f,w,h);
   const B=LC.buf, cw=LC.w; for(let r=y0;r<y0+h;r++) B.fill(0,r*cw+x0,r*cw+x0+w); LC.bx0=LC.by0=1e9; LC.bx1=LC.by1=-1; }
-function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ const px=ldRimPx(cp,cp.px,cp.w,cp.h); if(cp.bend){ const B=lcBend(px,cp.w,cp.h,cp.bend,cp.fr|0); lcPut(B.px,B.w,cp.h,x+B.x0,y,null); } else lcPut(px,cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
+function lcDraw(cp,x,y){ if(LC.on&&cp.px&&!cp.snc&&(!cp._tlA||cp._pxF)){ const px=ldRimPx(cp,cp.px,cp.w,cp.h); if(cp.bend){ const B=lcBend(px,cp.w,cp.h,cp.bend,cp.fr|0,cp.hang); lcPut(B.px,B.w,cp.h,x+B.x0,y,null); } else lcPut(px,cp.w,cp.h,x,y,cp.pr); return; } if(LC.on&&cp.snc&&cp.snc._px){ const q=cp.snc; lcPut(ldRimPx(q,q._px,q._pw,q._ph),q._pw,q._ph,x,y-2,null); return; } /*perf6b: snow-capped bushes (pixels kept by snaBake)*/ if(LC.on) lcFlush(); if(cp.snc) nctx.drawImage(cp.snc,x,y-2); else nctx.drawImage(bushC(cp.c),x,y); }
 function drawLeaves(back){ if(!treeOwn) return; lcBegin(); LC.k=back?0:8; LC.q.length=0; try{ drawLeaves_0(back); } finally { if(LC.on) lcFlush(); LC.on=false; } }
 function drawLeaves_0(back){
   if(!treeOwn) return;
@@ -57662,7 +57667,7 @@ function drawLeaves_0(back){
         e.comps.push({...sp,ci,back:g.back,ord:g.ord,amp:.45+1.15*hk,ph:seed*6.283,sp:.7+seed*.5,bob:seed>.5}); }
       // leaves that belong to no bush (hanging strands) stay put
       const loose=[], lc=[]; for(let y=b[1];y<=b[3];y++) for(let x=b[0];x<=b[2];x++){ const i=y*W+x; if(treeOwn[i]===id&&mask[i]===LEAF&&treeLeaf[i]&&!treeClu[i]){ loose.push(i); lc.push(treeCol[i]||packc(MAT[LEAF].tones[2])); } }
-      if(loose.length){ const sp=bushSpriteR(e,-1,loose,lc,0,null); if(sp) e.comps.push({...sp,back:false,ord:-1,amp:0,ph:0,sp:0,bob:false}); }
+      if(loose.length){ const sp=bushSpriteR(e,-1,loose,lc,0,null); if(sp) e.comps.push({...sp,back:false,ord:-1,amp:0,ph:0,sp:0,bob:false,hang:true}); }
       e.comps.sort((p,q)=>p.ord-q.ord); if(LC.lfx!==false) leafSnap(tr,e); if(lfSame){ LC.lfCk=(LC.lfCk|0)+1; const n=e.comps; let ok=n.length===lfOld.length; for(let i=0;ok&&i<n.length;i++) for(const k in n[i]) if(n[i][k]!==lfOld[i][k]){ ok=false; break; } if(!ok) LC.lfBad=(LC.lfBad|0)+1; } }
     if(back) snaTree(tr,e);
     for(const cp of e.comps){ if(cp.back!==!!back) continue;
@@ -57670,10 +57675,13 @@ function drawLeaves_0(back){
       if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over */
         const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
         dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0);
+        if(a>3){ if(time-(cp.sk||0)>.08+.05*cp.amp/1.6){ cp.sk=time; cp.sf=!cp.sf; } const q=Math.min(3,Math.round((a-3)*.45*cp.amp)); dx+=cp.sf?q:-(q>>1); dy+=cp.sf?0:1; }   /* a gale: the crowns shake, two held frames */
         /* the pose eases toward the wind and steps one pose at a time, held a moment (hand-animated, never flickering between two) */
-        const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6))*(w<0?-1:1); cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
+        const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6)+Math.min(LC_WILD-LC_BEND,Math.max(0,a-2)/2.2))*(w<0?-1:1); cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
         if(time-(cp.lt||0)>.14){ if(cp.bt>cp.bend+.6){ cp.bend++; cp.lt=time; } else if(cp.bt<cp.bend-.6){ cp.bend--; cp.lt=time; } }
         if(Math.abs(cp.bend)>=2){ if(time-(cp.fl||0)>.22-.03*Math.abs(cp.bend)){ cp.fl=time; cp.fi=((cp.fi|0)+1)%4; } cp.fr=[0,1,2,1][cp.fi|0]; } else cp.fr=0; }
+      else if(cp.hang){ const w=Wind.at(cp.x), a=Math.abs(w), tg=a<.8?0:Math.min(LC_WILD,(a-.8)*1.6)*(w<0?-1:1);   /* strands answer the wind too, eased and held like the crowns */
+        cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2); cp.bend=cp.bend|0; if(time-(cp.lt||0)>.12){ if(cp.bt>cp.bend+.6){ cp.bend++; cp.lt=time; } else if(cp.bt<cp.bend-.6){ cp.bend--; cp.lt=time; } } }
       else cp.bend=0;
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
       cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
@@ -76570,7 +76578,7 @@ const rdK=()=>typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E', 
 // the last stretch of every road is level, and nothing is built, dug or flooded there: you can always walk out
 const rdShut=()=>['left','right'].find(s=>{ const a=RD.roads('home',s); return a.length&&a.every(p=>RD.PLACES[p].wall); })||'right', rdHx=()=>Math.round(W*(rdShut()==='right'?.7:.3)), rdEdges=()=>['left','right'].filter(s=>rdOn(s).length).map(s=>s==='left'?[0,120]:[W-121,W-1]).concat(rdHome()?[[rdHx()-84,rdHx()+84]]:rdP().wonder==='giant'?[[(rdDoor()?W-VW*.85:VW*.85)-90,(rdDoor()?W-VW*.85:VW*.85)+90]]:[]);   // ground kept free: the road ends and the hearth's place
 { cmpShape=extendFn(cmpShape,prev=>function(base){ prev(base); for(const s of ['left','right']) if(rdOn(s).length){ const at=d=>s==='left'?d:W-1-d, h=surf[at(110)]; for(let d=0;d<110;d++){ const u=clamp((d-70)/40,0,1), k=u*u*(3-2*u); surf[at(d)]=Math.round(h+(surf[at(d)]-h)*k); } }
-    for(const s of ['left','right']) if(rdOn(s).length){ const x=rdGx(s), h=surf[x]; for(let d=-44;d<=44;d++){ const i=x+d; if(i<0||i>=W) continue; const u=clamp((Math.abs(d)-26)/18,0,1), k=u*u*(3-2*u); surf[i]=Math.round(h+(surf[i]-h)*k); } }   // a road gate stands on level ground
+    for(const s of ['left','right']) if(rdOn(s).length){ const x=rdSign(s), h=surf[x]; for(let d=-44;d<=44;d++){ const i=x+d; if(i<0||i>=W) continue; const u=clamp((Math.abs(d)-26)/18,0,1), k=u*u*(3-2*u); surf[i]=Math.round(h+(surf[i]-h)*k); } }   // a road gate stands on level ground
     if(rdHome()||rdP().wonder==='giant'){ const x=rdHome()?rdHx():Math.round(rdDoor()?W-VW*.85:VW*.85), h=surf[x]; for(let d=-80;d<=80;d++){ const u=clamp((Math.abs(d)-42)/38,0,1), k=u*u*(3-2*u); surf[x+d]=Math.round(h+(surf[x+d]-h)*k); } } }); }
 { cmpFinish=extendFn(cmpFinish,prev=>function(){ prev(); if(rdP().wonder!=='giant') trees=trees.filter(t=>!t.giant&&!(rdHome()&&Math.abs(t.x-rdHx())<46)); }); }   // the great tree stands in the forest
 { calmOcc=extendFn(calmOcc,prev=>function(){ return prev().concat(rdEdges()); }); cvUsed=extendFn(cvUsed,prev=>function(u){ prev(u); for(const e of rdEdges()) u.push(e.slice()); }); }
@@ -76654,34 +76662,57 @@ function rdKeepsake(){ const k=rdKeyOf(RD.place); if(!k||RD.me.holding.includes(
 // ---- arriving
 function rdArrive(){ const me=RD.me, first=RDG.trip<0; rdPlaceAll();
   if(RDG.trip!==RD.J.trip){ if(me.carry) rdUnpack(me.carry); RDG.tod=me.tod!=null?me.tod:tod; tod=RDG.tod; window.__forceFog=0;
-    const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd?rdGx(sd)-player.w/2:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
+    const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd==='left'?14:sd==='right'?W-24:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
 
 // ---- what E does here
 // what a stone says: where its road goes, and how to get there or what closes it
 const rdStone=a=>{ const N=p=>RD.PLACES[p].name+', '+RD.LAND_N[RD.PLACES[p].land], op=a.filter(p=>RD.open(p)), sh=a.filter(p=>!RD.open(p)), t=[];
-  if(op.length) t.push((op.length>1?'These roads go to ':'This road goes to ')+op.map(N).join(' and ')+'. Its gate stands at the edge of the land: step in and press '+rdK()+'.');
+  if(op.length) t.push((op.length>1?'These roads go to ':'This road goes to ')+op.map(N).join(' and ')+'. Walk off the edge of the land to travel'+(op.length>1?', and choose on the map.':'.'));
   for(const p of sh) t.push('The road to '+N(p)+' is closed by '+RD.WALLS[RD.PLACES[p].wall].n+'. '+RD.clue(RD.PLACES[p].wall));
   return t.join(' '); };
-const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:84; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it; otherwise beside the gate
+const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:64; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it; otherwise the road sign
 function rdNear(x,y,r){ return Math.abs(x-rdCx())<r&&Math.abs(y-rdFeet())<22; }
 function rdAct(){ if(!RDG.ready||RDG.busy) return null; const h=RDG.hearth, J=RD.J, L=RDG.lamp, K=rdKeepsake();
   for(const b of RDG.loads) if(rdNear(b.x,b.y,14)) return ['Pick up what you lost',()=>{ b.items=b.items.map(s=>{ const n=Inventory.addStack(s); return n?Object.assign(s,{n}):null; }).filter(Boolean); if(b.items.length) HUD2.say('Your pack is full'); else RDG.loads.splice(RDG.loads.indexOf(b),1); rdSnd('pickup',{vol:.8}); SaveSys.auto&&SaveSys.save('manual'); }];
   if(K&&rdNear(K.x,K.y,14)) return ['Take the '+RD.KEEP[K.k].name,()=>{ RD.takeKeepsake(K.k); rdSnd('crystal',{vol:.6,pitch:.8}); rdSay(RD.KEEP[K.k].found); }];
-  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago. Their gate still stands at the edge of the land.',h); }];
+  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago. Follow the road sign off the edge of the land.',h); }];
     const k=RD.me.holding[0]; if(k) return ['Lay the '+RD.KEEP[k].name+' by the fire',async()=>{ RD.wakeKeepsake(k); rdSnd('crystal',{vol:.8,pitch:1.1}); VFX.emit('sparkle',h.x,h.y-12,{power:5}); const m=RD.KEEP[k].memory; if(RD.KEEP[k].gift){ player.hpMax+=2; player.hp=player.hpMax; } rdSay(m[0],h); await rdWait(7000); if(rdHome()) rdSay(m[1],h); }]; }
   if(L&&!J.world.lamp.lit&&rdNear(L.x,L.y,18)) return ['Light the great lamp',async()=>{ RD.lightLamp(); rdSnd('crystal',{vol:1,pitch:.6}); VFX.emit('sparkle',L.x,L.top-8,{power:8}); rdSay('Far above, a star comes back.'); }];
-  for(const s of ['left','right']){ const a=rdOn(s).filter(p=>RD.open(p)), x=rdGx(s); if(a.length&&Math.abs(x-rdCx())<16&&Math.abs(surf[x]-rdFeet())<26) return [a.length>1?'Take the road':'Take the road to '+(RD.seen(a[0])?RD.PLACES[a[0]].name:RD.LAND_N[RD.PLACES[a[0]].land]),()=>rdGate(s,a)]; }
-  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]})]; }
+  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return [rdBeyond(s).length?'Read the sign':'Read the stone',()=>rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]})]; }
   return null; }
 
 // one road: keep walking. Several: the paper map opens and you choose
-// ---- road gates: every road out of a place starts at an old rune gate by the edge. It glows while its road is open, light drifts
-// through it, and E takes the road (with more than one road there, you choose on the map). A closed road's gate is cold.
-const rdGx=s=>s==='left'?34:W-35, rdGk=s=>'rune_gate'+((typeof GT_BIO!=='undefined'&&GT_BIO[rdP().land])||'_moss')+(rdOn(s).some(p=>RD.open(p))?'':'_cold'), rdGc=()=>(typeof GT_RGB!=='undefined'&&GT_RGB[rdP().land])||[255,212,126];
-async function rdGate(s,a){ if(RDG.busy) return; const x=rdGx(s), y=surf[x]; rdSnd('crystal',{vol:.7,pitch:.7}); try{ Audio2.play('nature',{vol:.5,n:2,pitch:1}); }catch(e){ globalThis.softFail?.(e); } try{ VFX.emit('sparkle',x,y-22,{power:5}); }catch(e){ globalThis.softFail?.(e); } RDG.gateT=time; await rdWait(380); rdLeave(a,s); }
-function rdGateFx(){ const c=rdGc(); for(const s of ['left','right']){ if(!rdOn(s).some(p=>RD.open(p))) continue; const x=rdGx(s), y=surf[x]; if(!rdIn(x,y,40)) continue; const hot=time-(RDG.gateT||-9)<.6?3:1;
-    for(let i=0;i<14*hot;i++){ const u=(i*.618+time*(.18+i%4*.05))%1, px=Math.round(x-9+((i*7.3)%18)+Math.sin(time*1.7+i)*1.5), py=Math.round(y-2-u*36); nctx.globalAlpha=Math.sin(u*Math.PI)*.85; nctx.fillStyle=i%3?'rgb('+c.join()+')':'#fff8dc'; nctx.fillRect(px,py,1,i%5?1:2); } }   // motes rise through the arch
-  nctx.globalAlpha=1; }
+// ---- the end of a road: where a road leaves, the next land shows at the edge (its colour, its snow, sand, leaves or fireflies
+// drifting in) and a road sign stands before it, one board per place, dressed like the land it points to. Walk off the edge to go.
+const rdGx=s=>s==='left'?4:W-player.w-5, LANDRGB={forest:[130,196,96],autumn:[236,156,74],jungle:[86,196,108],desert:[242,212,140],swamp:[120,156,124],snow:[236,246,252],futuristic:[196,186,255]};
+const rdBeyond=s=>rdOn(s).filter(p=>RD.open(p)).map(p=>RD.PLACES[p].land);
+// the sign: a post and one arrow board per land it points to, light from the top left, dressed like that land
+const SIGNPAL={forest:['#c98f56','#a5683a','#7a4528'],autumn:['#d29a5c','#ad6e3c','#7e482a'],jungle:['#c08a52','#98623a','#6e4228'],desert:['#ecd6a2','#ccaa6e','#9e7c4a'],swamp:['#8e7e5e','#6c5e46','#4a3e2e'],snow:['#c4935c','#9c6a40','#704428'],futuristic:['#f2f6fa','#c8d2de','#8e9cb0']};
+function rdSignArt(L){ const k=L.join(); if(RDG.spr['sign:'+k]) return RDG.spr['sign:'+k]; const c=document.createElement('canvas'); c.width=21; c.height=27; const g=c.getContext('2d'), d=(x,y,w,h,f)=>{ g.fillStyle=f; g.fillRect(x,y,w,h); }, O='#1e1418';
+  const top=L.length>1?1:4, pp=SIGNPAL[L[L.length-1]]||SIGNPAL.forest; d(8,top+2,4,25-top,O); d(9,top+2,2,24-top,pp[1]); d(9,top+2,1,24-top,pp[0]); d(10,top+2,1,24-top,pp[2]);   // the post
+  L.forEach((l,i)=>{ const P=SIGNPAL[l]||SIGNPAL.forest, y=top+i*7; d(1,y,15,7,O); d(16,y+1,2,5,O); d(18,y+2,1,3,O); d(19,y+3,1,1,O); d(2,y+1,15,5,P[1]); d(17,y+2,1,3,P[1]); d(18,y+3,1,1,P[1]); d(2,y+1,15,1,P[0]); d(2,y+5,15,1,P[2]); d(17,y+4,1,1,P[2]);   // a board with an arrow tip
+    d(4,y+3,7,1,P[2]); d(11,y+2,1,3,P[2]); d(12,y+3,1,1,P[2]);   // a carved arrow
+    if(l==='snow'){ d(1,y-1,17,2,'#ffffff'); d(2,y-1,6,1,'#e4f0f6'); d(3,y+1,2,1,'#ffffff'); d(13,y+1,1,2,'#e4f0f6'); }
+    else if(l==='forest'){ d(2,y+1,3,1,'#7fae48'); d(2,y+2,1,2,'#5b8a36'); d(15,y+5,2,1,'#5b8a36'); }
+    else if(l==='autumn'){ d(3,y-1,2,1,'#e8823a'); d(4,y,1,1,'#c0452c'); d(14,y+5,2,2,'#e8a23a'); d(13,y+6,1,1,'#c0452c'); }
+    else if(l==='jungle'){ d(1,y+2,1,4,'#3f8a3e'); d(2,y+5,3,1,'#2c6a34'); d(14,y-1,3,2,'#58b45c'); d(15,y,1,1,'#2c6a34'); }
+    else if(l==='futuristic'){ d(3,y+3,13,1,'#5ce0ea'); d(16,y+3,2,1,'#a8f4f8'); }
+    else if(l==='swamp'){ d(2,y+5,4,1,'#5c6e48'); d(12,y+1,1,1,'#7e9a6a'); } });
+  const b=L[L.length-1]; if(b==='desert'){ d(4,24,13,3,'#f0d794'); d(6,23,9,1,'#f0d794'); d(4,26,13,1,'#d8b46a'); d(13,24,3,1,'#fff0c0'); }   // what grows or lies at its foot
+  else if(b==='snow'){ d(5,24,11,3,'#ffffff'); d(7,23,7,1,'#ffffff'); d(5,26,11,1,'#d8e8f0'); d(8,top+1,4,1,'#ffffff'); }
+  else if(b==='swamp'){ d(4,20,1,7,'#5c7a54'); d(6,22,1,5,'#46603e'); d(15,21,1,6,'#5c7a54'); d(3,26,15,1,'#3e5a5a'); }
+  else if(b==='jungle'){ d(9,top+9,1,10,'#3f8a3e'); d(10,top+12,1,2,'#58b45c'); d(5,24,2,3,'#3f8a3e'); d(14,23,2,4,'#58b45c'); }
+  else if(b==='autumn'){ d(5,25,3,2,'#e8823a'); d(13,25,3,2,'#c0452c'); d(11,26,2,1,'#e8a23a'); }
+  else if(b==='forest'){ d(5,24,2,3,'#5b8a36'); d(6,23,1,1,'#7fae48'); d(13,24,2,3,'#5b8a36'); d(14,22,1,2,'#7fae48'); }
+  else if(b==='futuristic'){ d(7,25,7,2,'#c8d2de'); d(7,25,7,1,'#f2f6fa'); }
+  return RDG.spr['sign:'+k]=c; }
+function rdSignDraw(x,y,s,L){ const c=rdSignArt(L); if(!rdIn(x,y,40)) return; nctx.save(); nctx.translate(Math.round(x),Math.round(y-c.height)); if(s==='left'){ nctx.scale(-1,1); nctx.drawImage(c,-11,0); } else nctx.drawImage(c,-10,0); nctx.restore(); }
+// the next land shows at the edge: a haze of its colour and what drifts in from it
+function rdBeyondFx(g,Sd){ for(const s of ['left','right']){ const L=rdBeyond(s), R=s==='right'; if(!L.length||(R?camX+VW<W-120:camX>120)) continue; const c=LANDRGB[L[0]]||[255,230,180], x0=R?W-90:0, gr=g.createLinearGradient((R?W-90:90)*Sd,0,(R?W:0)*Sd,0);
+    gr.addColorStop(0,'rgba('+c+',0)'); gr.addColorStop(.6,'rgba('+c+',.22)'); gr.addColorStop(1,'rgba('+c+',.6)'); g.fillStyle=gr; g.fillRect(x0*Sd,camY*Sd,90*Sd,VH*Sd);
+    for(let i=0;i<72;i++){ const l=L[i%L.length], k=LANDRGB[l]||c, u=(i*.618+time*(.07+i%5*.03))%1, x=Math.round(R?W-u*100:u*100), y0=(i*53.3)%VH; let y=Math.round(camY+y0), w=2, h=i%3?1:2, col='rgba('+k+','; const a=Math.sin(u*Math.PI);
+      if(l==='snow'){ y=Math.round(camY+(y0+time*14+i*3)%VH); col='rgba(255,255,255,'; } else if(l==='desert'){ w=3+i%3; col='rgba(250,226,160,'; } else if(l==='forest'||l==='autumn'){ y=Math.round(camY+(y0+time*9)%VH+Math.sin(time*2+i)*3); w=2; col=l==='autumn'&&i%2?'rgba(214,92,52,':'rgba('+k+','; } else if(l==='jungle'||l==='swamp'){ col='rgba(222,255,140,'; } else col='rgba(150,240,250,';
+      g.fillStyle=col+(.95*a*(l==='jungle'||l==='swamp'?(.5+.5*Math.sin(time*4+i)):1))+')'; g.fillRect(x*Sd,y*Sd,w*Sd,h*Sd); } } }
 async function rdLeave(a,sd){ if(a.length===1&&rdOn(sd).length===1) return rdGo(a[0]); for(const k in keys) keys[k]=false; const to=await RoadMap.open({title:sd==='left'?'The road west':'The road east',pick:a}); if(to) rdGo(to); else { player.x+=sd==='left'?14:-14; RDG.hold=0; } }
 function rdWorld(){ if(!RDG.ready||RDG.busy||RoadMap.isOpen()) return; for(const k in keys) keys[k]=false; RoadMap.open(); }
 // ---- every frame: the storm, the edges, and the hum of what is hidden
@@ -76691,7 +76722,9 @@ const rdCalm=()=>rdHome()&&!RD.J.home.keepsakes.length;
 const rdKey=a=>{ for(const c in keys) if(keys[c]&&Keys.is(a,c)) return true; return false; };
 function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
   for(const s of ['left','right']){ const w=rdWall(s); if(!w) continue; const lim=s==='right'?W-70-player.w:70, over=s==='right'?player.x-lim:lim-player.x, d=s==='right'?1:-1;   // turned back without damage, at any height, whatever you wear
-    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); const go=rdWay(); rdSay(w.say+' '+RD.clue(k)+(go?' The way '+go+' is open: its gate stands at the edge of the land.':''),{x:rdSign(s),y:surf[rdSign(s)]}); /* the wall says what its stone says, and which way is open */ } } }
+    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); const go=rdWay(); rdSay(w.say+' '+RD.clue(k)+(go?' The way '+go+' is open: follow the road sign off the edge of the land.':''),{x:rdSign(s),y:surf[rdSign(s)]}); /* the wall says what its stone says, and which way is open */ } } }
+  const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
+  if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
   { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='dusk') tod=.735; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
   if((RDG.deepT-=dt)<0){ RDG.deepT=1; const x=clamp(Math.round(rdCx()),0,W-1), y=Math.round(rdFeet()); if(y>surf[x]+30) RD.deeper(RD.place,layerAt(x,y)+1); }
   const K=rdKeepsake(), T=RDG.lamp&&!RD.J.world.lamp.lit?RDG.lamp:K; let near=0; if(T) near=1-Math.hypot(T.x-rdCx(),T.y-rdFeet())/(VW*1.5);
@@ -76705,12 +76738,12 @@ const rdSpr=k=>{ if(RDG.spr[k]===undefined){ const S=fuSprite(k,false); RDG.spr[
 const rdIn=(x,y,m)=>x>camX-m&&x<camX+VW+m&&y>camY-m&&y<camY+VH+m;
 function rdProp(k,x,y){ const c=rdSpr(k); if(c&&rdIn(x,y,50)) nctx.drawImage(c,Math.round(x-c.width/2),Math.round(y-c.height)); }
 function rdDraw(){ if(!RDG.ready) return; const h=RDG.hearth, L=RDG.lamp, K=rdKeepsake();
-  for(const s of ['left','right']) if(rdOn(s).length){ rdProp(rdGk(s),rdGx(s),surf[rdGx(s)]+1); rdProp('rune_stone',rdSign(s),surf[rdSign(s)]+1); } rdGateFx();
+  for(const s of ['left','right']) if(rdOn(s).length){ const b=rdBeyond(s), x=rdSign(s); if(b.length) rdSignDraw(x,surf[x]+1,s,b); else rdProp('rune_stone',x,surf[x]+1); }
   if(h){ rdProp(RD.J.home.lit?'fireplace':'fireplace_cold',h.x,h.y); RD.J.home.keepsakes.forEach((k,i)=>rdIcon(RD.KEEP[k].icon,h.x+(i%2?1:-1)*(26+(i>>1)*14),h.y-9)); }
   if(L) rdProp('brazier',L.x,L.top); for(const b of RDG.loads) rdProp('crate',b.x,b.y);
   if(K) rdIcon(RD.KEEP[K.k].icon,K.x,K.y-10+Math.round(Math.sin(time*2))); }
 function rdIcon(id,x,y){ if(!rdIn(x,y,20)) return; const c=Items.iconCanvas(id); if(c) nctx.drawImage(c,Math.round(x-8),Math.round(y-8),16,16); }
-function rdOver(Sd){ if(!RDG.ready) return; const g=ctx; g.save();
+function rdOver(Sd){ if(!RDG.ready) return; const g=ctx; g.save(); rdBeyondFx(g,Sd);
   for(const s of ['left','right']){ const w=rdWall(s), R=s==='right'; if(!w||(R?camX+VW<W-150:camX>150)) continue; const dl=w.day?.3+.7*daylight01():1, x0=R?W-150:0, gr=g.createLinearGradient((R?W-150:150)*Sd,0,(R?W-40:40)*Sd,0); gr.addColorStop(0,'rgba('+w.rgb+',0)'); gr.addColorStop(1,'rgba('+w.rgb+','+(.93*dl)+')');
     g.fillStyle=gr; g.fillRect(x0*Sd,camY*Sd,150*Sd,VH*Sd); for(let i=0;i<70;i++){ const u=(i*.618+time*(.5+i%5*.12))%1, x=Math.round(R?W-u*130:u*130), y=Math.round(camY+((i*37.7+Math.sin(time*2+i)*5)%VH+VH)%VH); g.fillStyle='rgba('+(i%3?w.hi:w.lo)+','+(.65*dl)+')'; g.fillRect(x*Sd,y*Sd,(5+i%6)*Sd,Sd); } }
   g.globalCompositeOperation='lighter'; for(const q of RDG.gl){ g.globalAlpha=Math.sin(q.t/1.4*Math.PI)*.8; g.fillStyle='#ffd47e'; g.fillRect(q.x*Sd,q.y*Sd,2*Sd,Sd); g.fillRect((q.x+1)*Sd,(q.y+1)*Sd,Sd,Sd); }
@@ -76718,8 +76751,7 @@ function rdOver(Sd){ if(!RDG.ready) return; const g=ctx; g.save();
 function rdLights(Lt){ if(!RDG.ready) return; const h=RDG.hearth, L=RDG.lamp, K=rdKeepsake(), f=1+.06*Math.sin(time*9);
   if(h&&RD.J.home.lit&&rdIn(h.x,h.y,130)) Lt.push({x:h.x,y:h.y-10,r:1.7*f,g:1.05*f,b:.45*f,radius:90});
   if(L&&rdIn(L.x,L.y,200)) Lt.push(RD.J.world.lamp.lit?{x:L.x,y:L.top-8,r:2.2*f,g:1.7*f,b:.9*f,radius:230}:{x:L.x,y:L.top-8,r:.34,g:.3,b:.24,radius:70});
-  if(K&&rdIn(K.x,K.y,60)) Lt.push({x:K.x,y:K.y-10,r:.5,g:.42,b:.25,radius:30});
-  const c=rdGc(); for(const s of ['left','right']){ const x=rdGx(s), y=surf[x]; if(rdOn(s).some(p=>RD.open(p))&&rdIn(x,y,120)) Lt.push({x,y:y-20,r:c[0]/110*f,g:c[1]/110*f,b:c[2]/110*f,radius:74}); } }
+  if(K&&rdIn(K.x,K.y,60)) Lt.push({x:K.x,y:K.y-10,r:.5,g:.42,b:.25,radius:30}); }
 // a lantern of six stars, one of them missing until the lamp burns
 const RD_ST=[[0,0],[12,-9],[25,-3],[27,12],[14,21],[2,14]];
 function rdSky(g,v){ const a=1-v.day; if(a<.15||v.camY>surf[clamp(Math.round(v.camX+v.VW/2),0,W-1)]+30) return; const x0=Math.round(v.VW*.6), y0=Math.round(v.VH*.2), dot=(x,y,r,c)=>{ g.fillStyle=c; g.fillRect(x-r,y,2*r+1,1); g.fillRect(x,y-r,1,2*r+1); };
@@ -76731,7 +76763,7 @@ function rdWrap(){ if(RDG.wrapped) return; RDG.wrapped=true;
   evDraw=extendFn(evDraw,prev=>function(){ prev(); try{ rdDraw(); }catch(e){ rdErr(e); } });
   evOver=extendFn(evOver,prev=>function(Sd){ prev(Sd); try{ rdOver(Sd); }catch(e){ rdErr(e); } });
   campLights=extendFn(campLights,prev=>function(L){ prev(L); try{ rdLights(L); }catch(e){ rdErr(e); } });
-  evPrompt=extendFn(evPrompt,prev=>function(){ const a=rdAct(), q=RD.place+(rdCx()<W/2?'L':'R'); if(a&&a[0]==='Read the stone'&&!RDG.read[q]){ RDG.read[q]=1; a[1](); } return a?rdK()+' '+a[0]:prev(); });   // a stone speaks by itself the first time you pass it
+  evPrompt=extendFn(evPrompt,prev=>function(){ const a=rdAct(), q=RD.place+(rdCx()<W/2?'L':'R'); if(a&&/^Read the (stone|sign)/.test(a[0])&&!RDG.read[q]){ RDG.read[q]=1; a[1](); } return a?rdK()+' '+a[0]:prev(); });   // a stone speaks by itself the first time you pass it
   evInteract=extendFn(evInteract,prev=>function(){ const a=rdAct(); if(a){ a[1](); return true; } return prev(); });
   cbRespawn=extendFn(cbRespawn,prev=>function(){ const h=RDG.hearth; if(!rdHome()) return rdFall(); return h?cbWake(h.x-24,h.y-player.h-1,'You wake by your hearth'):prev(); });
   Events.why=extendFn(Events.why,prev=>function(def){ return rdCalm()&&!/^nature\./.test(def&&def.id||'')?'roads: home is quiet':prev.apply(this,arguments); });
@@ -76763,7 +76795,7 @@ window.__rdStand=()=>{ const f=rdP().wonder==='giant'?null:rdFind(); if(!f) retu
 window.__rdWhy=()=>[RD.J.world.seed,RD.place,RD.me.from,RDG.salt,(TG.force||[]).map(e=>e.id),DBGF.cur.map(e=>e.id),DBGF.mode,TG.houses,TG.houseCount,TG.shape,TG.seed,WSEED,SaveSys.loading];
 window.__rdOdd=()=>{ const o={}; for(let i=0;i<mask.length;i++){ const m=mask[i]; if(m&&PASS[m]&&!treeCol[i]&&!(MAT[m]&&MAT[m].tones&&MAT[m].tones[2])&&!(BKIT_P&&BKIT_P[m])){ const k=m+(m===LEAF?' leaf':''); o[k]=o[k]||[0,i%W,i/W|0,MAT[m]&&MAT[m].name]; o[k][0]++; } } return o; };
 window.__rdStood=()=>({dx:Math.round(rdCx()-RDG.keep.x),dy:Math.round(rdFeet()-RDG.keep.y),w:player.w,h:player.h,hp:player.hp});
-window.__rdTry=(land,layers,wonder,seed,near,size)=>{ RDG.ready=false; RD.PLACES.test={id:'test',name:'test',land,layers,wonder,x:200,y:100,near,size,trait:wonder==='city'?'old':''}; RD.place='test'; rdForget(); const s0=RD.seedOf; RD.seedOf=()=>seed; try{ TG.lock=false; const t=performance.now(); setup(); const F=DBGF.by[wonder], e={id:wonder,x:W>>1,y:surf[W>>1]}, has=!!F.has(e); let at=null; try{ at=has?F.find(e):null; }catch(_){ globalThis.softFail?.(_); } return {has,at:at&&[Math.round(at.x),Math.round(at.y),Math.round(at.y-surf[clamp(at.x|0,0,W-1)])],ms:Math.round(performance.now()-t)}; } finally{ RD.seedOf=s0; } }; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(rdGx(s)-player.w/2); window.__rdGx=rdGx; window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
+window.__rdTry=(land,layers,wonder,seed,near,size)=>{ RDG.ready=false; RD.PLACES.test={id:'test',name:'test',land,layers,wonder,x:200,y:100,near,size,trait:wonder==='city'?'old':''}; RD.place='test'; rdForget(); const s0=RD.seedOf; RD.seedOf=()=>seed; try{ TG.lock=false; const t=performance.now(); setup(); const F=DBGF.by[wonder], e={id:wonder,x:W>>1,y:surf[W>>1]}, has=!!F.has(e); let at=null; try{ at=has?F.find(e):null; }catch(_){ globalThis.softFail?.(_); } return {has,at:at&&[Math.round(at.x),Math.round(at.y),Math.round(at.y-surf[clamp(at.x|0,0,W-1)])],ms:Math.round(performance.now()-t)}; } finally{ RD.seedOf=s0; } }; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(s==='left'?24:W-34); window.__rdSign=rdSignArt; window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
 }
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){ globalThis.softFail?.(e); } try{ dfFrame(dt); }catch(e){ globalThis.softFail?.(e); } /* @@DBGFEAT */
@@ -83731,7 +83763,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1)*(1+WXX.over.wind))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
   wndTear(dt); wxXFrame(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
 // in a hard wind the crowns lose leaves, and they go with the wind (bounded: a few dozen a second, only trees in view)
-function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(a-1.1)*45;
+function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(Math.min(a,4)-1.1)*45;
   while(WND.tearT>=1){ WND.tearT--; const tr=L[Math.random()*L.length|0], b=tr.box; for(let k=0;k<4;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])*.6|0, i=y*W+x;
     if(x<0||x>=W||y<0||y>=H||mask[i]!==LEAF||treeOwn[i]!==tr.id) continue; const r=Math.random(); parts.push({x,y,vx:Wind.at(x)*28,vy:-4-r*12,life:2+r*1.5,max:3.5,c:unpackCss(treeCol[i]||packc(MAT[LEAF].tones[2])),leaf:true,glow:false}); break; } } }
 // the story's calm places and the Home and Roads trial page keep their land as it is, unless a storm was called up in Debug > Weather & Time (WND.wreck).
@@ -84011,7 +84043,7 @@ function wxXFreeze(dt,e){ const A=WXX.acc; A.cold+=dt*e*220; let n=0;
     if(mask[i]||Fluids.at(x,y)<.3||Fluids.at(x,y-1)>.3||Math.abs(x-player.x-3)<5&&Math.abs(y-player.y-8)<10) continue;
     Fluids.remove(x,y,0); mask[i]=ICE; treeCol[i]=0; WX.ice.push(x,y); STLNI=true; markDirty(x,y,x,y); } }
 // past any storm the wind takes the loose ground along with it
-function wxXDust(dt,e){ const A=WXX.acc; if(parts.length>2600) return; A.dust+=dt*e*30; let n=0;
+function wxXDust(dt,e){ const A=WXX.acc; if(parts.length>2600) return; A.dust+=dt*Math.min(e,3)*30; let n=0;
   while(A.dust>=1&&n<12){ A.dust--; n++; const x=wxView(40), g=surf[clamp(x,0,W-1)], m=mask[clamp(g,0,H-1)*W+clamp(x,0,W-1)]; if(!m||!MAT[m]||!MAT[m].tones) continue;
     const t=MAT[m].tones[Math.random()*MAT[m].tones.length|0]; parts.push({x,y:g-1-Math.random()*30,vx:Wind.at(x)*(30+Math.random()*20),vy:-6+Math.random()*12,life:1.2+Math.random(),max:2.2,c:unpackCss(packc(t)),glow:false}); } }
 // past 3 the wind moves you: art px this frame, less with your feet on the ground, none indoors or in the lee
