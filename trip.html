@@ -12642,6 +12642,7 @@ G.Wind=S;
 //   Weather2.drawWorld(nctx)          art resolution, before lighting
 //   Weather2.drawOverlay(ctx,Sd,cw,ch) after lighting (uses ctx's current transform; world drawn at W*Sd x H*Sd)
 //   Weather2.state() -> {rain,snow,fog,wind,flash,wet,storm}
+//   Weather2.slant = extra rain slope (x per y) on top of the wind's own; the game sets it from wind past 1
 //   Weather2.onThunder = (power0..1, distance0..1) => {}
 //   Weather2.cost -> {update,world,overlay} rolling ms
 (function(G){
@@ -12719,7 +12720,7 @@ function respawnFlake(i,spread){ const near=R()<(API.big?.6:.22); fs[i]=near?2:1
 function set(o,instant){
   for(const k in T) if(o[k]!=null) T[k]=clamp(+o[k],k==='wind'?-1:0,1);
   if(o.ambient){ const a=o.ambient; amb[0]=a[0]|0; amb[1]=a[1]|0; amb[2]=a[2]|0; } /*perfweather: in place (amb is private)*/
-  if(instant){ for(const k in T) C[k]=T[k]; wet=Math.max(wet,C.rain); gust=C.wind; slope=clamp(gust*.55,-.6,.6);
+  if(instant){ for(const k in T) C[k]=T[k]; wet=Math.max(wet,C.rain); gust=C.wind; slope=clamp(gust*.55+API.slant,-3.5,3.5);
     for(const L of LAYERS){ L.n=Math.round(L.max*Math.pow(C.rain,.85)); for(let i=0;i<L.n;i++){ L.x[i]=spawnX(slope); L.y[i]=-10+R()*(H+10); } }
     fn=Math.round(W*.9*C.snow); for(let i=0;i<fn;i++){ fx[i]=spawnX(gust*1.6); fy[i]=R()*H; } }
 }
@@ -12874,7 +12875,7 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   epoch(isSolid,isCover,fast); /*perfhaze*/
   ease('rain',.25,dt); ease('snow',.25,dt); ease('fog',.12,dt); ease('wind',3,dt); ease('storm',.3,dt); /*perfweather: no closure per frame*/
   gust=C.wind+(n1(time*.23)*.6+n1(time*.9+7.3)*.28)*(.12+.28*Math.abs(C.wind)+.4*C.storm);
-  slope=clamp(gust*.55,-.62,.62);
+  slope=clamp(gust*.55+API.slant,-3.5,3.5);   /* slant: the game's wind past 1 lays the rain over, nearly flat in a wind no storm brings */
   wet=clamp(wet+(C.rain>wet?(C.rain-wet)*dt*.09:-dt*.006),0,1);
   scanCols(); /*fogsolid*/ { const ax=CX-prevC[0], ay=CY-prevC[1]; prevC[0]=CX; prevC[1]=CY;
     if(Math.abs(ax)>80||Math.abs(ay)>80){ camV[0]=camV[1]=0; } else { camV[0]+=(ax-camV[0])*.3; camV[1]+=(ay-camV[1])*.3; }
@@ -12959,8 +12960,9 @@ function drawWorld(nctx){
   }
   for(const L of LAYERS){ if(!L.n) continue; const col=L.pc, far=!L.hit;
     const cull=far&&haveV, sl_=slope;
-    for(let i=0;i<L.n;i++){ const y=L.y[i]; if(y<0) continue; const fx=L.x[i]+.5, fy=y+.5, len=L.l[i]; let a=L.al[i]; const da=a*.7/len;
-      for(let k=0;k<len;k++,a-=da){ const py=(fy-k)|0; if(py<0) break; const px=Math.floor(fx-sl_*k); if(px<0||px>=W||(cull&&py>=topV[px])) continue;
+    const m=Math.max(1,Math.abs(sl_)), sx_=sl_/m, sy_=1/m;   /* a steep slant is walked along x, so the streak stays unbroken */
+    for(let i=0;i<L.n;i++){ const y=L.y[i]; if(y<0) continue; const fx=L.x[i]+.5, fy=y+.5, len=Math.round(L.l[i]*m); let a=L.al[i]; const da=a*.7/len;
+      for(let k=0;k<len;k++,a-=da){ const py=(fy-k*sy_)|0; if(py<0) break; const px=Math.floor(fx-sx_*k); if(px<0||px>=W||(cull&&py>=topV[px])) continue;
         const j=py*W+px, aa=a|0; if(aa>(buf[j]>>>24)) buf[j]=(aa<<24|col)>>>0; } } }
   // drips
   for(let i=0;i<dn;i++){ const x=dx[i]|0, y=dy[i]|0;
@@ -13049,7 +13051,7 @@ function drawOverlay(ctx,Sd,cw,ch){
 }
 
 function state(){ return {rain:C.rain,snow:C.snow,fog:C.fog,wind:gust,storm:C.storm,flash,wet}; }
-const API={isWater:null,onWater:null,shift,density:1,init,set,update,drawWorld,drawOverlay,state,onThunder:null,cost,
+const API={isWater:null,onWater:null,shift,density:1,slant:0,init,set,update,drawWorld,drawOverlay,state,onThunder:null,cost,
   _debug:()=>({FB,FBimg,cam:[CX,CY],blit:(c,Sd,cw,ch)=>fogBlit(c,fogC,Sd,cw,ch,FBimg),fog32,FW,FH,openF,openH,fogG,topSol,LAYERS,topV,topS,mapSlope,slope,sn,dn,rn,fn,drops:LAYERS.map(L=>L.n)}), strike:(d,x)=>lightning(d,x)};
 G.Weather2=API;
 })(typeof window!=='undefined'?window:globalThis);
@@ -16671,7 +16673,6 @@ const ROWS={
     ['choice','video.rays','God rays',[[true,'On'],[false,'Off']],'Sun and moon shafts into caves. Off skips the ray march and the shaft pass.'],
     ['choice','video.weather','Weather particles',[[1,'Full'],[.6,'Medium'],[.3,'Low']],'Rain drops, splashes and snow flakes. Fewer drops = fewer splashes to simulate and draw.'],
     ['slider','video.shake','Screen shake',[0,1,.1],'How hard explosions, falls and hits shake the view.'],
-    ['choice','video.char','Character renderer',[['classic','Classic'],['rig','New rig']],'Classic: the hand-drawn sprite sheet. New rig: a 3D skeleton posed by animation curves and rendered to pixel art (smoother motion, scarf and hood physics).'],
     ['choice','video.ts','Fixed timestep',[[true,'On'],[false,'Off']],'On: the world updates 60 times a second and every frame you see is smoothly interpolated between updates, so 120 Hz+ screens get smooth motion at a lower cost per frame. Off: one world update per displayed frame (the old loop).'],
     ['choice','video.fps','Show FPS',[[false,'Off'],[true,'On']],'Frame rate counter at the top of the screen.'],
   ],
@@ -60510,7 +60511,7 @@ setTimeout(dxGlue,0);
 // @@RIG3D-GLUE begin
 // Rig3D glue (tools/patch_rig3d*.py). Runs inside the game IIFE, before `// ---------- update ----------`, between the
 // @@RIG3D-GLUE markers; a later patch re-embeds this whole file. Uses `var` so calls before this point are harmless.
-// Settings > Video > Character renderer: Classic (the hand-drawn sheet) / New rig (tools/rig3d.js).
+// The character is always the rig (tools/rig3d.js); the hand-drawn sheet stays for sleeping and the gameplay anchors.
 // The game keeps its own logic (updateRig: aiming, strikes, the pickaxe arc); this glue only
 //   - feeds the player's state into a Rig3D controller (pose + secondary motion),
 //   - moves the gameplay anchors (shoulder, hand, tool tip, torch) to the rig's bones,
@@ -60519,7 +60520,7 @@ setTimeout(dxGlue,0);
 var R3D={ctl:null,look:null,lookSig:'',frame:null,arm:null,pose:null,shL:{x:2.5,y:-10.5},hand:{x:4,y:-8},lastG:true,airVy:0,lastX:null,lastY:null,forced:null,
   armA:.6,armB:.3,du:null,dB:null,lamp:null,ms:0,vl:new WeakMap()};
 function r3dOn(){ if(typeof Rig3D==='undefined') return false; if(typeof campLying==='function'&&campLying()) return false; /* @@RENV-004 asleep in a bedroll: the classic lie frame */ if(R3D.forced!=null) return R3D.forced;
-  try{ return typeof Settings!=='undefined'&&Settings.v&&Settings.v('video.char')==='rig'; }catch(e){ return false; } }
+  return true; }   // the rig always (the Classic choice is retired; a saved 'classic' no longer counts). Sleeping still uses the sheet
 // the outfit (wardrobe + gear override + boot recolour) as a Rig3D look; rebuilt only when it changes
 function r3dLookFor(o,pal){ return Rig3D.look(pal,{hair:o.hair||'hood',hat:o.hat||'none',neck:o.neck||'collar',torch:false,body:typeof GearSets!=='undefined'&&GearSets?GearSets.JACKET:null}); } // villagers: the same jacket in their own colours
 function r3dLook(){ /*perf7: same inputs as last frame -> same look*/
@@ -73269,12 +73270,14 @@ addEventListener('keydown',e=>{ if(CMP.helm&&e.code==='Escape') return; if((CMP.
 // While you play, each finished drawing of him is kept once (a 1440 px copy, 15 times per outfit, then nothing): so it is exactly
 // him, with pack and tool. Poses he never took are drawn when the page closes
 const HS={key:'',got:0,px:null,n:0,out:-1};
-function cmpHeroKeep(){ if(HS.got===32767&&HS.n++%64) return; const p=player, L=R3D.look, st=wand===4&&typeof itSel==='function'&&ITM?itSel():null, key=(L?L.id:'')+'|'+wand+'|'+(st&&st.id||''); if(key!==HS.key){ if(HS.kt!==key){ HS.kt=key; HS.t=time; return; } if(time-HS.t<1) return; HS.key=key; HS.got=0; HS.px=HS.px||new Uint32Array(600*36); HS.px.fill(0); }
-  if(R3D.trv||p.hfCrA>0||p.hurtT>0||rig.sw.phase>0||SST.on||(typeof CB!=='undefined'&&CB&&(CB.atk||CB.dead))) return; const v=Math.abs(p.vx), c=p.onGround?v<3?(time/.65|0)%4:rig.running&&v>80?4+Math.floor((R3D.ctl.ph.walk%1+1)%1*8):-1:p.vy<-90?12:p.vy>90?13:-1; if(c<0||HS.got>>c&1) return;
+function cmpHeroKeep(){ if(HS.got===32767&&HS.n++%64) return; const p=player, rg=r3dOn(), L=rg?R3D.look:null, st=wand===4&&typeof itSel==='function'&&ITM?itSel():null, key=(L?L.id:'classic:'+(typeof Outfit!=='undefined'&&Outfit.ver?Outfit.ver():0)+':'+(typeof Gear!=='undefined'&&Gear.slots?Gear.slots.join(','):''))+'|'+wand+'|'+(st&&st.id||''); if(key!==HS.key){ if(HS.kt!==key){ HS.kt=key; HS.t=time; return; } if(time-HS.t<1) return; HS.key=key; HS.got=0; HS.px=HS.px||new Uint32Array(600*36); HS.px.fill(0); }
+  if(R3D.trv||p.hfCrA>0||p.hurtT>0||rig.sw.phase>0||SST.on||(typeof CB!=='undefined'&&CB&&(CB.atk||CB.dead))) return; const v=Math.abs(p.vx), c=p.onGround?v<3?(time/.65|0)%4:rig.running&&v>80?4+(rg&&R3D.ctl?Math.floor((R3D.ctl.ph.walk%1+1)%1*8):Math.floor(rig.walkP*.85)%8):-1:p.vy<-90?12:p.vy>90?13:-1; if(c<0||HS.got>>c&1) return;
   const f=p.face>0; for(let y=0;y<36;y++) for(let x=0;x<40;x++) HS.px[y*600+c*40+x]=rig32[(y+RCY-33)*RIGW+(f?RCX+x-20:RCX+19-x)]; HS.got|=1<<c; if(c===3) HS.got|=0; if(c===13){ for(let y=0;y<36;y++) for(let x=0;x<40;x++) HS.px[y*600+14*40+x]=HS.px[y*600+x]; if(HS.got&1) HS.got|=16384; } }
 { drawRig=extendFn(drawRig,d0=>function(){ d0(); if(HS.got!==32767||!(HS.n&63)) try{ cmpHeroKeep(); }catch(e){ globalThis.softFail?.(e); } else HS.n++; }); }
 // old = the id of the sheet that is saved already; all = also draw what is missing (~75 ms)
-function cmpHero(old,all){ if(typeof Rig3D==='undefined'||!r3dOn()) return null; const full=HS.got===32767, id=HS.key+'#'+HS.got; if(id===old||(!full&&!all)) return null; const c=document.createElement('canvas'), g=c.getContext('2d'); c.width=600; c.height=36;
+function cmpHero(old,all){ const rg=typeof Rig3D!=='undefined'&&r3dOn(); if(!rg&&!(HS.got&1)) return null; const full=HS.got===32767, id=HS.key+'#'+HS.got; if(id===old||(!full&&!all)) return null; const c=document.createElement('canvas'), g=c.getContext('2d'); c.width=600; c.height=36;
+  if(!rg&&!full){ // Classic: poses he never took are the nearest one he did (a run frame, else standing)
+    const run=[4,5,6,7,8,9,10,11].find(k=>HS.got>>k&1), I=g.createImageData(600,36), u=new Uint32Array(I.data.buffer); for(let k=0;k<15;k++){ const f=HS.got>>k&1?k:k>=4&&k<12&&run!=null?run:k===1||k===2||k===3?HS.got>>(k-1)&1?k-1:0:0; for(let y=0;y<36;y++) for(let x=0;x<40;x++) u[y*600+k*40+x]=HS.px[y*600+f*40+x]; } g.putImageData(I,0,0); return {id,p:c.toDataURL('image/png'),s:cv.clientWidth/VW}; }
   if(!full){ const L=r3dLook(), C=Rig3D.controller(), s={vx:0,vy:0,ground:true,face:1,crouch:0,climbV:0,run:false,look:L}; let n=0, p=null;
     const go=(o,k,dt)=>{ Object.assign(s,o); for(let i=0;i<k;i++) p=C.update(dt||1/60,s); }, put=()=>{ const f=HS.got>>n&1?{}:Rig3D.render(p,L,1,{chains:C.chainPts}); if(f.w){ const t=document.createElement('canvas'); t.width=f.w; t.height=f.h; const q=t.getContext('2d'); q.putImageData(Rig3D.toImageData(f,q),0,0); g.drawImage(t,n*40+20-f.ox,33-f.oy); } n++; };
     go({},40); for(let i=0;i<4;i++){ go({},13,.05); put(); }
@@ -83694,7 +83697,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   const bw=bioWeather(wet); bw.snow=Math.max(bw.snow,L.snow*(1-(bw.desert||0))*(1-(bw.jungle||0))); if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; }
   const o=evWeather({rain:bw.rain,snow:bw.snow,storm:L.storm>.5&&bw.rain>.3?1:0,wind:L.wind*(w.dir||1),
     fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+L.fog+WND.rage*bw.snow*.6+(+window.__forceFog||0),ambient:mixc(pal.bot,pal.far,.5)});
-  Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(x); Weather2.set(o);
+  Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(x); Weather2.set(o); { const a=Math.abs(o.wind); Weather2.slant+=((a>1?(a-1)*.75*Math.sign(o.wind):0)-Weather2.slant)*Math.min(1,dt*2); }
   const e=Math.min(1,dt*.25); WND.rage=clamp((Math.abs(Wind.v)-1.2)/.6,0,1); WND.gloom=WND.rage*bw.snow*.8; WND.hush+=(L.hush-WND.hush)*e; WND.cold+=(L.cold-WND.cold)*e; WND.mist+=(L.fog-WND.mist)*e; WND.snow+=(L.snow-WND.snow)*e; WND.quiet+=(Math.max(L.hush,L.quiet)-WND.quiet)*e;
   if(L.storm>.5!==WND.was){ WND.was=L.storm>.5; if(WND.was){ WND.fell=0; for(const tr of trees) if(tr.alive&&!tr.bb&&tr.box&&treeNear(tr)) fdScare(tr); } else if(WND.seen&&!quiet) wndUncover(); WND.seen=WND.was; }   // the birds leave first
   WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; WND.vis.length=0; for(const t of trees){ if(t.alive&&!t.bb&&t.box&&t.box[2]>camX&&t.box[0]<camX+VW&&t.box[3]>camY&&t.box[1]<camY+VH) WND.vis.push(t); }
@@ -84201,7 +84204,7 @@ const hcFar=(a,b)=>Math.abs((a&255)-(b&255))+Math.abs((a>>8&255)-(b>>8&255))+Mat
 function hcShot(veg,on){ HC.on=on||1; HC.fol=HC.leaf=veg; HC.c={}; const x=LX0, n=CAMP.noTorch; if(on===5) LX0-=40000; CAMP.noTorch=on!==4||n; try{ render(); } finally{ LX0=x; CAMP.noTorch=n; HC.on=0; } return HC.c; }
 // {cam, where he stands, layers as data URLs, ...} or null (in water, on a rope, in a scene, flying through a gate: the normal loading
 // view then). A strip two screens wide: the game keeps half a screen to each side ready anyway
-function hcTake(){ const p=player, t0=performance.now(); if(!mask||typeof r3dOn!=='function'||!r3dOn()||hcBusy()) return null;
+function hcTake(){ const p=player, t0=performance.now(); if(!mask||hcBusy()) return null;   // (either character renderer: Classic draws into the same rig buffer)
   const R=Math.random, X=Math.round(camX), Y=Math.round(camY), c0=[camX,cfx], q=window.MobPerf&&MobPerf.mobile||HC.ms>900?0:Math.min(240,Math.floor(VW*.52)), L=Math.min(q,X), Z=Math.min(q,Math.max(0,W-VW-X)), PW=VW+L+Z, N=PW*VH, bare=new Uint32Array(N), leaves=new Uint32Array(N), grass=new Uint32Array(N), under=p.y>surf[clamp(Math.round(p.x),0,W-1)]+30, lamp=under||daylight01()<.45, glow=lamp&&new Uint32Array(N); let sky, lit=[]; Math.random=()=>.5;
   try{
     for(const [d,a,b] of [[0,0,VW],[-L,0,L],[Z,VW-Z,VW]]){ if(d||a===0&&b===VW){ camX=X+d; cfx=camX; if(d){ simUpdate(true); streamFrame(true); lightPrep(); } hcShot(0);   // (the light arrives one picture later)
