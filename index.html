@@ -57861,7 +57861,7 @@ function fluidHost(){ return {
   steam:(x,y,p)=>{ if(typeof VFX!=='undefined') VFX.emit('smoke',x,y,{color:'#e9eef4',power:p}); else parts.push({x:x+.5,y:y+.5,vx:(Math.random()-.5)*6,vy:-10,life:1.6,max:2,c:'#dfe6ee',glow:false,smoke:true}); },
   markDirty:(x0,y0,x1,y1)=>markDirty(x0,y0,x1,y1), markDirtyN:(x0,y0,x1,y1,n)=>markDirtyN(x0,y0,x1,y1,n),
   player:()=>player,
-  hurt:dmg=>{ if(DBG.god) return false; player.hp=Math.max(0,player.hp-dmg); player.hurtT=3; player.regen=0; shake=Math.max(shake,2.5);
+  hurt:dmg=>{ if(DBG.god) return false; const h0=player.hp; player.hp=Math.max(0,player.hp-dmg); if(typeof dlHit==='function') dlHit('lava',h0-player.hp,player.x,dmg); player.hurtT=3; player.regen=0; shake=Math.max(shake,2.5);
     if(player.hp<=0) cbDie();
     return true; },
   sfx:(n,v,x,y)=>sfx(n,v,x,y),
@@ -71417,7 +71417,7 @@ function rfUpdate(dt){ if(!RF.on){ RF.brk.length=0; return; } rfTables();
   if(RF.hurt&&bodies.length){ const pl=player; for(const b of bodies){ if(!b.rf||b.done||b.hitP||b.mode!=='free'||b.vy<70) continue;
     if(b.x+b.bw<pl.x-4||b.x-b.bw>pl.x+pl.w+4||b.y+b.bh<pl.y-4||b.y-b.bh>pl.y+pl.h+4) continue;
     const st=Math.max(1,Math.floor(b.pix.length/60)); for(let k=0;k<b.pix.length;k+=st){ const [wx,wy]=bodyWorld(b,b.pix[k]); if(wx>=pl.x&&wx<=pl.x+pl.w&&wy>=pl.y&&wy<=pl.y+pl.h){ b.hitP=1; RF.stat.hitP++;
-      if(b.pix.length<150){ b.hitP=1; break; } const d=b.pix.length>800?2:1; cbEvent({type:'hitPlayer',dmg:d,x:b.x,y:b.y}); shake=Math.max(shake,4); break; } } } }
+      if(b.pix.length<150){ b.hitP=1; break; } const d=b.pix.length>800?2:1; cbEvent({type:'hitPlayer',dmg:d,from:'rockfall',x:b.x,y:b.y}); shake=Math.max(shake,4); break; } } } }
 }
 // settleBody hook: a falling piece (any body, also house rubble) never settles inside the player (it would pop them out on top); those pixels crumble
 function rfInPl(x,y){ const p=player; return x>=p.x-1&&x<=p.x+p.w&&y>=p.y-1&&y<=p.y+p.h; }
@@ -84357,6 +84357,108 @@ function newWorldView(){ const go=()=>{ setPaused(false); setup(); }; let w=null
   GDL.again('Making a new world',go,sstWarm); }
 // @@SMOOTHSTART end
 (typeof GDL!=='undefined'?GDL.then:f=>f())(()=>{ const F0=typeof GDL!=='undefined'?GDL.first(frame,sstWarm):frame; if(typeof SaveSys!=='undefined') SaveSys.boot(()=>{ if(PF3.pend) worldReady(); if(window.__startNew){ window.__startNew=false; try{ setPaused(false); setup(); if(typeof HUD2!=='undefined'&&HUD2.toast) HUD2.toast('A new world · your last one is kept as the previous world (Esc > Load & files)'); }catch(e){ console.error(e); } } requestAnimationFrame(F0); }); else requestAnimationFrame(F0); });
+// ---- death recap (docs/combat.md "Death recap"): every hit that takes health is written down with what dealt it, and when
+// you fall the fade stops half way and a panel says what killed you, what hurt you most this life, and the last moments.
+// Text uses the game's one body size and .typo-title (src/modules/typo.js). It waits for you (click, Enter, Space or the interact key) before you wake up. Cost: one small object per hit taken.
+const DL={ life:null, last:null, tDie:null, open:false, ok:false, at:0, el:null, deaths:0, auto:!!window.__AUTOMATED, HOLD:.42, KEEP:12 };
+const DL_NAME={ slime:'Puddle Slime', bat:'Cave Bat', capling:'Capling', burn:'Burning ground', shock:'Shockwave', geyser:'Geyser',
+  beam:'Crystal beam', fire:'Fireball', shard:'Crystal shard', rock:'Thrown rock', lava:'Lava', rockfall:'Falling rocks', unknown:'Something unseen' };
+const DL_HAZ=new Set(['burn','shock','geyser','beam','lava','rockfall']);
+function dlNewLife(){ DL.life={ t0:time, kills:CB.kills|0, by:new Map(), hits:[], n:0, dmg:0, big:null }; }
+// an event actor near where the blow came from (event hits carry only an x)
+function dlActorAt(x){ if(typeof Actors==='undefined'||x==null) return null; let best=null, bd=56;
+  for(const a of Actors.list()){ const d=Math.abs(a.x-x); if(d<bd&&!a.dead){ bd=d; best=a; } } return best; }
+const dlPretty=s=>String(s).replace(/^.*\./,'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+function dlWho(from,x){
+  if(from==null){ const a=dlActorAt(x); if(a) return { id:'ev:'+a.type, name:a.name||dlPretty(a.type), haz:false }; return { id:'unknown', name:DL_NAME.unknown, haz:true }; }
+  const B=typeof Bestiary!=='undefined'&&Bestiary.DEFS[from];
+  if(typeof BS_K!=='undefined'&&BS_K[from]&&BS_K[from].fight&&typeof BEAST_INFO!=='undefined'&&BEAST_INFO[from]) return { id:'beast:'+from, name:BEAST_INFO[from].name, haz:false };
+  if(B) return { id:from, name:B.name, haz:false };
+  return { id:from, name:DL_NAME[from]||dlPretty(from), haz:DL_HAZ.has(from) }; }
+// one blow that took health: lost = health it took, raw = the blow before armour, x = where it came from
+function dlHit(from,lost,x,raw){ if(!(lost>0)) return; if(!DL.life) dlNewLife(); const L=DL.life, w=dlWho(from,x), now=time;
+  let s=L.by.get(w.id); if(!s){ s={ name:w.name, haz:w.haz, dmg:0, n:0 }; L.by.set(w.id,s); } s.dmg+=lost; s.n++; L.dmg+=lost; L.n++;
+  const h={ id:w.id, name:w.name, haz:w.haz, dmg:lost, raw:Math.max(lost,+raw||lost), t:now, hp:player.hp };
+  if(!L.big||lost>L.big.dmg) L.big=h; L.hits.push(h); if(L.hits.length>DL.KEEP) L.hits.shift(); }
+function dlPlace(){ const x=clamp(player.x|0,0,W-1), L=typeof layerAt==='function'?layerAt(x,player.y|0):0;
+  if(L>0&&typeof Depth!=='undefined'&&Depth.LAYERS&&Depth.LAYERS[L]) return Depth.LAYERS[L].name; return dlPretty(biomeAt(x)); }
+// what the panel shows, made once when it opens
+function dlRecap(){ if(!DL.life) dlNewLife(); const L=DL.life, end=DL.tDie??time, kill=L.hits[L.hits.length-1]||null;
+  const before=kill?kill.hp+kill.dmg:0;
+  const srcs=[...L.by.values()].sort((a,b)=>b.dmg-a.dmg);
+  const recent=L.hits.filter(h=>end-h.t<=10).reverse().map(h=>Object.assign({ ago:end-h.t },h));
+  return { kill, over:kill?Math.max(0,kill.raw-before):0, before, srcs, recent, alive:end-L.t0, dmg:L.dmg, n:L.n, big:L.big,
+    kills:Math.max(0,(CB.kills|0)-L.kills), where:dlPlace(), deaths:DL.deaths }; }
+const dlEsc=s=>String(s).replace(/[&<>"]/g,c=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
+const dlNum=v=>Math.round(v*10)/10;
+function dlTime(s){ s=Math.max(0,s|0); const h=s/3600|0, m=(s/60|0)%60, q=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(q).padStart(2,'0'); }
+function dlCss(){ if(document.getElementById('dlCss')) return; const st=document.createElement('style'); st.id='dlCss'; st.textContent=`
+#dlRecap{position:fixed;inset:0;z-index:60;display:grid;background:rgba(20,6,12,.5);place-items:center;cursor:default;pointer-events:auto;font-family:var(--font);color:#efe8ff}
+#dlRecap .dl-p{width:min(46em,94vw);max-height:88vh;overflow:auto;box-sizing:border-box;padding:1.4em 1.6em 1.2em;background:#140c14;border:2px solid #4a2630;box-shadow:0 0 0 2px #07060c,0 0 0 4px #2a1620;display:grid;gap:1em;animation:dlIn .35s steps(5) both}
+@keyframes dlIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+#dlRecap .dl-p .dl-t{margin:0;text-align:center;line-height:1.1;font-weight:400;letter-spacing:.24em;color:#e0503e;text-shadow:0 2px 0 #4a1010}
+#dlRecap .dl-k{text-align:center;letter-spacing:.06em;color:#c8b8c8;line-height:1.7}
+#dlRecap .dl-k b{color:#ffd27a;font-weight:400}
+#dlRecap .dl-k i{font-style:normal;color:#ff8a6a}
+#dlRecap h2{margin:0 0 6px;font-weight:400;letter-spacing:.16em;color:#9a90c0;border-bottom:1px solid #3a2238;padding-bottom:4px}
+#dlRecap .dl-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#dlRecap .dl-g div{background:#1d1220;border:1px solid #3a2238;padding:6px 8px;display:grid;gap:2px}
+#dlRecap .dl-g small{color:#9a90c0;letter-spacing:.06em;white-space:nowrap}
+#dlRecap .dl-g span{color:#efe8ff}
+#dlRecap .dl-s{display:grid;grid-template-columns:minmax(0,1fr) 4em 3.5em;gap:4px 8px;align-items:center}
+#dlRecap .dl-s .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dlRecap .dl-s .n::before{content:'';display:inline-block;width:6px;height:6px;margin-right:6px;background:#e0503e;vertical-align:1px}
+#dlRecap .dl-s .n.h::before{background:#ffa04a}
+#dlRecap .dl-s .v{text-align:right;color:#ffd27a}
+#dlRecap .dl-s .c{text-align:right;color:#9a90c0}
+#dlRecap .dl-b{grid-column:1/-1;height:4px;background:#2a1a28;margin-top:-2px}
+#dlRecap .dl-b i{display:block;height:100%;background:#c0403a}
+#dlRecap .dl-b i.h{background:#d8862e}
+#dlRecap .dl-r{display:grid;gap:3px}
+#dlRecap .dl-r div{display:grid;grid-template-columns:5em minmax(0,1fr) auto;gap:8px;color:#c8b8c8}
+#dlRecap .dl-r div:first-child{color:#ff8a6a}
+#dlRecap .dl-r em{font-style:normal;color:#9a90c0}
+#dlRecap .dl-r b{font-weight:400;color:#ffd27a}
+#dlRecap .dl-none{color:#9a90c0}
+#dlRecap button{justify-self:center;font:inherit;letter-spacing:.14em;color:#140c14;background:#ffd27a;border:0;box-shadow:0 3px 0 #a8743a;padding:9px 26px;cursor:pointer}
+#dlRecap button:hover{background:#ffe2a0}
+#dlRecap button:active{transform:translateY(2px);box-shadow:0 1px 0 #a8743a}
+#dlRecap button small{opacity:.65;margin-left:8px}
+@media (max-height:560px){#dlRecap .dl-p{gap:8px;padding:12px 16px}}`; document.head.appendChild(st); }
+function dlHtml(R){ const k=R.kill, top=R.srcs[0]?R.srcs[0].dmg:1, key=typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E';
+  const head=k?`Slain by <b>${dlEsc(k.name)}</b><br>Killing blow <i>${dlNum(k.raw)}</i> damage with <i>${dlNum(R.before)}</i> health left`+(R.over>0?` <i>(${dlNum(R.over)} overkill)</i>`:'')
+    :'You fell';
+  const srcs=R.srcs.slice(0,5).map(s=>`<span class="n${s.haz?' h':''}">${dlEsc(s.name)}</span><span class="v">${dlNum(s.dmg)}</span><span class="c">${Math.round(s.dmg/Math.max(1,R.dmg)*100)}%</span>`
+    +`<div class="dl-b"><i class="${s.haz?'h':''}" style="width:${Math.max(3,s.dmg/top*100).toFixed(1)}%"></i></div>`).join('');
+  const rec=R.recent.slice(0,6).map(h=>`<div><em>${h.ago<.05?'now':'-'+h.ago.toFixed(1)+'s'}</em><span>${dlEsc(h.name)}</span><b>-${dlNum(h.dmg)}</b></div>`).join('');
+  const cell=(a,b)=>`<div><small>${a}</small><span>${b}</span></div>`;
+  return `<div class="dl-p" role="dialog" aria-label="Death recap"><div class="dl-t typo-title">YOU DIED</div><div class="dl-k">${head}</div>`
+    +`<div class="dl-g">${cell('TIME ALIVE',dlTime(R.alive))+cell('DAMAGE TAKEN',dlNum(R.dmg))+cell('HITS TAKEN',R.n)
+      +cell('BIGGEST HIT',R.big?dlNum(R.big.dmg):'-')+cell('FOES SLAIN',R.kills)+cell('FELL IN',dlEsc(R.where))}</div>`
+    +`<section><h2>MOST DAMAGE THIS LIFE</h2>${srcs?`<div class="dl-s">${srcs}</div>`:'<div class="dl-none">Nothing hurt you. Odd.</div>'}</section>`
+    +`<section><h2>LAST MOMENTS</h2>${rec?`<div class="dl-r">${rec}</div>`:'<div class="dl-none">No hits in the last 10 seconds.</div>'}</section>`
+    +`<button type="button">WAKE UP<small>${dlEsc(key)}</small></button></div>`; }
+function dlShow(){ if(DL.open) return; DL.open=true; DL.at=time; DL.deaths++; const R=DL.last=dlRecap(); dlCss();
+  const el=DL.el=document.createElement('div'); el.id='dlRecap'; el.innerHTML=dlHtml(R);
+  el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('mousedown',e=>e.stopPropagation());
+  el.querySelector('button').addEventListener('click',dlWake); document.body.appendChild(el);
+  if(typeof Audio2!=='undefined'&&Audio2.play) try{ Audio2.play('ui_click'); }catch(_){ globalThis.softFail?.(_); } }
+function dlHide(){ DL.open=false; if(DL.el){ DL.el.remove(); DL.el=null; } }
+// the panel takes a moment before it listens, so a held attack key never skips it
+function dlWake(){ if(!DL.open||time-DL.at<.45) return; DL.ok=true; dlHide(); }
+// ---- hooks
+cbEvent=extendFn(cbEvent,base=>function(e){ if(!e||e.type!=='hitPlayer') return base(e); const h0=player.hp, r=base(e); dlHit(e.from,h0-player.hp,e.x,e.dmg); return r; });
+cbDie=extendFn(cbDie,base=>function(){ const was=!!CB.dead, r=base(); if(!was&&CB.dead){ DL.ok=false; DL.at=0; DL.tDie=time; } return r; });
+cbWake=extendFn(cbWake,base=>function(x,y,say){ const r=base(x,y,say); dlNewLife(); return r; });
+cbFade=extendFn(cbFade,base=>function(){ return DL.open?.62:base(); });
+cbDeath=extendFn(cbDeath,base=>function(dt){ const d=CB.dead;
+  if(d&&!d.done&&!DL.ok&&d.t+dt>=DL.HOLD){ d.t=DL.HOLD; dlShow(); if(DL.auto&&time-DL.at>1.2){ DL.at=-1e9; dlWake(); } return base(0); }
+  return base(dt); });
+cbUpdate=extendFn(cbUpdate,base=>function(dt){ const r=base(dt); if(DL.open&&!CB.dead) dlHide(); else if(!DL.life) dlNewLife(); return r; });
+window.__keyFirst=extendFn(window.__keyFirst,next=>function(e){ if(!DL.open||e.code==='F8') return next&&next(e);
+  e.preventDefault(); e.stopImmediatePropagation(); if(e.repeat) return;
+  const c=e.code; if(c==='Enter'||c==='Space'||c==='NumpadEnter'||(typeof Keys!=='undefined'&&Keys.is&&Keys.is('interact',c))) dlWake(); });
+window.__deathRecap=()=>({ open:DL.open, last:DL.last, life:DL.life&&{ n:DL.life.n, dmg:DL.life.dmg, by:[...DL.life.by.values()] } });
 })();
 </script>
 
