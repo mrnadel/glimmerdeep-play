@@ -11,19 +11,18 @@
 <meta name="apple-mobile-web-app-title" content="Glimmerdeep">
 <script>
 // Home and Roads (docs/roads.md): the world of a journey and the journey record. Own <script> block before every other one.
-// Every new open world is a journey (Campaign marks it with RD.mark); worlds made before stay plain open worlds, and story slots
-// never are. Without a journey window.RD does not exist and nothing of Home and Roads runs. window.RD is the one thing the
+// Every open world is a journey; story slots never are (there window.RD does not exist and nothing of Home and Roads runs).
+// No plain open worlds and no old saves are supported. window.RD is the one thing the
 // places share; each place is its own save slot. World, home and player are separate, and change only through the functions below (multiplayer stays possible).
 (function () {
   'use strict';
   const q = new URLSearchParams(location.search), V = 5, W = 400, H = 216, LIVE = /^\/(glimmerdeep-play\/)?(index\.html)?$/.test(location.pathname), DB0 = LIVE ? 'glimmerdeep' : 'glimmerdeep:' + location.pathname;
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { globalThis.softFail?.(e); } };
-  const flag = p => DB0 + '.' + p + '.roads', keyOf = p => 'gd_roads:' + DB0 + ':' + p, dbOf = w => 'glimmerdeep:roads:' + w;   // p: the open world's name in menu keys ('open', 'w2'..'w6')
-  window.RDMark = p => lsSet(flag(p), '1');   // Campaign: this new open world is a journey
-  window.RDWipe = p => { let J0 = null; try { J0 = JSON.parse(lsGet(keyOf(p))); } catch (e) { globalThis.softFail?.(e); } if (J0 && J0.world) { try { indexedDB.deleteDatabase(dbOf(J0.world.id)); } catch (e) { globalThis.softFail?.(e); } } lsSet(keyOf(p), null); lsSet(flag(p), null); };
-  const raw = lsGet(DB0 + '.profile') || '', prof = /^w[2-6]$/.test(raw) ? raw : /^c[1-3]$/.test(raw) ? null : 'open', trial = /trip\.html$/.test(location.pathname);
-  const hint = prof && DB0 + (prof === 'open' ? '' : '.' + prof) + '.save.hint'; if (prof && !q.has('story') && !lsGet(hint)) window.RDMark(prof);   // a world slot with nothing in it starts as a journey too
-  if (q.has('story') || !prof || !(trial || lsGet(flag(prof)) === '1')) return;   // not a journey: the plain open world or a story
+  const keyOf = p => 'gd_roads:' + DB0 + ':' + p, dbOf = w => 'glimmerdeep:roads:' + w;   // p: the open world's name in menu keys ('open', 'w2'..'w6')
+  window.RDWipe = p => { let J0 = null; try { J0 = JSON.parse(lsGet(keyOf(p))); } catch (e) { globalThis.softFail?.(e); } if (J0 && J0.world) { try { indexedDB.deleteDatabase(dbOf(J0.world.id)); } catch (e) { globalThis.softFail?.(e); } } lsSet(keyOf(p), null); };   // Campaign: a deleted or new world takes its journey with it
+  const raw = lsGet(DB0 + '.profile') || '', prof = /^w[2-6]$/.test(raw) ? raw : /^c[1-3]$/.test(raw) ? null : 'open';
+  const hint = prof && DB0 + (prof === 'open' ? '' : '.' + prof) + '.save.hint';
+  if (q.has('story') || !prof) return;   // a story slot
   const KEY = keyOf(prof);
   // ---- what a world is made of. Add a row and it can turn up in the next journey
   // wonder: [landmark the game can guarantee (src/game/dbgfeat_game.js), its shape on the map, what people say, how a stone describes it]
@@ -1096,7 +1095,7 @@ window.GDPlay = function (c) {
   const bit = (x, y, k, v, up) => bits.push({ x, y, k, vx: (R() - .5) * v, vy: -R() * up, t: .35 + R() * .3 });
   function begin() {   // everything is decoded
     const m = mk(PW, PH), q = m.getContext('2d'); q.drawImage(I.solid, 0, 0); const a = q.getImageData(0, 0, PW, PH).data; sol = new Uint8Array(PW * PH); for (let i = 0; i < sol.length; i++) sol[i] = HM ? a[i * 4] > 200 ? 1 : a[i * 4] > 60 ? 2 : 0 : a[i * 4] < 128 ? 1 : 0;
-    if (HM) { P.y = HM.y; P.f = HM.f; hint = 0; grass = mk(PW, PH); cx = HM.vx; glimmerInit(); if (I.glow) lampInit(); for (let i = 0; i < 20 && solid(P.x, P.y - 1); i++) P.y--; }
+    if (HM) { P.y = HM.y; P.f = HM.f; hint = 0; grass = mk(PW, PH); cx = W >= PW ? Math.round((PW - W) / 2) : Math.max(0, Math.min(PW - W, HM.vx + Math.round((I.sky.width - W) / 2))); glimmerInit(); if (I.glow) lampInit(); for (let i = 0; i < 20 && solid(P.x, P.y - 1); i++) P.y--; cy = H === PH ? 0 : Math.round(P.y - P.y * H / PH); }   // another window size: he keeps his place on the screen, what the picture lacks is mist
     else {
     P.y = top(START); for (let i = 0; i < 16; i++) { const x = 40 + R() * (PW - 80); bugs.push({ x, y: top(x) - 12 - R() * 26, a: R() * 6 }); } for (const [x, y] of [[300, 236], [400, 238], [480, 240], [585, 240], [690, 238], [552, 150], [590, 120], [515, 160]]) bugs.push({ x, y, a: R() * 6 });
     for (let i = 0; i < (c.bio === 'snow' ? 70 : 16); i++) fall.push({ x: R() * PW, y: R() * 200, a: R() * 6, v: c.bio === 'snow' ? 14 + R() * 12 : 9 + R() * 7, k: c.bio === 'snow' ? '#f4f8ff' : ['#e8a040', '#c8682c', '#8f9a34', '#d8c050'][i & 3] });
@@ -1107,7 +1106,7 @@ window.GDPlay = function (c) {
     if (c.play) { const L = [[0, .84, .67, .54], [.2, .85, .65, .5], [.3, 1, .8, .45], [.4, .98, .95, .85], [.6, .95, .9, .8], [.7, 1, .8, .45], [.78, .9, .6, .36], [.9, .8, .56, .4], [1, .84, .67, .54]], j = Math.max(1, L.findIndex(q => q[0] >= T0)), u = (T0 - L[j - 1][0]) / (L[j][0] - L[j - 1][0]), h = mk(600, 36), q = h.getContext('2d'); q.drawImage(I.hero, 0, 0); const d = q.getImageData(0, 0, 600, 36), a = d.data; for (let i = 0; i < a.length; i++) if ((i & 3) < 3) { const k = (i & 3) + 1; if (HM && HM.lit) a[i] = a[i] * HM.lit[k * 2 - 2] + HM.lit[k * 2 - 1]; else a[i] = a[i] * (L[j - 1][k] + (L[j][k] - L[j - 1][k]) * u) + [38, 24, 19][k - 1]; } q.putImageData(d, 0, 0); I.hero = h; }
     wind = mk(PW, HM ? PH : 272); cam(1); if (c.play) { parent.postMessage({ gl: 'ready' }, '*'); } requestAnimationFrame(loop); }
   const later = {};   // what he asked for that needs the real world: it happens when that is there (GDPix.into)
-  function cam(snap) { if (HM) { if (snap !== 1) cx += (Math.max(0, Math.min(PW - W, P.x - W / 2 + (HM.vx + W / 2 - HM.x) * Math.max(0, 1 - Math.abs(P.x - HM.x) / 60))) - cx) * Math.min(1, snap * 4); return; } const k = snap === 1 ? 1 : Math.min(1, snap * 5), tx = c.play ? P.x + P.f * 14 - W / 2 : START - W / 2 + px * 16 + Math.sin(T / 9) * 22, ty = (c.play ? P.y : 196) - H * (H > 300 ? .74 : .66) + py * 4; cx += (Math.max(0, Math.min(PW - W, tx)) - cx) * k; cy += ((H > PH ? (PH - H) * .5 : Math.max(0, Math.min(PH - H, ty))) - cy) * k; }
+  function cam(snap) { if (HM) { if (snap !== 1 && W < PW) cx += (Math.max(0, Math.min(PW - W, P.x - W / 2 + (HM.vx + W / 2 - HM.x) * Math.max(0, 1 - Math.abs(P.x - HM.x) / 60))) - cx) * Math.min(1, snap * 4); return; } const k = snap === 1 ? 1 : Math.min(1, snap * 5), tx = c.play ? P.x + P.f * 14 - W / 2 : START - W / 2 + px * 16 + Math.sin(T / 9) * 22, ty = (c.play ? P.y : 196) - H * (H > 300 ? .74 : .66) + py * 4; cx += (Math.max(0, Math.min(PW - W, tx)) - cx) * k; cy += ((H > PH ? (PH - H) * .5 : Math.max(0, Math.min(PH - H, ty))) - cy) * k; }
   // leaves and grass: pieces of them shift by a pixel, as a wave that travels with the wind
   function blow() { const n = T * 9 | 0; if (n === wt) return; wt = n; sway(n, wind, I.leaves); if (HM) sway(n, grass, I.grass); }
   function sway(n, to, img) { const w = to.getContext('2d'), RH = to.height; w.clearRect(0, 0, PW, RH); const x0 = Math.max(0, (cx - 8 | 0) & ~15), x1 = Math.min(PW, cx + W + 8); for (let x = x0; x < x1; x += 16) for (let y = 0; y < RH; y += 8) { const s = Math.round(Math.sin(n * .2 - x * .021 + y * .035) * .8 + Math.sin(n * .09 + x * .05) * .35); w.drawImage(img, x - 1, y, 18, 8, x - 1 + s, y, 18, 8); } }
@@ -1136,44 +1135,45 @@ window.GDPlay = function (c) {
   // is ready the same edge melts this picture away (melt)
   const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const noise = (x, y) => { const a = Math.floor(x), b = Math.floor(y), u = (x - a) * (x - a) * (3 - 2 * (x - a)), v = (y - b) * (y - b) * (3 - 2 * (y - b)); return (hash(a, b) * (1 - u) + hash(a + 1, b) * u) * (1 - v) + (hash(a, b + 1) * (1 - u) + hash(a + 1, b + 1) * u) * v; };
-  let order = null, ghost = null, mist = null, veil = null, vi = null, v32 = null, vt = -1, melt = -1, mx = 0, my = 0, morder = null; const MW = 256;
+  let order = null, ghost = null, mist = null, veil = null, vi = null, v32 = null, fogc = 0, FOG = "#283", vt = -1, melt = -1, mx = 0, my = 0, morder = null; const MW = 256;
   function glimmerInit() { const q = mk(PW, PH), w = q.getContext('2d', { willReadFrequently: true }); w.drawImage(I.sky, Math.round((PW - I.sky.width) / 2), 0); const r = w.getImageData(0, 0, PW, PH).data; w.clearRect(0, 0, PW, PH); for (const n of ['bare', 'leaves', 'grass']) w.drawImage(I[n], 0, 0); const d = w.getImageData(0, 0, PW, PH).data;
     order = new Float32Array(PW * PH); ghost = new Uint32Array(PW * PH); mist = new Uint8Array(MW * PH); veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer);
     const tone = HM.under ? [[7, 6, 12], [14, 12, 22], [24, 20, 36], [36, 32, 52]] : night ? [[10, 12, 30], [18, 22, 48], [28, 34, 68], [42, 50, 90]] : [[26, 28, 56], [40, 44, 80], [58, 64, 106], [80, 88, 134]], wd = PW * .5;
-    for (let y = 0, i = 0; y < PH; y++) for (let x = 0; x < PW; x++, i++) { const land = d[i * 4 + 3] > 60, a = land ? d : r, l = (a[i * 4] * .35 + a[i * 4 + 1] * .5 + a[i * 4 + 2] * .15) / 255, k = tone[land ? l > .42 ? 2 : l > .16 ? 1 : 0 : l > .62 ? 3 : 2]; ghost[i] = 0xff000000 | k[2] << 16 | k[1] << 8 | k[0];
+    fogc = 0xff000000 | tone[2][2] << 16 | tone[2][1] << 8 | tone[2][0]; FOG = 'rgb(' + tone[2] + ')'; for (let y = 0, i = 0; y < PH; y++) for (let x = 0; x < PW; x++, i++) { const land = d[i * 4 + 3] > 60, a = land ? d : r, l = (a[i * 4] * .35 + a[i * 4 + 1] * .5 + a[i * 4 + 2] * .15) / 255, k = tone[land ? l > .42 ? 2 : l > .16 ? 1 : 0 : l > .62 ? 3 : 2]; ghost[i] = 0xff000000 | k[2] << 16 | k[1] << 8 | k[0];
       order[i] = Math.hypot(x - HM.x, (y - HM.y + 14) * 1.25) / wd * .8 + (noise(x / 34, y / 22) - .5) * .42 + (noise(x / 9, y / 9) - .5) * .13 + (land ? -.1 : .12); }
     for (let y = 0, i = 0; y < PH; y++) for (let x = 0; x < MW; x++, i++) { const ring = (s, q) => { const a = Math.floor(x / s), f = x / s - a, u = f * f * (3 - 2 * f), w = MW / s, b = Math.floor(y / q), v = y / q - b, p = (i, j) => hash(i % w + s * 9, j); return (p(a, b) * (1 - u) + p(a + 1, b) * u) * (1 - v) + (p(a, b + 1) * (1 - u) + p(a + 1, b + 1) * u) * v; }, n = ring(32, 13) * .66 + ring(8, 5) * .34; mist[i] = n > .62 ? 2 : n > .5 ? 1 : 0; } }
   const GOLD = [0xffffffff, 0xffc8f4ff, 0xff78d4ff, 0xff3c9ce8];   // white, cream, gold, amber (ABGR)
-  function glimmer() { const n = T * 24 | 0; if (n !== vt) { vt = n; const X = Math.round(cx), u = 1 - Math.exp(-T * 1000 / (c.eta || 6500) * 1.5), lvl = -.14 + 1.15 * u, px = P.x - X, py = P.y - 12, m1 = T * 7 | 0, m2 = 4000 - (T * 4 | 0);
-      const add = HM.under ? 0x0a0608 : 0x1c1412;
+  function glimmer() { const n = T * 24 | 0; if (n !== vt) { vt = n; const X = Math.round(cx), Y = Math.round(cy), u = 1 - Math.exp(-T * 1000 / (c.eta || 6500) * 1.5), lvl = -.14 + 1.15 * u, px = P.x - X, py = P.y - 12 - Y, m1 = T * 7 | 0, m2 = 4000 - (T * 4 | 0);
+      const add = HM.under ? 0x0a0608 : 0x1c1412, eg = Y < 0 || X < 0 || Y + H > PH || X + W > PW;
       for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-        const j = y * PW + x + X, o = order[j], e = o - lvl; if (e < 0) { v32[i] = e > -.016 && hash(x + n * 31, y) > .72 ? GOLD[3] : 0; continue; }
+        const sx = x + X, sy = y + Y; let de = 99; if (eg) { if (Y < 0) de = sy; if (Y + H > PH) de = Math.min(de, PH - 1 - sy); if (X < 0) de = Math.min(de, sx); if (X + W > PW) de = Math.min(de, PW - 1 - sx); }   // where the picture ends inside the window, it ends ragged
+        if (sx < 0 || sy < 0 || sx >= PW || sy >= PH || de < 14 && de < 2 + 12 * noise(sx / 10, sy / 8)) { const my = (sy % PH + PH) % PH, k = mist[my * MW + ((sx + m1) & (MW - 1))] + mist[(PH - 1 - my) * MW + ((sx + m2) & (MW - 1))]; v32[i] = k > 1 ? fogc + add * Math.min(3, k - 1) | 0xff000000 : fogc; continue; } const j = sy * PW + sx, o = order[j], e = o - lvl; if (e < 0) { v32[i] = e > -.016 && hash(x + n * 31, y) > .72 ? GOLD[3] : 0; continue; }
         const dx = x - px, dy = y - py, near = dx * dx + dy * dy; if (near < 2600 + 2600 * noise(x / 11 + m1 * .05, y / 9)) { v32[i] = 0; continue; }   // it is never dark right around him
         if (e < .014) { v32[i] = GOLD[hash(x, y + n * 17) > .6 ? 0 : 1]; continue; } if (e < .034 && hash(x + n, y * 3) > .45) { v32[i] = GOLD[2]; continue; } if (e < .075 && hash(x * 5 + n, y) > .9) { v32[i] = GOLD[3]; continue; }
-        const g0 = ghost[j], k = mist[y * MW + ((x + X + m1) & (MW - 1))] + mist[(PH - 1 - y) * MW + ((x + X + m2) & (MW - 1))]; v32[i] = k > 1 ? g0 + add * Math.min(3, k - 1) | 0xff000000 : g0; }
-      veil.getContext('2d').putImageData(vi, 0, 0); if (u < .97) for (let k = 0; k < 2; k++) { const a = R() * W | 0, b = R() * H | 0, e = order[b * PW + a + X] - lvl; if (Math.abs(e) < .04) bits.push({ x: a + X, y: b, k: R() < .5 ? '#fff2b8' : '#ffd070', vx: (R() - .5) * 16, vy: -14 - R() * 20, t: .5 + R() * .7 }); } }
+        const g0 = ghost[j], k = mist[sy * MW + ((sx + m1) & (MW - 1))] + mist[(PH - 1 - sy) * MW + ((sx + m2) & (MW - 1))]; v32[i] = k > 1 ? g0 + add * Math.min(3, k - 1) | 0xff000000 : g0; }
+      veil.getContext('2d').putImageData(vi, 0, 0); if (u < .97) for (let k = 0; k < 2; k++) { const a = R() * W + X | 0, b = R() * H + Y | 0, e = a >= 0 && b >= 0 && a < PW && b < PH ? order[b * PW + a] - lvl : 1; if (Math.abs(e) < .04) bits.push({ x: a, y: b, k: R() < .5 ? '#fff2b8' : '#ffd070', vx: (R() - .5) * 16, vy: -14 - R() * 20, t: .5 + R() * .7 }); } }
     g.drawImage(veil, 0, 0); }
   // his lamp: the place in full light (I.glow) shows around him. The light spreads from him through open air, so it stops at walls and
   // floors and only reaches a little into them
   let lampc = null, li = null, ld = null, lt = -1, lx = 0, ly = 0; const LR = 78, LS = LR * 2, Q = [];
   function lampInit() { const q = mk(PW, PH), w = q.getContext('2d', { willReadFrequently: true }); w.drawImage(I.glow, 0, 0); ld = w.getImageData(0, 0, PW, PH).data; lampc = mk(LS, LS); li = lampc.getContext('2d').createImageData(LS, LS); for (let i = 0; i <= LR + 12; i++) Q.push([]); }
-  function lamp(X) { const n = T * 24 | 0; if (n !== lt) { lt = n; lx = Math.round(P.x) - LR; ly = Math.round(P.y) - 14 - LR; const o = li.data, far = new Uint8Array(LS * LS).fill(255), at = LR * LS + LR; o.fill(0); far[at] = 0; Q[0].push(at); const fl = 1 + .04 * Math.sin(T * 9) + .03 * Math.sin(T * 23);
+  function lamp(X, Y) { const n = T * 24 | 0; if (n !== lt) { lt = n; lx = Math.round(P.x) - LR; ly = Math.round(P.y) - 14 - LR; const o = li.data, far = new Uint8Array(LS * LS).fill(255), at = LR * LS + LR; o.fill(0); far[at] = 0; Q[0].push(at); const fl = 1 + .04 * Math.sin(T * 9) + .03 * Math.sin(T * 23);
       for (let d = 0; d < LR; d++) { const L = Q[d]; for (let k = 0; k < L.length; k++) { const i = L[k]; if (far[i] !== d) continue; const x = i % LS, y = i / LS | 0, wx = x + lx, wy = y + ly; if (wx < 1 || wy < 0 || wx >= PW - 1 || wy >= PH) continue;
           const j = (wy * PW + wx) * 4, r = Math.max(d, Math.hypot(x - LR, y - LR) * 1.02), v = Math.ceil(Math.max(0, 1 - r / LR) * 10) / 10 * fl, q = i * 4; o[q] = ld[j] * v * 1.6 + 34 * v * v; o[q + 1] = ld[j + 1] * v * .95 + 8 * v * v; o[q + 2] = ld[j + 2] * v * .42; o[q + 3] = 255;
           if (x < 1 || y < 1 || x > LS - 2 || y > LS - 2) continue; const c1 = d + (sol[wy * PW + wx] === 1 ? 9 : 1); if (c1 < LR) for (const m of [i - 1, i + 1, i - LS, i + LS]) if (far[m] > c1) { far[m] = c1; Q[c1].push(m); } } L.length = 0; }
       lampc.getContext('2d').putImageData(li, 0, 0); }
-    g.globalCompositeOperation = 'lighten'; g.drawImage(lampc, lx - X, ly); g.globalCompositeOperation = 'source-over'; }
+    g.globalCompositeOperation = 'lighten'; g.drawImage(lampc, lx - X, ly - Y); g.globalCompositeOperation = 'source-over'; }
   // the order in which the picture leaves: from around him outwards, ragged like everything here
-  function meltInit() { morder = new Float32Array(W * H); const X = Math.round(cx), x0 = P.x - X, y0 = P.y - 12 - (HM ? 0 : Math.round(cy)), far = Math.hypot(Math.max(x0, W - x0), Math.max(y0, H - y0)); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) morder[i] = Math.max(0, Math.hypot(x - x0, (y - y0) * 1.15) / far * .78 + (noise(x / 30, y / 20) - .5) * .3 + (noise(x / 8, y / 8) - .5) * .1 + .12) + (Math.hypot(x - x0, y - y0) < 22 ? -1 : 0); melt = 0; }
+  function meltInit() { morder = new Float32Array(W * H); const X = Math.round(cx), x0 = P.x - X, y0 = P.y - 12 - Math.round(cy), far = Math.hypot(Math.max(x0, W - x0), Math.max(y0, H - y0)); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) morder[i] = Math.max(0, Math.hypot(x - x0, (y - y0) * 1.15) / far * .78 + (noise(x / 30, y / 20) - .5) * .3 + (noise(x / 8, y / 8) - .5) * .1 + .12) + (Math.hypot(x - x0, y - y0) < 22 ? -1 : 0); melt = 0; }
   // the frozen picture, what has melted of it cut out, and the glittering edge over it. The real game shows through
   let mt = 1, kd = null;
   function meltDraw() { const n = T * 24 | 0; for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) { const e = morder[i] - melt; v32[i] = e > .03 ? 0xff000000 : e > 0 ? GOLD[hash(x + n, y) > .5 ? 0 : 1] : e > -.028 && hash(x, y + n * 7) > .55 ? GOLD[2] : e > -.07 && hash(x + n * 3, y) > .93 ? GOLD[3] : 0; }
     const k = kd.data.length && new Uint32Array(kd.data.buffer); for (let i = 0; i < v32.length; i++) if (v32[i] === 0xff000000) v32[i] = k[i]; g.putImageData(vi, 0, 0); }
-  function draw(dt) { if (melt >= 0) return meltDraw(); if (HM) { blow(); const X = Math.round(cx); g.drawImage(I.sky, 0, 0); g.drawImage(I.bare, -X, 0); g.drawImage(wind, -X, 0); g.drawImage(grass, -X, 0); if (lampc) lamp(X);
+  function draw(dt) { if (melt >= 0) return meltDraw(); if (HM) { blow(); const X = Math.round(cx), Y = Math.round(cy), sw = I.sky.width, sx = W > sw ? (W - sw) / 2 | 0 : 0; if (sx || Y < 0 || Y + H > I.sky.height) { g.fillStyle = FOG; g.fillRect(0, 0, W, H); } g.drawImage(I.sky, sx, -Y); g.drawImage(I.bare, -X, -Y); g.drawImage(wind, -X, -Y); g.drawImage(grass, -X, -Y); if (lampc) lamp(X, Y);
       if (HM.rain > .1) { g.fillStyle = 'rgba(190,205,235,.5)'; for (let i = 0; i < 90 * HM.rain; i++) { const y = (hash(i, 3) * H + T * (230 + hash(i, 5) * 60)) % (H + 8) - 4, x = (hash(i, 1) * (W + 60) - y * .22) % W; g.fillRect(Math.round(x), Math.round(y), 1, 4); } }
-      glimmer(); if (c.play) { man(X, 0); g.save(); g.beginPath(); g.rect(Math.round(P.x) - X - 14, Math.round(P.y) - 30, 28, 32); g.clip(); if (!lampc) g.drawImage(grass, -X, 0); g.restore();
+      glimmer(); if (c.play) { man(X, Y); g.save(); g.beginPath(); g.rect(Math.round(P.x) - X - 14, Math.round(P.y) - Y - 30, 28, 32); g.clip(); if (!lampc) g.drawImage(grass, -X, -Y); g.restore();
         // "coming": it happens once the world is there
-        if (soon > 0) { soon -= dt; const x = Math.round(P.x) - X, y = Math.round(P.y) - 33; g.fillStyle = '#1a1012'; g.fillRect(x - 8, y - 3, 17, 7); g.fillRect(x - 1, y + 4, 3, 1); g.fillStyle = '#ffe9a8'; for (let i = 0; i < 3; i++) g.fillRect(x - 5 + i * 4, y - ((T * 5 | 0) % 4 === i ? 1 : 0), 2, 2); } } for (const b of bits) { g.fillStyle = b.k; g.fillRect(Math.round(b.x) - X, Math.round(b.y), 1, 1); } return; }
+        if (soon > 0) { soon -= dt; const x = Math.round(P.x) - X, y = Math.round(P.y) - Y - 33; g.fillStyle = '#1a1012'; g.fillRect(x - 8, y - 3, 17, 7); g.fillRect(x - 1, y + 4, 3, 1); g.fillStyle = '#ffe9a8'; for (let i = 0; i < 3; i++) g.fillRect(x - 5 + i * 4, y - ((T * 5 | 0) % 4 === i ? 1 : 0), 2, 2); } } for (const b of bits) { g.fillStyle = b.k; g.fillRect(Math.round(b.x) - X, Math.round(b.y) - Y, 1, 1); } return; }
     const X = Math.round(cx), Y = Math.round(cy), fx2 = Math.round(cx * .3), fy = Y * .8 | 0; blow(); g.fillStyle = '#4a6aa4'; g.fillRect(0, 0, W, H); if (H > PH) { g.fillStyle = '#060508'; g.fillRect(0, PH - Y - 2, W, H); }
     g.drawImage(I.sky, -Math.round(cx * .1), -fy); g.drawImage(I.far, -fx2, -fy); g.drawImage(I.world, -X, -Y); g.drawImage(wind, -X, -Y);
     for (const b of fall) { g.fillStyle = b.k; const x = b.x + Math.sin(T * 1.3 + b.a) * 6; g.fillRect(Math.round(x - cx), Math.round(b.y - cy), c.bio === 'snow' ? 1 : 2, 1); }
@@ -1186,7 +1186,7 @@ window.GDPlay = function (c) {
     for (const L of [bugs, tail]) for (const b of L) { if (b.X == null) continue; const x = Math.round(b.X - cx), y = Math.round(b.Y - cy); g.fillStyle = 'rgba(255,230,120,.28)'; g.fillRect(x - 1, y - 1, 4, 4); g.fillStyle = L === tail || Math.sin(T * 4 + b.a) > -.5 ? '#fff6b8' : '#c8b850'; g.fillRect(x, y, 2, 2); }
     for (const f of fx) { g.globalCompositeOperation = 'lighter'; disc(f.x - X, f.y - Y, 22, f.k, .3 * Math.ceil(f.t * 4) / 4); g.globalCompositeOperation = 'source-over'; } }
   let told = 0;
-  function loop(t) { if (!live) return; requestAnimationFrame(loop); if (HM && c.play && !frozen && t - told > 200) { told = t; parent.postMessage({ gl: 'pos', gx: P.x, gy: P.y, vx: 0, vy: 0, on: 1, f: P.f, cx }, '*'); }   // the real game gets ready where he is now
+  function loop(t) { if (!live) return; requestAnimationFrame(loop); if (HM && c.play && !frozen && t - told > 200) { told = t; parent.postMessage({ gl: 'pos', gx: P.x, gy: P.y, vx: 0, vy: 0, on: 1, f: P.f, cx, cy }, '*'); }   // the real game gets ready where he is now
     if (melt >= 0) { const dt = Math.min(.034, (t - last) / 1000 || 0); last = t; T += dt; melt += dt * (mt < 1 ? 1 / mt : .8 / mt); draw(dt); if (melt > 1.25) { live = false; parent.postMessage({ gl: 'gone' }, '*'); } return; } if (frozen || D.hidden || (!c.play && t - last < 30)) return; const dt = Math.min(.034, (t - last) / 1000 || 0); last = t; T += dt; if (c.play) step(dt);
     for (const b of bugs) { b.a += dt; b.X = b.x + Math.sin(b.a * .9) * 5; b.Y = b.y + Math.sin(b.a * 1.7) * 3; } for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; b.t -= dt; b.vy += 160 * dt; b.x += b.vx * dt; b.y += b.vy * dt; if (b.t < 0) bits.splice(i, 1); }
     for (const b of fall) { b.y += b.v * dt; b.x -= 7 * dt; if (b.y > 205) { b.y = 20; b.x = R() * PW; } } for (let i = fx.length - 1; i >= 0; i--) if ((fx[i].t -= dt) < 0) fx.splice(i, 1); cam(dt); draw(dt); }
@@ -1198,7 +1198,7 @@ window.GDPlay = function (c) {
     // a finger or the mouse: he runs to it, and jumps when it is above him
     addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('pointerdown', e => { if (HM && e.pointerType === 'mouse') { const m = e.clientX * c.d / K + cx - P.x; if (Math.abs(m) > 4) P.f = Math.sign(m); soon = 1.2; return; } ptr = at(e); hint = 0; if (ptr.y + cy < P.y - 26) P.jb = .12; tap(e.clientX, e.clientY); }); addEventListener('pointermove', e => { if (ptr) ptr = at(e); }); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { ptr = null; });
-    addEventListener('message', e => { if (e.data === 'end') { frozen = 1; parent.postMessage({ gl: 'end', x: (Math.round(P.x) - Math.round(cx)) * K / c.d, y: (Math.round(P.y) - Math.round(cy)) * K / c.d, f: P.f, n: tail.length, gx: P.x, gy: P.y, vx: P.vx, vy: P.vy, on: P.on, cx: HM ? cx : 0, later, held: Object.keys(ACT).filter(k => down[k]) }, '*'); } else if (e.data && e.data.melt) { mt = e.data.melt; kd = g.getImageData(0, 0, W, H); if (!HM && !veil) { veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer); } meltInit(); } }); }
+    addEventListener('message', e => { if (e.data === 'end') { frozen = 1; parent.postMessage({ gl: 'end', x: (Math.round(P.x) - Math.round(cx)) * K / c.d, y: (Math.round(P.y) - Math.round(cy)) * K / c.d, f: P.f, n: tail.length, gx: P.x, gy: P.y, vx: P.vx, vy: P.vy, on: P.on, cx: HM ? cx : 0, cy: HM ? cy : 0, later, held: Object.keys(ACT).filter(k => down[k]) }, '*'); } else if (e.data && e.data.melt) { mt = e.data.melt; kd = g.getImageData(0, 0, W, H); if (!HM && !veil) { veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer); } meltInit(); } }); }
   for (const n of names) { const i = I[n] = new Image(); left++; i.onload = i.onerror = () => { if (!--left) begin(); }; i.src = c.art[n]; }
   return { cv, tap, par: (x, y) => { px = x; py = y; }, stop: () => { live = false; } };
 };
@@ -1244,7 +1244,7 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   // the place, drawn in this page (c.K: device px per game px). par(x, y): the camera follows the pointer; tap(x, y): a light was touched
   const PLAY=window.GDPlay;
   // where you left, if this start goes straight back there (src/game/homecoming_game.js): null = the fixed place
-  const home=ask=>{ try{ if(window.__AUTOMATED&&!/[?&]play=1/.test(location.search)) return null; if(!ask&&sessionStorage.getItem('gd_menu_done')!=='1'&&!/[?&]menu=0/.test(location.search)) return null; const g=k=>localStorage.getItem(dbk()+k), m=JSON.parse(g('.snap.'+(g('.profile')||'open'))||'null'); return m&&m.v===2&&m.ww===innerWidth&&m.wh===innerHeight?m:null; }catch(e){ return null; } };
+  const home=ask=>{ try{ if(window.__AUTOMATED&&!/[?&]play=1/.test(location.search)) return null; if(!ask&&sessionStorage.getItem('gd_menu_done')!=='1'&&!/[?&]menu=0/.test(location.search)) return null; const g=k=>localStorage.getItem(dbk()+k), m=JSON.parse(g('.snap.'+(g('.profile')||'open'))||'null'); return m&&m.v===2?m:null; }catch(e){ return null; } };
   const boot=()=>{ try{ return (JSON.parse(localStorage.getItem('gd_boot')||'{}')||{}).total||6500; }catch(e){ return 6500; } };
   const place=(z,K,hm)=>{ const m=meta(); if(hm) return {K:hm.s*z.dpr,d:z.dpr,w:z.dw,h:z.dh,tod:hm.tod,bio:m.bio,home:{W:hm.W,H:hm.H,vx:hm.vx,x:hm.x,y:hm.y,f:hm.f,under:hm.under,rain:hm.rain,lit:hm.lit},eta:boot(),art:Object.assign({},hm.art)}; return {K,d:z.dpr,w:z.dw,h:z.dh,tod:m.tod,bio:m.bio,art:{sky:ART.p_sky,far:ART.p_far,world:ART.p_world,leaves:ART.p_leaves,solid:ART.p_solid}}; };
   function scene(parent,K,hm){ const o=D.createElement('div'), z=size(); o.className='gls'; o.setAttribute('aria-hidden','true'); parent.insertBefore(o,parent.firstChild); const t=place(z,K||z.s,hm); if(t.tod!=null&&(t.tod<.2||t.tod>.84)) o.className+=' nt'; t.box=o; const q=PLAY(t), rm=o.remove.bind(o); o.par=q.par; o.tap=q.tap; o.rest=q.stop; o.remove=()=>{ q.stop(); rm(); }; return o; }
@@ -12590,7 +12590,7 @@ const KINDS={
   hush:{wind:.02,hush:1,sec:[26,38],then:'wild'},
   wild:{rain:1,wind:2,storm:1,sec:[90,130],then:'after'},
   after:{wind:.1,fog:.4,sec:[50,80]},
-  custom:{wind:0,sec:[300,300]}};   // Debug > Weather & Time: your own mix (src/game/weather_debug.js), never picked by the cycle
+  custom:{wind:0,sec:[300,300]},custom2:{wind:0,sec:[300,300]}};   // Debug > Weather & Time: your own mix (src/game/weather_debug.js), two so one can roll in over the other; never picked by the cycle
 const FIRST=[1.5,2.5], AGAIN=[4,6];   // game days until the first wild storm, and between two
 const EDGE=150;                       // how wide the edge of a front is
 const R=Math.random, roll=r=>r[0]+R()*(r[1]-r[0]), clamp=(v,a,b)=>v<a?a:v>b?b:v;
@@ -50089,7 +50089,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     C.menu.busy(o.fresh ? (p[0] === 'c' ? 'Setting out' : 'Making a new world') : 'Opening');
     const dead = !!C.gone; if (o.fresh && id(p) === C.gone) C.gone = null;   // the open story was deleted: nothing to save; a new story may reuse its slot
     try { if (C.host && C.host.save && !dead) await Promise.race([C.host.save(), new Promise(r => setTimeout(r, 4000))]); } catch (e) { globalThis.softFail?.(e); }
-    if (o.fresh && p[0] !== 'c') { await C.wipe(id(p)); lsSet(MK(p), JSON.stringify({ name: NAMES(), at: Date.now() })); if (window.RDMark) window.RDMark(id(p)); }   // a new open world is a Home and Roads journey (docs/roads.md)
+    if (o.fresh && p[0] !== 'c') { await C.wipe(id(p)); lsSet(MK(p), JSON.stringify({ name: NAMES(), at: Date.now() })); }   // a new open world (a Home and Roads journey, docs/roads.md)
     if (o.fresh && p[0] === 'c') { await C.wipe(p); ssSet('gd_cmp_intro', '1'); C.setSlot(p, { ch: 1, parts: 0, at: Date.now(), name: C.CHAPTERS[0].name, done: 0, seed: 1 + ((Math.random() * 2147483000) | 0) }); }   // @@HEARTHISLE every new story draws its own island seed
     lsSet(PK, p || null);
     if (C.host && C.host.keep && !dead && !window.__AUTOMATED) C.host.keep();   // what is around you, for when you come back
@@ -83562,8 +83562,10 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   for(const [tr,t] of WND.bent){ if(t>q) WND.bent.set(tr,t-q); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
   if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
   wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
-// the story's calm places and the Home and Roads trial keep their land as it is
-function wndQuiet(){ return !!window.RD||cmpCalm(); }
+// the story's calm places and the Home and Roads trial page keep their land as it is, unless a storm was called up in Debug > Weather & Time (WND.wreck).
+// Journeys are the ordinary new worlds: their weather is the whole weather.
+const WND_TRIP=/trip\.html$/.test(location.pathname);
+function wndQuiet(){ return !WND.wreck&&(WND_TRIP||cmpCalm()); }
 // ---- the air at one place: + blows right
 const wndWall=(x,y)=>x<0||x>=W||y>=H||y>=0&&solid(x,y);
 function wndAir(x,y){ x|=0; y|=0; if(wxIndoors(x,y)) return 0; for(let d=8;d<72;d+=3) if(wndWall(x,y-d)) return y>surf[clamp(x,0,W-1)]+10?wndDraught(x,y):0;   // a roof overhead: indoors or under the ground
@@ -83802,24 +83804,25 @@ function moonGlint(){ for(let k=0;k<50;k++){ const x=player.x+(Math.random()-.5)
 lootDraw=extendFn(lootDraw,base=>function(Sd){ ctx.save(); moonDraw(Sd); ctx.restore(); return base.apply(this,arguments); });
 window.__moon=()=>({moon:weather.moon,k:+MOON.k.toFixed(2),days:+(weather.moonIn||0).toFixed(2)});
 // Debug > Weather & Time: one place to call up any weather, or mix your own, up to a wind no spell ever brings.
-// The mix is the spell 'custom' of the Wind module (never chosen by the cycle): the sliders write its row and start it here.
+// The mix is the spell 'custom' (or 'custom2') of the Wind module, never chosen by the cycle: the sliders write its row and start it here.
 // "Hold" keeps whatever is on until "Back to normal"; "Havoc" speeds up what a wild storm does to the land (debug only).
+// A storm called up here wrecks the land even where the game spares it (calm story places, Home and Roads): WND.wreck.
 const WXD={hold:false,front:false,mix:['wind','rain','fog','snow','cold','hush']};
-const wxdK=()=>Wind.KINDS.custom;
+const wxdMine=()=>/^custom/.test(weather.kind), wxdK=()=>Wind.KINDS[weather.kind];
 function wxdHold(){ if(WXD.hold) weather.timer=1e9; }
 // start a spell: here at once, or rolling in from upwind
-function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
-function wxdMix(o,front){ const K=wxdK(); for(const f of WXD.mix) K[f]=0; K.storm=0; Object.assign(K,o); const d=o.dir||(Math.random()<.5?-1:1); delete K.dir;
-  weather.dir=d; wxdGo('custom',front); weather.dir=d; weather.fronts[weather.fronts.length-1].d=d; }
+function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; WND.wreck=!!Wind.KINDS[k].storm||k==='hush'; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
+function wxdMix(o,front){ const k=weather.kind==='custom'?'custom2':'custom', K=Wind.KINDS[k]; for(const f of WXD.mix) K[f]=0; K.storm=0; Object.assign(K,o); const d=o.dir||(Math.random()<.5?-1:1); delete K.dir;
+  weather.dir=d; wxdGo(k,front); weather.dir=d; weather.fronts[weather.fronts.length-1].d=d; }
 // the sliders show what the sky brings here now; moving one turns that into your own mix and changes the one thing
 function wxdNow(f){ return f==='wind'?WND_SKY.wind*(weather.dir||1):WND_SKY[f]||0; }
-function wxdSet(f,v){ const K=wxdK(); if(weather.kind!=='custom'){ for(const q of WXD.mix) K[q]=wxdNow(q); K.storm=WND_SKY.storm>.5?1:0; wxdGo('custom'); }
-  if(f==='wind'){ K.wind=Math.abs(v); weather.dir=v<0?-1:1; } else K[f]=v; wxdHold(); }
+function wxdSet(f,v){ if(!wxdMine()){ const K=Wind.KINDS.custom; for(const q of WXD.mix) K[q]=wxdNow(q); K.storm=WND_SKY.storm>.5?1:0; wxdGo('custom'); } const K=wxdK();
+  if(f==='wind'){ K.wind=Math.abs(v); weather.dir=v<0?-1:1; } else K[f]=v; WND.wreck=K.storm>.5; wxdHold(); }
 function wxdNormal(){ WXD.hold=false; WND.havoc=1; window.__forceSnow=0; window.__forceFog=0; if(typeof DS!=='undefined') DS.dbgStorm=undefined; wxdGo('fair'); weather.timer=20; }
 function wxdChaos(){ const r=Math.random, wild=r()<.7; wxdMix({wind:wild?1.8+r()*1.2:.6+r()*1.4,rain:r()<.7?.5+r()*.5:0,fog:r()*r(),snow:r()<.35?.4+r()*.6:0,cold:r()<.25?1:0,storm:wild?1:0},WXD.front); WND.havoc=wild?2+r()*4|0:1;
   if(r()<.4){ const L=Object.keys(WX_MOONS); wxdMoon(L[r()*L.length|0]); } }
 function wxdMoon(k){ if(k&&daylight01()>.4) tod=.86; MOON.night=true; weather.moon=k; MOON.k=k?.6:0; }
-const wxdName=()=>({still:'Still',fair:'Fair',windy:'Windy',shower:'Shower',rain:'Rain',mist:'Mist',frost:'Frost',starlit:'Starlit stillness',firstsnow:'Silent snow',hush:'The hush before a storm',wild:'WILD STORM',after:'After the storm',custom:'Your mix'})[weather.kind]||weather.kind||'?';
+const wxdName=()=>({still:'Still',fair:'Fair',windy:'Windy',shower:'Shower',rain:'Rain',mist:'Mist',frost:'Frost',starlit:'Starlit stillness',firstsnow:'Silent snow',hush:'The hush before a storm',wild:'WILD STORM',after:'After the storm',custom:'Your mix',custom2:'Your mix'})[weather.kind]||weather.kind||'?';
 function wxdLine(){ const w=Wind.v, a=Math.abs(w), s=WND_SKY, bits=[]; if(s.rain>.05) bits.push('rain '+(s.rain*100|0)+'%'); if(s.snow>.05) bits.push('snow'); if(s.fog>.1) bits.push('fog'); if(s.cold>.3) bits.push('frost'); if(s.storm>.5) bits.push('storm');
   const n=(weather.fronts||[]).filter(f=>Math.abs(f.x)<1e5).length, h=tod*24;
   return wxdName()+(WXD.hold?'  (held)':'')+'\nwind '+(w<0?'← ':'→ ')+a.toFixed(1)+(a>1.8?'  RAGING':a>1?'  strong':'')+(bits.length?'  ·  '+bits.join(', '):'')+
@@ -83845,7 +83848,7 @@ function wxdPanel(){ const D='Weather & Time', P=(label,k,front)=>({label,onClic
   const S=(f,label,min,max)=>Debug.add(D,{id:'wxd_'+f,type:'slider',label,min,max,step:.05,get:()=>wxdNow(f),set:v=>wxdSet(f,v),fmt:v=>f==='wind'?(v<0?'← ':'→ ')+Math.abs(v).toFixed(1):(v*100|0)+'%'});
   S('wind','Wind',-3,3); S('rain','Rain',0,1); S('snow','Snow',0,1); S('fog','Fog',0,1); S('cold','Frost',0,1); S('hush','Hush',0,1);
   Debug.add(D,{id:'wxdStorm',type:'toggle',label:'Storm (lightning, trees fall, sand moves)',get:()=>WND_SKY.storm>.5,set:v=>wxdSet('storm',v?1:0)});
-  Debug.add(D,{id:'wxdHavoc',type:'slider',label:'Havoc speed',min:1,max:10,step:1,get:()=>WND.havoc||1,set:v=>{ WND.havoc=v; },fmt:v=>'x'+v});
+  Debug.add(D,{id:'wxdHavoc',type:'slider',label:'Havoc speed',min:1,max:10,step:1,get:()=>WND.havoc||1,set:v=>{ WND.havoc=v; WND.wreck=true; },fmt:v=>'x'+v});
   Debug.add(D,{id:'wxdKeep',type:'row',label:'',buttons:[{label:'Hold this weather',onClick:()=>{ WXD.hold=!WXD.hold; weather.timer=WXD.hold?1e9:30; },on:()=>WXD.hold},{label:'Back to normal',onClick:wxdNormal}]});
   // rarer things
   Debug.add(D,{id:'wxHero',type:'toggle',label:'Hero reacts to the weather (try it)',get:()=>WX.hero,set:v=>{ WX.hero=v; }});
@@ -84038,9 +84041,9 @@ if(typeof SaveSys!=='undefined'&&SaveSys.quickSave) SaveSys.quickSave=extendFn(S
 function hcFollow(){ const w=window.GDPix&&GDPix.where&&GDPix.where(); if(!w||HC.ok===-1) return; const [s,m]=w, p=player; if(HC.ok===m.t&&Math.abs(m.cam[0]-m.vx+s.gx-p.x-p.w/2)<24&&Math.abs(camX-(m.cam[0]-m.vx+s.cx))<24) return; hcPut(s,m); }
 // the world is there: he goes on from where he got to in the picture m. s: the little game's last state. False: this world doesn't
 // stand where the picture was taken (an older save, another world)
-function hcPut(s,m){ const p=player, X=m.cam[0]-m.vx, Y=m.cam[1]; if(HC.ok!==m.t){ if(Math.abs(p.x+p.w/2-X-m.x)>6||Math.abs(p.y+p.h-Y-m.y)>10||VW!==m.vw||VH!==m.H){ HC.ok=-1; return false; } HC.ok=m.t; }
+function hcPut(s,m){ const p=player, X=m.cam[0]-m.vx, Y=m.cam[1]; if(HC.ok!==m.t){ if(Math.abs(p.x+p.w/2-X-m.x)>6||Math.abs(p.y+p.h-Y-m.y)>10){ HC.ok=-1; return false; } HC.ok=m.t; }   // (the window may be another size now: places are in the world's px)
   const free=(x,y)=>{ for(let j=1;j<=p.h;j+=2) for(const i of [0,p.w/2,p.w-1]) if(solid(Math.floor(x+i),Math.floor(y+p.h-j))) return false; return true; }, x=X+s.gx-p.w/2, y=Y+s.gy-p.h; let u=0; while(u<8&&!free(x,y-u)) u++;
-  if(u>7) return false; p.x=x; p.y=y-u; p.vx=s.vx; p.vy=s.on?0:s.vy; p.face=s.f; cfx=camX=clamp(X+s.cx,0,Math.max(0,W-VW)); cfy=camY=Y; csReset(); HC.safe=time+2;   // nobody waiting there gets a free hit
+  if(u>7) return false; p.x=x; p.y=y-u; p.vx=s.vx; p.vy=s.on?0:s.vy; p.face=s.f; cfx=camX=clamp(X+s.cx,0,Math.max(0,W-VW)); cfy=camY=clamp(Y+(s.cy||0),0,Math.max(0,H-VH)); csReset(); HC.safe=time+2;   // nobody waiting there gets a free hit
   return true; }
 cbHarm=extendFn(cbHarm,b=>function(...a){ return !(HC.safe>time)&&b.apply(this,a); });
 // @@SMOOTHSTART begin (tools/smoothstart_game.js, docs/perf.md "Smooth start")
