@@ -157,19 +157,24 @@
   const road = (A, B, f) => { const L = Math.hypot(A.x - B.x, A.y - B.y); for (let t = 0; t <= L; t++) { const k = t / L, w = Math.sin(k * 6.283 + A.x) * Math.min(5, L / 10) * Math.sin(k * 3.1416); f(Math.round(A.x + (B.x - A.x) * k - (B.y - A.y) / L * w), Math.round(A.y + (B.y - A.y) * k + (B.x - A.x) / L * w), t, L); } };
   const mk = () => { const c = D.createElement('canvas'); c.width = W; c.height = H; return c; }, box = c => (x, y, w, h, f) => { c.fillStyle = f; c.fillRect(Math.round(x), Math.round(y), w, h); };
   // the scroll: a rolled end on each side (wood knobs, paper wound round), ragged paper top and bottom; drawn in art pixels
-  function roller(h) { const c = D.createElement('canvas'); c.width = 14; c.height = h + 16; const g = c.getContext('2d'), d = box(g), P = ['#5a4228', '#a8894e', '#cdb47c', '#e2cc94', '#f2e2b4', '#e2cc94', '#d0b67e', '#bfa16a', '#a8894e', '#8a6c40', '#5a4228'];
-    const knob = (y, f) => { d(4, y, 6, 1, K); d(3, y + f, 8, 1, K); d(3, y + 2 * f, 8, 3 * f > 0 ? 3 : 1, K); for (let r = 0; r < 4; r++) { const yy = y + f * (1 + r); d(4, yy, 6, 1, r < 2 ? '#a5683a' : '#7a4528'); d(4, yy, 2, 1, r < 2 ? '#d29a5c' : '#a5683a'); } d(5, y + f * 5, 4, 1, '#4a2e1c'); d(5, y + f * 6, 4, 1, '#7a4528'); };
-    for (let y = 7; y < h + 9; y++) P.forEach((k, x) => d(x + 2, y, 1, 1, (y * 7 + x * 3) % 41 === 0 && x > 1 && x < 9 ? '#b89c69' : k));   // the paper wound round
-    for (let y = 7; y < h + 9; y += 23) d(3, y, 9, 1, '#bfa16a'); d(2, 7, 11, 1, K); d(2, h + 8, 11, 1, K); knob(0, 1); knob(h + 15, -1); return c; }
-  function edges() { const c = mk(), g = c.getContext('2d'), d = box(g); let s = 91; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
-    for (let x = 0; x < W; x++) { const t = 1 + (r() < .3 ? 1 : 0) + (x % 37 < 3 ? 1 : 0), b = 1 + (r() < .3 ? 1 : 0) + ((x + 19) % 43 < 3 ? 1 : 0); d(x, 0, 1, t, '#1b1426'); d(x, t, 1, 1, '#8a6c40'); d(x, t + 1, 1, 2, 'rgba(120,86,40,.35)'); d(x, H - b, 1, b, '#1b1426'); d(x, H - b - 1, 1, 1, '#8a6c40'); d(x, H - b - 3, 1, 2, 'rgba(120,86,40,.35)'); }   // torn, a little burnt
+  function roller(h) { const c = D.createElement('canvas'); c.width = 18; c.height = h + 20; const g = c.getContext('2d'), d = box(g);
+    const P = ['#4a3420', '#8a6c40', '#bfa16a', '#d8c08a', '#ecd8a6', '#f6e8bc', '#ecd8a6', '#dcc490', '#cdb47c', '#bfa16a', '#a8894e', '#8a6c40', '#6b5236', '#4a3420'];   // the roll, lit from the left
+    for (let y = 9; y < h + 11; y++) P.forEach((k, x) => d(x + 2, y, 1, 1, k));
+    for (let y = 9 - 14; y < h + 11; y += 9) for (let x = 0; x < 12; x++) { const yy = y + Math.round(x * .55); if (yy > 9 && yy < h + 10) d(x + 3, yy, 1, 1, x < 5 ? '#c8ad78' : '#a8894e'); }   // the paper wound round, in a slant
+    d(2, 9, 14, 1, '#4a3420'); d(2, h + 10, 14, 1, '#4a3420');
+    const cap = (y, f) => { [[5, 8], [4, 10], [3, 12], [3, 12], [4, 10], [6, 6], [5, 8], [6, 6]].forEach(([x, w], r) => { const yy = f > 0 ? y + r : y - r; d(x, yy, w, 1, K); d(x + 1, yy, w - 2, 1, r < 3 ? '#b8743e' : r < 5 ? '#8a5228' : '#a5683a'); d(x + 1, yy, Math.max(1, (w - 2) >> 2), 1, r < 3 ? '#e0a868' : '#b8743e'); }); };   // a turned wooden end, fixed to the roll
+    cap(1, 1); cap(h + 18, -1); return c; }
+  function edges() { const c = mk(), g = c.getContext('2d'), d = box(g); let s = 91; const r = () => (s = s * 16807 % 2147483647) / 2147483647, n = noise(7);
+    for (let x = 0; x < W; x++) { const t = Math.round(n(x / 7, 1) * 5 + (r() < .12 ? 1 : 0)), b = Math.round(n(x / 7, 9) * 5 + (r() < .12 ? 1 : 0));   // torn unevenly, burnt at the edge
+      d(x, 0, 1, t, '#1b1426'); d(x, t, 1, 1, '#4a2e18'); d(x, t + 1, 1, 1, '#8a5a2c'); d(x, t + 2, 1, 2, 'rgba(130,86,36,.4)'); d(x, t + 4, 1, 3, 'rgba(130,86,36,.15)');
+      d(x, H - b, 1, b, '#1b1426'); d(x, H - b - 1, 1, 1, '#4a2e18'); d(x, H - b - 2, 1, 1, '#8a5a2c'); d(x, H - b - 4, 1, 2, 'rgba(130,86,36,.4)'); d(x, H - b - 7, 1, 3, 'rgba(130,86,36,.15)'); }
     return c; }
   let G = null, ALL = false;   // the land itself, made once per journey; ALL: debug, every place shows
   const kw = p => ALL ? Math.max(1, RD.known(p)) : RD.known(p);
   function land() {
     if (G) return G; const P = Object.values(RD.PLACES), S = RD.J.world.seed, n = noise(S + 5), m = noise(S + 77), N = W * H, sd = new Float32Array(N), bi = new Uint8Array(N), occ = new Uint8Array(N), riv = new Uint8Array(N), c = mk(), g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data, d = box(g);
     let s = S % 99991 + 3; const r = () => (s = s * 16807 % 2147483647) / 2147483647, R = RD.ROADS.map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), disc = (A, x, y, z) => { for (let j = -z; j <= z; j++) for (let i = -z; i <= z; i++) if (i * i + j * j <= z * z && x + i >= 0 && x + i < W && y + j >= 0 && y + j < H) A[(y + j) * W + x + i] = 1; };
-    const big = P.map(() => [14 + r() * 24, .7 + r() * .7]);   // every land its own reach and stretch
+    const big = P.map(() => [14 + r() * 24, .7 + r() * .7]), hid = new Uint16Array(N), HL = [];   // hid: which mountain a pixel belongs to, so the paint takes a mountain whole or not at all   // every land its own reach and stretch
     P.forEach(p => disc(occ, p.x, p.y - 2, 14)); for (const [A, B] of R) road(A, B, (x, y) => disc(occ, x, y, 3));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const wx = x + (n(x / 24, y / 24) - .5) * 34, wy = y + (n(x / 24 + 50, y / 24) - .5) * 34; let q = (.5 - n(x / 78 + 11, y / 78)) * 150, b = 1e9, k = 0;   // land goes on beyond the places, in great slow shapes
       for (let i = 0; i < P.length; i++) { const p = P[i], f = Math.hypot(p.x - wx, p.y - wy); if (f < b) { b = f; k = i; } q = Math.min(q, Math.hypot((p.x - x) * big[i][1], (p.y - y) / big[i][1]) - big[i][0]); }
@@ -188,10 +193,10 @@
     g.putImageData(im, 0, 0);
     for (let y = 8; y < H - 5; y += 5) for (let x = 5 + (y * 7) % 6; x < W - 6; x += 7) { const a = x + (r() * 5 | 0), b = y + (r() * 4 | 0), q = b * W + a, p = P[bi[q]], L = p.land, t = Math.hypot(p.x - a, p.y - b) < 34 ? p.trait : ''; if (sd[q] > -4 || occ[q]) continue;
       const flat = L === 'jungle' || L === 'swamp', range = Math.abs(n(a / 46 + 20, b / 46) - .5) < .045 && !flat || t === 'peaks' && r() < .5 || t === 'cliffs' && r() < .28;   // one range crosses the borders; wet lands have no peaks
-      if (range && !occ[q - 6] && !occ[q + 6]) { hill(d, a, b, L, 6 + (r() * 5 | 0)); disc(occ, a, b, 5); } else if (t === 'folk' && r() < .16) { d(a - 2, b - 2, 5, 3, '#b98a58'); d(a - 2, b - 4, 5, 2, '#9c5040'); d(a, b - 1, 1, 2, '#5a3a2a'); disc(occ, a, b, 5); } else if (t === 'ruined' && r() < .16) { d(a - 3, b - 6, 4, 7, '#5a4228'); d(a - 2, b - 5, 2, 6, '#e0cfa4'); d(a + 1, b - 4, 4, 5, '#5a4228'); d(a + 2, b - 3, 2, 4, '#c8b288'); d(a - 2, b - 5, 2, 1, '#fff2cc'); disc(occ, a, b, 4); }
+      if (range && !occ[q - 6] && !occ[q + 6]) { const id = HL.push([a, b]); hill((x, y, w, h, f) => { d(x, y, w, h, f); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const z = (Math.round(y) + j) * W + Math.round(x) + i; if (z >= 0 && z < N) hid[z] = id; } }, a, b, L, 6 + (r() * 5 | 0)); disc(occ, a, b, 5); } else if (t === 'folk' && r() < .16) { d(a - 2, b - 2, 5, 3, '#b98a58'); d(a - 2, b - 4, 5, 2, '#9c5040'); d(a, b - 1, 1, 2, '#5a3a2a'); disc(occ, a, b, 5); } else if (t === 'ruined' && r() < .05) { d(a - 3, b - 6, 4, 7, '#5a4228'); d(a - 2, b - 5, 2, 6, '#e0cfa4'); d(a + 1, b - 4, 4, 5, '#5a4228'); d(a + 2, b - 3, 2, 4, '#c8b288'); d(a - 2, b - 5, 2, 1, '#fff2cc'); disc(occ, a, b, 4); }
       else if (m(a / 15 + 60, b / 12) > ({ forest: .5, swamp: .64, snow: .53, autumn: .51, desert: .6, jungle: .46, futuristic: .62 })[L] + (t === 'wood' ? -.14 : t === 'plain' ? .12 : 0) && r() < .86) tree(d, a, b, L === 'futuristic' ? 'forest' : L, r() * 3 | 0); }
     for (const p of P) if (p.trait === 'rain') for (let i = 0; i < 46; i++) { const a = p.x + (r() - .5) * 50, b = p.y + (r() - .5) * 40; d(a, b, 1, 2, '#8fd0e4'); d(a - 1, b + 2, 1, 1, '#8fd0e4'); }
-    return G = { c, sd, bi, m, P, px: g.getImageData(0, 0, W, H).data };
+    return G = { c, sd, bi, m, P, hid, HL, px: g.getImageData(0, 0, W, H).data };
   }
   function hill(d, x, y, L, v) { const C = L === 'desert' ? ['#e0a468', '#a8663c', '#6e3d28'] : L === 'snow' ? ['#dfe9ee', '#8ea6b6', '#4e6172'] : ['#b9ad98', '#83796c', '#4a433e'];
     for (let j = 0; j < v; j++) { const w = Math.round(j * .95) + 1, yy = y - v + j + 1; d(x - w, yy, w * 2 + 1, 1, C[2]); d(x - w + 1, yy, w - 1, 1, C[0]); d(x, yy, w, 1, C[1]); if (j < v * .36 && L !== 'desert') { d(x - w + 1, yy, w, 1, '#fff'); d(x, yy, w, 1, '#c9d8e0'); } } }
@@ -219,13 +224,15 @@
   function look(d, x, y, k, ink, land) { const T = TONE[land] || TONE.forest; const R = LOOK[k], C = PAL[k], w = Math.max(...R.map(q => q.length)) >> 1, y0 = y - R.length + 5; R.forEach((q, j) => [...q].forEach((c, i) => { if (c !== '.') d(x - w + i, y0 + j, 1, 1, ink ? (c === 'o' ? '#5a4228' : c === 'b' ? T[2] : c === 'c' ? '#8a6c48' : T[0]) : c === 'o' ? K : C['abc'.indexOf(c)]); })); }
   // what closes a road, drawn once: sand swirl, snowflake, dark smudge with eyes, thorns
   const mot = (d, X, Y, w, i) => {
-    if (w === 'storm') { d(X - 2, Y, 5, 1, '#a8783c'); d(X - 1, Y - 2, 4, 1, '#a8783c'); d(X + 2, Y - 1, 1, 1, '#a8783c'); } else if (w === 'cold') { d(X - 2, Y, 5, 1, '#5f8fb4'); d(X, Y - 2, 1, 5, '#5f8fb4'); d(X - 1, Y - 1, 3, 3, '#5f8fb4'); d(X, Y, 1, 1, '#fff'); } else if (w === 'dark') { d(X - 3, Y - 1, 7, 3, '#3e3644'); d(X - 2, Y - 2, 5, 5, '#3e3644'); d(X - 1, Y - 1, 3, 3, '#26202c'); d(X + 3, Y + 1, 2, 1, '#3e3644'); } /* a shadow, nothing looking out of it */ else { d(X - 3, Y + 1, 7, 1, '#4a5a30'); d(X - 2, Y - 1, 1, 2, '#4a5a30'); d(X + 1, Y - 2, 1, 3, '#4a5a30'); d(X, Y, 1, 1, '#a8402c'); }  };
+    if (w === 'storm') { d(X - 2, Y, 5, 1, '#a8783c'); d(X - 1, Y - 2, 4, 1, '#a8783c'); d(X + 2, Y - 1, 1, 1, '#a8783c'); } else if (w === 'cold') { d(X - 2, Y, 5, 1, '#5f8fb4'); d(X, Y - 2, 1, 5, '#5f8fb4'); d(X - 1, Y - 1, 3, 3, '#5f8fb4'); d(X, Y, 1, 1, '#fff'); } else if (w === 'dark') { d(X - 4, Y, 9, 2, '#2e2838'); d(X - 2, Y - 2, 4, 2, '#2e2838'); d(X + 1, Y - 1, 3, 1, '#2e2838'); d(X - 1, Y - 2, 2, 1, '#5a5068'); d(X - 3, Y, 2, 1, '#5a5068'); } /* a shadow, nothing looking out of it */ else { d(X - 3, Y + 1, 7, 1, '#4a5a30'); d(X - 2, Y - 1, 1, 2, '#4a5a30'); d(X + 1, Y - 2, 1, 3, '#4a5a30'); d(X, Y, 1, 1, '#a8402c'); }  };
   const wall = (d, x, y, w, t) => { for (let i = 0; i < 9; i++) { const a = i * .698 + .3, X = Math.round(x + Math.cos(a) * 23), Y = Math.round(y - 1 + Math.sin(a) * 17); mot(d, X, Y, w, i); } };
   function paper(pick) {
     const c = mk(), g = c.getContext('2d'), d = box(g), L = land(), im = g.createImageData(W, H), o = im.data, pap = hex('#dcc794'), pa2 = hex('#d4bd88'), fold = hex('#cbb37e'), ink = hex('#7b5f3e'), mid = hex('#b89c69'), P = L.P, kn = P.map(p => kw(p.id));
     const walk = RD.ROADS.filter(e => e.every(RD.seen)).map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), lit = P.filter((_, i) => kn[i] === 2), dim = P.filter((_, i) => kn[i] === 1);
+    const HA = L.HL.map(([x, y]) => { const j = (L.m(x / 9, y / 9) - .5) * 26; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); return [a + j, b + j]; });
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, z = q * 4, j = (L.m(x / 9, y / 9) - .5) * 26, s = L.sd[q]; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); a += j; b += j;
       const rim = Math.min(x, y, W - 1 - x, H - 1 - y) - 9; if (rim < 0) a = b = 1e9; else if (rim < 13) { const f = (13 - rim) * 2.6 * (.4 + L.m(x / 6 + 40, y / 6)); a += f; b += f; }   // the paint frays out before the frame
+      if (L.hid[q]) { const h = HA[L.hid[q] - 1]; a = h[0]; b = h[1]; }
       const own = kn[L.bi[q]] === 2 || s > 0 || a < 2; let k = x % 100 === 0 || y % 72 === 0 ? fold : L.m(x / 40 + 5, y / 40) > .56 ? pa2 : pap;   // colour only lands you have stood in
       if (own && (a < 31 || s > 0 && s < 9 && a < 46)) k = [L.px[z], L.px[z + 1], L.px[z + 2]]; else if (a < 32.5 && own && s <= 0) k = ink;
       else if (b < 27 || a < 42) { const l = L.px[z] * .3 + L.px[z + 1] * .59 + L.px[z + 2] * .11; k = Math.abs(s) < .9 ? ink : s > 0 ? (y % 4 === 0 && (x + y) % 9 < 6 ? mid : k) : l < 64 ? ink : k; }   // one firm ink, no stipple
@@ -253,7 +260,7 @@
     return a.filter(Boolean).join(String.fromCharCode(10)); };
   RM.open = function (o) {
     if (ui) return ui.p; o = o || {}; ALL = !!o.all; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => kw(p.id)); ov.id = 'roadMap';
-    ov.innerHTML = "<style>#roadMap,#roadMap *{cursor:var(--gc-arrow,default)}#roadMap button{cursor:var(--gc-hand,pointer)!important}#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative}#roadMap canvas.sr{position:absolute;pointer-events:none;z-index:2}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap .rmw{position:relative}#roadMap b{position:absolute;left:50%;top:-19px;transform:translateX(-50%);z-index:3;white-space:nowrap;padding:5px 20px;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #e8b250;font-weight:400;font-size:16px;line-height:1.1;color:#ffd47e}html.rm-open .h2:not(.stg-host){visibility:hidden}#roadMap p{white-space:pre-line;margin:0;font-size:16px;line-height:1.45;min-height:4.4em;width:min(92vw,900px);box-sizing:border-box;padding:.55em 1.2em;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #8a6a3e}#roadMap .pp{overflow:hidden;background:#cdb680;animation:rmIn .26s cubic-bezier(.2,.8,.3,1)}@keyframes rmIn{from{transform:translateY(14px) scale(.97);opacity:0}}#roadMap small{font-size:16px;color:#cdb98e}@media (prefers-reduced-motion:reduce){#roadMap .pp{animation:none}}#roadMap .pp canvas{position:absolute;left:0;top:0}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:16px;display:block;margin-bottom:.15em}#roadMap button{position:absolute;right:-64px;top:-10px;z-index:3;font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.me{color:#fff6d8;background:#9c2a1e}#roadMap i.on{color:#2a1a12;background:#ffd47e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
+    ov.innerHTML = "<style>#roadMap,#roadMap *{cursor:var(--gc-arrow,default)}#roadMap button{cursor:var(--gc-hand,pointer)!important}#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative}#roadMap canvas.sr{position:absolute;pointer-events:none;z-index:2}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap .rmw{position:relative}#roadMap b{position:absolute;left:50%;top:-50px;transform:translateX(-50%);z-index:3;white-space:nowrap;padding:5px 20px;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #e8b250;font-weight:400;font-size:16px;line-height:1.1;color:#ffd47e}html.rm-open .h2:not(.stg-host){visibility:hidden}#roadMap p{white-space:pre-line;margin:0;font-size:16px;line-height:1.45;min-height:4.4em;width:min(92vw,900px);box-sizing:border-box;padding:.55em 1.2em;background:#2a1d18;border:3px solid #1e1418;box-shadow:0 0 0 2px #8a6a3e}#roadMap .pp{overflow:hidden;background:#cdb680;animation:rmIn .26s cubic-bezier(.2,.8,.3,1)}@keyframes rmIn{from{transform:translateY(14px) scale(.97);opacity:0}}#roadMap small{font-size:16px;color:#cdb98e}@media (prefers-reduced-motion:reduce){#roadMap .pp{animation:none}}#roadMap .pp canvas{position:absolute;left:0;top:0}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:16px;display:block;margin-bottom:.15em}#roadMap button{position:absolute;right:-14px;top:-56px;z-index:3;font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.me{color:#fff6d8;background:#9c2a1e}#roadMap i.on{color:#2a1a12;background:#ffd47e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
     const wrap = ov.appendChild(D.createElement('div')), t = wrap.appendChild(D.createElement('b')), box2 = wrap.appendChild(D.createElement('div')), info = D.createElement('p'),   /* no card: the map shows enough (user, 2026-12-05) */ keys = ov.appendChild(D.createElement('small')), x = wrap.appendChild(D.createElement('button')); wrap.className = 'rmw'; D.documentElement.classList.add('rm-open'); try { if (typeof Audio2 !== 'undefined') Audio2.play('rustle', { vol: .5 }); } catch (e) { globalThis.softFail?.(e); } const gl = mk(), gg = gl.getContext('2d'); box2.className = 'pp'; const ed = edges(); ed.className = 'sr'; box2.append(cv, gl, ed); const rl = roller(H), rr = roller(H); rl.className = rr.className = 'sr'; wrap.append(rl, rr); t.textContent = o.title || 'The world you remember'; keys.textContent = (pick.length ? 'Click a place to go · ' : '') + 'Drag: move · Wheel: zoom · Right-click: cross out · ' + (pick.length ? 'Esc to stay' : 'N or Esc to close'); x.textContent = 'X'; x.title = 'Close';
     const HINT = pick.length ? 'Choose where the road goes. Arrow keys and Enter work too.' : 'Right-click a place to cross it out. N opens this map.', draw = () => g.drawImage(paper(pick), 0, 0); draw();
     const tags = P.filter(p => RD.seen(p.id)).map(p => { const e = D.createElement('i'); e.textContent = p.name; if (p.id === RD.place) e.className = 'me'; box2.appendChild(e); return [p, e]; });
@@ -263,8 +270,8 @@
     const zoom = (S, cx, cy) => { S = clamp(snap(S), V.s, V.s * 4); const wx = (cx - V.ox) / V.S, wy = (cy - V.oy) / V.S; V.S = S; V.ox = cx - wx * S; V.oy = cy - wy * S; place(); };
     const tagsAt = () => { const S = V.S, f = S >= 8 ? 32 : S >= 5 ? 24 : 16, put = [];   // names keep out of each other's way
       for (const [p, e] of tags) { e.style.fontSize = f + 'px'; const w = p.name.length * f * .72 + 10, opt = [[p.x * S, (p.y + 8) * S], [p.x * S, (p.y - 15) * S - f], [p.x * S + w / 2 + 14 * S, p.y * S - f / 2], [p.x * S - w / 2 - 14 * S, p.y * S - f / 2]], hit = q => put.reduce((n, r) => n + (Math.abs(r[0] - q[0]) < (r[2] + w) / 2 && Math.abs(r[1] - q[1]) < f + 4 ? 1 : 0), 0) + Object.values(P).reduce((n, r) => n + (r !== p && Math.abs(r.x * S - q[0]) < w / 2 + 8 * S && Math.abs(r.y * S - q[1]) < 9 * S ? .6 : 0), 0), b = opt.map((q, i) => [hit(q) + i * .1, q]).sort((a, c) => a[0] - c[0])[0][1];
-        put.push([b[0], b[1], w]); const X = clamp(b[0] + V.ox, w / 2 + 10, V.bw - w / 2 - 10), Y = clamp(b[1] + V.oy, 10, V.bh - f - 12); e.style.left = Math.round(X) + 'px'; e.style.top = Math.round(Y) + 'px'; e.style.display = X < -w / 2 || X > V.bw + w / 2 || Y < -f || Y > V.bh ? 'none' : ''; } };
-    const fit = () => { const k = Math.min((innerWidth - 160) / (W + 10), (innerHeight - 120) / (H + 16)), s = k >= 1 ? Math.max(1, Math.floor(k * dpr()) / dpr()) : k; V.s = s; V.bw = Math.round(W * s); V.bh = Math.round(H * s); box2.style.width = V.bw + 'px'; box2.style.height = V.bh + 'px'; ed.style.cssText = 'left:0;top:0;width:' + V.bw + 'px;height:' + V.bh + 'px'; rl.style.cssText = 'left:' + Math.round(-9 * s) + 'px;top:' + Math.round(-8 * s) + 'px;width:' + Math.round(14 * s) + 'px;height:' + Math.round((H + 16) * s) + 'px'; rr.style.cssText = 'left:' + Math.round(V.bw - 5 * s) + 'px;top:' + Math.round(-8 * s) + 'px;width:' + Math.round(14 * s) + 'px;height:' + Math.round((H + 16) * s) + 'px';
+        put.push([b[0], b[1], w]); const X = clamp(b[0] + V.ox, w / 2 + 10, V.bw - w / 2 - 10), Y = clamp(b[1] + V.oy, 10, V.bh - f - 12); e.style.left = Math.round(X) + 'px'; e.style.top = Math.round(Math.max(Y, 6 * V.s)) + 'px'; e.style.display = X < -w / 2 || X > V.bw + w / 2 || Y < -f || Y > V.bh ? 'none' : ''; } };
+    const fit = () => { const k = Math.min((innerWidth - 180) / (W + 14), (innerHeight - 150) / (H + 16)), s = k >= 1 ? Math.max(1, Math.floor(k * dpr()) / dpr()) : k; V.s = s; V.bw = Math.round(W * s); V.bh = Math.round(H * s); box2.style.width = V.bw + 'px'; box2.style.height = V.bh + 'px'; ed.style.cssText = 'left:0;top:0;width:' + V.bw + 'px;height:' + V.bh + 'px'; rl.style.cssText = 'left:' + Math.round(-12 * s) + 'px;top:' + Math.round(-10 * s) + 'px;width:' + Math.round(18 * s) + 'px;height:' + Math.round((H + 20) * s) + 'px'; rr.style.cssText = 'left:' + Math.round(V.bw - 6 * s) + 'px;top:' + Math.round(-10 * s) + 'px;width:' + Math.round(18 * s) + 'px;height:' + Math.round((H + 20) * s) + 'px';
       const K = P.filter(p => kw(p.id) || p.id === RD.place), x0 = Math.min(...K.map(p => p.x)) - 46, x1 = Math.max(...K.map(p => p.x)) + 46, y0 = Math.min(...K.map(p => p.y)) - 40, y1 = Math.max(...K.map(p => p.y)) + 34;   // open on the places you know
       V.S = clamp(snap(s * Math.min(W / (x1 - x0), H / (y1 - y0), 2.5)), s, s * 4); V.ox = V.bw / 2 - (x0 + x1) / 2 * V.S; V.oy = V.bh / 2 - (y0 + y1) / 2 * V.S; const h = RD.PLACES[RD.place], hx = V.ox + h.x * V.S, hy = V.oy + h.y * V.S, m = 60; if (hx < m) V.ox += m - hx; if (hx > V.bw - m) V.ox -= hx - V.bw + m; if (hy < m) V.oy += m - hy; if (hy > V.bh - m) V.oy -= hy - V.bh + m; place(); }; fit();
     let drag = null, dragged = false; box2.addEventListener('pointerdown', e => { if (e.button === 0) { drag = [e.clientX, e.clientY, V.ox, V.oy]; dragged = false; } });
@@ -274,7 +281,7 @@
     const at = e => { const r = cv.getBoundingClientRect(), X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; return P.map(p => [p, Math.hypot(p.x - X, p.y - Y)]).filter(q => q[1] < 17).sort((a, b) => a[1] - b[1]).map(q => q[0])[0]; };
     let cur = null, tick = 0, curT = 0; const glow = () => { gg.clearRect(0, 0, W, H); const G = box(gg), t = tick++; for (const q of pick) { const p = RD.PLACES[q], on = cur === p; if (!on && cur && pick.includes(cur.id)) continue; if (on) road(RD.PLACES[RD.place], p, (x, y, k) => { if ((k - t + 4000) % 8 < 5) G(x - 1, y - 1, 4, 4, K); }); road(RD.PLACES[RD.place], p, (x, y, k) => { if ((k - t + 4000) % 8 < (on ? 5 : 2)) G(x, y, 2, 2, on ? '#ffcf5a' : '#f6e6ba'); if (on && (k - t + 4000) % 8 === 4) G(x, y, 2, 2, '#fff8dc'); }); /* the road you are about to take: gold on a dark edge */ if (on) { G(p.x - 11, p.y + 6, 23, 2, '#ffcf5a'); G(p.x - 9, p.y + 8, 19, 1, K); } }
       if (cur) { let h = 7; for (const c of cur.id) h = h * 31 + c.charCodeAt(0) & 65535; const a0 = h % 628 / 100, go = Math.min(1, (t - curT) / 7), n = Math.round(150 * go);   // circled by hand in red ink: a wobbly loop, its ends overlap, inked in a moment
-        for (let i = 0; i < n; i++) { const q = a0 + i / 128 * 6.283, w = 1 + .07 * Math.sin(q * 3 + h) + .04 * Math.sin(q * 5 + h * 2) + i / 128 * .06, x = Math.round(cur.x + Math.cos(q) * 19 * w), y = Math.round(cur.y - 3 + Math.sin(q) * 15 * w); G(x, y, 1, 1, '#8c2a1c'); if (Math.sin(q - a0 + 1) > .2) G(x, y + 1, 1, 1, '#8c2a1c'); } } };
+        for (let i = 0; i < n; i++) { const q = a0 + i / 128 * 6.283, w = 1 + .07 * Math.sin(q * 3 + h) + .04 * Math.sin(q * 5 + h * 2) + i / 128 * .06, x = Math.round(cur.x + Math.cos(q) * 19 * w), y = Math.round(cur.y - 3 + Math.sin(q) * 15 * w); G(x, y, 1, 1, '#6e1c14'); if (Math.sin(q - a0 + 1) > .2) G(x, y + 1, 1, 1, '#6e1c14'); } } };
     const say = p => { if ((p || null) !== cur) curT = tick; cur = p || null; info.textContent = ''; if (p) { const u = D.createElement('u'); u.textContent = (RD.seen(p.id) ? p.name : (LN[p.land][0] === 'a' && p.land !== 'autumn' ? '' : 'Unknown ') + LN[p.land]) + (p.id === RD.place ? ' · you are here' : pick.includes(p.id) ? ' · go' : ''); info.append(u, RM.about(p)); } else info.textContent = HINT; cv.style.cursor = p && pick.includes(p.id) ? 'var(--gc-hand, pointer)' : 'var(--gc-arrow, default)'; for (const [q, e] of tags) e.classList.toggle('on', q === p && q.id !== RD.place); glow(); }; const rest = pick.length ? RD.PLACES[pick[0]] : RD.PLACES[RD.place]; say(rest); const beat = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? setInterval(glow, 90) : 0;
     let hold = 0, held = false; const cross = p => { if (p && p.id !== 'home') { RD.mark(p.id); draw(); } };
     cv.onpointermove = e => { const p = at(e); if (p || !pick.length) say(p || rest); }; cv.oncontextmenu = e => { e.preventDefault(); if (!held) cross(at(e)); }; cv.onpointerdown = e => { held = false; if (e.pointerType !== 'mouse') { say(at(e)); hold = setTimeout(() => { held = true; cross(at(e)); }, 550); } }; cv.onpointerup = () => clearTimeout(hold);
@@ -11616,7 +11623,8 @@ window.VFX={ origin, init, emit, update, drawWorld, drawGlow, _ip, count:()=>n,
 // Burning pixels lose fuel at a per-material rate, char as they burn (scorch -> char -> ash),
 // spread heat upward far more than sideways, glow as coals, throw flame tongues (a small
 // upward-advected heat field rendered with a dithered palette), embers, ash flakes and smoke.
-// Rain slowly puts out sky-exposed fire (with steam). Plain script, global `Fire2`.
+// Rain slowly puts out sky-exposed fire (with steam). Wind (wd.wind, the game's one air) feeds it, spreads it downwind and
+// carries its smoke, embers and ash. Plain script, global `Fire2`.
 (function(){
 'use strict';
 const STEP=1/30;                 // simulation tick (s)
@@ -11693,8 +11701,9 @@ function spawnAsh(x,y,hot){
   ash.push({x:x+.5,y:y+.5,vx:(rnd()-.5)*6,vy:hot?-6-rnd()*10:2+rnd()*4,life:0,max:2.5+rnd()*3,ph:rnd()*6.3,hot:hot?.6:0,c:rnd()<.6?0:1});
 }
 
-let tickN=0, KOFF=null;
+let tickN=0, KOFF=null, FWIND=0;
 function substep(wd){
+  FWIND=wd.wind||0; const WS=Math.sign(FWIND), WA=Math.min(2,Math.abs(FWIND)*.6), WB=1+Math.min(1.5,Math.abs(FWIND)*.4);   /* wind: more air, and the flames lean downwind */
   const m=mask, rain=wd.rain||0, isExp=wd.isExposed?((x,y)=>wd.isExposed(x+OX,y+OY)):null, burnOut=wd.onBurnOut?((x,y)=>{ m[y*W+x]=0; wd.onBurnOut(x+OX,y+OY); }):null;
   // pending ignitions
   for(let k=0;k<pend.length;k+=3){ const cx=pend[k],cy=pend[k+1],r=pend[k+2],R=Math.ceil(r);
@@ -11742,7 +11751,8 @@ function substep(wd){
         const mj=m[j]; if(!mj||st[j]) continue;
         const fj=matFok[mj]?matF[mj]:F(mj);
         r32^=r32<<13; r32^=r32>>>17; r32^=r32<<5; const rr=(r32>>>0)/4294967296;
-        if(fj>0){ if(rr<base*KER[q*3+2]*(.25+.75*fj)) light(j); }
+        const kx=KER[q*3], wb=kx?(kx*WS>0?1+WA:1-WA*.4):1;
+        if(fj>0){ if(rr<base*KER[q*3+2]*wb*WB*(.25+.75*fj)) light(j); }
         else if(KER[q*3+1]<0&&charL[j]<140&&rr<.18*I){ charL[j]+=6; dpush(j); if((charL[j]&15)<6) dirt(j%W,(j/W)|0); } // soot on stone/brick above
       }
     }
@@ -11778,12 +11788,12 @@ function substep(wd){
 
 function stepParticles(dt){
   for(let k=smoke.length-1;k>=0;k--){ const s=smoke[k]; s.life+=dt; if(s.life>=s.max){ smoke[k]=smoke[smoke.length-1]; smoke.pop(); continue; }
-    s.vy*=1-.25*dt; s.vx+=Math.sin(s.ph+s.life*1.3)*3*dt+1.6*dt; s.x+=s.vx*dt; s.y+=s.vy*dt; s.r+=s.gr*dt; }
+    s.vy*=1-.25*dt; s.vx+=Math.sin(s.ph+s.life*1.3)*3*dt+(1.6+FWIND*12-s.vx)*.7*dt; s.x+=s.vx*dt; s.y+=s.vy*dt; s.r+=s.gr*dt; }
   for(let k=embers.length-1;k>=0;k--){ const e=embers[k]; e.life+=dt; if(e.life>=e.max){ embers[k]=embers[embers.length-1]; embers.pop(); continue; }
-    e.vy+=(6-20*(1-e.life/e.max))*dt; e.vy*=1-.6*dt; e.vx+=Math.sin(e.ph+e.life*e.f)*40*dt; e.vx*=1-1.5*dt; e.x+=e.vx*dt; e.y+=e.vy*dt;
+    e.vy+=(6-20*(1-e.life/e.max))*dt; e.vy*=1-.6*dt; e.vx+=Math.sin(e.ph+e.life*e.f)*40*dt+FWIND*30*dt; e.vx*=1-1.5*dt; e.x+=e.vx*dt; e.y+=e.vy*dt;
     if(mask){ const xi=e.x|0, yi=e.y|0; if(xi>=0&&yi>=0&&xi<W&&yi<H&&mask[yi*W+xi]&&!st[yi*W+xi]&&e.life>.3){ e.life=e.max; } } }
   for(let k=ash.length-1;k>=0;k--){ const a=ash[k]; a.life+=dt; if(a.life>=a.max){ ash[k]=ash[ash.length-1]; ash.pop(); continue; }
-    a.vy+=(a.hot>0?-4:9)*dt; a.vy=Math.min(a.vy,9); a.hot=Math.max(0,a.hot-dt); a.vx=Math.sin(a.ph+a.life*2.4)*7+2; a.x+=a.vx*dt; a.y+=a.vy*dt;
+    a.vy+=(a.hot>0?-4:9)*dt; a.vy=Math.min(a.vy,9); a.hot=Math.max(0,a.hot-dt); a.vx=Math.sin(a.ph+a.life*2.4)*7+2+FWIND*14; a.x+=a.vx*dt; a.y+=a.vy*dt;
     if(mask){ const xi=a.x|0, yi=(a.y+1)|0; if(xi>=0&&yi>=0&&xi<W&&yi<H&&mask[yi*W+xi]&&a.vy>0) a.life=Math.max(a.life,a.max-.6); } }
 }
 
@@ -12005,6 +12015,8 @@ let solDirty,impacts=0,flag,inP,hasW,rowChunks,rowN,cnt=0,frame=0,stamp=1,visSta
 let rip,ripV,parts=[],splashCD,lastMs=0,Pn=0,isS=null; let WVER=0; /*perfhaze: water change counter*/
 let OX=0,OY=0; // world: origin of the sim window
 F.onSplash=null;
+F.wind=0;   // the game's one air at the view (+ blows right): it raises waves that run downwind, white caps in a gale
+let wph=0;
 
 F.init=function(width,height){ WVER++;
   W=width|0; H=height|0; N=W*H; CW=(W+CS-1)>>CSH; CH=(H+CS-1)>>CSH; NC=CW*CH;
@@ -12164,6 +12176,7 @@ F.step=function(isSolid,dt){
     for(let y=y0;y<y1;y++){ let i=y*W+x0; for(let x=x0;x<x1;x++,i++){ const f=foam[i]; if(f>0) foam[i]=f<0.03||!w[i]?0:f*0.88; } } }
   // ripples (1D wave along x) + droplets
   for(let x=1;x<W-1;x++) ripV[x]+=(rip[x-1]+rip[x+1]-2*rip[x])*0.35-rip[x]*0.02;
+  { const wa=Math.abs(F.wind); if(wa>.3){ const amp=Math.min(.035,(wa-.3)*.008), kx=.3*Math.sign(F.wind); wph+=.1+wa*.02; for(let x=0;x<W;x++) ripV[x]+=amp*Math.sin(wph-x*kx); } }   /* wind waves */
   for(let x=0;x<W;x++){ ripV[x]*=0.985; rip[x]+=ripV[x]; }
   for(let k=parts.length-1;k>=0;k--){ const p=parts[k]; p.vy+=0.13; p.x+=p.vx; p.y+=p.vy; p.life--; const xi=p.x|0, yi=p.y|0;
     if(p.life<=0||xi<0||yi<0||xi>=W||yi>=H||(p.vy>0&&(w[yi*W+xi]||isSolid(xi,yi)))){ parts[k]=parts[parts.length-1]; parts.pop(); } }
@@ -12233,7 +12246,9 @@ F.draw=function(out,ow,oh,time,lightFn,rect){
           if(y<H-1&&w[i+W]&&!(x>0&&w[i-1])&&!(x<W-1&&w[i+1])){ a=0.42; k*=0.8; } // lone pixel sitting on the surface: a soft bump, not a speck
           // wavelet crest one pixel above, when a ripple passes or a slow wave peaks
           const wide=x>1&&x<W-2&&w[i-1]&&w[i+1]&&w[i-2]&&w[i+2]&&!w[i-W-1]&&!w[i-W+1]&&!sol[i-W-1]&&!sol[i-W+1];
-          const crest=wide?Math.max(0,(wv-0.92)/0.08*0.3, -rp*0.9):0;
+          const wc=Math.abs(F.wind)>1.8?Math.min(1,(Math.abs(F.wind)-1.8)/2.5):0;   /* a gale breaks the crests white */
+          if(wc>0&&-rp>0.55-wc*0.3&&hash(x,(T*4|0))>0.25){ r=232; g=240; b=246; k=1; }
+          const crest=wide?Math.max(0,(wv-0.92)/0.08*0.3, -rp*0.9, wc>0&&-rp>0.5-wc*0.3?0.8:0):0;
           if(crest>0.1){ const j=i-W; blend(out,j,C_SURF[0],C_SURF[1],C_SURF[2],Math.min(0.75,crest)); }
         } else { // body
           const dd=d>DEEPN?DEEPN:d;
@@ -56468,7 +56483,7 @@ function updateParts(dt){
   for(const p of parts){
     p.life-=dt;
     if(p.leaf){ p.vy=Math.min(p.vy+50*dt,22); p.vx+=(Math.sin(time*2.6+p.y*.3)*18+Wind.at(p.x|0)*22-p.vx)*dt*2;   /* falling leaves go with the wind */ p.x+=p.vx*dt; p.y+=p.vy*dt; if(solid(p.x|0,p.y|0)){ p.y-=p.vy*dt; p.vy=0; p.vx*=.5; } continue; }
-    if(p.smoke){ p.vy-=6*dt; p.vx+=(Math.sin(time*1.7+p.y*.2)*6-p.vx)*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; continue; }
+    if(p.smoke){ p.vy-=6*dt; const xi=clamp(p.x|0,0,W-1); p.vx+=(Math.sin(time*1.7+p.y*.2)*6+(p.y<surf[xi]+4?Wind.at(xi)*14:0)-p.vx)*dt;   /* smoke in the open goes with the wind */ p.x+=p.vx*dt; p.y+=p.vy*dt; continue; }
     if(!p.settle){ p.vy+=g*dt*(p.glow&&!p.shard?.4:1); const ox=p.x, oy=p.y; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.985;
       if(solid(p.x|0,p.y|0)){ if(p.bounce||p.shard){ p.x=ox; p.y=oy; p.vy*=-.35; p.vx*=.6; if(Math.abs(p.vy)<8) p.life=Math.min(p.life,.25); } else if(!p.glow) p.life=0; }
       continue; }
@@ -76937,7 +76952,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   projs=projs.filter(q=>q.life>0);
   for(const f of flashes) f.life-=dt; flashes=flashes.filter(f=>f.life>0);
   updateParts(dt); if(typeof VFX!=='undefined') VFX.update(dt,solid);
-  if(F2){ const fw=fireWorld(); fw.rain=weather.rain; FFK.q=FFK.on; try{ Fire2.step(dt,fw); } finally { FFK.q=false; } const fd=Fire2.dirty(); if(fd){ if(FFK.on&&fd.px) ffkChar(fd); else if(fd.px) markDirtyN(fd.x0,fd.y0,fd.x1,fd.y1,{r:[],p:pf5Px(fd),l:[],f:[]}); else markDirty(fd.x0,fd.y0,fd.x1,fd.y1); } } else { fireAcc+=dt; while(fireAcc>.06){ fireAcc-=.06; stepFire(); } }
+  if(F2){ const fw=fireWorld(); fw.rain=weather.rain; fw.wind=Wind.at(camX+VW/2|0); FFK.q=FFK.on; try{ Fire2.step(dt,fw); } finally { FFK.q=false; } const fd=Fire2.dirty(); if(fd){ if(FFK.on&&fd.px) ffkChar(fd); else if(fd.px) markDirtyN(fd.x0,fd.y0,fd.x1,fd.y1,{r:[],p:pf5Px(fd),l:[],f:[]}); else markDirty(fd.x0,fd.y0,fd.x1,fd.y1); } } else { fireAcc+=dt; while(fireAcc>.06){ fireAcc-=.06; stepFire(); } }
   if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.step(fluidSolid,dt);
   try{ wlFrame(dt); }catch(e){ if(!WLK.err){ WLK.err=1; console.warn('WaterLook frame',e); } }
   if(typeof Fluids2!=='undefined'){ FFK.q=FFK.on; try{ Fluids2.step(dt); } finally { FFK.q=false; } } if(FFK.on) ffkFrame(dt); /*@@FIREFAKE frame*/
@@ -84475,7 +84490,9 @@ const DL={ life:null, last:null, tDie:null, dbg:false, open:false, ok:false, at:
 const DL_NAME={ slime:'Puddle Slime', bigslime:'Big Slime', bat:'Cave Bat', capling:'Capling', burn:'Burning ground', shock:'Shockwave', geyser:'Geyser',
   beam:'Crystal beam', fire:'Fireball', shard:'Crystal shard', rock:'Thrown rock', lava:'Lava', drown:'Drowning', rockfall:'Falling rocks', unknown:'Something unseen' };
 const DL_HAZ=new Set(['burn','shock','geyser','beam','lava','rockfall','drown']);
-function dlNewLife(){ DL.life={ t0:time, kills:CB.kills|0, by:new Map(), hits:[], n:0, dmg:0, big:null }; }
+function dlNewLife(){ DL.life={ t0:time, kills:CB.kills|0, by:new Map(), hits:[], n:0, dmg:0, big:null, hs:[], hsT:0 }; }
+// health over the last moments: one sample per .1 s (the hits add their exact drops), kept 12 s
+function dlSample(dt){ const L=DL.life; if(!L||CB.dead) return; L.hsT-=dt; if(L.hsT>0) return; L.hsT=.1; L.hs.push([time,player.hp]); if(L.hs.length>120) L.hs.shift(); }
 // an event actor near where the blow came from (event hits carry only an x)
 function dlActorAt(x){ if(typeof Actors==='undefined'||x==null) return null; let best=null, bd=56;
   for(const a of Actors.list()){ const d=Math.abs(a.x-x); if(d<bd&&!a.dead){ bd=d; best=a; } } return best; }
@@ -84489,7 +84506,7 @@ function dlWho(from,x){
 // one blow that took health: lost = health it took, raw = the blow before armour, x = where it came from
 function dlHit(from,lost,x,raw){ if(!(lost>0)) return; if(!DL.life) dlNewLife(); const L=DL.life, w=dlWho(from,x), now=time;
   let s=L.by.get(w.id); if(!s){ s={ name:w.name, haz:w.haz, dmg:0, n:0 }; L.by.set(w.id,s); } s.dmg+=lost; s.n++; L.dmg+=lost; L.n++;
-  const h={ id:w.id, from, name:w.name, haz:w.haz, dmg:lost, raw:Math.max(lost,+raw||lost), t:now, hp:player.hp };
+  const h={ id:w.id, from, x, name:w.name, haz:w.haz, dmg:lost, raw:Math.max(lost,+raw||lost), t:now, hp:player.hp };
   if(!L.big||lost>L.big.dmg) L.big=h; L.hits.push(h); if(L.hits.length>DL.KEEP) L.hits.shift(); }
 function dlPlace(){ const x=clamp(player.x|0,0,W-1), L=typeof layerAt==='function'?layerAt(x,player.y|0):0;
   if(L>0&&typeof Depth!=='undefined'&&Depth.LAYERS&&Depth.LAYERS[L]) return Depth.LAYERS[L].name; return dlPretty(biomeAt(x)); }
@@ -84499,7 +84516,28 @@ function dlRecap(){ if(!DL.life) dlNewLife(); const L=DL.life, end=DL.tDie??time
   const srcs=[...L.by.values()].sort((a,b)=>b.dmg-a.dmg);
   const recent=L.hits.filter(h=>end-h.t<=10).reverse().map(h=>Object.assign({ ago:end-h.t },h));
   return { kill, over:kill?Math.max(0,kill.raw-before):0, before, srcs, recent, alive:end-L.t0, dmg:L.dmg, n:L.n, big:L.big,
-    kills:Math.max(0,(CB.kills|0)-L.kills), where:dlPlace(), deaths:DL.deaths }; }
+    kills:Math.max(0,(CB.kills|0)-L.kills), where:dlPlace(), deaths:DL.deaths, line:dlLine(L,end), tip:null }; }
+// the last 10 s of health as a stepped line, the hits marked on top (SVG, whole units, no smoothing)
+function dlLine(L,end){ const max=Math.max(1,player.hpMax||10), Wd=200, Ht=40, X=t=>Math.round((t-(end-10))/10.6*Wd), Y=h=>Math.round(Ht-clamp(h,0,max)/max*(Ht-4));
+  const ev=L.hs.filter(q=>q[0]>=end-10&&q[0]<=end).map(q=>[q[0],q[1]]); for(const h of L.hits) if(h.t>=end-10){ ev.push([h.t-.0001,h.hp+h.dmg]); ev.push([h.t,h.hp]); } ev.sort((a,b)=>a[0]-b[0]); ev.push([end,0]);
+  if(!ev.length) return null; let hp0=ev[0][1]; for(const q of L.hs) if(q[0]<end-10) hp0=q[1]; let d=`M0 ${Y(hp0)}`, y=Y(hp0);
+  for(const [t,h] of ev){ const x=X(Math.max(t,end-10)), ny=Y(h); if(ny!==y){ d+=` H${x} V${ny}`; y=ny; } } d+=` H${Wd}`;
+  let grid=''; for(let k=2;k<max;k+=2) grid+=`<path d="M0 ${Y(k)} H${Wd}" class="g"/>`;
+  const marks=L.hits.filter(h=>h.t>=end-10).map(h=>`<rect x="${X(h.t)-1}" y="0" width="2" height="3" class="${h.haz?'mh':'m'}"/>`).join('');
+  return `<svg viewBox="0 -1 ${Wd} ${Ht+2}" preserveAspectRatio="none" shape-rendering="crispEdges">${grid}<path d="${d} V${Ht} H0 Z" class="a"/><path d="${d}" class="l"/>${marks}</svg>`; }
+// one thing to try next time, from how this death went (only advice the game backs up)
+function dlTip(R){ const k=R.kill; if(!k) return null; const f=String(k.from||''), kind=typeof dthKind==='function'?dthKind(f):'slain', hits=R.recent.length;
+  const pot=typeof Keys!=='undefined'&&Keys.label?Keys.label('potion'):'Q', act=typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E';
+  if(kind==='drown') return 'Your breath runs out under water: come up before the bar empties. Some gear lets you hold it longer.';
+  if(f==='lava') return 'Lava burns fast. Gear with heat resistance lowers burns from lava and fire.';
+  if(kind==='burn') return 'Burning ground hurts while you stand on it: step off it, or jump across.';
+  if(kind==='crush') return 'A rock about to fall sheds dust and creaks first. When dust trickles from a ceiling, step away.';
+  if(f==='shock') return 'Shockwaves run along the ground: jump over them.';
+  if(kind==='shock') return 'Crystal beams sweep across the room: stay out of their line, or put rock between you.';
+  if(hits>=3) return `${hits} hits in 10 seconds. Back off when it winds up, and drink a potion (${pot}) when your health runs low.`;
+  if(k.raw>=(player.hpMax||10)*.4) return 'One hard hit did it. Armour lowers every hit you take.';
+  if(!CB.bed) return `Rest at a bed (${act}) to wake up there, closer to where you were.`;
+  return `Drink a potion (${pot}) when your health runs low.`; }
 const dlEsc=s=>String(s).replace(/[&<>"]/g,c=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' })[c]);
 const dlNum=v=>Math.round(v*10)/10;
 function dlTime(s){ s=Math.max(0,s|0); const h=s/3600|0, m=(s/60|0)%60, q=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(q).padStart(2,'0'); }
@@ -84531,6 +84569,14 @@ function dlCss(){ if(document.getElementById('dlCss')) return; const st=document
 #dlRecap .dl-r em{font-style:normal;color:#9a90c0}
 #dlRecap .dl-r b{font-weight:400;color:#ffd27a}
 #dlRecap .dl-none{color:#9a90c0}
+#dlRecap .dl-h svg{display:block;width:100%;height:3.5em;background:#1d1220;border:1px solid #3a2238}
+#dlRecap .dl-h .g{stroke:#2e1e2e;stroke-width:1;fill:none;vector-effect:non-scaling-stroke}
+#dlRecap .dl-h .a{fill:#5a1c22}
+#dlRecap .dl-h .l{stroke:#e0503e;stroke-width:2;fill:none;vector-effect:non-scaling-stroke}
+#dlRecap .dl-h .m{fill:#ffd27a}
+#dlRecap .dl-h .mh{fill:#ffa04a}
+#dlRecap .dl-tip{background:#1d1a12;border:1px solid #4a3a20;padding:.6em .8em;color:#e8dcc0;line-height:1.6}
+#dlRecap .dl-tip b{color:#ffd27a;font-weight:400;margin-right:.8em}
 #dlRecap button{justify-self:center;font:inherit;letter-spacing:.14em;color:#140c14;background:#ffd27a;border:0;box-shadow:0 3px 0 #a8743a;padding:9px 26px;cursor:pointer}
 #dlRecap button:hover{background:#ffe2a0}
 #dlRecap button:active{transform:translateY(2px);box-shadow:0 1px 0 #a8743a}
@@ -84547,9 +84593,11 @@ function dlHtml(R){ const k=R.kill, top=R.srcs[0]?R.srcs[0].dmg:1, key=typeof Ke
     +`<div class="dl-g">${cell('TIME ALIVE',dlTime(R.alive))+cell('DAMAGE TAKEN',dlNum(R.dmg))+cell('HITS TAKEN',R.n)
       +cell('BIGGEST HIT',R.big?dlNum(R.big.dmg):'-')+cell('FOES SLAIN',R.kills)+cell('FELL IN',dlEsc(R.where))}</div>`
     +`<section><h2>MOST DAMAGE THIS LIFE</h2>${srcs?`<div class="dl-s">${srcs}</div>`:'<div class="dl-none">Nothing hurt you. Odd.</div>'}</section>`
+    +(R.line?`<section><h2>HEALTH, LAST 10 SECONDS</h2><div class="dl-h">${R.line}</div></section>`:'')
     +`<section><h2>LAST MOMENTS</h2>${rec?`<div class="dl-r">${rec}</div>`:'<div class="dl-none">No hits in the last 10 seconds.</div>'}</section>`
+    +(R.tip?`<div class="dl-tip"><b>TIP</b>${dlEsc(R.tip)}</div>`:'')
     +`<button type="button">WAKE UP<small>${dlEsc(key)}</small></button></div>`; }
-function dlShow(){ if(DL.open) return; DL.open=true; DL.at=time; DL.deaths++; const R=DL.last=dlRecap(); dlCss();
+function dlShow(){ if(DL.open) return; DL.open=true; DL.at=time; DL.deaths++; const R=DL.last=dlRecap(); R.tip=dlTip(R); dlCss();
   const el=DL.el=document.createElement('div'); el.id='dlRecap'; el.innerHTML=dlHtml(R);
   el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('mousedown',e=>e.stopPropagation());
   el.querySelector('button').addEventListener('click',dlWake); document.body.appendChild(el);
@@ -84566,7 +84614,7 @@ cbDeath=extendFn(cbDeath,base=>function(dt){ const d=CB.dead;
   if(d&&!d.done&&!DL.ok&&d.t===0&&typeof dthWait==='function'&&dthWait(dt)) return base(0);   // the death plays first (deaths_game.js)
   if(d&&!d.done&&!DL.ok&&d.t+dt>=DL.HOLD){ d.t=DL.HOLD; dlShow(); if(DL.auto&&time-DL.at>1.2){ DL.at=-1e9; dlWake(); } return base(0); }
   return base(dt); });
-cbUpdate=extendFn(cbUpdate,base=>function(dt){ const r=base(dt); if(DL.open&&!CB.dead) dlHide(); else if(!DL.life) dlNewLife(); if(!DL.dbg) dlDbg(); return r; });
+cbUpdate=extendFn(cbUpdate,base=>function(dt){ const r=base(dt); if(DL.open&&!CB.dead) dlHide(); else if(!DL.life) dlNewLife(); dlSample(dt); if(!DL.dbg) dlDbg(); return r; });
 // debug panel, Combat row: take a hit from the monster picked there (works in god mode and peaceful too), or die at once
 function dlDbgHurt(n){ if(CB.dead) return; const g=document.getElementById('cbKind'), from=g?g.value:'unknown', h0=player.hp;
   player.hp=Math.max(0,player.hp-n); player.hurtT=3; player.regen=0; shake=Math.max(shake,3);
@@ -84604,9 +84652,22 @@ function dthFx(kind,x,y,t0,t,dt,me){ const at=a=>t0<a&&t>=a, R=Math.random;
 // (the blow is written down after cbDie returns, so the death is picked on its first frame)
 cbDie=extendFn(cbDie,base=>function(){ const was=!!CB.dead, r=base(); if(!was&&CB.dead) DTH.p={ kind:null, t:0 }; return r; });
 function dthWait(dt){ const P=DTH.p; if(!P) return false;
-  if(!P.kind){ const L=typeof DL!=='undefined'&&DL.life, h=L&&L.hits[L.hits.length-1]; P.kind=dthKind(h&&h.from); if(typeof R3D!=='undefined'&&R3D.ctl) R3D.ctl.play(DTH_ANIM[P.kind]); }
+  if(!P.kind){ const L=typeof DL!=='undefined'&&DL.life, h=L&&L.hits[L.hits.length-1]; P.kind=dthKind(h&&h.from);
+    if(h&&h.x!=null&&P.kind==='slain'){ const d=Math.sign(h.x-(player.x+player.w/2)); if(d) player.face=d; }   // he faces the blow and is thrown away from it
+    if(typeof R3D!=='undefined'&&R3D.ctl) R3D.ctl.play(DTH_ANIM[P.kind]); }
   const t0=P.t; P.t+=dt;
+  if(P.kind==='drown'&&CB.dead&&typeof Fluids!=='undefined'&&Fluids.at&&Fluids.at(Math.floor(player.x+player.w/2),Math.floor(CB.dead.y+2))) CB.dead.y-=7*dt;   // the body drifts up to the surface
   dthFx(P.kind,player.x+player.w/2,player.y+player.h,t0,P.t,dt,true); return P.t<dthDur(P.kind)+.6; }
+// monsters near the body stop, look at it, sniff (a small hop), then wander off (Mobs.hooks.tick pins them meanwhile)
+const DTH_LOOK=[];
+cbDie=extendFn(cbDie,base=>function(){ const was=!!CB.dead, r=base(); if(was||!CB.dead) return r; const px=player.x+player.w/2, py=player.y+player.h/2;
+  for(const m of Mobs.list()){ if(m.dead||m.rec||m.boss) continue; if(Math.hypot(m.x+m.w/2-px,m.y+m.h/2-py)>140) continue;
+    m.dLook=1+Math.random()*.6; m.dLx=m.x; m.dLy=m.y; m.dHop=false; m.calm=Math.max(m.calm||0,9); DTH_LOOK.push(m); } return r; });
+Mobs.hooks.tick.push(dt=>{ if(!DTH_LOOK.length) return; const px=player.x+player.w/2;
+  for(let i=DTH_LOOK.length-1;i>=0;i--){ const m=DTH_LOOK[i]; m.dLook-=dt;
+    if(m.dead||m.dLook<=0){ DTH_LOOK.splice(i,1); if(!m.dead){ m.flee=1.2+Math.random()*.8; m.agg=false; } continue; }
+    m.x=m.dLx; m.vx=0; if(m.kind==='bat'||m.fly){ m.y=m.dLy; m.vy=0; } m.face=Math.sign(px-(m.x+m.w/2))||m.face;
+    if(!m.dHop&&m.dLook<.6&&m.onGround){ m.dHop=true; m.vy=-55; } } });
 cbWake=extendFn(cbWake,base=>function(x,y,say){ DTH.p=null; const r=base(x,y,say); if(typeof R3D!=='undefined'&&R3D.ctl) R3D.ctl.play('respawn'); return r; });
 // ---- people: frames, a body that lies still, then fades
 function dthKey(d){ const n=Math.floor(dthDur(d.kind)*DTH.FPS); return 'die'+d.kind+Math.min(n,Math.floor(d.t*DTH.FPS)); }
@@ -84617,16 +84678,16 @@ r3dVlPose=extendFn(r3dVlPose,base=>function(anim,idx){ const k=anim.startsWith('
 // a body's clock; true when it has faded out
 function dthBody(v,dt,x,y){ const d=v.dead, t0=d.t; d.t+=dt; dthFx(d.kind,x,y,t0,d.t,dt,false); const k=d.t-dthDur(d.kind)-DTH.LIE; v.alpha=k>0?1-k/DTH.FADE:1; return v.alpha<=0; }
 function dthName(v){ return v.rec&&v.rec.name||v.name||null; }
-function dthVlKill(v,kind){ if(v.dead) return; v.dead={ kind, t:0 }; v.leaving=true; v.vx=0; v.plan=null; v.hop=null; v.st='idle'; DTH.stats.villagers++;
+function dthVlKill(v,kind,fx){ if(v.dead) return; v.dead={ kind, t:0 }; if(fx!=null&&kind==='slain') v.face=Math.sign(fx-(v.x+3))||v.face; v.leaving=true; v.vx=0; v.plan=null; v.hop=null; v.st='idle'; DTH.stats.villagers++;
   if(v.home&&v.rec.home) DTH.mourn[v.rec.home]=VL.day; if(VL.talk&&VL.talk.v===v) VL.talk=null;
   const x=v.x+3, y=v.y+VL_H; vlScare(x,y-10,70,'death');
   if(Math.abs(x-(player.x+player.w/2))<VW*.6&&typeof HUD2!=='undefined'&&dthName(v)) HUD2.say(dthName(v)+' has died'); }
-function dthVlHurt(v,dmg,from){ if(v.dead||!v.placed) return; v.hp=(v.hp??DTH.HP)-dmg; if(v.hp<=0) dthVlKill(v,dthKind(from)); }
+function dthVlHurt(v,dmg,from,fx){ if(v.dead||!v.placed) return; v.hp=(v.hp??DTH.HP)-dmg; if(v.hp<=0) dthVlKill(v,dthKind(from),fx); }
 vlUpdateOne=extendFn(vlUpdateOne,base=>function(v,dt){ if(!v.dead) return base(v,dt); if(dthBody(v,dt,v.x+3,v.y+VL_H)) v.gone=true; });
 vlSpawnFor=extendFn(vlSpawnFor,base=>function(t,guest){ if(!guest){ const d=DTH.mourn[vlKey(t)]; if(d!=null){ if(VL.day-d<DTH.MOURN) return null; delete DTH.mourn[vlKey(t)]; } } return base(t,guest); });
 // event people (src/modules/events/events_actors.js calls Deaths.npc / Deaths.knock)
 window.Deaths={ kind:dthKind, dur:dthDur,
-  npc(a,dt){ const v=a.v; if(!v.dead){ v.dead={ kind:dthKind(a.dieKind), t:0 }; a.pose='idle'; DTH.stats.actors++; } return dthBody(v,dt,a.x,a.y); },
+  npc(a,dt){ const v=a.v; if(!v.dead){ v.dead={ kind:dthKind(a.dieKind), t:0 }; a.pose='idle'; DTH.stats.actors++; if(a.kbV&&v.dead.kind==='slain') a.face=-Math.sign(a.kbV); } return dthBody(v,dt,a.x,a.y); },
   // a downed bandit: thrown down, lies a moment, gets up
   knock(a,dt){ const v=a.v; if(!v.knock){ v.knock={ kind:'slain', t:0 }; DTH.stats.knocks++; } const d=v.knock, t0=d.t; d.t+=dt; dthFx('slain',a.x,a.y,t0,d.t,dt,false); if(d.t>dthDur('slain')+1) v.knock=null; },
   stats:()=>Object.assign({ mourn:Object.keys(DTH.mourn).length }, DTH.stats) };
@@ -84647,8 +84708,8 @@ function dthRock(b){ const x0=b.x-b.bw, x1=b.x+b.bw, y0=b.y-b.bh, y1=b.y+b.bh, n
   for(const a of dthActors()){ if(b.hitV&&b.hitV.has(a)) continue; if(a.x+3<x0||a.x-3>x1||a.y<y0||a.y-VL_H>y1) continue; (b.hitV=b.hitV||new Set()).add(a); dthActorHurt(a,n,'rockfall'); } }
 explode=extendFn(explode,base=>function(x,y,RK){ const r=base.apply(this,arguments), R0=(RK|0)+14, R1=(RK|0)+30;
   const dmg=d=>d<R0?4:d<R1?2:0;
-  if(typeof VL!=='undefined') for(const v of VL.list){ if(v.dead||!v.placed) continue; const n=dmg(Math.hypot(v.x+3-x,v.y+12-y)); if(n) dthVlHurt(v,n,'blast'); }
-  for(const a of dthActors()){ const n=dmg(Math.hypot(a.x-x,a.y-10-y)); if(n) dthActorHurt(a,n,'blast'); } return r; });
+  if(typeof VL!=='undefined') for(const v of VL.list){ if(v.dead||!v.placed) continue; const n=dmg(Math.hypot(v.x+3-x,v.y+12-y)); if(n) dthVlHurt(v,n,'blast',x); }
+  for(const a of dthActors()){ const n=dmg(Math.hypot(a.x-x,a.y-10-y)); if(n){ a.kbV=Math.sign(a.x-x)||1; dthActorHurt(a,n,'blast'); } } return r; });
 if(typeof SaveSys!=='undefined') SaveSys.register('deaths',{ order:111, save:()=>({ m:DTH.mourn }), load(d){ DTH.mourn=d&&d.m||{}; }, reset(){ DTH.mourn={}; DTH.p=null; } });
 window.__deaths=()=>Object.assign({ p:DTH.p }, window.Deaths.stats());
 })();
