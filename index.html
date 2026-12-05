@@ -83892,9 +83892,9 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1)*(1+WXX.over.wind))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
   wndTear(dt); wxXFrame(dt); wxlFrame(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
 // in a hard wind the crowns lose leaves, and they go with the wind (bounded: a few dozen a second, only trees in view)
-function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(Math.min(a,4)-1.1)*45;
+function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(Math.min(a,3.2)-1.1)*40;
   while(WND.tearT>=1){ WND.tearT--; const tr=L[Math.random()*L.length|0], b=tr.box; for(let k=0;k<4;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])*.6|0, i=y*W+x;
-    if(x<0||x>=W||y<0||y>=H||mask[i]!==LEAF||treeOwn[i]!==tr.id) continue; const r=Math.random(); parts.push({x,y,vx:Wind.at(x)*28,vy:-4-r*12,life:2+r*1.5,max:3.5,c:unpackCss(treeCol[i]||packc(MAT[LEAF].tones[2])),leaf:true,glow:false}); break; } } }
+    if(x<0||x>=W||y<0||y>=H||mask[i]!==LEAF||treeOwn[i]!==tr.id) continue; const r=Math.random(); parts.push({x,y,vx:Wind.at(x)*28,vy:-4-r*12,life:1.4+r*1.2,max:2.6,c:unpackCss(treeCol[i]||packc(MAT[LEAF].tones[2])),leaf:true,glow:false}); break; } } }
 // the story's calm places and the Home and Roads trial page keep their land as it is, unless a storm was called up in Debug > Weather & Time (WND.wreck).
 // Journeys are the ordinary new worlds: their weather is the whole weather.
 const WND_TRIP=/trip\.html$/.test(location.pathname);
@@ -84050,9 +84050,9 @@ function wxIceDraw(Sd){ const I=WX.ice; if(!I.length) return; const k=.35+.65*da
 function wxFlakes(Sd){ const dF=clamp(time-(WX.ft==null?time:WX.ft),0,.1); WX.ft=time; WX.fd=(WX.fd||0)+dF*Weather2.snowLean(); const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY, fd=WX.fd, ls=Weather2.snowLean(), dl=Math.min(3,Math.round(Math.abs(ls)*12/45));   /* fd: how far the one air has carried a flake per unit of fall */ ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7+fd*v-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); if(dl){ ctx.globalAlpha*=.5; ctx.fillRect((ls>0?x-dl:x+z)*Sd,y*Sd,dl*Sd,Sd); } } ctx.globalAlpha=1; }
 function wxWhite(Sd){ const k=Math.max(WND.cold,WND.snow)*(wxUnder()?0:1); if(k<.1||!SNA) return; const T=SNA.topY, d=.45+.55*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${236*d|0},${244*d|0},${255*d|0})`; for(let x=Math.max(0,camX);x<Math.min(W,camX+VW);x++){ if(SNA.topC[x]!==1||!SNA.ok[x]) continue; const h=hash2(x,57); if(h>k*1.3) continue; ctx.globalAlpha=.55+.4*k; ctx.fillRect(x*Sd,T[x]*Sd,Sd,(h<.35*k?2:1)*Sd); } ctx.globalAlpha=1; }
 function wxSheets(Sd){ const k=WND.rage*weather.rain; if(k<.2||wxUnder()||!SNA) return; const T=SNA.topY, sl=wxSlope(), m=Math.abs(sl), lo=-40-(sl>0?sl*VH:0), span=VW+80+m*VH; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#d4e2f4';
-  for(let i=0,n=VW*.55*k*Math.min(2.5,1+m*VH/VW)|0;i<n;i++){ const v=230+i%5*30, t=time*v+hash2(i,61)*VH, Y=t%(VH+20)-10, q=Math.floor(t/(VH+20)), x=camX+((hash2(i,q+63)*span+lo+Y*sl)|0); if(x<0||x>=W||x<camX||x>=camX+VW||Math.min(T[x],T[clamp(x-Math.round(4*Math.max(1,m)*Math.sign(sl||1)),0,W-1)])<camY+Y+6||wndRainAt(x-camX)<.2) continue; ctx.globalAlpha=.2+.3*k*hash2(i,67);
+  for(let i=0,n=VW*.55*k*Math.min(1.5,1+m*.25)|0;i<n;i++){   /* perf: a laid-over streak is longer, so fewer are needed */ const v=230+i%5*30, t=time*v+hash2(i,61)*VH, Y=t%(VH+20)-10, q=Math.floor(t/(VH+20)), x=camX+((hash2(i,q+63)*span+lo+Y*sl)|0); if(x<0||x>=W||x<camX||x>=camX+VW||Math.min(T[x],T[clamp(x-Math.round(4*Math.max(1,m)*Math.sign(sl||1)),0,W-1)])<camY+Y+6||wndRainAt(x-camX)<.2) continue; ctx.globalAlpha=.2+.3*k*hash2(i,67);
     if(m<=1) for(let u=0;u<3;u++) ctx.fillRect((x+Math.round(u*3*sl))*Sd,(camY+(Y|0)+u*3)*Sd,Sd,3*Sd);   /* steep: short upright dashes, stepped */
-    else { const w=Math.round(m); for(let u=0;u<6;u++) ctx.fillRect((x+Math.round(u*sl)-(sl<0?w-1:0))*Sd,(camY+(Y|0)+u)*Sd,w*Sd,Sd); } }   /* laid over: a run per row, so the streak stays one line */
+    else { const w=Math.round(m)*2; for(let u=0;u<6;u+=2) ctx.fillRect((x+Math.round(u*sl)-(sl<0?w-1:0))*Sd,(camY+(Y|0)+u)*Sd,w*Sd,2*Sd); } }   /* laid over: a run per row, so the streak stays one line */
   ctx.globalAlpha=1; }
 // how far the rain leans (x per y): the one air of src/modules/weather2.js
 const wxSlope=()=>Weather2.lean();
@@ -84172,7 +84172,7 @@ function wxXFreeze(dt,e){ const A=WXX.acc; A.cold+=dt*e*220; let n=0;
     if(mask[i]||Fluids.at(x,y)<.3||Fluids.at(x,y-1)>.3||Math.abs(x-player.x-3)<5&&Math.abs(y-player.y-8)<10) continue;
     Fluids.remove(x,y,0); mask[i]=ICE; treeCol[i]=0; WX.ice.push(x,y); STLNI=true; markDirty(x,y,x,y); } }
 // past any storm the wind takes the loose ground along with it
-function wxXDust(dt,e){ const A=WXX.acc; if(parts.length>2600) return; A.dust+=dt*Math.min(e,3)*30; let n=0;
+function wxXDust(dt,e){ const A=WXX.acc; if(parts.length>2600) return; A.dust+=dt*Math.min(e,3)*20; let n=0;
   while(A.dust>=1&&n<12){ A.dust--; n++; const x=wxView(40), g=surf[clamp(x,0,W-1)], m=mask[clamp(g,0,H-1)*W+clamp(x,0,W-1)]; if(!m||!MAT[m]||!MAT[m].tones) continue;
     const t=MAT[m].tones[Math.random()*MAT[m].tones.length|0]; parts.push({x,y:g-1-Math.random()*30,vx:Wind.at(x)*(30+Math.random()*20),vy:-6+Math.random()*12,life:1.2+Math.random(),max:2.2,c:unpackCss(packc(t)),glow:false}); } }
 // past 3 the wind moves you: art px this frame, less with your feet on the ground, none indoors or in the lee
