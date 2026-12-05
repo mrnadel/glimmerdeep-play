@@ -25949,7 +25949,8 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
     const h = H(); if (!h) { E.error('Actors.spawn ' + type + ': game not attached'); return null; }
     if (!isFinite(opts.x) || !isFinite(opts.y)) { E.error('Actors.spawn ' + type + ': needs numeric x and y'); return null; }
     const a = new Actor(type, def, opts);
-    if (!opts.restoring && def.rig !== 'mob' && !(def.rig === 'sprite' && def.gravity === false)) { const g = window.Spatial && Spatial.groundNear(a.x, a.y, 24); if (g != null) a.y = g; }
+    if (def.rig === 'human' && (a.x < 10 || a.x > h.W() - 10)) { a.x = U.clamp(a.x, 10, h.W() - 10); a.y = h.surfaceY(a.x); a.home = { x: a.x, y: a.y }; }   // never outside the world
+    if (!opts.restoring && def.rig !== 'mob' && !(def.rig === 'sprite' && def.gravity === false)) { const g = window.Spatial && Spatial.groundNear(a.x, a.y, 24); if (g != null) a.y = g; else if (def.rig === 'human') groundBy(a); }   // people never start in mid-air
     const R = RIGS[def.rig]; if (safe('rig ' + def.rig + '.init', R.init, R, a, opts) === false) { E.error('Actors.spawn ' + type + ': the ' + def.rig + ' rig could not start'); return null; }
     LIST.push(a);
     const b = opts.behave || def.behave; if (b && !opts.restoring) { const arr = Array.isArray(b[0]) ? b : [b]; for (const [n, args] of arr) a.push(n, args); }
@@ -26140,6 +26141,17 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
   // =====================================================================================================
   const walkTo = (a, tx, speed, near) => { const d = tx - a.x; if (Math.abs(d) <= (near || 3)) { a.want = 0; return true; } a.want = Math.sign(d) * Math.min(speed, Math.abs(d) * 6); a.face = Math.sign(d); return false; };
   const isMob = a => a.rig === 'mob';
+  // no ground under a new person (the surface map says ground over a shaft or a fresh hole): the nearest real ground beside it, never further down
+  function groundBy(a) {
+    for (let d = 3; d <= 64; d += 3) for (const s of [1, -1]) { const x = Math.round(a.x + s * d), g = Spatial.groundNear(x, a.y, 24); if (g != null && Spatial.standable(x, g, 8, 22)) { a.x = x; a.y = g; a.home = { x, y: g }; return; } }
+  }
+  // somebody stuck where nobody sees them (a ravine, a tower) turns up on the far side, still out of sight. Never through a house, a cave or somebody who can't climb
+  function pastIt(a, t) {
+    const h = H(), s = Math.sign(t.x - a.x); if (a.rig !== 'human' || a.unseen < .5 || a.data.noClimb || a.doorMode() === 1 || Math.abs(a.y - h.surfaceY(a.x)) > 60) return false;
+    for (let d = 12; d <= 220 && d < Math.abs(t.x - a.x) - 10; d += 4) { const x = Math.round(a.x + s * d), g = Spatial.groundNear(x, h.surfaceY(x), 12), y = g == null ? null : Spatial.settle(x, g, 8); if (h.interior(x, (y || a.y) - 6)) return false;
+      if (y != null && d > 20 && Math.abs(y - a.y) < 130 && Spatial.standable(x, y, 8, 22) && !h.water(x, y - 4) && !h.lava(x, y - 2) && Spatial.offscreen(x, y - 10, 24)) { a.teleport(x, y); return true; } }
+    return false;
+  }
   behaviour('idle', { start(a, g, st) { st.t = 0; }, update(a, dt, g, st) { a.want = 0; a.pose = g.pose || 'idle'; st.t += dt; if (g.face) { const t = target(g.face, a); if (t) a.face = t.x < a.x ? -1 : 1; } if (g.t != null && st.t >= g.t) return 'done'; } });
   behaviour('wander', {
     start(a, g, st) { st.t = 0; st.gx = null; },
@@ -26158,6 +26170,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       a.pose = run ? 'run' : 'walk';
       if (walkTo(a, t.x, sp, near)) return arrive(a, g);
       if (Math.abs(a.x - st.lx) < .02) st.stuck += dt; else st.stuck = 0; st.lx = a.x;
+      if (st.stuck > (g.stuck || 3) && pastIt(a, t)) { st.stuck = 0; return; }
       if (st.stuck > (g.stuck || 3) || (g.give && st.t > g.give)) { a.want = 0; a.pose = 'idle'; return 'fail'; }
     } });
   BEHAVIOURS.set('goto', BEHAVIOURS.get('pathTo'));
@@ -59111,10 +59124,11 @@ function vlMove(v,dt,ledge){
   while(Math.abs(dx)>1e-6){ const s=Math.abs(dx)>1?sx:dx;
     if(ledge&&og){ const fx=Math.round(v.x+3+sx*4), fy=Math.round(v.y+VL_H); let drop=true; for(let y=fy;y<fy+14;y++) if(vlSolid(fx,y)||vlSolid(fx-1,y)){ drop=false; break; } if(drop){ blocked=true; break; } }
     if(vlFree(v.x+s,v.y)) v.x+=s; else { let ok=false; for(let up=1;up<=4;up++) if(vlFree(v.x+s,v.y-up)){ v.x+=s; v.y-=up; ok=true; break; } if(!ok){ blocked=true; break; } }
+    if(v.deck&&og&&v.vy>=0) bodyDeckStep(v);
     dx-=s; }
-  if(og&&v.vy>=0){ let d=0; while(d<3&&vlFree(v.x,v.y+1)&&!vlFree(v.x,v.y+1+3-d)){ v.y+=1; d++; } }
-  if(vlFree(v.x,v.y+1)||v.vy<0){ v.vy=Math.min(v.vy+520*dt,300); let dy=v.vy*dt; const sy=Math.sign(dy); v.og=false;
-    while(Math.abs(dy)>1e-6){ const s=Math.abs(dy)>1?sy:dy; if(vlFree(v.x,v.y+s)) v.y+=s; else { if(s>0) v.og=true; v.vy=0; break; } dy-=s; } }
+  if(og&&v.vy>=0&&!(v.deck&&bodyOn(v.x,v.y))){ let d=0; while(d<3&&vlFree(v.x,v.y+1)&&!vlFree(v.x,v.y+1+3-d)){ v.y+=1; d++; } }
+  if(vlFree(v.x,v.y+1)&&!(v.deck&&bodyOn(v.x,v.y))||v.vy<0){ v.vy=Math.min(v.vy+520*dt,300); let dy=v.vy*dt; const sy=Math.sign(dy); v.og=false;
+    while(Math.abs(dy)>1e-6){ const s=Math.abs(dy)>1?sy:dy; if(s>0&&v.deck){ const r=bodyOn(v.x,v.y); if(r&&Math.floor(v.y+s+VL_H-.001)>=r){ v.y=r-VL_H; v.og=true; v.vy=0; break; } } if(vlFree(v.x,v.y+s)) v.y+=s; else { if(s>0) v.og=true; v.vy=0; break; } dy-=s; } }
   else { v.og=true; v.vy=0; }
   for(let k=0;k<8&&!vlFree(v.x,v.y);k++) v.y-=1;
   v.x=clamp(v.x,1,W-VL_W-1); if(v.y>H) v.y=H-VL_H-4;
@@ -59148,7 +59162,7 @@ function vlUpdateOne(v,dt){
   if(v.hop){ const H2=v.hop; H2.t+=dt; const t=Math.min(1,H2.t/H2.T), c=2*H2.pk-(H2.a.y+H2.b.y)/2;
     v.x=H2.a.x+(H2.b.x-H2.a.x)*t-3; v.y=(1-t)*(1-t)*H2.a.y+2*t*(1-t)*c+t*t*H2.b.y-VL_H; v.face=Math.sign(H2.b.x-H2.a.x)||v.face; v.og=false;
     if(t>=1){ v.hop=null; v.y=Math.round(v.y); for(let k=0;k<8&&!vlFree(v.x,v.y);k++) v.y-=1; v.og=!vlFree(v.x,v.y+1); } return; }
-  if(v.body&&v.body.busy||bodyWet(Math.round(cx),Math.round(v.y)+VL_H-BODY.deep)){ v.seat=null; bodyStep(v,dt,v.face*VL_SPD,{on:true}); return; }   // swimming, or half way up a wall
+  if(v.body&&(v.body.busy||v.body.leap||v.body.down)||bodyWet(Math.round(cx),Math.round(v.y)+VL_H-BODY.deep)){ v.seat=null; bodyStep(v,dt,v.face*VL_SPD,{on:true}); return; }   // swimming, half way up a wall or in the middle of a leap: that ends first
   const awake=v.st!=='sleep'&&v.st!=='doze'&&!(v.st==='sit'&&v.dozing);
   if(VL.talk===v&&VL.talkT>0&&awake&&v.st!=='flee'&&v.st!=='cower'){ v.face=px<cx?-1:1; v.vx=0; if(!v.seat) vlMove(v,dt,true); return; }
   // greet the player: turn, look, wave once in a while
@@ -76589,9 +76603,17 @@ function bodyBake(v,key,force){ const b=v.body, o=v.bake.get((r3dOn()?'r':'c')+k
 
 // ---- judgement: what is ahead? Looked at again every 2 px, about a hundred reads
 const bodyWet=(x,y)=>Fluids.count()>0&&Fluids.at(x,y)?1:0, bodyLava=(x,y)=>typeof Fluids2!=='undefined'&&Fluids2.lavaAt&&(Fluids2.lavaAt(x,y)||Fluids2.lavaAt(x,y-2))?1:0;
-function bodyFloor(x,y,up,dn){ if(vlSolid(x,y-1)){ for(let u=1;u<=up;u++) if(!vlSolid(x,y-1-u)) return y-u; return null; } for(let d=0;d<=dn;d++) if(vlSolid(x,y+d)) return y+d; return null; }
+// bridge decks: the top row of timber platforms and stone ledges carries people from above, like the hero (docs/bridges.md)
+function bodyDeck(x,r){ if(x<0||x>=W||r<1||r>=H) return false; const m=mask[r*W+x]; if(m!==39&&m!==58) return false; const a=mask[(r-1)*W+x]; return a!==39&&a!==58; }
+function bodyOn(x,y){ const r=Math.floor(y+VL_H-.001)+1, x0=Math.floor(x); for(let k=0;k<VL_W;k++) if(bodyDeck(x0+k,r)) return r; return 0; }   // the deck right under a body at (x, y)
+// walking on a deck: up and down its curve (after a sideways step)
+function bodyDeckStep(v){ for(let u=3;u>0;u--) if(bodyOn(v.x,v.y-u)&&vlFree(v.x,v.y-u)){ v.y-=u; return; }
+  if(!bodyOn(v.x,v.y)&&vlFree(v.x,v.y+1)) for(let d=1;d<=4;d++){ if(!vlFree(v.x,v.y+d)) return; if(bodyOn(v.x,v.y+d)){ v.y+=d; return; } } }
+function bodyFloor(x,y,up,dn){ if(vlSolid(x,y-1)){ for(let u=1;u<=up;u++) if(!vlSolid(x,y-1-u)) return y-u; return null; } for(let u=3;u>0;u--) if(bodyDeck(x,y-u)) return y-u; for(let d=0;d<=dn;d++) if(vlSolid(x,y+d)||bodyDeck(x,y+d)) return y+d; return null; }
 // a dry, safe place to land within reach across a gap: [px, floor] or null
-function bodyFar(x,ax,y,i0){ for(let w=i0;w<=i0+BODY.gap;w++){ let ok=0, f=0; for(let k=0;k<5;k++){ const c=x+ax*(w+k), g=bodyFloor(c,y,11,20); if(g==null||bodyWet(c,g-4)||bodyLava(c,g-1)) break; ok++; if(!k) f=g; } if(ok===5&&vlFree(x+ax*(w+2)-3,f-22)) return [w,f]; } return null; }
+function bodyFar(x,ax,y,i0){ for(let w=i0;w<=i0+BODY.gap;w++){ let ok=0, f=0; for(let k=0;k<5;k++){ const c=x+ax*(w+k), g=bodyFloor(c,y,11,20); if(g==null||bodyWet(c,g-4)||bodyLava(c,g-1)) break; ok++; if(!k) f=g; } if(ok===5&&vlFree(x+ax*(w+2)-3,f-22)&&bodyArc(x+ax*(i0-3),ax,y,w-i0+12,f-y)) return [w,f]; } return null; }
+// the whole leap is clear (a house wall or a branch in the way stops them in mid-air): the same arc bodyStep flies
+function bodyArc(x,ax,y,d,dy){ const T2=d/78, vy=-260*T2+dy/T2, bx=ax>0?x-6:x+1; for(let k=1;k<6;k++){ const t=T2*k/6; if(!vlFree(bx+ax*78*t,y-VL_H+vy*t+260*t*t-1)) return false; } return true; }
 // from the foot of a cliff: does it go on from here, or is it a pit with a wall too high to climb?
 function bodyOnward(x,ax,y){ for(let i=0;i<90;i++,x+=ax){ if(x<3||x>W-4) return false; const g=bodyFloor(x,y,46,60); if(g==null) return !vlSolid(x,y-1); y=g; } return true; }
 function bodyLook(v,ax,on){ BODY.stats.look++; const y0=Math.round(v.y)+VL_H, x0=ax>0?Math.floor(v.x+5.999)+1:Math.floor(v.x)-1; let y=y0, hole=0, bad=null, at=0;
@@ -76599,7 +76621,7 @@ function bodyLook(v,ax,on){ BODY.stats.look++; const y0=Math.round(v.y)+VL_H, x0
     if(g==null){ if(vlSolid(c,y-1)) return null; if(!hole) at=i; if(++hole<5) continue; bad='drop'; break; }                // a wall: that is for the hero's climbing
     hole=0; y=g; at=i; if(bodyLava(c,g-1)||(typeof Fire2!=='undefined'&&Fire2.burning&&Fire2.burning(c,g-2))){ bad='hot'; break; } if(bodyWet(c,g-BODY.deep)){ bad='water'; break; } }
   if(!bad) return null;
-  if(bad==='drop'){ const c=x0+ax*(at+3); let d=0; while(d<150&&!vlSolid(c,y+d)){ if(bodyLava(c,y+d)) bad='hot'; else if(bad==='drop'&&bodyWet(c,y+d)&&bodyWet(c,y+d+BODY.deep-1)) bad='water'; d++; }
+  if(bad==='drop'){ const c=x0+ax*(at+3); let d=0; while(d<150&&!vlSolid(c,y+d)&&!bodyDeck(c,y+d)){ if(bodyLava(c,y+d)) bad='hot'; else if(bad==='drop'&&bodyWet(c,y+d)&&bodyWet(c,y+d+BODY.deep-1)) bad='water'; d++; }
     if(bad==='drop'&&d<=(on?BODY.safe:BODY.stroll)) return null;
     if(bad==='water'&&d>60&&!bodyWet(c,y+30)) bad='drop';
     const far=bodyFar(x0,ax,y,at+3); if(far) return {act:'jump',at,w:far[0],y:far[1]-y};
@@ -76629,14 +76651,14 @@ function bodyStep(v,dt,want,o){ const b=v.body||(v.body=bodyNew()), ax=Math.abs(
     v.face=-D.s; v.vx=v.vy=0; v.og=!b.down; if(!b.down){ T.mode=null; T.vine=null; b.busy=false; v.face=D.s; b.lx=-99; } bodyPose(v,dt,ax); return false; }
   // the hero's scramble, up a step or a wall; nobody stops half way
   if(T.mode==='squeeze'){ bodyIn(v,ax||b.SQZ.dir); try{ sqzStep(dt); } finally { v.x=player.x; v.y=player.y+player.h-VL_H; v.vx=0; v.vy=0; v.og=true; bodyOut(v); } b.busy=T.mode==='squeeze'; if(!b.busy) for(let k=0;k<8&&!vlFree(v.x,v.y);k++) v.y-=1; b.lx=-99; bodyPose(v,dt,ax); return false; }
-  if(b.leap){ v.vx=b.leap; vlMove(v,dt,false); if(v.og){ b.leap=0; b.lx=-99; } b.key=null; return false; }
+  if(b.leap){ v.vx=b.leap; v.deck=true; vlMove(v,dt,false); v.deck=false; if(v.og){ b.leap=0; b.lx=-99; } b.key=null; return false; }
   if(ax&&v.og){ if(Math.abs(v.x-b.lx)>=2||b.ld!==ax||time>b.lt){ b.look=bodyLook(v,ax,o.on); b.lx=v.x; b.ld=ax; b.lt=time+.4; b.x0=v.x; }
     const L=b.look; if(L&&L.at-Math.abs(v.x-b.x0)<=2){
       if(L.act==='jump'){ const T2=(L.w+9)/78; b.leap=ax*78; v.vy=-(520*T2/2)+L.y/T2; v.og=false; b.look=null; if(Math.abs(v.x-player.x)<VW*.5) snd('jump',.25,v.x,v.y,{pitch:1.3}); return false; }
       if(L.act==='down'){ b.down={x:L.x-(ax>0?0:5),s:ax}; T.vine={side:-ax}; b.busy=true; v.og=false; return false; }
       if(L.act==='water'&&o.on){ b.wait+=dt; if(b.wait<1.1) stop=true; }                                                    // no other way: a moment at the edge, then in
       else stop=true; } else b.wait=0; }
-  const v0=ax&&!stop?want:0; bodyPose(v,dt,stop?0:ax,Math.abs(want)); v.vx=v0*b.SLO.k; let bl=vlMove(v,dt,false);
+  const v0=ax&&!stop?want:0; bodyPose(v,dt,stop?0:ax,Math.abs(want)); v.vx=v0*b.SLO.k*(v.og?1:.3); v.deck=true; let bl=vlMove(v,dt,false); v.deck=false;
   if(bl&&ax&&v.og&&!o.noClimb&&bodyClimb(v,dt,ax,false)) bl=false;
   return stop||bl; }
 // the hero's slope code decides how fast and in which pose; nothing to do for somebody who stands still
