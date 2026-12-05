@@ -16,7 +16,7 @@
 // places share; each place is its own save slot. World, home and player are separate, and change only through the functions below (multiplayer stays possible).
 (function () {
   'use strict';
-  const q = new URLSearchParams(location.search), V = 5, W = 400, H = 216, LIVE = /^\/(glimmerdeep-play\/)?(index\.html)?$/.test(location.pathname), DB0 = LIVE ? 'glimmerdeep' : 'glimmerdeep:' + location.pathname;
+  const q = new URLSearchParams(location.search), V = 6, W = 400, H = 216, LIVE = /^\/(glimmerdeep-play\/)?(index\.html)?$/.test(location.pathname), DB0 = LIVE ? 'glimmerdeep' : 'glimmerdeep:' + location.pathname;
   const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { globalThis.softFail?.(e); } };
   const keyOf = p => 'gd_roads:' + DB0 + ':' + p, dbOf = w => 'glimmerdeep:roads:' + w;   // p: the open world's name in menu keys ('open', 'w2'..'w6')
   window.RDWipe = p => { let J0 = null; try { J0 = JSON.parse(lsGet(keyOf(p))); } catch (e) { globalThis.softFail?.(e); } if (J0 && J0.world) { try { indexedDB.deleteDatabase(dbOf(J0.world.id)); } catch (e) { globalThis.softFail?.(e); } } lsSet(keyOf(p), null); };   // Campaign: a deleted or new world takes its journey with it
@@ -86,7 +86,8 @@
     // the lamp lies in any place that needs at least two answers, and there are always three or more of those
     const need = I.map(() => 0); for (const w of order) { const k = [], s = () => reach(k); for (let go = 1; go;) { go = 0; const a = s(); for (const i in find) { const x = Object.keys(WALLS).find(v => WALLS[v].key === find[i]); if (x !== w && a.includes(+i) && !k.includes(x)) { k.push(x); go = 1; } } } const a = s(); I.forEach((i, j) => { if (!a.includes(i)) need[j]++; }); }
     const deepest = I.filter((i, j) => !find[i] && need[j] >= 2 && (easy || hop[i] > 2)); if (deepest.length < (easy ? 1 : 3)) return null; const last = deepest[r() * deepest.length | 0], L = S[last];
-    const free = I.filter(i => i !== last && !find[i] && hop[i] > 1 && !wall[land[i]]), city = r() < .4 && free.length ? free[r() * free.length | 0] : 0, deep = [last, ...deal(deepest.filter(i => i !== last), r).slice(0, 2)];   // other places go as deep as the lamp's
+    const free = I.filter((i, j) => i !== last && !find[i] && need[j] >= order.length && hop[i] > 2), city = r() < .4 && free.length ? free[r() * free.length | 0] : 0,   // the White City is the far end: every wall stands before it
+      deep = [last, ...deal(deepest.filter(i => i !== last), r).slice(0, 2)];   // other places go as deep as the lamp's
     // what the fire remembers about the lamp: one true thing for every key. Together they leave at most two places
     const say = Object.keys(n).filter(l => l !== land[last]).map(l => ['And a lamp. ' + LANDS[l].no, i => i === city || land[i] !== l]), dx = L.x - S[0].x, dy = L.y - S[0].y; if (Math.abs(dx) > 25) say.push(['And a lamp. It burned to the ' + (dx > 0 ? 'east' : 'west') + '.', i => (S[i].x - S[0].x) * dx > 0]); if (Math.abs(dy) > 18) say.push(['And a lamp. It burned to the ' + (dy > 0 ? 'south' : 'north') + '.', i => (S[i].y - S[0].y) * dy > 0]);
     let clue = null; for (let k = 0; k < 30 && !clue; k++) { const c = deal(say, r).slice(0, order.length); if (I.filter(i => c.every(q => q[1](i))).length < 3) clue = c.map(q => q[0]); } if (!clue) return null;
@@ -94,7 +95,7 @@
     const P = {}, ids = S.map((_, i) => i ? 'p' + i : 'home'), used = new Set(), shown = {}, tr = deal(Object.keys(TRAITS).filter(k => !TRAITS[k].odd && !TRAITS[k].rare), r), odd = deal(Object.keys(TRAITS).filter(k => TRAITS[k].odd), r), oddAt = deal(I.filter(i => hop[i] > 1 || easy), r).slice(0, 4), names = {}, wl = {}; for (const l in LANDS) { names[l] = deal(LANDS[l].names, r); wl[l] = deal(LANDS[l].wonders, r); }
     let gi = 0, ti = 0; const gifts = deal(GIFTS, r), K = {};
     S.forEach((p, i) => { const l = land[i], at = { id: ids[i], land: l, x: Math.round(p.x), y: Math.round(p.y), hop: hop[i] }; if (!i) { P.home = Object.assign(at, { name: 'Home', layers: 2, size: 3 }); return; }
-      if (i === city) P[ids[i]] = Object.assign(at, CITY, { land: 'futuristic', trait: 'old', layers: 3, size: 5 }); else {
+      if (i === city) P[ids[i]] = Object.assign(at, CITY, { land: 'futuristic', trait: 'old', layers: 3, size: 5, wall: wall[l] }); else {
         const left = wl[l].filter(x => !used.has(x[0])), w = (left.length ? left : wl[l]).reduce((a, b) => (shown[b[1]] || 0) < (shown[a[1]] || 0) ? b : a); used.add(w[0]); shown[w[1]] = (shown[w[1]] || 0) + 1; const odds = oddAt.indexOf(i), pickT = () => { const fit = k => !/^lf:/.test(w[0]) || !TRAITS[k].tg.shape; for (let k = 0; k < tr.length; k++) { const x = tr[(ti + k) % tr.length]; if (fit(x)) { ti += k + 1; return x; } } return 'wood'; }, t = odds >= 0 ? odd[odds % odd.length] : pickT(); let z = deep.includes(i) ? 5 : 1 + (r() * 3 | 0) + (wall[l] ? 1 : 0); if (/^(ug|mon):/.test(w[0])) z = Math.max(2, z); if (find[i]) z = Math.min(3, z);
         P[ids[i]] = Object.assign(at, { name: names[l].pop(), wall: wall[l], wonder: w[0], look: w[1], rumor: w[2], where: w[3], trait: t, layers: Math.min(5, z), size: /mountain|mesa|temple.swamp|waterfall/.test(w[0]) || r() < .4 ? 4 : 3 }); }
       if (i === last) return; const k = find[i]; if (k) K[k] = Object.assign({ place: ids[i], opens: Object.keys(WALLS).find(x => WALLS[x].key === k), memory: [KEYS[k].mem, clue.pop()] }, KEYS[k]);
@@ -155,7 +156,8 @@
   const LAYER = ['#a0704a', '#8a919e', '#6f86e0', '#e0663a', '#b4c070'], SEA = ['#86cfca', '#62b2ba', '#4b98a6', '#3d8596', '#347788'].map(hex), LN = { forest: 'forest', autumn: 'autumn woods', jungle: 'jungle', desert: 'desert', swamp: 'swamp', snow: 'snow', futuristic: 'a strange light' }, LY = ['the topsoil', 'the Stone Caverns', 'the Crystal Hollows', 'the Ember Depths', 'the Ancient Ruins'];
   const road = (A, B, f) => { const L = Math.hypot(A.x - B.x, A.y - B.y); for (let t = 0; t <= L; t++) { const k = t / L, w = Math.sin(k * 6.283 + A.x) * Math.min(5, L / 10) * Math.sin(k * 3.1416); f(Math.round(A.x + (B.x - A.x) * k - (B.y - A.y) / L * w), Math.round(A.y + (B.y - A.y) * k + (B.x - A.x) / L * w), t, L); } };
   const mk = () => { const c = D.createElement('canvas'); c.width = W; c.height = H; return c; }, box = c => (x, y, w, h, f) => { c.fillStyle = f; c.fillRect(Math.round(x), Math.round(y), w, h); };
-  let G = null;   // the land itself, made once per journey
+  let G = null, ALL = false;   // the land itself, made once per journey; ALL: debug, every place shows
+  const kw = p => ALL ? Math.max(1, RD.known(p)) : RD.known(p);
   function land() {
     if (G) return G; const P = Object.values(RD.PLACES), S = RD.J.world.seed, n = noise(S + 5), m = noise(S + 77), N = W * H, sd = new Float32Array(N), bi = new Uint8Array(N), occ = new Uint8Array(N), riv = new Uint8Array(N), c = mk(), g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data, d = box(g);
     let s = S % 99991 + 3; const r = () => (s = s * 16807 % 2147483647) / 2147483647, R = RD.ROADS.map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), disc = (A, x, y, z) => { for (let j = -z; j <= z; j++) for (let i = -z; i <= z; i++) if (i * i + j * j <= z * z && x + i >= 0 && x + i < W && y + j >= 0 && y + j < H) A[(y + j) * W + x + i] = 1; };
@@ -210,7 +212,7 @@
   const wall = (d, x, y, w, t) => { for (let i = 0; i < 9; i++) { const a = i * .698 + .3, X = Math.round(x + Math.cos(a) * 23), Y = Math.round(y - 1 + Math.sin(a) * 17);
     if (w === 'storm') { d(X - 2, Y, 5, 1, '#a8783c'); d(X - 1, Y - 2, 4, 1, '#a8783c'); d(X + 2, Y - 1, 1, 1, '#a8783c'); } else if (w === 'cold') { d(X - 2, Y, 5, 1, '#5f8fb4'); d(X, Y - 2, 1, 5, '#5f8fb4'); d(X - 1, Y - 1, 3, 3, '#5f8fb4'); d(X, Y, 1, 1, '#fff'); } else if (w === 'dark') { d(X - 3, Y - 1, 7, 3, '#2a2430'); d(X - 2, Y - 2, 5, 5, '#2a2430'); if (i % 3 === 0) { d(X - 1, Y, 1, 1, '#e0b84e'); d(X + 1, Y, 1, 1, '#e0b84e'); } } else { d(X - 3, Y + 1, 7, 1, '#4a5a30'); d(X - 2, Y - 1, 1, 2, '#4a5a30'); d(X + 1, Y - 2, 1, 3, '#4a5a30'); d(X, Y, 1, 1, '#a8402c'); } } };
   function paper(pick) {
-    const c = mk(), g = c.getContext('2d'), d = box(g), L = land(), im = g.createImageData(W, H), o = im.data, pap = hex('#dcc794'), pa2 = hex('#d4bd88'), fold = hex('#cbb37e'), ink = hex('#7b5f3e'), mid = hex('#b89c69'), P = L.P, kn = P.map(p => RD.known(p.id));
+    const c = mk(), g = c.getContext('2d'), d = box(g), L = land(), im = g.createImageData(W, H), o = im.data, pap = hex('#dcc794'), pa2 = hex('#d4bd88'), fold = hex('#cbb37e'), ink = hex('#7b5f3e'), mid = hex('#b89c69'), P = L.P, kn = P.map(p => kw(p.id));
     const walk = RD.ROADS.filter(e => e.every(RD.seen)).map(([a, b]) => [RD.PLACES[a], RD.PLACES[b]]), lit = P.filter((_, i) => kn[i] === 2), dim = P.filter((_, i) => kn[i] === 1);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = y * W + x, z = q * 4, j = (L.m(x / 9, y / 9) - .5) * 26, s = L.sd[q]; let a = 1e9, b = 1e9; for (const p of lit) a = Math.min(a, Math.hypot(p.x - x, p.y - y) - 4); for (const [A, B] of walk) { const dx = B.x - A.x, dy = B.y - A.y, t = clamp(((x - A.x) * dx + (y - A.y) * dy) / (dx * dx + dy * dy), 0, 1); a = Math.min(a, Math.hypot(x - A.x - dx * t, y - A.y - dy * t) + 16); } for (const p of dim) b = Math.min(b, Math.hypot(p.x - x, p.y - y)); a += j; b += j;
       const rim = Math.min(x, y, W - 1 - x, H - 1 - y) - 9; if (rim < 0) a = b = 1e9; else if (rim < 13) { const f = (13 - rim) * 2.6 * (.4 + L.m(x / 6 + 40, y / 6)); a += f; b += f; }   // the paint frays out before the frame
@@ -233,12 +235,12 @@
     return c;
   }
   let ui = null; const RM = window.RoadMap = { isOpen: () => !!ui, paper: p => paper(p || []) };
-  RM.close = v => { if (!ui) return; const u = ui; ui = null; removeEventListener('keydown', u.key, true); removeEventListener('resize', u.fit); clearInterval(u.beat); u.el.remove(); u.done(v || null); };
-  RM.about = p => { const k = RD.known(p.id), dp = RD.me.deep[p.id] || 0, f = Object.values(RD.KEEP).filter((q, i) => q.place === p.id && RD.J.home.keepsakes.includes(Object.keys(RD.KEEP)[i]))[0], a = [];
+  RM.close = v => { if (!ui) return; const u = ui; ui = null; removeEventListener('keydown', u.key, true); removeEventListener('resize', u.fit); clearInterval(u.beat); ALL = false; u.el.remove(); u.done(v || null); };
+  RM.about = p => { const k = kw(p.id), dp = RD.me.deep[p.id] || 0, f = Object.values(RD.KEEP).filter((q, i) => q.place === p.id && RD.J.home.keepsakes.includes(Object.keys(RD.KEEP)[i]))[0], a = [];
     if (p.id === 'home') a.push('Your fire burns here.'); else if (k === 2) { a.push((RD.TRAITS[p.trait] ? RD.TRAITS[p.trait].n + '. ' : '') + (dp ? 'You reached ' + LY[dp - 1] + '.' : 'You have not gone down yet.')); if (f) a.push('You found the ' + f.name + '.'); } else a.push('"' + p.rumor + '"'); if (!RD.open(p.id)) a.push('Closed by ' + RD.WALLS[p.wall].n + '.'); return a.join(' '); };
   RM.open = function (o) {
-    if (ui) return ui.p; o = o || {}; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => RD.known(p.id)); ov.id = 'roadMap';
-    ov.innerHTML = "<style>#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative;border:4px solid #1e1418;box-shadow:0 0 0 3px #e8b250,0 0 0 7px #1e1418}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap b{font-weight:400;font-size:26px;line-height:1.1;color:#ffd47e}#roadMap p{margin:0;font-size:16px;line-height:1.45;height:4.4em;width:min(92vw,900px)}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:20px;display:block}#roadMap button{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.on{color:#fff6d8;background:#9c2a1e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
+    if (ui) return ui.p; o = o || {}; ALL = !!o.all; const pick = o.pick || [], ov = D.createElement('div'), cv = mk(), g = cv.getContext('2d'), P = Object.values(RD.PLACES).filter(p => kw(p.id)); ov.id = 'roadMap';
+    ov.innerHTML = "<style>#roadMap,#roadMap *{cursor:var(--gc-arrow,default)}#roadMap button{cursor:var(--gc-hand,pointer)!important}#roadMap{position:fixed;inset:0;z-index:2147482000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(7,6,12,.86);font-family:'Silkscreen','Courier New',monospace;color:#f6ecd8;text-align:center;user-select:none;-webkit-user-select:none}#roadMap .pp{position:relative;border:4px solid #1e1418;box-shadow:0 0 0 3px #e8b250,0 0 0 7px #1e1418}#roadMap canvas{display:block;image-rendering:pixelated;touch-action:none}#roadMap b{font-weight:400;font-size:26px;line-height:1.1;color:#ffd47e}#roadMap p{margin:0;font-size:16px;line-height:1.45;height:4.4em;width:min(92vw,900px)}#roadMap p u{text-decoration:none;color:#ffd47e;font-size:20px;display:block}#roadMap button{position:absolute;right:max(12px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));font:inherit;font-size:16px;color:#f6ecd8;background:#2e1c1a;border:2px solid #7a4a28;min-width:44px;min-height:44px;cursor:pointer}#roadMap i{position:absolute;font-style:normal;pointer-events:none;white-space:nowrap;transform:translate(-50%,0);line-height:1.15;padding:0 .35em;color:#2a1a12;background:#e8d7a8;box-shadow:0 0 0 1px #6b5236}#roadMap i.on{color:#fff6d8;background:#9c2a1e}#roadMap .pp canvas+canvas{position:absolute;left:0;top:0;pointer-events:none}</style>";
     const t = ov.appendChild(D.createElement('b')), box2 = ov.appendChild(D.createElement('div')), info = ov.appendChild(D.createElement('p')), x = ov.appendChild(D.createElement('button')); const gl = mk(), gg = gl.getContext('2d'); box2.className = 'pp'; box2.append(cv, gl); t.textContent = o.title || 'The world you remember'; x.textContent = 'X'; x.title = 'Close';
     const HINT = pick.length ? 'Choose where the road goes. Arrow keys and Enter work too.' : 'Right-click a place to cross it out. N opens this map.', draw = () => g.drawImage(paper(pick), 0, 0); draw();
     const tags = P.filter(p => RD.seen(p.id)).map(p => { const e = D.createElement('i'); e.textContent = p.name; box2.appendChild(e); return [p, e]; });
@@ -246,7 +248,7 @@
       for (const [p, e] of tags) { e.style.fontSize = f + 'px'; const w = p.name.length * f * .68 + 6, opt = [[p.x * s, (p.y + 8) * s], [p.x * s, (p.y - 14) * s - f], [p.x * s + w / 2 + 14 * s, p.y * s], [p.x * s - w / 2 - 14 * s, p.y * s]].map(q => [clamp(q[0], w / 2 + 6 * s, W * s - w / 2 - 6 * s), clamp(q[1], 7 * s, (H - 8) * s - f)]), hit = q => put.reduce((n, r) => n + (Math.abs(r[0] - q[0]) < (r[2] + w) / 2 && Math.abs(r[1] - q[1]) < f + 2 ? 1 : 0), 0) + Object.values(P).reduce((n, r) => n + (r !== p && Math.abs(r.x * s - q[0]) < w / 2 + 7 * s && Math.abs(r.y * s - q[1]) < 8 * s ? .6 : 0), 0), b = opt.map((q, i) => [hit(q) + i * .1, q]).sort((a, c) => a[0] - c[0])[0][1]; put.push([b[0], b[1], w]); e.style.left = b[0] + 'px'; e.style.top = b[1] + 'px'; } }; fit();
     const at = e => { const r = cv.getBoundingClientRect(), X = (e.clientX - r.left) / r.width * W, Y = (e.clientY - r.top) / r.height * H; return P.map(p => [p, Math.hypot(p.x - X, p.y - Y)]).filter(q => q[1] < 17).sort((a, b) => a[1] - b[1]).map(q => q[0])[0]; };
     let cur = null, tick = 0; const glow = () => { gg.clearRect(0, 0, W, H); const G = box(gg), t = tick++; for (const q of pick) { const p = RD.PLACES[q], on = cur === p; if (!on && cur && pick.includes(cur.id)) continue; road(RD.PLACES[RD.place], p, (x, y, k) => { if ((k - t + 4000) % 8 < (on ? 5 : 2)) G(x, y, on ? 2 : 1, 2, on ? '#ffcf5a' : '#f6e6ba'); if (on && (k - t + 4000) % 8 === 4) G(x, y, 2, 2, '#fff8dc'); }); if (on) { G(p.x - 11, p.y + 6, 23, 2, '#ffcf5a'); G(p.x - 9, p.y + 8, 19, 1, K); } } };
-    const say = p => { cur = p || null; info.textContent = ''; if (p) { const u = D.createElement('u'); u.textContent = (RD.seen(p.id) ? p.name : (LN[p.land][0] === 'a' && p.land !== 'autumn' ? '' : 'Unknown ') + LN[p.land]) + (p.id === RD.place ? ' · you are here' : pick.includes(p.id) ? ' · go' : ''); info.append(u, RM.about(p)); } else info.textContent = HINT; cv.style.cursor = p && pick.includes(p.id) ? 'pointer' : 'default'; for (const [q, e] of tags) e.classList.toggle('on', q === p); glow(); }; const rest = pick.length ? RD.PLACES[pick[0]] : RD.PLACES[RD.place]; say(rest); const beat = pick.length && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? setInterval(glow, 90) : 0;
+    const say = p => { cur = p || null; info.textContent = ''; if (p) { const u = D.createElement('u'); u.textContent = (RD.seen(p.id) ? p.name : (LN[p.land][0] === 'a' && p.land !== 'autumn' ? '' : 'Unknown ') + LN[p.land]) + (p.id === RD.place ? ' · you are here' : pick.includes(p.id) ? ' · go' : ''); info.append(u, RM.about(p)); } else info.textContent = HINT; cv.style.cursor = p && pick.includes(p.id) ? 'var(--gc-hand, pointer)' : 'var(--gc-arrow, default)'; for (const [q, e] of tags) e.classList.toggle('on', q === p); glow(); }; const rest = pick.length ? RD.PLACES[pick[0]] : RD.PLACES[RD.place]; say(rest); const beat = pick.length && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ? setInterval(glow, 90) : 0;
     let hold = 0, held = false; const cross = p => { if (p && p.id !== 'home') { RD.mark(p.id); draw(); } };
     cv.onpointermove = e => { const p = at(e); if (p || !pick.length) say(p || rest); }; cv.oncontextmenu = e => { e.preventDefault(); if (!held) cross(at(e)); }; cv.onpointerdown = e => { held = false; if (e.pointerType !== 'mouse') { say(at(e)); hold = setTimeout(() => { held = true; cross(at(e)); }, 550); } }; cv.onpointerup = () => clearTimeout(hold);
     cv.onclick = e => { const p = at(e); if (!held && p && pick.includes(p.id)) RM.close(p.id); }; ov.onclick = e => { if (e.target === ov) RM.close(); }; x.onclick = () => RM.close();
@@ -12642,7 +12644,7 @@ G.Wind=S;
 //   Weather2.drawWorld(nctx)          art resolution, before lighting
 //   Weather2.drawOverlay(ctx,Sd,cw,ch) after lighting (uses ctx's current transform; world drawn at W*Sd x H*Sd)
 //   Weather2.state() -> {rain,snow,fog,wind,flash,wet,storm}
-//   Weather2.slant = extra rain slope (x per y) on top of the wind's own; the game sets it from wind past 1
+//   Weather2.air = the game's whole wind (signed, may pass 1); Weather2.lean() / snowLean(): how far rain / snow lean (x per y)
 //   Weather2.onThunder = (power0..1, distance0..1) => {}
 //   Weather2.cost -> {update,world,overlay} rolling ms
 (function(G){
@@ -12650,7 +12652,7 @@ G.Wind=S;
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, R=Math.random;
 const T={rain:0,snow:0,fog:0,wind:-.25,storm:0}, C={rain:0,snow:0,fog:0,wind:-.25,storm:0};
 let amb=[168,176,190];
-let W=0,H=0,PAD=0,NS=0, time=0, gust=-.25, slope=-.12, wet=0, flash=0, frameN=0;
+let W=0,H=0,PAD=0,NS=0, time=0, gust=-.25, air=-.25, slope=-.12, sslope=-.4, wet=0, flash=0, frameN=0;
 let topV,topSol,coverTop,dripY,groundS,snowAcc,openH,openF,fogG,tmpF, topS,topS2, mapSlope=0, buildSlope=0, scanV=0, scanS=0, haveV=false;
 let fogLvlS=null, covUp=null, BOX=0, BOY=0; /*nolines-covup*/ let blkFirst=null, solFirst=null, slFirst=null, blkRun=null; /*perfdraw1, perf7, perfweather*/ let blk=null, isSolidF=null, isCoverF=null, CX=0, CY=0, FB=[0,0], FBn=[0,0];
 /*fogsolid*/ const MX=24, MY=24, LXM=64, LYM=64; let surfF=null, eV=null, eS=null, eC=null, eK=null, EXS=0, EW=0, EX0=0, EY0=0, FC0=[0,0], lastB=[1e9,1e9], camV=[0,0], prevC=[0,0], FBimg=[0,0], FBo=[0,0], lvlA=null, lvlN=null, topW=null, topN=null, lvS=null, curtQ=0, curtS=NaN, pA0=null, pA1=null, pB0=null, pB1=null, pAf=null, pBf=null, phA=0, phA2=0, phR=0, lastFogT=-1, fogNow=false; const o2=[0,0];
@@ -12692,6 +12694,10 @@ const DPMAX=48, dx=new Float32Array(DPMAX), dy=new Float32Array(DPMAX), dv=new F
 let FMAX=0, fx,fy,fv,fp,fs, fn=0;
 let pulses=[], bolt=null, thunderQ=[], thunderT=4;
 
+// One air moves everything that falls: the wind is a sideways speed, and each thing leans by how slowly it falls.
+// Rain falls fast and leans a little, snow drifts and goes sideways early. air is the game's whole wind (API.air, past the
+// clamped 1 the haze uses) plus the gust noise; slope / sslope are x per y for rain and for snow.
+function leans(){ slope=clamp(air*.55,-3.5,3.5); sslope=clamp(air*1.6,-6,6); }
 function spawnX(sl_){ const lo=Math.min(0,-sl_*H)-8, hi=W+Math.max(0,-sl_*H)+8; return lo+R()*(hi-lo); }
 function initLayer(L){ L.max=Math.ceil(W*L.k); L.n=0; L.x=new Float32Array(L.max); L.y=new Float32Array(L.max); L.v=new Float32Array(L.max); L.l=new Uint8Array(L.max); L.al=new Uint8Array(L.max);
   for(let i=0;i<L.max;i++) respawnDrop(L,i,true); }
@@ -12715,14 +12721,14 @@ function init(w,h){
   for(let i=0;i<FMAX;i++) respawnFlake(i,true);
   sn=rn=dn=0; pulses=[]; bolt=null; thunderQ=[];
 }
-function respawnFlake(i,spread){ const near=R()<(API.big?.6:.22); fs[i]=near?2:1; fv[i]=near?34+R()*10:14+R()*14; fp[i]=R()*6.283; fx[i]=spawnX(gust*1.6); fy[i]=spread?-R()*H*1.1:-2-R()*20; }
+function respawnFlake(i,spread){ const near=R()<(API.big?.6:.22); fs[i]=near?2:1; fv[i]=near?34+R()*10:14+R()*14; fp[i]=R()*6.283; fx[i]=spawnX(sslope); fy[i]=spread?-R()*H*1.1:-2-R()*20; }
 
 function set(o,instant){
   for(const k in T) if(o[k]!=null) T[k]=clamp(+o[k],k==='wind'?-1:0,1);
   if(o.ambient){ const a=o.ambient; amb[0]=a[0]|0; amb[1]=a[1]|0; amb[2]=a[2]|0; } /*perfweather: in place (amb is private)*/
-  if(instant){ for(const k in T) C[k]=T[k]; wet=Math.max(wet,C.rain); gust=C.wind; slope=clamp(gust*.55+API.slant,-3.5,3.5);
+  if(instant){ for(const k in T) C[k]=T[k]; wet=Math.max(wet,C.rain); gust=air=C.wind; leans();
     for(const L of LAYERS){ L.n=Math.round(L.max*Math.pow(C.rain,.85)); for(let i=0;i<L.n;i++){ L.x[i]=spawnX(slope); L.y[i]=-10+R()*(H+10); } }
-    fn=Math.round(W*.9*C.snow); for(let i=0;i<fn;i++){ fx[i]=spawnX(gust*1.6); fy[i]=R()*H; } }
+    fn=Math.round(W*.9*C.snow); for(let i=0;i<fn;i++){ fx[i]=spawnX(sslope); fy[i]=R()*H; } }
 }
 
 // ---------- terrain scanning (incremental, a slice per frame) ----------
@@ -12875,7 +12881,7 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   epoch(isSolid,isCover,fast); /*perfhaze*/
   ease('rain',.25,dt); ease('snow',.25,dt); ease('fog',.12,dt); ease('wind',3,dt); ease('storm',.3,dt); /*perfweather: no closure per frame*/
   gust=C.wind+(n1(time*.23)*.6+n1(time*.9+7.3)*.28)*(.12+.28*Math.abs(C.wind)+.4*C.storm);
-  slope=clamp(gust*.55+API.slant,-3.5,3.5);   /* slant: the game's wind past 1 lays the rain over, nearly flat in a wind no storm brings */
+  air=gust+(API.air==null?0:API.air-C.wind); leans();
   wet=clamp(wet+(C.rain>wet?(C.rain-wet)*dt*.09:-dt*.006),0,1);
   scanCols(); /*fogsolid*/ { const ax=CX-prevC[0], ay=CY-prevC[1]; prevC[0]=CX; prevC[1]=CY;
     if(Math.abs(ax)>80||Math.abs(ay)>80){ camV[0]=camV[1]=0; } else { camV[0]+=(ax-camV[0])*.3; camV[1]+=(ay-camV[1])*.3; }
@@ -12919,10 +12925,10 @@ function update(dt,isSolid,surfaceY,isCover,fast){
   }
   for(let i=0;i<rn;i++){ rt[i]+=dt; if(rt[i]>.45){ rn--; rx[i]=rx[rn]; ry[i]=ry[rn]; rt[i]=rt[rn]; i--; } }
   // snow
-  const fwant=Math.min(FMAX,Math.round(W*.9*C.snow*API.density*(API.big?2:1)*(1+Math.abs(gust)*1.6*H/W))); /* wind spreads them wider */ while(fn<fwant){ respawnFlake(fn,false); fn++; } if(fn>fwant) fn=fwant;
-  const fl=Math.min(0,-gust*1.6*H)-30, fh=W+Math.max(0,-gust*1.6*H)+30;
+  const fwant=Math.min(FMAX,Math.round(W*.9*C.snow*API.density*(API.big?2:1)*(1+Math.min(2.5,Math.abs(sslope)*H/W)))); /* wind spreads them wider */ while(fn<fwant){ respawnFlake(fn,false); fn++; } if(fn>fwant) fn=fwant;
+  const fl=Math.min(0,-sslope*H)-30, fh=W+Math.max(0,-sslope*H)+30;
   for(let i=0;i<fn;i++){
-    let x=fx[i]+(gust*fv[i]*1.6+Math.sin(time*1.4+fp[i])*7)*dt, y=fy[i]+fv[i]*dt;
+    let x=fx[i]+(sslope*fv[i]+Math.sin(time*1.4+fp[i])*7)*dt, y=fy[i]+fv[i]*dt;
     if(x<fl) x+=fh-fl; else if(x>fh) x-=fh-fl;
     const xi=Math.round(x), yi=Math.round(y);
     if(yi>=H){ respawnFlake(i,false); continue; }
@@ -13051,7 +13057,7 @@ function drawOverlay(ctx,Sd,cw,ch){
 }
 
 function state(){ return {rain:C.rain,snow:C.snow,fog:C.fog,wind:gust,storm:C.storm,flash,wet}; }
-const API={isWater:null,onWater:null,shift,density:1,slant:0,init,set,update,drawWorld,drawOverlay,state,onThunder:null,cost,
+const API={isWater:null,onWater:null,shift,density:1,air:null,lean:()=>slope,snowLean:()=>sslope,init,set,update,drawWorld,drawOverlay,state,onThunder:null,cost,
   _debug:()=>({FB,FBimg,cam:[CX,CY],blit:(c,Sd,cw,ch)=>fogBlit(c,fogC,Sd,cw,ch,FBimg),fog32,FW,FH,openF,openH,fogG,topSol,LAYERS,topV,topS,mapSlope,slope,sn,dn,rn,fn,drops:LAYERS.map(L=>L.n)}), strike:(d,x)=>lightning(d,x)};
 G.Weather2=API;
 })(typeof window!=='undefined'?window:globalThis);
@@ -76555,6 +76561,7 @@ const rdK=()=>typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E', 
 // the last stretch of every road is level, and nothing is built, dug or flooded there: you can always walk out
 const rdShut=()=>['left','right'].find(s=>{ const a=RD.roads('home',s); return a.length&&a.every(p=>RD.PLACES[p].wall); })||'right', rdHx=()=>Math.round(W*(rdShut()==='right'?.7:.3)), rdEdges=()=>['left','right'].filter(s=>rdOn(s).length).map(s=>s==='left'?[0,120]:[W-121,W-1]).concat(rdHome()?[[rdHx()-84,rdHx()+84]]:rdP().wonder==='giant'?[[(rdDoor()?W-VW*.85:VW*.85)-90,(rdDoor()?W-VW*.85:VW*.85)+90]]:[]);   // ground kept free: the road ends and the hearth's place
 { cmpShape=extendFn(cmpShape,prev=>function(base){ prev(base); for(const s of ['left','right']) if(rdOn(s).length){ const at=d=>s==='left'?d:W-1-d, h=surf[at(110)]; for(let d=0;d<110;d++){ const u=clamp((d-70)/40,0,1), k=u*u*(3-2*u); surf[at(d)]=Math.round(h+(surf[at(d)]-h)*k); } }
+    for(const s of ['left','right']) if(rdOn(s).length){ const x=rdGx(s), h=surf[x]; for(let d=-44;d<=44;d++){ const i=x+d; if(i<0||i>=W) continue; const u=clamp((Math.abs(d)-26)/18,0,1), k=u*u*(3-2*u); surf[i]=Math.round(h+(surf[i]-h)*k); } }   // a road gate stands on level ground
     if(rdHome()||rdP().wonder==='giant'){ const x=rdHome()?rdHx():Math.round(rdDoor()?W-VW*.85:VW*.85), h=surf[x]; for(let d=-80;d<=80;d++){ const u=clamp((Math.abs(d)-42)/38,0,1), k=u*u*(3-2*u); surf[x+d]=Math.round(h+(surf[x+d]-h)*k); } } }); }
 { cmpFinish=extendFn(cmpFinish,prev=>function(){ prev(); if(rdP().wonder!=='giant') trees=trees.filter(t=>!t.giant&&!(rdHome()&&Math.abs(t.x-rdHx())<46)); }); }   // the great tree stands in the forest
 { calmOcc=extendFn(calmOcc,prev=>function(){ return prev().concat(rdEdges()); }); cvUsed=extendFn(cvUsed,prev=>function(u){ prev(u); for(const e of rdEdges()) u.push(e.slice()); }); }
@@ -76638,26 +76645,34 @@ function rdKeepsake(){ const k=rdKeyOf(RD.place); if(!k||RD.me.holding.includes(
 // ---- arriving
 function rdArrive(){ const me=RD.me, first=RDG.trip<0; rdPlaceAll();
   if(RDG.trip!==RD.J.trip){ if(me.carry) rdUnpack(me.carry); RDG.tod=me.tod!=null?me.tod:tod; tod=RDG.tod; window.__forceFog=0;
-    const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd==='left'?14:sd==='right'?W-24:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
+    const sd=me.from&&RD.PLACES[me.from]&&me.from!==RD.place?RD.side(RD.place,me.from):''; rdPut(sd?rdGx(sd)-player.w/2:RDG.hearth?RDG.hearth.x-15:player.x); player.face=sd==='right'?-1:1; RDG.trip=RD.J.trip; if(first||me.carry) SaveSys.save('manual'); } }
 
 // ---- what E does here
 // what a stone says: where its road goes, and how to get there or what closes it
 const rdStone=a=>{ const N=p=>RD.PLACES[p].name+', '+RD.LAND_N[RD.PLACES[p].land], op=a.filter(p=>RD.open(p)), sh=a.filter(p=>!RD.open(p)), t=[];
-  if(op.length) t.push((op.length>1?'These roads go to ':'This road goes to ')+op.map(N).join(' and ')+'. Walk off the edge of the land to travel'+(op.length>1?', and choose on the map.':'.'));
+  if(op.length) t.push((op.length>1?'These roads go to ':'This road goes to ')+op.map(N).join(' and ')+'. Its gate stands at the edge of the land: step in and press '+rdK()+'.');
   for(const p of sh) t.push('The road to '+N(p)+' is closed by '+RD.WALLS[RD.PLACES[p].wall].n+'. '+RD.clue(RD.PLACES[p].wall));
   return t.join(' '); };
-const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:40; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it
+const rdSign=s=>{ const a=rdOn(s), d=a.length&&a.every(p=>RD.PLACES[p].wall)?175:84; return s==='left'?d:W-d; };   // a stone about a wall stands in front of it; otherwise beside the gate
 function rdNear(x,y,r){ return Math.abs(x-rdCx())<r&&Math.abs(y-rdFeet())<22; }
 function rdAct(){ if(!RDG.ready||RDG.busy) return null; const h=RDG.hearth, J=RD.J, L=RDG.lamp, K=rdKeepsake();
   for(const b of RDG.loads) if(rdNear(b.x,b.y,14)) return ['Pick up what you lost',()=>{ b.items=b.items.map(s=>{ const n=Inventory.addStack(s); return n?Object.assign(s,{n}):null; }).filter(Boolean); if(b.items.length) HUD2.say('Your pack is full'); else RDG.loads.splice(RDG.loads.indexOf(b),1); rdSnd('pickup',{vol:.8}); SaveSys.auto&&SaveSys.save('manual'); }];
   if(K&&rdNear(K.x,K.y,14)) return ['Take the '+RD.KEEP[K.k].name,()=>{ RD.takeKeepsake(K.k); rdSnd('crystal',{vol:.6,pitch:.8}); rdSay(RD.KEEP[K.k].found); }];
-  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago. Walk to the edge of the land to follow it.',h); }];
+  if(h&&rdNear(h.x,h.y,18)){ if(!J.home.lit) return ['Light the hearth',()=>{ RD.lightHearth(); rdSnd('whoosh',{vol:.5,pitch:.8}); VFX.emit('sparkle',h.x,h.y-10,{power:3}); rdSay('Warm again... Everyone took the road '+(rdShut()==='right'?'west':'east')+', long ago. Their gate still stands at the edge of the land.',h); }];
     const k=RD.me.holding[0]; if(k) return ['Lay the '+RD.KEEP[k].name+' by the fire',async()=>{ RD.wakeKeepsake(k); rdSnd('crystal',{vol:.8,pitch:1.1}); VFX.emit('sparkle',h.x,h.y-12,{power:5}); const m=RD.KEEP[k].memory; if(RD.KEEP[k].gift){ player.hpMax+=2; player.hp=player.hpMax; } rdSay(m[0],h); await rdWait(7000); if(rdHome()) rdSay(m[1],h); }]; }
   if(L&&!J.world.lamp.lit&&rdNear(L.x,L.y,18)) return ['Light the great lamp',async()=>{ RD.lightLamp(); rdSnd('crystal',{vol:1,pitch:.6}); VFX.emit('sparkle',L.x,L.top-8,{power:8}); rdSay('Far above, a star comes back.'); }];
+  for(const s of ['left','right']){ const a=rdOn(s).filter(p=>RD.open(p)), x=rdGx(s); if(a.length&&Math.abs(x-rdCx())<16&&Math.abs(surf[x]-rdFeet())<26) return [a.length>1?'Take the road':'Take the road to '+(RD.seen(a[0])?RD.PLACES[a[0]].name:RD.LAND_N[RD.PLACES[a[0]].land]),()=>rdGate(s,a)]; }
   for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return ['Read the stone',()=>rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]})]; }
   return null; }
 
 // one road: keep walking. Several: the paper map opens and you choose
+// ---- road gates: every road out of a place starts at an old rune gate by the edge. It glows while its road is open, light drifts
+// through it, and E takes the road (with more than one road there, you choose on the map). A closed road's gate is cold.
+const rdGx=s=>s==='left'?34:W-35, rdGk=s=>'rune_gate'+((typeof GT_BIO!=='undefined'&&GT_BIO[rdP().land])||'_moss')+(rdOn(s).some(p=>RD.open(p))?'':'_cold'), rdGc=()=>(typeof GT_RGB!=='undefined'&&GT_RGB[rdP().land])||[255,212,126];
+async function rdGate(s,a){ if(RDG.busy) return; const x=rdGx(s), y=surf[x]; rdSnd('crystal',{vol:.7,pitch:.7}); try{ Audio2.play('nature',{vol:.5,n:2,pitch:1}); }catch(e){ globalThis.softFail?.(e); } try{ VFX.emit('sparkle',x,y-22,{power:5}); }catch(e){ globalThis.softFail?.(e); } RDG.gateT=time; await rdWait(380); rdLeave(a,s); }
+function rdGateFx(){ const c=rdGc(); for(const s of ['left','right']){ if(!rdOn(s).some(p=>RD.open(p))) continue; const x=rdGx(s), y=surf[x]; if(!rdIn(x,y,40)) continue; const hot=time-(RDG.gateT||-9)<.6?3:1;
+    for(let i=0;i<14*hot;i++){ const u=(i*.618+time*(.18+i%4*.05))%1, px=Math.round(x-9+((i*7.3)%18)+Math.sin(time*1.7+i)*1.5), py=Math.round(y-2-u*36); nctx.globalAlpha=Math.sin(u*Math.PI)*.85; nctx.fillStyle=i%3?'rgb('+c.join()+')':'#fff8dc'; nctx.fillRect(px,py,1,i%5?1:2); } }   // motes rise through the arch
+  nctx.globalAlpha=1; }
 async function rdLeave(a,sd){ if(a.length===1&&rdOn(sd).length===1) return rdGo(a[0]); for(const k in keys) keys[k]=false; const to=await RoadMap.open({title:sd==='left'?'The road west':'The road east',pick:a}); if(to) rdGo(to); else { player.x+=sd==='left'?14:-14; RDG.hold=0; } }
 function rdWorld(){ if(!RDG.ready||RDG.busy||RoadMap.isOpen()) return; for(const k in keys) keys[k]=false; RoadMap.open(); }
 // ---- every frame: the storm, the edges, and the hum of what is hidden
@@ -76667,9 +76682,7 @@ const rdCalm=()=>rdHome()&&!RD.J.home.keepsakes.length;
 const rdKey=a=>{ for(const c in keys) if(keys[c]&&Keys.is(a,c)) return true; return false; };
 function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
   for(const s of ['left','right']){ const w=rdWall(s); if(!w) continue; const lim=s==='right'?W-70-player.w:70, over=s==='right'?player.x-lim:lim-player.x, d=s==='right'?1:-1;   // turned back without damage, at any height, whatever you wear
-    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); const go=rdWay(); rdSay(w.say+' '+RD.clue(k)+(go?' The way '+go+' is open: walk off the edge of the land there.':''),{x:rdSign(s),y:surf[rdSign(s)]}); /* the wall says what its stone says, and which way is open */ } } }
-  const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
-  if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
+    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); const go=rdWay(); rdSay(w.say+' '+RD.clue(k)+(go?' The way '+go+' is open: its gate stands at the edge of the land.':''),{x:rdSign(s),y:surf[rdSign(s)]}); /* the wall says what its stone says, and which way is open */ } } }
   { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='dusk') tod=.735; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
   if((RDG.deepT-=dt)<0){ RDG.deepT=1; const x=clamp(Math.round(rdCx()),0,W-1), y=Math.round(rdFeet()); if(y>surf[x]+30) RD.deeper(RD.place,layerAt(x,y)+1); }
   const K=rdKeepsake(), T=RDG.lamp&&!RD.J.world.lamp.lit?RDG.lamp:K; let near=0; if(T) near=1-Math.hypot(T.x-rdCx(),T.y-rdFeet())/(VW*1.5);
@@ -76683,7 +76696,7 @@ const rdSpr=k=>{ if(RDG.spr[k]===undefined){ const S=fuSprite(k,false); RDG.spr[
 const rdIn=(x,y,m)=>x>camX-m&&x<camX+VW+m&&y>camY-m&&y<camY+VH+m;
 function rdProp(k,x,y){ const c=rdSpr(k); if(c&&rdIn(x,y,50)) nctx.drawImage(c,Math.round(x-c.width/2),Math.round(y-c.height)); }
 function rdDraw(){ if(!RDG.ready) return; const h=RDG.hearth, L=RDG.lamp, K=rdKeepsake();
-  for(const s of ['left','right']) if(rdOn(s).length) rdProp('rune_stone',rdSign(s),surf[rdSign(s)]+1);
+  for(const s of ['left','right']) if(rdOn(s).length){ rdProp(rdGk(s),rdGx(s),surf[rdGx(s)]+1); rdProp('rune_stone',rdSign(s),surf[rdSign(s)]+1); } rdGateFx();
   if(h){ rdProp(RD.J.home.lit?'fireplace':'fireplace_cold',h.x,h.y); RD.J.home.keepsakes.forEach((k,i)=>rdIcon(RD.KEEP[k].icon,h.x+(i%2?1:-1)*(26+(i>>1)*14),h.y-9)); }
   if(L) rdProp('brazier',L.x,L.top); for(const b of RDG.loads) rdProp('crate',b.x,b.y);
   if(K) rdIcon(RD.KEEP[K.k].icon,K.x,K.y-10+Math.round(Math.sin(time*2))); }
@@ -76696,7 +76709,8 @@ function rdOver(Sd){ if(!RDG.ready) return; const g=ctx; g.save();
 function rdLights(Lt){ if(!RDG.ready) return; const h=RDG.hearth, L=RDG.lamp, K=rdKeepsake(), f=1+.06*Math.sin(time*9);
   if(h&&RD.J.home.lit&&rdIn(h.x,h.y,130)) Lt.push({x:h.x,y:h.y-10,r:1.7*f,g:1.05*f,b:.45*f,radius:90});
   if(L&&rdIn(L.x,L.y,200)) Lt.push(RD.J.world.lamp.lit?{x:L.x,y:L.top-8,r:2.2*f,g:1.7*f,b:.9*f,radius:230}:{x:L.x,y:L.top-8,r:.34,g:.3,b:.24,radius:70});
-  if(K&&rdIn(K.x,K.y,60)) Lt.push({x:K.x,y:K.y-10,r:.5,g:.42,b:.25,radius:30}); }
+  if(K&&rdIn(K.x,K.y,60)) Lt.push({x:K.x,y:K.y-10,r:.5,g:.42,b:.25,radius:30});
+  const c=rdGc(); for(const s of ['left','right']){ const x=rdGx(s), y=surf[x]; if(rdOn(s).some(p=>RD.open(p))&&rdIn(x,y,120)) Lt.push({x,y:y-20,r:c[0]/110*f,g:c[1]/110*f,b:c[2]/110*f,radius:74}); } }
 // a lantern of six stars, one of them missing until the lamp burns
 const RD_ST=[[0,0],[12,-9],[25,-3],[27,12],[14,21],[2,14]];
 function rdSky(g,v){ const a=1-v.day; if(a<.15||v.camY>surf[clamp(Math.round(v.camX+v.VW/2),0,W-1)]+30) return; const x0=Math.round(v.VW*.6), y0=Math.round(v.VH*.2), dot=(x,y,r,c)=>{ g.fillStyle=c; g.fillRect(x-r,y,2*r+1,1); g.fillRect(x,y-r,1,2*r+1); };
@@ -76723,7 +76737,9 @@ addEventListener('hud2',e=>{ if(e.detail&&e.detail.action==='rdmap'){ setPaused(
 function rdSkip(){ const to=Object.keys(RD.PLACES).filter(p=>!RD.seen(p)&&RD.next(p).some(RD.seen)).sort((a,b)=>RD.PLACES[a].hop-RD.PLACES[b].hop)[0]; if(!RD.J.home.lit) RD.lightHearth(); if(!to){ RD.lightLamp(); return rdGo('home','hearth'); }
   if(!RD.open(to)) RD.wakeKeepsake(RD.WALLS[RD.PLACES[to].wall].key); const p='pickaxe_'+['worn','copper','iron','glimmer','ancient'][RD.PLACES[to].layers-1]; if(!Inventory.count(p)) Inventory.addStack(Items.make(p)); if(Inventory.count('torch')<10) Inventory.add('torch',20); return rdGo(to); }
 function rdGoal(){ const T=RDG.lamp||rdKeepsake()||RDG.hearth; if(T){ plLetGo(); player.x=T.x-player.w/2-(T===RDG.lamp?15:0); player.y=T.y-player.h-2; player.vx=player.vy=0; updateCamera(0,true); } }
-function rdDebug(){ if(RDG.dbg||!window.Debug||!Debug.add) return; RDG.dbg=true; Debug.add('Player',{id:'rdSkip',type:'button',label:'Journey: next area (does what it needs)',onClick:rdSkip}); Debug.add('Player',{id:'rdGoal',type:'button',label:'Journey: go to the goal here',onClick:rdGoal}); }
+function rdDebug(){ if(RDG.dbg||!window.Debug||!Debug.add) return; RDG.dbg=true; Debug.add('Player',{id:'rdSkip',type:'button',label:'Journey: next area (does what it needs)',onClick:rdSkip}); Debug.add('Player',{id:'rdGoal',type:'button',label:'Journey: go to the goal here',onClick:rdGoal}); Debug.add('Player',{id:'rdAny',type:'button',label:'Journey: go anywhere (click it on the map)',onClick:rdAny}); }
+// debug: every place on the map, walls or not; click one and you are there
+async function rdAny(){ if(!RDG.ready||RDG.busy||RoadMap.isOpen()) return; try{ Debug.close&&Debug.close(); }catch(e){ globalThis.softFail?.(e); } for(const k in keys) keys[k]=false; const to=await RoadMap.open({title:'Debug: go anywhere',all:true,pick:Object.keys(RD.PLACES).filter(p=>p!==RD.place)}); if(to) rdGo(to); }
 let rdErrN=0; function rdErr(e){ if(rdErrN++<5) console.warn('[roads]',e); }
 RDG.iv=setInterval(()=>{ try{
   if(!RDG.ready&&SaveSys.ready&&!SaveSys.loading&&!(window.GDL&&GDL.active)&&typeof mask!=='undefined'&&mask){ rdWrap(); const first=!RD.J.trip&&RDG.trip<0; rdArrive(); RDG.ready=true; if(first){ Mobs.clear(); weather.target=0; weather.timer=300; setTimeout(()=>rdSay('The fire is out.'),1500); } }
@@ -76738,7 +76754,7 @@ window.__rdStand=()=>{ const f=rdP().wonder==='giant'?null:rdFind(); if(!f) retu
 window.__rdWhy=()=>[RD.J.world.seed,RD.place,RD.me.from,RDG.salt,(TG.force||[]).map(e=>e.id),DBGF.cur.map(e=>e.id),DBGF.mode,TG.houses,TG.houseCount,TG.shape,TG.seed,WSEED,SaveSys.loading];
 window.__rdOdd=()=>{ const o={}; for(let i=0;i<mask.length;i++){ const m=mask[i]; if(m&&PASS[m]&&!treeCol[i]&&!(MAT[m]&&MAT[m].tones&&MAT[m].tones[2])&&!(BKIT_P&&BKIT_P[m])){ const k=m+(m===LEAF?' leaf':''); o[k]=o[k]||[0,i%W,i/W|0,MAT[m]&&MAT[m].name]; o[k][0]++; } } return o; };
 window.__rdStood=()=>({dx:Math.round(rdCx()-RDG.keep.x),dy:Math.round(rdFeet()-RDG.keep.y),w:player.w,h:player.h,hp:player.hp});
-window.__rdTry=(land,layers,wonder,seed,near,size)=>{ RDG.ready=false; RD.PLACES.test={id:'test',name:'test',land,layers,wonder,x:200,y:100,near,size,trait:wonder==='city'?'old':''}; RD.place='test'; rdForget(); const s0=RD.seedOf; RD.seedOf=()=>seed; try{ TG.lock=false; const t=performance.now(); setup(); const F=DBGF.by[wonder], e={id:wonder,x:W>>1,y:surf[W>>1]}, has=!!F.has(e); let at=null; try{ at=has?F.find(e):null; }catch(_){ globalThis.softFail?.(_); } return {has,at:at&&[Math.round(at.x),Math.round(at.y),Math.round(at.y-surf[clamp(at.x|0,0,W-1)])],ms:Math.round(performance.now()-t)}; } finally{ RD.seedOf=s0; } }; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(s==='left'?24:W-34); window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
+window.__rdTry=(land,layers,wonder,seed,near,size)=>{ RDG.ready=false; RD.PLACES.test={id:'test',name:'test',land,layers,wonder,x:200,y:100,near,size,trait:wonder==='city'?'old':''}; RD.place='test'; rdForget(); const s0=RD.seedOf; RD.seedOf=()=>seed; try{ TG.lock=false; const t=performance.now(); setup(); const F=DBGF.by[wonder], e={id:wonder,x:W>>1,y:surf[W>>1]}, has=!!F.has(e); let at=null; try{ at=has?F.find(e):null; }catch(_){ globalThis.softFail?.(_); } return {has,at:at&&[Math.round(at.x),Math.round(at.y),Math.round(at.y-surf[clamp(at.x|0,0,W-1)])],ms:Math.round(performance.now()-t)}; } finally{ RD.seedOf=s0; } }; window.__rdGoal=rdGoal; window.__rdGround=x=>surf[x]; window.__rdHold=v=>{ RDG.busy=v; }; window.__rdFar=s=>rdPut(s==='left'?78:W-84); window.__rdFurn=()=>{ const s={kind:'furnace',x:Math.round(rdCx()),y:Math.round(rdFeet())}; stations.push(s); const a=nearStations().includes('furnace'); stations.splice(stations.indexOf(s),1); return a; }; window.__rdEdge=s=>rdPut(rdGx(s)-player.w/2); window.__rdGx=rdGx; window.__rdAt=(x,y)=>{ player.x=x-player.w/2; player.y=y-player.h-1; player.vx=player.vy=0; updateCamera(0,true); };
 }
 // ---------- update ----------
 function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!IMV.err){ IMV.err=1; console.warn('invmove',e); } } try{ lfFrame(dt); }catch(e){ globalThis.softFail?.(e); } try{ dfFrame(dt); }catch(e){ globalThis.softFail?.(e); } /* @@DBGFEAT */
@@ -83697,7 +83713,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   const bw=bioWeather(wet); bw.snow=Math.max(bw.snow,L.snow*(1-(bw.desert||0))*(1-(bw.jungle||0))); if(window.__forceSnow){ bw.snow=+window.__forceSnow; bw.rain=0; }
   const o=evWeather({rain:bw.rain,snow:bw.snow,storm:L.storm>.5&&bw.rain>.3?1:0,wind:L.wind*(w.dir||1),
     fog:campMist()+clamp(1-Math.abs(tod-.27)/.06,0,1)*.9+w.target*.12+bw.fog+L.fog+WND.rage*bw.snow*.6+(+window.__forceFog||0),ambient:mixc(pal.bot,pal.far,.5)});
-  Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(x); Weather2.set(o); { const a=Math.abs(o.wind); Weather2.slant+=((a>1?Math.min(3,(a-1)*.75)*Math.sign(o.wind):0)-Weather2.slant)*Math.min(1,dt*2); }
+  Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(x); Weather2.set(o); Weather2.air=o.wind;   /* the whole wind: rain and snow lean by it */
   const e=Math.min(1,dt*.25); WND.rage=clamp((Math.abs(Wind.v)-1.2)/.6,0,1); WND.gloom=WND.rage*bw.snow*.8; WND.hush+=(L.hush-WND.hush)*e; WND.cold+=(L.cold-WND.cold)*e; WND.mist+=(L.fog-WND.mist)*e; WND.snow+=(L.snow-WND.snow)*e; WND.quiet+=(Math.max(L.hush,L.quiet)-WND.quiet)*e;
   if(L.storm>.5!==WND.was){ WND.was=L.storm>.5; if(WND.was){ WND.fell=0; for(const tr of trees) if(tr.alive&&!tr.bb&&tr.box&&treeNear(tr)) fdScare(tr); } else if(WND.seen&&!quiet) wndUncover(); WND.seen=WND.was; }   // the birds leave first
   WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; WND.vis.length=0; for(const t of trees){ if(t.alive&&!t.bb&&t.box&&t.box[2]>camX&&t.box[0]<camX+VW&&t.box[3]>camY&&t.box[1]<camY+VH) WND.vis.push(t); }
@@ -83861,15 +83877,15 @@ function wxSheet(x,l){ if(x<2||x>W-3||Math.abs(x-player.x-3)<7) return; for(let 
 
 function wxIceDraw(Sd){ const I=WX.ice; if(!I.length) return; const k=.35+.65*daylight01(); ctx.globalCompositeOperation='source-over'; for(let i=0;i<I.length;i+=2){ const x=I[i], y=I[i+1]; if(x<camX-1||x>camX+VW||y<camY||y>camY+VH||mask[y*W+x]!==ICE) continue; const top=!mask[(y-1)*W+x], c=hash2(x,77)>.9?[120,164,200]:top?[240,250,255]:[176,212,236]; ctx.fillStyle=`rgb(${c[0]*k|0},${c[1]*k|0},${c[2]*k|0})`; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); if(!top&&hash2(x>>1,31)>.35) ctx.fillRect(x*Sd,(y+1)*Sd,Sd,Sd); } }
 // silent snow: big soft flakes, drawn after the lighting so they show at night. They pass behind nothing and end where the ground or a roof is
-function wxFlakes(Sd){ const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); } ctx.globalAlpha=1; }
+function wxFlakes(Sd){ const dF=clamp(time-(WX.ft==null?time:WX.ft),0,.1); WX.ft=time; WX.fd=(WX.fd||0)+dF*Weather2.snowLean(); const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY, fd=WX.fd;   /* fd: how far the one air has carried a flake per unit of fall */ ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7+fd*v-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); } ctx.globalAlpha=1; }
 function wxWhite(Sd){ const k=Math.max(WND.cold,WND.snow)*(wxUnder()?0:1); if(k<.1||!SNA) return; const T=SNA.topY, d=.45+.55*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${236*d|0},${244*d|0},${255*d|0})`; for(let x=Math.max(0,camX);x<Math.min(W,camX+VW);x++){ if(SNA.topC[x]!==1||!SNA.ok[x]) continue; const h=hash2(x,57); if(h>k*1.3) continue; ctx.globalAlpha=.55+.4*k; ctx.fillRect(x*Sd,T[x]*Sd,Sd,(h<.35*k?2:1)*Sd); } ctx.globalAlpha=1; }
 function wxSheets(Sd){ const k=WND.rage*weather.rain; if(k<.2||wxUnder()||!SNA) return; const T=SNA.topY, sl=wxSlope(), m=Math.abs(sl), lo=-40-(sl>0?sl*VH:0), span=VW+80+m*VH; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#d4e2f4';
   for(let i=0,n=VW*.55*k*Math.min(2.5,1+m*VH/VW)|0;i<n;i++){ const v=230+i%5*30, t=time*v+hash2(i,61)*VH, Y=t%(VH+20)-10, q=Math.floor(t/(VH+20)), x=camX+((hash2(i,q+63)*span+lo+Y*sl)|0); if(x<0||x>=W||x<camX||x>=camX+VW||Math.min(T[x],T[clamp(x-Math.round(4*Math.max(1,m)*Math.sign(sl||1)),0,W-1)])<camY+Y+6||wndRainAt(x-camX)<.2) continue; ctx.globalAlpha=.2+.3*k*hash2(i,67);
     if(m<=1) for(let u=0;u<3;u++) ctx.fillRect((x+Math.round(u*3*sl))*Sd,(camY+(Y|0)+u*3)*Sd,Sd,3*Sd);   /* steep: short upright dashes, stepped */
     else { const w=Math.round(m); for(let u=0;u<6;u++) ctx.fillRect((x+Math.round(u*sl)-(sl<0?w-1:0))*Sd,(camY+(Y|0)+u)*Sd,w*Sd,Sd); } }   /* laid over: a run per row, so the streak stays one line */
   ctx.globalAlpha=1; }
-// how far the rain leans (x per y): the same lean the rain itself is drawn with (src/modules/weather2.js)
-const wxSlope=()=>clamp(clamp(Wind.at(camX+VW/2),-1,1)*.55+Weather2.slant,-3.5,3.5);
+// how far the rain leans (x per y): the one air of src/modules/weather2.js
+const wxSlope=()=>Weather2.lean();
 // mist lies on the ground in front of things too
 function wxMist(Sd){ const m=WND.mist*(wxUnder()?0:1); if(m<.08) return; const k=.4+.6*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${206*k|0},${216*k|0},${222*k|0})`; for(let x=camX-(camX%8);x<camX+VW;x+=8){ const g=surf[clamp(x+4,0,W-1)], w=Math.sin(x*.021+time*.22)*5+Math.sin(x*.05-time*.31)*3|0; for(let b=0;b<4;b++){ ctx.globalAlpha=m*(.26-b*.055); ctx.fillRect(x*Sd,(g-12-b*11-w)*Sd,8*Sd,(12+(b?0:w))*Sd); } } ctx.globalAlpha=1; }
 
@@ -83963,7 +83979,9 @@ window.__moon=()=>({moon:weather.moon,k:+MOON.k.toFixed(2),days:+(weather.moonIn
 //   wind  -> past 3 it shoves you about and throws the loose ground; storms work faster
 // and an air colour for other worlds. Every effect is bounded per frame and works only around the view.
 const WXX={raw:{},over:{rain:0,snow:0,fog:0,cold:0,wind:0},acc:{rain:0,snow:0,cold:0,dust:0},hue:0,tint:0,WMAX:90000};
-function wxXTake(L){ const R=WXX.raw, O=WXX.over; for(const k in L){ R[k]=L[k]; if(k!=='wind'&&L[k]>1){ if(k in O) O[k]=L[k]-1; L[k]=1; } else if(k in O&&k!=='wind') O[k]=0; } O.wind=Math.max(0,Math.abs(Wind.v)-3); }
+function wxXTake(L){ const R=WXX.raw, O=WXX.over;
+  if(L.cold>.4&&L.rain>0){ const f=Math.min(1,(L.cold-.4)/.4)*L.rain; L.rain-=f; L.snow+=f; }   /* the weathers act on each other: frost turns the rain to snow */
+  for(const k in L){ R[k]=L[k]; if(k!=='wind'&&L[k]>1){ if(k in O) O[k]=L[k]-1; L[k]=1; } else if(k in O&&k!=='wind') O[k]=0; } O.wind=Math.max(0,Math.abs(Wind.v)-3); }
 function wxXFrame(dt){ const O=WXX.over, A=WXX.acc, out=!wxUnder();
   // the sky empties itself: drops at the top of the view, a fixed most per frame, and never past a total the water can carry
   if(O.rain>0&&out&&Fluids.count()<WXX.WMAX){ A.rain+=dt*O.rain*90; const y=Math.max(2,camY+2|0), r=O.rain>2.5?1:0; let n=0;
