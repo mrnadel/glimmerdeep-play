@@ -57675,7 +57675,7 @@ function drawLeaves_0(back){
       if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over */
         const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
         dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0);
-        if(a>3){ if(time-(cp.sk||0)>.08+.05*cp.amp/1.6){ cp.sk=time; cp.sf=!cp.sf; } const q=Math.min(3,Math.round((a-3)*.45*cp.amp)); dx+=cp.sf?q:-(q>>1); dy+=cp.sf?0:1; }   /* a gale: the crowns shake, two held frames */
+        if(a>3){ const q=Math.min(3.5,(a-3)*.5*cp.amp), f=2.2+cp.sp*.8; dx=Math.round(clamp(v*cp.amp,-m,m)+q*(Math.sin(time*f+cp.ph)*.75+Math.sin(time*f*1.7+cp.ph*3)*.25)); }   /* a gale buffets the crowns: a smooth sway on top of the lean, every pixel in between, never a two-place jump */
         /* the pose eases toward the wind and steps one pose at a time, held a moment (hand-animated, never flickering between two) */
         const tg=(a<.5?0:Math.min(1,(a-.5)/1.5)*LC_BEND*(.7+.3*cp.amp/1.6)+Math.min(LC_WILD-LC_BEND,Math.max(0,a-2)/2.2))*(w<0?-1:1); cp.bt=cp.bt==null?tg:cp.bt+(tg-cp.bt)*Math.min(1,dtL*2.5); cp.bend=cp.bend|0;
         if(time-(cp.lt||0)>.14){ if(cp.bt>cp.bend+.6){ cp.bend++; cp.lt=time; } else if(cp.bt<cp.bend-.6){ cp.bend--; cp.lt=time; } }
