@@ -76624,7 +76624,7 @@ const rdCalm=()=>rdHome()&&!RD.J.home.keepsakes.length;
 const rdKey=a=>{ for(const c in keys) if(keys[c]&&Keys.is(a,c)) return true; return false; };
 function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
   for(const s of ['left','right']){ const w=rdWall(s); if(!w) continue; const lim=s==='right'?W-70-player.w:70, over=s==='right'?player.x-lim:lim-player.x, d=s==='right'?1:-1;   // turned back without damage, at any height, whatever you wear
-    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; rdSay(w.say); } } }
+    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); rdSay(w.say+' '+RD.clue(k)+' Another road may lead there.'); /* the wall says what its stone says: you may have walked past it */ } } }
   const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
   if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
   { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='dusk') tod=.735; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
@@ -76670,7 +76670,6 @@ function rdWrap(){ if(RDG.wrapped) return; RDG.wrapped=true;
   cbRespawn=extendFn(cbRespawn,prev=>function(){ const h=RDG.hearth; if(!rdHome()) return rdFall(); return h?cbWake(h.x-24,h.y-player.h-1,'You wake by your hearth'):prev(); });
   Events.why=extendFn(Events.why,prev=>function(def){ return rdCalm()&&!/^nature\./.test(def&&def.id||'')?'roads: home is quiet':prev.apply(this,arguments); });
   bstSpawnTick=extendFn(bstSpawnTick,prev=>function(){ if(!rdCalm()) return prev(); });
-  SaveSys.confirmNewWorld=()=>HUD2.say('This journey has one world');
   Events.ui.skyLayer(rdSky); }
 // Esc menu: start over (asks once more). Main menu opens over this place at once, like in any world; what you pick there reloads
 function rdNew(){ SaveSys.auto=false; location.href=location.pathname+'?new=1'; }
