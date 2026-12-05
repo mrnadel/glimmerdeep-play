@@ -43,14 +43,16 @@
     night: { n: 'The sun never rises', odd: 1, tg: {} }, mist: { n: 'Mist that never lifts', odd: 1, tg: {} }, rain: { n: 'Rain without end', odd: 1, tg: {} }, dusk: { n: 'Always evening', odd: 1, tg: {} }, old: { n: 'Asleep', rare: 1, tg: { lfFreq: 0, houses: true } },
   };
   const WALLS = {
-    storm: { rgb: '206,164,98', hi: '236,204,140', lo: '150,108,60', day: 1, n: 'a sandstorm', say: 'The sand bites. You need something to cover you.', key: 'cloak', who: 'Only one ever crossed the storm, wrapped in an old cloak. It was left by ' },
-    dark: { rgb: '10,12,20', hi: '60,72,104', lo: '0,0,0', n: 'a darkness', say: 'Your light goes out. You can\'t see your own hands.', key: 'eye', who: 'No flame burns in there. The one light that does lies by ' },
-    cold: { rgb: '214,232,244', hi: '255,255,255', lo: '140,176,204', day: 1, n: 'a deadly cold', say: 'The cold goes right through you. You turn back.', key: 'bone', who: 'Nothing keeps warm in there, except one old bone. It lies by ' },
-    thorns: { rgb: '40,58,34', hi: '96,124,64', lo: '74,40,44', day: 1, n: 'a wall of thorns', say: 'The thorns close in front of you. They seem to fear fire.', key: 'ember', who: 'The thorns bow to one ember only. It still glows by ' },
+    storm: { rgb: '206,164,98', hi: '236,204,140', lo: '150,108,60', day: 1, n: 'a sandstorm', say: 'The sand bites. You need something to cover you.', key: 'cloak', who: 'Only one ever crossed the storm, wrapped in an old cloak.' },
+    dark: { rgb: '10,12,20', hi: '60,72,104', lo: '0,0,0', n: 'a darkness', say: 'Your light goes out. You can\'t see your own hands.', key: 'eye', who: 'No flame burns in there, except one glowing eye.' },
+    cold: { rgb: '214,232,244', hi: '255,255,255', lo: '140,176,204', day: 1, n: 'a deadly cold', say: 'The cold goes right through you. You turn back.', key: 'bone', who: 'Nothing keeps warm in there, except one old bone.' },
+    thorns: { rgb: '40,58,34', hi: '96,124,64', lo: '74,40,44', day: 1, n: 'a wall of thorns', say: 'The thorns close in front of you. They seem to fear fire.', key: 'ember', who: 'The thorns bow to one ember only.' },
   };
   const KEYS = { cloak: { icon: 'travel_cloak', name: 'old cloak', found: 'An old cloak, still warm.', mem: 'The fire remembers a storm that let one traveller through.' }, eye: { icon: 'jungle_idol', name: 'glowing eye', found: 'It looks back at you.', mem: 'The fire remembers a light that no darkness could eat.' },
     bone: { icon: 'bone', name: 'warm bone', found: 'Warm, after all this time.', mem: 'The fire remembers a beast the cold could not touch.' }, ember: { icon: 'ember_core', name: 'stubborn ember', found: 'It should have gone out long ago.', mem: 'The fire greets an old friend. Thorns remember it, too.' } };
   const GIFTS = [['charm_azure', 'frozen bell', 'It rings without a sound.'], ['feather', 'black feather', 'Lighter than air.'], ['charm_violet', 'night pearl', 'There is a tiny moon inside.'], ['charm_verdant', 'green seed', 'It beats, slowly.'], ['charm_amber', 'amber tear', 'Something is asleep in it.'], ['relic_amulet', 'broken crown', 'Too small for any head.']];
+  // how a stone names a land and a place's picture on the map
+  const LAND_N = { forest: 'the forest', autumn: 'the autumn woods', jungle: 'the jungle', desert: 'the desert', swamp: 'the swamp', snow: 'the snow' }, LOOK_N = { tree: 'the great tree', falls: 'the waterfall', tower: 'the tower', hole: 'the cave', bones: 'the bones', hall: 'the hall', peak: 'the mountain', temple: 'the temple', spires: 'the stone spires' };
   const rnd = s => { const f = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 9; i++) f(); return f; }, mix = (a, b) => { let h = Math.imul(a, 0x9E3779B1) ^ Math.imul(b + 1, 0x85EBCA6B); h = Math.imul(h ^ h >>> 15, 0x2C1B3C6D); h = Math.imul(h ^ h >>> 12, 0x297A2D39); return ((h ^ h >>> 15) >>> 1) % 2147483646 + 1; };
   const deal = (a, r) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = r() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
   // ---- one world. Tries until the rules hold (usually a few tries, under 5 ms); every world that comes out can be finished
@@ -121,7 +123,8 @@
     open: p => !P[p].wall || J.home.roads.includes(P[p].wall),
     seen: p => me.seen.includes(p), heard: p => me.heard.includes(p),
     known(p) { return this.seen(p) ? 2 : this.heard(p) || this.next(p).some(x => this.seen(x)) ? 1 : 0; },
-    clue(w) { const k = KEEP[WALLS[w].key]; return k ? WALLS[w].who + P[k.place].where + '.' : ''; },   // the stone in front of a wall describes the place its answer lies in; finding that place is up to you
+    clue(w) { const k = KEEP[WALLS[w].key]; if (!k) return ''; const p = P[k.place], h = P[this.place] || P.home, dx = p.x - h.x, dy = p.y - h.y, ns = Math.abs(dy) > Math.abs(dx) * .5 ? (dy < 0 ? 'north' : 'south') : '', ew = Math.abs(dx) > Math.abs(dy) * .5 ? (dx < 0 ? 'west' : 'east') : '';
+      return WALLS[w].who + ' It lies in ' + LAND_N[p.land] + (p === h ? ', right here' : ', ' + [ns, ew].filter(Boolean).join('-') + ' of here') + '. On your map, look for ' + LOOK_N[p.look] + '.'; },   // the stone in front of a wall says where its answer lies: the land, which way, and its picture on the map
     lightHearth() { J.home.lit = 1; write(); },
     tell() { J.home.told = 1; write(); },
     mark(p) { const i = me.marks.indexOf(p); if (i < 0) me.marks.push(p); else me.marks.splice(i, 1); write(); },
@@ -56236,7 +56239,7 @@ function deckUp(p){ const f=Math.floor(p.y+p.h-.001)+1, a=Math.floor(p.x), b=Mat
 function movePlayer(dt){
   hfCrouchStep(dt);
   const p=player, wasG=p.onGround, deck=wasG&&p.vy>=0&&!Keys.is('down')&&onDeck(p);
-  let dx=p.vx*dt*sloDx()*wndWalk(); const sx=Math.sign(dx);
+  let dx=p.vx*dt*sloDx()*wndWalk()+wndShove(dt); const sx=Math.sign(dx);
   while(Math.abs(dx)>1e-6){ const s=Math.abs(dx)>1?sx:dx;
     if(boxFree(p.x+s,p.y,p.w,p.h)){ p.x+=s; if(wasG&&p.vy>=0&&!Keys.is('down')) for(let up=1;up<=3;up++){ const r=Math.floor(p.y+p.h-.001)+1-up; let hit=false; for(let x=Math.floor(p.x);x<=Math.floor(p.x+p.w-.001);x++) if(x>=0&&x<W&&r>0&&(mask[r*W+x]===BRANCH||mask[r*W+x]===88||mask[r*W+x]===39||mask[r*W+x]===58||mask[r*W+x]===BP_ROOF||mask[r*W+x]===BP_STONE)&&platTop(x,r) /* @@BRIDGES kit decks */){ hit=true; break; } if(hit){ p.y=r-p.h; break; } } if(deck) deckUp(p); }
     else { let ok=false; for(let up=1;up<=4;up++) if(boxFree(p.x+s,p.y-up,p.w,p.h)){ p.x+=s; p.y-=up; p.hfVy=Math.min(6,(p.hfVy||0)+up); ok=true; break; }
@@ -57516,14 +57519,14 @@ function drawFallers(){
   nctx.restore();
 }
 // ---------- living canopies: tree leaves live on their own layer and sway in small strips ----------
-// A crown in the wind changes its shape: the top leans downwind, the downwind side draws out into a point, the upwind side flattens.
-// lev -6..6 (sign: where the wind blows); each shape is made once per pixel array and kept on it (px._bd), nearest pixel, no new colours
+// A crown in the wind changes its shape: the top leans downwind and a band below it reaches further out into a point.
+// Rows of pixels only move sideways, never stretch: every pixel stays one art pixel, no new colours (pixel-art rule).
+// lev -6..6 (sign: where the wind blows); each shape is made once per pixel array and kept on it (px._bd)
 const LC_BEND=6;
 function lcBend(px,w,h,lev){ let M=px._bd; if(!M) M=px._bd=new Map(); let o=M.get(lev); if(o) return o;
-  const a=Math.abs(lev)/LC_BEND, d=lev<0?-1:1, sh=a*Math.min(9,h*.5), st=a*1.2, sq=a*.4, cx=w/2, ex=Math.ceil(sh+cx*st)+1, W2=w+ex, out=new Uint32Array(W2*h);
-  for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), off=sh*Math.pow(t,1.5), bump=Math.sin(Math.PI*(r+.5)/h), fp=1+st*bump, fm=1-sq*bump, row=r*w, orow=r*W2;
-    for(let X=0;X<W2;X++){ const s=X-off, src=s>=cx?cx+(s-cx)/fp:cx-(cx-s)/fm, sx=Math.floor(src); if(sx<0||sx>=w) continue;
-      const v=px[row+(d>0?sx:w-1-sx)]; if(v) out[orow+(d>0?X:W2-1-X)]=v; } }
+  const a=Math.abs(lev)/LC_BEND, d=lev<0?-1:1, sh=a*Math.min(7,h*.4), tp=a*Math.min(4,h*.25), ex=Math.ceil(sh+tp)+1, W2=w+ex, out=new Uint32Array(W2*h);
+  for(let r=0;r<h;r++){ const t=1-r/Math.max(1,h-1), q=(t-.6)/.22, off=Math.round(sh*Math.pow(t,1.4)+tp*Math.exp(-q*q)), row=r*w, orow=r*W2;
+    for(let x=0;x<w;x++){ const v=px[row+x]; if(v) out[orow+(d>0?x+off:ex+x-off)]=v; } }
   o={px:out,w:W2,x0:d>0?0:-ex}; if(M.size>2*LC_BEND+1) M.clear(); M.set(lev,o); return o; }
 let leaf32=null, leafImg=null, treeLeaf=null, leafStrips=null; const leafC=document.createElement('canvas'), leafX=leafC.getContext('2d');
 const LSW=24, LSH=3;
@@ -76511,7 +76514,7 @@ function bodyPose(v,dt,ax,sp){ const b=v.body||(v.body=bodyNew()); if(!ax&&!b.bu
 window.__body=()=>({keys:BODY.K.length,stats:Object.assign({},BODY.stats)});
 // @@NPCBODY end
 // ---- Home and Roads (docs/roads.md). Runs only in a journey: everything here needs window.RD (src/roads/boot.js).
-var RDG={ready:false,wrapped:false,trip:-1,loads:[],hearth:null,lamp:null,keep:null,hold:0,deepT:0,busy:false,gl:[],humT:0,stormT:-99,askP:-1e9,spr:{},mask:null};
+var RDG={read:{},ready:false,wrapped:false,trip:-1,loads:[],hearth:null,lamp:null,keep:null,hold:0,deepT:0,busy:false,gl:[],humT:0,stormT:-99,askP:-1e9,spr:{},mask:null};
 if(window.RD){
 const rdHome=()=>RD.place==='home', rdP=()=>RD.PLACES[RD.place], rdSay=(t,at)=>{ try{ Speech.say('rd:'+(at?'fire':'me'),t,{anchor:()=>at?{x:at.x,y:at.y-24}:{x:player.x+3,y:player.y-3}}); }catch(e){ HUD2.say(t); } }, rdSnd=(n,o)=>{ try{ Audio2.play(n,o); }catch(e){ globalThis.softFail?.(e); } }, rdWait=ms=>new Promise(r=>setTimeout(r,ms));
 const rdOn=s=>RD.roads(RD.place,s), rdWall=s=>{ const a=rdOn(s); return a.length&&a.every(p=>!RD.open(p))?RD.WALLS[RD.PLACES[a[0]].wall]:null; };   // the roads off an edge; what closes them
@@ -76637,7 +76640,7 @@ const rdCalm=()=>rdHome()&&!RD.J.home.keepsakes.length;
 const rdKey=a=>{ for(const c in keys) if(keys[c]&&Keys.is(a,c)) return true; return false; };
 function rdFrame(dt){ if(!RDG.ready||RDG.busy||!dt||RoadMap.isOpen()) return;
   for(const s of ['left','right']){ const w=rdWall(s); if(!w) continue; const lim=s==='right'?W-70-player.w:70, over=s==='right'?player.x-lim:lim-player.x, d=s==='right'?1:-1;   // turned back without damage, at any height, whatever you wear
-    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); rdSay(w.say+' '+RD.clue(k)+' Another road may lead there.'); /* the wall says what its stone says: you may have walked past it */ } } }
+    if(over>0){ if(over>10){ plLetGo(); player.x-=d*320*dt; } else player.x=lim; if(player.vx*d>0) player.vx=0; if(time-RDG.stormT>12||RDG.stormT>time){ RDG.stormT=time; const k=Object.keys(RD.WALLS).find(x=>RD.WALLS[x]===w); rdSay(w.say+' '+RD.clue(k)); /* the wall says what its stone says: you may have walked past it */ } } }
   const left=player.x<=4, right=player.x>=W-player.w-5, sd=left?'left':right?'right':'', a=sd?rdOn(sd).filter(RD.open):[];
   if(a.length&&rdFeet()<surf[clamp(Math.round(rdCx()),0,W-1)]+24&&rdKey(sd)){ RDG.hold+=dt; if(RDG.hold>.35){ RDG.hold=-1; rdLeave(a,sd); } } else if(RDG.hold>0||!sd) RDG.hold=0;
   { const t=rdP().trait; if(t==='night') tod=.02; else if(t==='dusk') tod=.735; else if(t==='mist') window.__forceFog=.75; else if(t==='rain'){ weather.target=.9; weather.timer=60; } }
@@ -76678,7 +76681,7 @@ function rdWrap(){ if(RDG.wrapped) return; RDG.wrapped=true;
   evDraw=extendFn(evDraw,prev=>function(){ prev(); try{ rdDraw(); }catch(e){ rdErr(e); } });
   evOver=extendFn(evOver,prev=>function(Sd){ prev(Sd); try{ rdOver(Sd); }catch(e){ rdErr(e); } });
   campLights=extendFn(campLights,prev=>function(L){ prev(L); try{ rdLights(L); }catch(e){ rdErr(e); } });
-  evPrompt=extendFn(evPrompt,prev=>function(){ const a=rdAct(); return a?rdK()+' '+a[0]:prev(); });
+  evPrompt=extendFn(evPrompt,prev=>function(){ const a=rdAct(), q=RD.place+(rdCx()<W/2?'L':'R'); if(a&&a[0]==='Read the stone'&&!RDG.read[q]){ RDG.read[q]=1; a[1](); } return a?rdK()+' '+a[0]:prev(); });   // a stone speaks by itself the first time you pass it
   evInteract=extendFn(evInteract,prev=>function(){ const a=rdAct(); if(a){ a[1](); return true; } return prev(); });
   cbRespawn=extendFn(cbRespawn,prev=>function(){ const h=RDG.hearth; if(!rdHome()) return rdFall(); return h?cbWake(h.x-24,h.y-player.h-1,'You wake by your hearth'):prev(); });
   Events.why=extendFn(Events.why,prev=>function(def){ return rdCalm()&&!/^nature\./.test(def&&def.id||'')?'roads: home is quiet':prev.apply(this,arguments); });
@@ -83659,7 +83662,7 @@ function wndTime(dt){ const d=((tod-(WND.tod==null?tod:WND.tod)+1)%1)*stgDayLen(
 function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(dt), x=camX+VW/2; if(quiet) w.wildIn=Math.max(+w.wildIn||0,1);
   Wind.next(w,q,q/stgDayLen(),wndOk); Wind.travel(w,q,W);
   if(w.put!=null&&(w.target!==w.put||!!w.storm!==w.putS)) w.hand=true;   // someone set the rain or the storm: debug, an event, the story
-  for(const k in L) L[k]=w.hand?0:Wind.mix(w,x,k); if(w.hand){ L.rain=w.target; L.storm=w.storm?1:0; L.wind=w.storm?2:.4+.4*w.target; } else { w.target=L.rain; w.storm=L.storm>.5; }
+  for(const k in L) L[k]=w.hand?0:Wind.mix(w,x,k); wxXTake(L); if(w.hand){ L.rain=w.target; L.storm=w.storm?1:0; L.wind=w.storm?2:.4+.4*w.target; } else { w.target=L.rain; w.storm=L.storm>.5; }
   w.put=w.target; w.putS=!!w.storm;
   // the edge of a front in view: rain on one side, dry on the other
   let wet=L.rain; WND.edge=false; WND.here=1; if(!w.hand){ const a=Wind.mix(w,camX,'rain'), b=Wind.mix(w,camX+VW,'rain'); wet=Math.max(a,b,wet); if(wet>.05&&Math.abs(a-b)>.05){ WND.wet=wet; WND.here=L.rain/wet; WND.edge=true; } }
@@ -83673,8 +83676,8 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; WND.vis.length=0; for(const t of trees){ if(t.alive&&!t.bb&&t.box&&t.box[2]>camX&&t.box[0]<camX+VW&&t.box[3]>camY&&t.box[1]<camY+VH) WND.vis.push(t); }
     for(const t of trees) if(t.bb&&!t.ruin&&t.alive!==false&&t.bb[1]>camX&&t.bb[0]<camX+VW&&t.bb[2]<camY+4&&t.bb[3]>camY) WND.roofs.push([t.bb[0]+3,t.bb[1]-3]); }
   for(const [tr,t] of WND.bent){ if(t>q) WND.bent.set(tr,t-q); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
-  if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
-  wndTear(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
+  if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1)*(1+WXX.over.wind))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
+  wndTear(dt); wxXFrame(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
 // in a hard wind the crowns lose leaves, and they go with the wind (bounded: a few dozen a second, only trees in view)
 function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(a-1.1)*45;
   while(WND.tearT>=1){ WND.tearT--; const tr=L[Math.random()*L.length|0], b=tr.box; for(let k=0;k<4;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])*.6|0, i=y*W+x;
@@ -83876,7 +83879,7 @@ function wxPose(p){ if(!WX.hero||!player.onGround||WX.shake<=0&&Math.abs(WND.dra
 
 
 // ---- drawing, saving, debug
-function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxFlakes(Sd); wxSheets(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); ctx.restore(); }
+function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxFlakes(Sd); wxSheets(Sd); wxStagDraw(Sd); wxMist(Sd); wxPane(Sd); wxDots(Sd); wxXDraw(Sd); ctx.restore(); }
 lootDraw=extendFn(lootDraw,base=>function(Sd){ wxDraw(Sd); return base.apply(this,arguments); });
 campLights=extendFn(campLights,base=>function(L){ base(L); wxLights(L); });
 SaveSys.register('weather',{order:140,defaults:{ice:[],ponds:[]},save:()=>({v:1,ice:WX.ice.slice(),ponds:[...WX.ponds]}),load(d){ WX.mask=mask; WX.ice=(d.ice||[]).slice(); WX.ponds=new Map(d.ponds||[]); WX.stag=null; },reset(){ WX.ice=[]; WX.ponds.clear(); WX.stag=null; }});
@@ -83920,7 +83923,44 @@ function moonDraw(Sd){ if(weather.moon!=='blue'||MOON.k<.05) return; let n=0; fo
 function moonGlint(){ for(let k=0;k<50;k++){ const x=player.x+(Math.random()-.5)*170|0, y=player.y+(Math.random()-.3)*130|0; if(x<1||y<1||x>=W||y>=H) continue; const m=mask[y*W+x]; if(m===CRYS||m===BN_FOS){ VFX.emit('sparkle',x,y,{power:.7}); return; } } }
 lootDraw=extendFn(lootDraw,base=>function(Sd){ ctx.save(); moonDraw(Sd); ctx.restore(); return base.apply(this,arguments); });
 window.__moon=()=>({moon:weather.moon,k:+MOON.k.toFixed(2),days:+(weather.moonIn||0).toFixed(2)});
-// Debug > Weather & Time: one place to call up any weather, or mix your own, up to a wind no spell ever brings.
+// Weather past nature (Debug > Weather & Time; docs/weather.md). The sky's values may go past 1 (wind past 3): the game still sees
+// at most 1 (WND_SKY is clamped here, so nothing else has to know), and what is left over drives this file:
+//   rain  -> water pours from the sky until the land floods       snow -> the land is buried, deeper and deeper
+//   fog   -> a whiteout                                          frost -> standing water freezes solid, top down
+//   wind  -> past 3 it shoves you about and throws the loose ground; storms work faster
+// and an air colour for other worlds. Every effect is bounded per frame and works only around the view.
+const WXX={raw:{},over:{rain:0,snow:0,fog:0,cold:0,wind:0},acc:{rain:0,snow:0,cold:0,dust:0},hue:0,tint:0,WMAX:90000};
+function wxXTake(L){ const R=WXX.raw, O=WXX.over; for(const k in L){ R[k]=L[k]; if(k!=='wind'&&L[k]>1){ if(k in O) O[k]=L[k]-1; L[k]=1; } else if(k in O&&k!=='wind') O[k]=0; } O.wind=Math.max(0,Math.abs(Wind.v)-3); }
+function wxXFrame(dt){ const O=WXX.over, A=WXX.acc, out=!wxUnder();
+  // the sky empties itself: drops at the top of the view, a fixed most per frame, and never past a total the water can carry
+  if(O.rain>0&&out&&Fluids.count()<WXX.WMAX){ A.rain+=dt*O.rain*90; const y=Math.max(2,camY+2|0), r=O.rain>2.5?1:0; let n=0;
+    while(A.rain>=1&&n<40){ A.rain--; n++; const x=wxView(0); if(x>2&&x<W-3&&!mask[y*W+x]) Fluids.add(x,y,r); } } else A.rain=0;
+  if(O.snow>0&&out) wxXBury(dt,O.snow); else A.snow=0;
+  if(O.cold>0) wxXFreeze(dt,O.cold); else A.cold=0;
+  if(O.wind>0&&out) wxXDust(dt,O.wind); else A.dust=0; }
+// snow lies where it lands lowest, so the land fills up smooth instead of growing spikes; homes, houses and you stay clear
+function wxXBury(dt,e){ const A=WXX.acc, top=e*14; A.snow+=dt*e*70; let n=0;
+  while(A.snow>=1&&n<24){ A.snow--; n++; let x=wxView(0); if(x<3||x>W-4) continue;
+    for(let k=0;k<8;k++){ const l=surf[x-1], r=surf[x+1]; if(l>surf[x]&&l>=r) x--; else if(r>surf[x]) x++; else break; if(x<3||x>W-4) break; }
+    const y=surf[x]-1, i=y*W+x; if(y<3||mask[i]||surf0[x]-y>top||Math.abs(x-player.x-3)<6&&y>player.y-4||!wndFree(x,x)) continue;
+    mask[i]=SNOW; treeCol[i]=0; surf[x]=y; markDirty(x,y,x,y); } }
+// water freezes from its top down: a cell turns to ice when there is no water above it; the frost list thaws it again later
+function wxXFreeze(dt,e){ const A=WXX.acc; A.cold+=dt*e*220; let n=0;
+  while(A.cold>=1&&n<60){ A.cold--; n++; const x=wxView(0), y=camY+Math.random()*VH|0; if(x<2||x>W-3||y<3||y>H-3) continue; const i=y*W+x;
+    if(mask[i]||Fluids.at(x,y)<.3||Fluids.at(x,y-1)>.3||Math.abs(x-player.x-3)<5&&Math.abs(y-player.y-8)<10) continue;
+    Fluids.remove(x,y,0); mask[i]=ICE; treeCol[i]=0; WX.ice.push(x,y); STLNI=true; markDirty(x,y,x,y); } }
+// past any storm the wind takes the loose ground along with it
+function wxXDust(dt,e){ const A=WXX.acc; if(parts.length>2600) return; A.dust+=dt*e*30; let n=0;
+  while(A.dust>=1&&n<12){ A.dust--; n++; const x=wxView(40), g=surf[clamp(x,0,W-1)], m=mask[clamp(g,0,H-1)*W+clamp(x,0,W-1)]; if(!m||!MAT[m]||!MAT[m].tones) continue;
+    const t=MAT[m].tones[Math.random()*MAT[m].tones.length|0]; parts.push({x,y:g-1-Math.random()*30,vx:Wind.at(x)*(30+Math.random()*20),vy:-6+Math.random()*12,life:1.2+Math.random(),max:2.2,c:unpackCss(packc(t)),glow:false}); } }
+// past 3 the wind moves you: art px this frame, less with your feet on the ground, none indoors or in the lee
+function wndShove(dt){ const a=WND.air, e=Math.abs(a)-3; return e>0?Math.sign(a)*e*(player.onGround?6:12)*dt:0; }
+function wxXDraw(Sd){ const O=WXX.over; if(!O.fog&&!WXX.tint) return; const x=camX*Sd, y=camY*Sd, w=VW*Sd, h=VH*Sd; ctx.globalCompositeOperation='source-over';
+  if(WXX.tint>0){ const c=`hsl(${WXX.hue|0},75%,50%)`; ctx.globalCompositeOperation='multiply'; ctx.globalAlpha=WXX.tint*.7; ctx.fillStyle=c; ctx.fillRect(x,y,w,h);
+    ctx.globalCompositeOperation='screen'; ctx.globalAlpha=WXX.tint*.18; ctx.fillRect(x,y,w,h); ctx.globalCompositeOperation='source-over'; }
+  if(O.fog>0&&!wxUnder()){ const k=.45+.55*daylight01(); ctx.globalAlpha=Math.min(.92,O.fog*.42); ctx.fillStyle=`rgb(${210*k|0},${216*k|0},${222*k|0})`; ctx.fillRect(x,y,w,h); }
+  ctx.globalAlpha=1; }
+// Debug > Weather & Time: one place to call up any weather, or mix your own, far past anything nature brings (src/game/weather_extreme.js).
 // The mix is the spell 'custom' (or 'custom2') of the Wind module, never chosen by the cycle: the sliders write its row and start it here.
 // "Hold" keeps whatever is on until "Back to normal"; "Havoc" speeds up what a wild storm does to the land (debug only).
 // A storm called up here wrecks the land even where the game spares it (calm story places, Home and Roads): WND.wreck.
@@ -83930,19 +83970,22 @@ function wxdHold(){ if(WXD.hold) weather.timer=1e9; }
 // start a spell: here at once, or rolling in from upwind
 function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; WND.wreck=!!Wind.KINDS[k].storm||k==='hush'; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
 function wxdMix(o,front){ const k=weather.kind==='custom'?'custom2':'custom', K=Wind.KINDS[k]; for(const f of WXD.mix) K[f]=0; K.storm=0; Object.assign(K,o); const d=o.dir||(Math.random()<.5?-1:1); delete K.dir;
-  weather.dir=d; wxdGo(k,front); weather.dir=d; weather.fronts[weather.fronts.length-1].d=d; }
+  weather.dir=d; wxdGo(k,front); weather.dir=d; const f=weather.fronts[weather.fronts.length-1]; f.d=d; if(f.x!=null&&Math.abs(f.x)>1e5) f.x=d*1e6; }   /* begin may have turned a weak wind round */
 // the sliders show what the sky brings here now; moving one turns that into your own mix and changes the one thing
-function wxdNow(f){ return f==='wind'?WND_SKY.wind*(weather.dir||1):WND_SKY[f]||0; }
+function wxdNow(f){ return f==='wind'?WND_SKY.wind*(weather.dir||1):(f in WXX.raw?WXX.raw[f]:WND_SKY[f])||0; }
 function wxdSet(f,v){ if(!wxdMine()){ const K=Wind.KINDS.custom; for(const q of WXD.mix) K[q]=wxdNow(q); K.storm=WND_SKY.storm>.5?1:0; wxdGo('custom'); } const K=wxdK();
   if(f==='wind'){ K.wind=Math.abs(v); weather.dir=v<0?-1:1; } else K[f]=v; WND.wreck=K.storm>.5; wxdHold(); }
-function wxdNormal(){ WXD.hold=false; WND.havoc=1; window.__forceSnow=0; window.__forceFog=0; if(typeof DS!=='undefined') DS.dbgStorm=undefined; wxdGo('fair'); weather.timer=20; }
+function wxdNormal(){ WXD.hold=false; WND.havoc=1; WXX.tint=0; if(wxdLava()) Fluids2.debug('lavarain',fluidView()); window.__forceSnow=0; window.__forceFog=0; if(typeof DS!=='undefined') DS.dbgStorm=undefined; wxdGo('fair'); weather.timer=20; }
 function wxdChaos(){ const r=Math.random, wild=r()<.7; wxdMix({wind:wild?1.8+r()*1.2:.6+r()*1.4,rain:r()<.7?.5+r()*.5:0,fog:r()*r(),snow:r()<.35?.4+r()*.6:0,cold:r()<.25?1:0,storm:wild?1:0},WXD.front); WND.havoc=wild?2+r()*4|0:1;
   if(r()<.4){ const L=Object.keys(WX_MOONS); wxdMoon(L[r()*L.length|0]); } }
+const wxdLava=()=>typeof Fluids2!=='undefined'&&Fluids2.isOn('lavarain');
+// other worlds: a mix, an air colour, sometimes lava from the sky
+function wxdWorld(o,hue,tint,lava){ wxdMix(o,WXD.front); WXX.hue=hue; WXX.tint=tint; if(!!lava!==wxdLava()) Fluids2.debug('lavarain',fluidView()); WND.havoc=o.storm?3:1; }
 function wxdMoon(k){ if(k&&daylight01()>.4) tod=.86; MOON.night=true; weather.moon=k; MOON.k=k?.6:0; }
 const wxdName=()=>({still:'Still',fair:'Fair',windy:'Windy',shower:'Shower',rain:'Rain',mist:'Mist',frost:'Frost',starlit:'Starlit stillness',firstsnow:'Silent snow',hush:'The hush before a storm',wild:'WILD STORM',after:'After the storm',custom:'Your mix',custom2:'Your mix'})[weather.kind]||weather.kind||'?';
-function wxdLine(){ const w=Wind.v, a=Math.abs(w), s=WND_SKY, bits=[]; if(s.rain>.05) bits.push('rain '+(s.rain*100|0)+'%'); if(s.snow>.05) bits.push('snow'); if(s.fog>.1) bits.push('fog'); if(s.cold>.3) bits.push('frost'); if(s.storm>.5) bits.push('storm');
+function wxdLine(){ const w=Wind.v, a=Math.abs(w), s=WND_SKY, R=WXX.raw, p=k=>(R[k]*100|0)+'%', bits=[]; if(s.rain>.05) bits.push('rain '+p('rain')+(R.rain>1?' FLOOD':'')); if(s.snow>.05) bits.push('snow '+p('snow')); if(s.fog>.1) bits.push('fog '+p('fog')); if(s.cold>.3) bits.push('frost '+p('cold')); if(wxdLava()) bits.push('LAVA RAIN'); if(s.storm>.5) bits.push('storm');
   const n=(weather.fronts||[]).filter(f=>Math.abs(f.x)<1e5).length, h=tod*24;
-  return wxdName()+(WXD.hold?'  (held)':'')+'\nwind '+(w<0?'← ':'→ ')+a.toFixed(1)+(a>1.8?'  RAGING':a>1?'  strong':'')+(bits.length?'  ·  '+bits.join(', '):'')+
+  return wxdName()+(WXD.hold?'  (held)':'')+'\nwind '+(w<0?'← ':'→ ')+a.toFixed(1)+(a>3?'  BEYOND ANY STORM':a>1.8?'  RAGING':a>1?'  strong':'')+(bits.length?'  ·  '+bits.join(', '):'')+
     '\n'+String(h|0).padStart(2,'0')+':'+String((h%1)*60|0).padStart(2,'0')+(weather.moon?'  ·  '+weather.moon+' moon':'')+(n?'  ·  a front crossing':'')+(WND.havoc>1?'  ·  havoc x'+WND.havoc:''); }
 function wxdPanel(){ const D='Weather & Time', P=(label,k,front)=>({label,onClick:()=>wxdGo(k,front==null?WXD.front:front),on:()=>weather.kind===k});
   // what is on now, always in view
@@ -83954,6 +83997,13 @@ function wxdPanel(){ const D='Weather & Time', P=(label,k,front)=>({label,onClic
     {label:'Hurricane',onClick:()=>{ wxdMix({wind:3,rain:1,fog:.25,storm:1,dir:weather.dir||1},WXD.front); WND.havoc=5; }},
     {label:'Blizzard',onClick:()=>wxdMix({wind:2.2,snow:1,fog:.6,cold:1,storm:1},WXD.front)},
     {label:'Chaos!',onClick:wxdChaos}]});
+  Debug.add(D,{id:'wxdAlien',type:'row',label:'Past nature',buttons:[
+    {label:'Deluge',onClick:()=>wxdWorld({wind:1.2,rain:5,fog:.6,storm:1},0,0)},
+    {label:'Tempest',onClick:()=>wxdWorld({wind:10,rain:1.5,fog:.3,storm:1},0,0)},
+    {label:'Ice age',onClick:()=>wxdWorld({wind:4,snow:5,fog:1.2,cold:3},205,.35)},
+    {label:'Acid world',onClick:()=>wxdWorld({wind:1.8,rain:2.5,fog:1.6,storm:1},95,.6)},
+    {label:'Red dust',onClick:()=>wxdWorld({wind:6,fog:2.2},18,.6)},
+    {label:'Fire sky',onClick:()=>wxdWorld({wind:2,fog:.8,storm:1},8,.45,true)}]});
   Debug.add(D,{id:'wxdArrive',type:'row',label:'Arrives',buttons:[{label:'Here, at once',onClick:()=>{ WXD.front=false; },on:()=>!WXD.front},{label:'Rolling in from upwind',onClick:()=>{ WXD.front=true; },on:()=>WXD.front}]});
   Debug.add(D,{id:'wxdMoon',type:'row',label:'Moon tonight',buttons:[...Object.keys(WX_MOONS).map(k=>({label:k[0].toUpperCase()+k.slice(1),onClick:()=>wxdMoon(k),on:()=>weather.moon===k})),{label:'Plain',onClick:()=>wxdMoon(''),on:()=>!weather.moon}]});
   const T=(label,h)=>({label,onClick:()=>{ tod=h/24; }});
@@ -83962,8 +84012,11 @@ function wxdPanel(){ const D='Weather & Time', P=(label,k,front)=>({label,onClic
     fmt:v=>String(Math.floor(v)).padStart(2,'0')+':'+String(Math.round((v%1)*60)).padStart(2,'0')});
   // your own mix
   Debug.add(D,{id:'wxdMixHd',type:'row',label:'Mix your own',buttons:[]});
-  const S=(f,label,min,max)=>Debug.add(D,{id:'wxd_'+f,type:'slider',label,min,max,step:.05,get:()=>wxdNow(f),set:v=>wxdSet(f,v),fmt:v=>f==='wind'?(v<0?'← ':'→ ')+Math.abs(v).toFixed(1):(v*100|0)+'%'});
-  S('wind','Wind',-3,3); S('rain','Rain',0,1); S('snow','Snow',0,1); S('fog','Fog',0,1); S('cold','Frost',0,1); S('hush','Hush',0,1);
+  const S=(f,label,min,max)=>Debug.add(D,{id:'wxd_'+f,type:'slider',label,min,max,step:.05,get:()=>wxdNow(f),set:v=>wxdSet(f,v),fmt:v=>(f==='wind'?(v<0?'← ':'→ ')+Math.abs(v).toFixed(1):(v*100|0)+'%')+((f==='wind'?Math.abs(v)>3:v>1)?' !':'')});
+  S('wind','Wind',-10,10); S('rain','Rain',0,5); S('snow','Snow',0,5); S('fog','Fog',0,3); S('cold','Frost',0,3); S('hush','Hush',0,1);
+  Debug.add(D,{id:'wxdHue',type:'slider',label:'Air colour',min:0,max:360,step:5,get:()=>WXX.hue,set:v=>{ WXX.hue=v; if(!WXX.tint) WXX.tint=.4; },fmt:v=>(v|0)+'°'});
+  Debug.add(D,{id:'wxdTint',type:'slider',label:'Air colour strength',min:0,max:1,step:.05,get:()=>WXX.tint,set:v=>{ WXX.tint=v; },fmt:v=>(v*100|0)+'%'});
+  Debug.add(D,{id:'wxdLava',type:'toggle',label:'Lava rain',get:wxdLava,set:v=>{ if(v!==wxdLava()) Fluids2.debug('lavarain',fluidView()); }});
   Debug.add(D,{id:'wxdStorm',type:'toggle',label:'Storm (lightning, trees fall, sand moves)',get:()=>WND_SKY.storm>.5,set:v=>wxdSet('storm',v?1:0)});
   Debug.add(D,{id:'wxdHavoc',type:'slider',label:'Havoc speed',min:1,max:10,step:1,get:()=>WND.havoc||1,set:v=>{ WND.havoc=v; WND.wreck=true; },fmt:v=>'x'+v});
   Debug.add(D,{id:'wxdKeep',type:'row',label:'',buttons:[{label:'Hold this weather',onClick:()=>{ WXD.hold=!WXD.hold; weather.timer=WXD.hold?1e9:30; },on:()=>WXD.hold},{label:'Back to normal',onClick:wxdNormal}]});
