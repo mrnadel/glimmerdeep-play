@@ -1100,7 +1100,7 @@ window.GDPlay = function (c) {
   const bit = (x, y, k, v, up) => bits.push({ x, y, k, vx: (R() - .5) * v, vy: -R() * up, t: .35 + R() * .3 });
   function begin() {   // everything is decoded
     const m = mk(PW, PH), q = m.getContext('2d'); q.drawImage(I.solid, 0, 0); const a = q.getImageData(0, 0, PW, PH).data; sol = new Uint8Array(PW * PH); for (let i = 0; i < sol.length; i++) sol[i] = HM ? a[i * 4] > 200 ? 1 : a[i * 4] > 60 ? 2 : 0 : a[i * 4] < 128 ? 1 : 0;
-    if (HM) { P.y = HM.y; P.f = HM.f; hint = 0; grass = mk(PW, PH); cx = W >= PW ? Math.round((PW - W) / 2) : Math.max(0, Math.min(PW - W, HM.vx + Math.round((I.sky.width - W) / 2))); glimmerInit(); if (I.glow) lampInit(); for (let i = 0; i < 20 && solid(P.x, P.y - 1); i++) P.y--; cy = H === PH ? 0 : Math.round(P.y - P.y * H / PH); }   // another window size: he keeps his place on the screen, what the picture lacks is mist
+    if (HM) { P.y = HM.y; P.f = HM.f; if (HM.at) { P.x = HM.at.gx; P.y = Math.round(HM.at.gy); P.f = HM.at.f || P.f; } hint = 0; grass = mk(PW, PH); cx = W >= PW ? Math.round((PW - W) / 2) : Math.max(0, Math.min(PW - W, HM.vx + Math.round((I.sky.width - W) / 2))); glimmerInit(); if (I.glow) lampInit(); for (let i = 0; i < 20 && solid(P.x, P.y - 1); i++) P.y--; cy = H === PH ? 0 : Math.round(P.y - P.y * H / PH); if (HM.at && W < PW && HM.at.cx != null) cx = Math.max(0, Math.min(PW - W, HM.at.cx)); }   // another window size: he keeps his place on the screen, what the picture lacks is mist
     else {
     P.y = top(START); for (let i = 0; i < 16; i++) { const x = 40 + R() * (PW - 80); bugs.push({ x, y: top(x) - 12 - R() * 26, a: R() * 6 }); } for (const [x, y] of [[300, 236], [400, 238], [480, 240], [585, 240], [690, 238], [552, 150], [590, 120], [515, 160]]) bugs.push({ x, y, a: R() * 6 });
     for (let i = 0; i < (c.bio === 'snow' ? 70 : 16); i++) fall.push({ x: R() * PW, y: R() * 200, a: R() * 6, v: c.bio === 'snow' ? 14 + R() * 12 : 9 + R() * 7, k: c.bio === 'snow' ? '#f4f8ff' : ['#e8a040', '#c8682c', '#8f9a34', '#d8c050'][i & 3] });
@@ -1140,15 +1140,16 @@ window.GDPlay = function (c) {
   // is ready the same edge melts this picture away (melt)
   const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
   const noise = (x, y) => { const a = Math.floor(x), b = Math.floor(y), u = (x - a) * (x - a) * (3 - 2 * (x - a)), v = (y - b) * (y - b) * (3 - 2 * (y - b)); return (hash(a, b) * (1 - u) + hash(a + 1, b) * u) * (1 - v) + (hash(a, b + 1) * (1 - u) + hash(a + 1, b + 1) * u) * v; };
-  let order = null, ghost = null, mist = null, veil = null, vi = null, v32 = null, fogc = 0, FOG = "#283", vt = -1, melt = -1, mx = 0, my = 0, morder = null; const MW = 256;
+  let order = null, ghost = null, mist = null, veil = null, vi = null, v32 = null, fogc = 0, FOG = "#283", LV = 1, fin0 = -1, finS = .4, finD = 0, vt = -1, melt = -1, mx = 0, my = 0, morder = null; const MW = 256;
   function glimmerInit() { const q = mk(PW, PH), w = q.getContext('2d', { willReadFrequently: true }); w.drawImage(I.sky, Math.round((PW - I.sky.width) / 2), 0); const r = w.getImageData(0, 0, PW, PH).data; w.clearRect(0, 0, PW, PH); for (const n of ['bare', 'leaves', 'grass']) w.drawImage(I[n], 0, 0); const d = w.getImageData(0, 0, PW, PH).data;
     order = new Float32Array(PW * PH); ghost = new Uint32Array(PW * PH); mist = new Uint8Array(MW * PH); veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer);
     const tone = HM.under ? [[7, 6, 12], [14, 12, 22], [24, 20, 36], [36, 32, 52]] : night ? [[10, 12, 30], [18, 22, 48], [28, 34, 68], [42, 50, 90]] : [[26, 28, 56], [40, 44, 80], [58, 64, 106], [80, 88, 134]], wd = PW * .5;
     fogc = 0xff000000 | tone[2][2] << 16 | tone[2][1] << 8 | tone[2][0]; FOG = 'rgb(' + tone[2] + ')'; for (let y = 0, i = 0; y < PH; y++) for (let x = 0; x < PW; x++, i++) { const land = d[i * 4 + 3] > 60, a = land ? d : r, l = (a[i * 4] * .35 + a[i * 4 + 1] * .5 + a[i * 4 + 2] * .15) / 255, k = tone[land ? l > .42 ? 2 : l > .16 ? 1 : 0 : l > .62 ? 3 : 2]; ghost[i] = 0xff000000 | k[2] << 16 | k[1] << 8 | k[0];
       order[i] = Math.hypot(x - HM.x, (y - HM.y + 14) * 1.25) / wd * .8 + (noise(x / 34, y / 22) - .5) * .42 + (noise(x / 9, y / 9) - .5) * .13 + (land ? -.1 : .12); }
+    LV = 0; for (let i = 0; i < order.length; i++) if (order[i] > LV) LV = order[i];   // the colour reaches the farthest corner too
     for (let y = 0, i = 0; y < PH; y++) for (let x = 0; x < MW; x++, i++) { const ring = (s, q) => { const a = Math.floor(x / s), f = x / s - a, u = f * f * (3 - 2 * f), w = MW / s, b = Math.floor(y / q), v = y / q - b, p = (i, j) => hash(i % w + s * 9, j); return (p(a, b) * (1 - u) + p(a + 1, b) * u) * (1 - v) + (p(a, b + 1) * (1 - u) + p(a + 1, b + 1) * u) * v; }, n = ring(32, 13) * .66 + ring(8, 5) * .34; mist[i] = n > .62 ? 2 : n > .5 ? 1 : 0; } }
   const GOLD = [0xffffffff, 0xffc8f4ff, 0xff78d4ff, 0xff3c9ce8];   // white, cream, gold, amber (ABGR)
-  function glimmer() { const n = T * 24 | 0; if (n !== vt) { vt = n; const X = Math.round(cx), Y = Math.round(cy), u = 1 - Math.exp(-T * 1000 / (c.eta || 6500) * 1.5), lvl = -.14 + 1.15 * u, px = P.x - X, py = P.y - 12 - Y, m1 = T * 7 | 0, m2 = 4000 - (T * 4 | 0);
+  function glimmer() { const n = T * 24 | 0; if (n !== vt) { vt = n; const X = Math.round(cx), Y = Math.round(cy), u0 = 1 - Math.exp(-T * 1000 / (c.eta || 6500) * 1.5), u = fin0 >= 0 ? Math.max(u0, Math.min(1, (T - fin0) / finS)) : u0, lvl = -.14 + (LV + .2) * u, px = P.x - X, py = P.y - 12 - Y, m1 = T * 7 | 0, m2 = 4000 - (T * 4 | 0);
       const add = HM.under ? 0x0a0608 : 0x1c1412, eg = Y < 0 || X < 0 || Y + H > PH || X + W > PW;
       for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
         const sx = x + X, sy = y + Y; let de = 99; if (eg) { if (Y < 0) de = sy; if (Y + H > PH) de = Math.min(de, PH - 1 - sy); if (X < 0) de = Math.min(de, sx); if (X + W > PW) de = Math.min(de, PW - 1 - sx); }   // where the picture ends inside the window, it ends ragged
@@ -1157,7 +1158,7 @@ window.GDPlay = function (c) {
         if (e < .014) { v32[i] = GOLD[hash(x, y + n * 17) > .6 ? 0 : 1]; continue; } if (e < .034 && hash(x + n, y * 3) > .45) { v32[i] = GOLD[2]; continue; } if (e < .075 && hash(x * 5 + n, y) > .9) { v32[i] = GOLD[3]; continue; }
         const g0 = ghost[j], k = mist[sy * MW + ((sx + m1) & (MW - 1))] + mist[(PH - 1 - sy) * MW + ((sx + m2) & (MW - 1))]; v32[i] = k > 1 ? g0 + add * Math.min(3, k - 1) | 0xff000000 : g0; }
       veil.getContext('2d').putImageData(vi, 0, 0); if (u < .97) for (let k = 0; k < 2; k++) { const a = R() * W + X | 0, b = R() * H + Y | 0, e = a >= 0 && b >= 0 && a < PW && b < PH ? order[b * PW + a] - lvl : 1; if (Math.abs(e) < .04) bits.push({ x: a, y: b, k: R() < .5 ? '#fff2b8' : '#ffd070', vx: (R() - .5) * 16, vy: -14 - R() * 20, t: .5 + R() * .7 }); } }
-    g.drawImage(veil, 0, 0); }
+    g.drawImage(veil, 0, 0); if (fin0 >= 0 && !finD && T - fin0 >= finS + .05) { finD = 1; parent.postMessage({ gl: 'done' }, '*'); } }
   // his lamp: the place in full light (I.glow) shows around him. The light spreads from him through open air, so it stops at walls and
   // floors and only reaches a little into them
   let lampc = null, li = null, ld = null, lt = -1, lx = 0, ly = 0; const LR = 78, LS = LR * 2, Q = [];
@@ -1203,7 +1204,7 @@ window.GDPlay = function (c) {
     // a finger or the mouse: he runs to it, and jumps when it is above him
     addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('pointerdown', e => { if (HM && e.pointerType === 'mouse') { const m = e.clientX * c.d / K + cx - P.x; if (Math.abs(m) > 4) P.f = Math.sign(m); soon = 1.2; return; } ptr = at(e); hint = 0; if (ptr.y + cy < P.y - 26) P.jb = .12; tap(e.clientX, e.clientY); }); addEventListener('pointermove', e => { if (ptr) ptr = at(e); }); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { ptr = null; });
-    addEventListener('message', e => { if (e.data === 'end') { frozen = 1; parent.postMessage({ gl: 'end', x: (Math.round(P.x) - Math.round(cx)) * K / c.d, y: (Math.round(P.y) - Math.round(cy)) * K / c.d, f: P.f, n: tail.length, gx: P.x, gy: P.y, vx: P.vx, vy: P.vy, on: P.on, cx: HM ? cx : 0, cy: HM ? cy : 0, later, held: Object.keys(ACT).filter(k => down[k]) }, '*'); } else if (e.data && e.data.melt) { mt = e.data.melt; kd = g.getImageData(0, 0, W, H); if (!HM && !veil) { veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer); } meltInit(); } }); }
+    addEventListener('message', e => { if (e.data === 'end') { frozen = 1; parent.postMessage({ gl: 'end', x: (Math.round(P.x) - Math.round(cx)) * K / c.d, y: (Math.round(P.y) - Math.round(cy)) * K / c.d, f: P.f, n: tail.length, gx: P.x, gy: P.y, vx: P.vx, vy: P.vy, on: P.on, cx: HM ? cx : 0, cy: HM ? cy : 0, later, held: Object.keys(ACT).filter(k => down[k]) }, '*'); } else if (e.data && e.data.fin) { if (fin0 < 0) { fin0 = T; finS = e.data.fin / 1000; } } else if (e.data && e.data.melt) { mt = e.data.melt; kd = g.getImageData(0, 0, W, H); if (!HM && !veil) { veil = mk(W, H); vi = veil.getContext('2d').createImageData(W, H); v32 = new Uint32Array(vi.data.buffer); } meltInit(); } }); }
   for (const n of names) { const i = I[n] = new Image(); left++; i.onload = i.onerror = () => { if (!--left) begin(); }; i.src = c.art[n]; }
   return { cv, tap, par: (x, y) => { px = x; py = y; }, stop: () => { live = false; } };
 };
@@ -1249,7 +1250,7 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   // the place, drawn in this page (c.K: device px per game px). par(x, y): the camera follows the pointer; tap(x, y): a light was touched
   const PLAY=window.GDPlay;
   // where you left, if this start goes straight back there (src/game/homecoming_game.js): null = the fixed place
-  const home=ask=>{ try{ if(window.__AUTOMATED&&!/[?&]play=1/.test(location.search)) return null; if(!ask&&sessionStorage.getItem('gd_menu_done')!=='1'&&!/[?&]menu=0/.test(location.search)) return null; const g=k=>localStorage.getItem(dbk()+k), m=JSON.parse(g('.snap.'+(g('.profile')||'open'))||'null'); return m&&m.v===2?m:null; }catch(e){ return null; } };
+  const home=ask=>{ try{ if(window.__AUTOMATED&&!/[?&]play=1/.test(location.search)) return null; if(!ask&&sessionStorage.getItem('gd_menu_done')!=='1'&&!/[?&]menu=0/.test(location.search)) return null; const g=k=>localStorage.getItem(dbk()+k), pk=g('.profile')||'open', m=JSON.parse(g('.snap.'+pk)||'null'); if(!m||m.v!==2) return null; const a=JSON.parse(g('.snap.'+pk+'.at')||'null'); if(a&&a.t===m.t) m.at=a; return m; }catch(e){ return null; } };   // .at: how far he got in the picture when the page went before the world was there
   const boot=()=>{ try{ return (JSON.parse(localStorage.getItem('gd_boot')||'{}')||{}).total||6500; }catch(e){ return 6500; } };
   const place=(z,K,hm)=>{ const m=meta(); if(hm) return {K:hm.s*z.dpr,d:z.dpr,w:z.dw,h:z.dh,tod:hm.tod,bio:m.bio,home:{W:hm.W,H:hm.H,vx:hm.vx,x:hm.x,y:hm.y,f:hm.f,under:hm.under,rain:hm.rain,lit:hm.lit},eta:boot(),art:Object.assign({},hm.art)}; return {K,d:z.dpr,w:z.dw,h:z.dh,tod:m.tod,bio:m.bio,art:{sky:ART.p_sky,far:ART.p_far,world:ART.p_world,leaves:ART.p_leaves,solid:ART.p_solid}}; };
   function scene(parent,K,hm){ const o=D.createElement('div'), z=size(); o.className='gls'; o.setAttribute('aria-hidden','true'); parent.insertBefore(o,parent.firstChild); const t=place(z,K||z.s,hm); if(t.tod!=null&&(t.tod<.2||t.tod>.84)) o.className+=' nt'; t.box=o; const q=PLAY(t), rm=o.remove.bind(o); o.par=q.par; o.tap=q.tap; o.rest=q.stop; o.remove=()=>{ q.stop(); rm(); }; return o; }
@@ -1285,9 +1286,14 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
   function play(L,sc,K,hm){ stop(); if(!ART.hero||(window.__AUTOMATED&&!/[?&]play=1/.test(location.search))) return; const z=size(), f=D.createElement('iframe'), c=place(z,K,hm); c.play=1; c.art.hero=hero().p||ART.hero;
     f.setAttribute('sandbox','allow-scripts'); f.tabIndex=-1; f.title=''; f.srcdoc='<!doctype html><body><script>('+PLAY+')('+JSON.stringify(c)+')<\/script>'; sc.appendChild(f);
     const on=e=>{ const m=e.data; if(e.source!==f.contentWindow||!m||!m.gl) return; if(m.gl==='ready'){ f.style.visibility='visible'; sc.rest(); if(!window.__menuOpaque) f.focus(); } else if(m.gl==='pos'){ if(pl) pl.pos=m; } else if(pl&&pl.res) pl.res(m); }; addEventListener('message',on);
-    pl={f,on,hm,res:null,end(){ return new Promise(r=>{ this.res=r; setTimeout(()=>r(null),250); window.focus(); f.blur(); f.contentWindow.postMessage('end','*'); }); },
+    // end: his last state in the picture. A busy page may hear it late: then the last position he reported (5 a second) does
+    pl={f,on,hm,res:null,end(){ return new Promise(r=>{ this.res=r; setTimeout(()=>r(this.pos?Object.assign({later:{},held:[]},this.pos):null),400); window.focus(); f.blur(); f.contentWindow.postMessage('end','*'); }); },
+      // the colour finishes flowing back over ms (he still plays); then the picture is the world, and it only has to go
+      finish(ms){ return new Promise(r=>{ this.res=m=>{ if(m.gl==='done') r(); }; setTimeout(r,ms+400); f.contentWindow.postMessage({fin:ms},'*'); }); },
+      fade(ms){ const L=f.closest('#gdLoad')||sc; L.style.pointerEvents='none'; f.style.pointerEvents='none'; L.style.transition='opacity '+ms+'ms linear'; return new Promise(r=>{ requestAnimationFrame(()=>{ L.style.opacity='0'; }); setTimeout(r,ms+30); }); },
       // the picture glimmers away from around him, over sec seconds; the real game is under it and already his
       melt(sec){ const L=f.closest('#gdLoad'); if(L){ L.style.background='none'; L.style.pointerEvents='none'; for(const e of L.querySelectorAll('.gl-in,.gl-l')) e.remove(); } sc.style.background='none'; for(const e of sc.querySelectorAll('canvas')) e.remove(); f.style.pointerEvents='none'; return new Promise(r=>{ this.res=m=>{ if(m.gl==='gone') r(); }; setTimeout(r,sec*1600+500); f.contentWindow.postMessage({melt:sec},'*'); }); }}; }
+  addEventListener('pagehide',()=>{ try{ const q=pl&&pl.hm&&pl.pos; if(q) localStorage.setItem(dbk()+'.snap.'+(localStorage.getItem(dbk()+'.profile')||'open')+'.at',JSON.stringify({t:pl.hm.t,gx:q.gx,gy:q.gy,f:q.f,cx:q.cx})); }catch(e){ globalThis.softFail?.(e); } });   // gone again before the world was there
   function stop(){ if(!pl) return; removeEventListener('message',pl.on); pl.f.remove(); pl=null; }
   const hero=()=>{ try{ const g=k=>localStorage.getItem(dbk()+k); return JSON.parse(g('.hero.'+(g('.profile')||'open'))||g('.hero')||'null')||{}; }catch(e){ return {}; } };
   // from the loading picture into the world, around him: a hole opens where he stands and shows the world with him in it; then the
@@ -1306,9 +1312,9 @@ window.GDPix=(function(){ const D=document, mk=(w,h)=>{ const c=D.createElement(
     const l=s.later||{}; if(l.n) tap(l.n); if(l.a&&(l.a.code!=='KeyE'||Math.hypot(l.a.x-s.gx,l.a.y-s.gy)<20)) setTimeout(()=>tap(l.a),350); }
   // el (the menu or the loading view) opens into the world: its little world (cv) flies to where you stand, at the game's own
   // zoom, so its picture lies exactly on the real one; the hole grows from there
-  function into(el,cv,ms){ if(pl&&el.id==='gdLoad') return pl.end().then(s=>{ if(!s) return iris(el,true,ms); const H=window.Campaign&&Campaign.host, hm=pl.hm;
+  function into(el,cv,ms){ if(pl&&el.id==='gdLoad') return (pl.hm?pl.finish(420):Promise.resolve()).then(()=>pl&&pl.end()).then(s=>{ if(!pl) return; if(!s) return iris(el,true,ms); const H=window.Campaign&&Campaign.host, hm=pl.hm;
       // he is where the picture was taken: the real world takes over in place, and the fog draws back from around him
-      if(hm&&H&&H.put&&H.put(s,hm)){ carry(s); return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>pl.melt(.8)); } return cross(el,s); }).then(stop);
+      if(hm&&H&&H.put&&H.put(s,hm)){ carry(s); return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))).then(()=>pl.fade(140)); } return cross(el,s); }).then(stop);   // no second effect: the colour has flowed back, the picture just goes
     const C=window.Campaign, H=C&&C.host, f=fn=>new Promise(r=>{ let d=0; const go=()=>{ if(!d){ d=1; r(fn&&fn()); } }; requestAnimationFrame(go); setTimeout(go,250); });
     const v=()=>{ try{ return H&&H.view?H.view():null; }catch(e){ return null; } }, here=()=>{ const q=v(); return q&&isFinite(q.x)?{x:q.x*gk(q.k),y:(q.y-12)*gk(q.k)}:null; };
     if(!cv||still||D.hidden||!v()||!C.shot) return iris(el,true,ms,here());
@@ -12932,7 +12938,8 @@ function update(dt,isSolid,surfaceY,isCover,fast){
     if(x<fl) x+=fh-fl; else if(x>fh) x-=fh-fl;
     const xi=Math.round(x), yi=Math.round(y);
     if(yi>=H){ respawnFlake(i,false); continue; }
-    if(yi>=0&&xi>=0&&xi<W&&blk(xi,yi)){ if(haveV&&yi<=topV[xi]+1&&!(API.noAccum&&API.noAccum(xi))&&!(API.isWater&&API.isWater(xi,topV[xi]))){ snowAcc[xi]=Math.min(3.5,snowAcc[xi]+.12); if(xi>0) snowAcc[xi-1]=Math.min(3.5,snowAcc[xi-1]+.03); if(xi<W-1) snowAcc[xi+1]=Math.min(3.5,snowAcc[xi+1]+.03); } respawnFlake(i,false); continue; }
+    if(yi>=0&&xi>=0&&xi<W&&blk(xi,yi)){ if(haveV&&yi<=topV[xi]+1&&!(API.noAccum&&API.noAccum(xi))&&!(API.isWater&&API.isWater(xi,topV[xi]))){ const up=topV[clamp(xi-Math.sign(sslope)*3,0,W-1)], lee=Math.abs(sslope)<1.2?1:topV[xi]>up+1?3:up>topV[xi]+1?.3:1;   /* the wind drops its snow in the lee and scours the crests */
+      snowAcc[xi]=Math.min(3.5,snowAcc[xi]+.12*lee); if(xi>0) snowAcc[xi-1]=Math.min(3.5,snowAcc[xi-1]+.03); if(xi<W-1) snowAcc[xi+1]=Math.min(3.5,snowAcc[xi+1]+.03); } respawnFlake(i,false); continue; }
     fx[i]=x; fy[i]=y;
   }
   if(C.snow<.05||C.rain>.2){ const m=dt*(.004+C.rain*.08+(C.snow<.05?.01:0)); for(let x=0;x<W;x++) if(snowAcc[x]>0) snowAcc[x]=Math.max(0,snowAcc[x]-m); }
@@ -12978,6 +12985,8 @@ function drawWorld(nctx){
   for(let i=0;i<sn;i++){ const a=sk[i]===1?150:(sl[i]/sm[i])*230; put(Math.round(sx[i]),Math.round(sy[i]),C_SPL,a|0); }
   // snowflakes
   for(let i=0;i<fn;i++){ const x=Math.round(fx[i]), y=Math.round(fy[i]); if(y<0) continue;
+    const hs=Math.abs(sslope)*fv[i], dl=hs<45?0:Math.min(fs[i]===2?4:3,Math.round(hs/45));   /* a fast flake is a short dash along its path, fading behind it */
+    if(dl){ const sx=-Math.sign(sslope), sy=-1/Math.abs(sslope); for(let k=1;k<=dl;k++) put(x+sx*k,Math.round(y+sy*k),C_SNOW,(fs[i]===2?170:120)*(1-k/(dl+1))|0); }
     if(fs[i]===2){ put(x,y,C_SNOW,200); put(x+1,y,C_SNOW,150); put(x,y+1,C_SNOW,150); put(x+1,y+1,C_SNOW2,110); } else put(x,y,C_SNOW,(150+fp[i]*15)|0); }
   cx.putImageData(img,0,0); nctx.drawImage(cv,0,0);
   cost.world=cost.world*.95+(now()-t0)*.05;
@@ -77813,7 +77822,7 @@ function dsDrawWorld(g){ for(const t of DS.tw){ const f=((Math.floor(t.a*2)%4)+4
 // sandstorm: rare, only while you are in the desert; a horizontal dusty haze over the view, streaks, stronger wind
 const dsStreak=(R,G,B)=>{ const c=document.createElement('canvas'); c.width=512; c.height=256; const g=c.getContext('2d'); let s=12345; const r=()=>(s=(s*16807)%2147483647)/2147483647;
   for(let k=0;k<700;k++){ const y=(r()*256)|0, x=(r()*512)|0, L=6+((r()*34)|0), a=.12+r()*.35; g.fillStyle='rgba('+(R-((r()*30)|0))+','+(G-((r()*30)|0))+','+(B-((r()*30)|0))+','+a+')'; g.fillRect(x,y,L,1); if(x+L>512) g.fillRect(x-512,y,L,1); }
-  return c; }, DS_SAND={a:.78,b:.48,e:.8,f:.5,c:dsStreak(236,206,150)}, DS_SNOW={a:1.04,b:1.12,e:1,f:1.06,c:dsStreak(250,253,255)};
+  return c; }, DS_SAND={a:.78,b:.48,e:.8,f:.5,c:dsStreak(236,206,150)}, DS_SNOW={a:1.04,b:1.12,e:1,f:1.06,c:null};   // a blizzard: the haze only, the flakes themselves show the wind (weather2 draws them as dashes)
 function dsStormTick(dt){ const tgt=DS.dbgStorm===undefined?clamp((Math.abs(Wind.v)-.8)/.8,0,1):+DS.dbgStorm;
   DS.stormT+=(tgt-DS.stormT)*Math.min(1,dt*.35); DS.storm=DS.stormT*clamp((DS.w-.2)/.6,0,1); }
 function dsStorm(ctx,Sd,s,T){ if(s<.01) return; const dl=daylight01(), c=Math.round(110+120*dl);
@@ -77829,7 +77838,7 @@ function dsStorm(ctx,Sd,s,T){ if(s<.01) return; const dl=daylight01(), c=Math.ro
   const gr=ctx.createLinearGradient(0,VH*Sd*.35,0,VH*Sd); gr.addColorStop(0,'rgba(0,0,0,0)'); gr.addColorStop(1,'rgba('+(c+20)+','+Math.round(c*T.e)+','+Math.round(c*T.f)+','+(.32*s)+')'); ctx.fillStyle=gr;
   for(let k=0;k<R.length;k+=3) ctx.fillRect(R[k]*Sd,0,(R[k+1]-R[k])*Sd,R[k+2]*Sd);
   ctx.imageSmoothingEnabled=false; ctx.globalAlpha=Math.min(1,s*1.1)*(.45+.55*dl);
-  for(const [sp,par,yo] of [[140,.9,0],[230,1.1,97]]){ const off=((time*sp*-Wind.dir+camX*par)%512+512)%512, oy=((Math.round(camY*.9)+yo)%256+256)%256;
+  if(T.c) for(const [sp,par,yo] of [[140,.9,0],[230,1.1,97]]){ const off=((time*sp*-Wind.dir+camX*par)%512+512)%512, oy=((Math.round(camY*.9)+yo)%256+256)%256;
     for(let x=-off;x<VW;x+=512) for(let y=-oy;y<VH;y+=256){ const tx=Math.round(x), ty=Math.round(y);
       for(let k=0;k<R.length;k+=3){ const x0=Math.max(tx,R[k]), x1=Math.min(tx+512,R[k+1]), y0=Math.max(ty,0), y1=Math.min(ty+256,R[k+2]); if(x1<=x0||y1<=y0) continue;
         ctx.drawImage(T.c,x0-tx,y0-ty,x1-x0,y1-y0,x0*Sd,y0*Sd,(x1-x0)*Sd,(y1-y0)*Sd); } } }
@@ -77900,7 +77909,7 @@ function snaFrame(dt){ if(typeof Weather2==='undefined') return; const t0=perfor
     for(let k=0;k<5;k++){ if(k===2&&BIO.on){ L[k]=1; continue; }
       if(rime>.3&&k!==4&&sn<=.04){ L[k]+=clamp(.72-L[k],-dt/90,dt/22); continue; }
       if(sn>.04&&k!==4&&wc[k]>.15) L[k]=Math.min(1,L[k]+sn*wc[k]*SNA_GAIN*dt);
-      else if(L[k]>0) L[k]=Math.max(0,L[k]-SNA_MELT[k]*(.45+.55*day)*dt); } }
+      else if(L[k]>0) L[k]=Math.max(0,L[k]-SNA_MELT[k]*(.45+.55*day)*(1+weather.rain*4)*dt); } }   // rain melts it much faster
   let lmax=0; for(let k=0;k<5;k++) if(L[k]>lmax) lmax=L[k];
   const xa=Math.max(0,Math.floor(camX)-4), xb=Math.min(W-1,Math.floor(camX)+VW+5), rm=S.rm, g=S.g, T=S.topY, M=S.topM;
   let nscan=0, npaint=0, any=false, anyG=false;
@@ -83877,7 +83886,7 @@ function wxSheet(x,l){ if(x<2||x>W-3||Math.abs(x-player.x-3)<7) return; for(let 
 
 function wxIceDraw(Sd){ const I=WX.ice; if(!I.length) return; const k=.35+.65*daylight01(); ctx.globalCompositeOperation='source-over'; for(let i=0;i<I.length;i+=2){ const x=I[i], y=I[i+1]; if(x<camX-1||x>camX+VW||y<camY||y>camY+VH||mask[y*W+x]!==ICE) continue; const top=!mask[(y-1)*W+x], c=hash2(x,77)>.9?[120,164,200]:top?[240,250,255]:[176,212,236]; ctx.fillStyle=`rgb(${c[0]*k|0},${c[1]*k|0},${c[2]*k|0})`; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); if(!top&&hash2(x>>1,31)>.35) ctx.fillRect(x*Sd,(y+1)*Sd,Sd,Sd); } }
 // silent snow: big soft flakes, drawn after the lighting so they show at night. They pass behind nothing and end where the ground or a roof is
-function wxFlakes(Sd){ const dF=clamp(time-(WX.ft==null?time:WX.ft),0,.1); WX.ft=time; WX.fd=(WX.fd||0)+dF*Weather2.snowLean(); const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY, fd=WX.fd;   /* fd: how far the one air has carried a flake per unit of fall */ ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7+fd*v-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); } ctx.globalAlpha=1; }
+function wxFlakes(Sd){ const dF=clamp(time-(WX.ft==null?time:WX.ft),0,.1); WX.ft=time; WX.fd=(WX.fd||0)+dF*Weather2.snowLean(); const k=WND_SKY.snow*(wxUnder()?0:1); if(k<.05||!SNA) return; const n=VW*.5*k|0, T=SNA.topY, fd=WX.fd, ls=Weather2.snowLean(), dl=Math.min(3,Math.round(Math.abs(ls)*12/45));   /* fd: how far the one air has carried a flake per unit of fall */ ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#f2f7ff'; for(let i=0;i<n;i++){ const z=i%5===0?2:1, v=z===2?15:8+i%4*2, X=((hash2(i,41)*VW+Math.sin(time*.5+i)*7+fd*v-camX*(z===2?1:.8))%VW+VW)%VW, Y=((hash2(i,43)*VH+time*v-camY)%VH+VH)%VH, x=camX+X|0, y=camY+Y|0; if(x<0||x>=W||y>=T[x]) continue; ctx.globalAlpha=z===2?.9:.6; ctx.fillRect(x*Sd,y*Sd,z*Sd,z*Sd); if(dl){ ctx.globalAlpha*=.5; ctx.fillRect((ls>0?x-dl:x+z)*Sd,y*Sd,dl*Sd,Sd); } } ctx.globalAlpha=1; }
 function wxWhite(Sd){ const k=Math.max(WND.cold,WND.snow)*(wxUnder()?0:1); if(k<.1||!SNA) return; const T=SNA.topY, d=.45+.55*daylight01(); ctx.globalCompositeOperation='source-over'; ctx.fillStyle=`rgb(${236*d|0},${244*d|0},${255*d|0})`; for(let x=Math.max(0,camX);x<Math.min(W,camX+VW);x++){ if(SNA.topC[x]!==1||!SNA.ok[x]) continue; const h=hash2(x,57); if(h>k*1.3) continue; ctx.globalAlpha=.55+.4*k; ctx.fillRect(x*Sd,T[x]*Sd,Sd,(h<.35*k?2:1)*Sd); } ctx.globalAlpha=1; }
 function wxSheets(Sd){ const k=WND.rage*weather.rain; if(k<.2||wxUnder()||!SNA) return; const T=SNA.topY, sl=wxSlope(), m=Math.abs(sl), lo=-40-(sl>0?sl*VH:0), span=VW+80+m*VH; ctx.globalCompositeOperation='source-over'; ctx.fillStyle='#d4e2f4';
   for(let i=0,n=VW*.55*k*Math.min(2.5,1+m*VH/VW)|0;i<n;i++){ const v=230+i%5*30, t=time*v+hash2(i,61)*VH, Y=t%(VH+20)-10, q=Math.floor(t/(VH+20)), x=camX+((hash2(i,q+63)*span+lo+Y*sl)|0); if(x<0||x>=W||x<camX||x>=camX+VW||Math.min(T[x],T[clamp(x-Math.round(4*Math.max(1,m)*Math.sign(sl||1)),0,W-1)])<camY+Y+6||wndRainAt(x-camX)<.2) continue; ctx.globalAlpha=.2+.3*k*hash2(i,67);
@@ -83980,6 +83989,7 @@ window.__moon=()=>({moon:weather.moon,k:+MOON.k.toFixed(2),days:+(weather.moonIn
 // and an air colour for other worlds. Every effect is bounded per frame and works only around the view.
 const WXX={raw:{},over:{rain:0,snow:0,fog:0,cold:0,wind:0},acc:{rain:0,snow:0,cold:0,dust:0},hue:0,tint:0,WMAX:90000};
 function wxXTake(L){ const R=WXX.raw, O=WXX.over;
+  const a=Math.abs(Wind.v); if(L.fog>0&&L.fog<=1&&a>.8) L.fog/=1+(a-.8)*1.2;   /* wind tears ordinary fog away (fog past nature, a dust storm, stays) */
   if(L.cold>.4&&L.rain>0){ const f=Math.min(1,(L.cold-.4)/.4)*L.rain; L.rain-=f; L.snow+=f; }   /* the weathers act on each other: frost turns the rain to snow */
   for(const k in L){ R[k]=L[k]; if(k!=='wind'&&L[k]>1){ if(k in O) O[k]=L[k]-1; L[k]=1; } else if(k in O&&k!=='wind') O[k]=0; } O.wind=Math.max(0,Math.abs(Wind.v)-3); }
 function wxXFrame(dt){ const O=WXX.over, A=WXX.acc, out=!wxUnder();
@@ -84019,7 +84029,8 @@ const WXD={hold:false,front:false,mix:['wind','rain','fog','snow','cold','hush']
 const wxdMine=()=>/^custom/.test(weather.kind), wxdK=()=>Wind.KINDS[weather.kind];
 function wxdHold(){ if(WXD.hold) weather.timer=1e9; }
 // start a spell: here at once, or rolling in from upwind
-function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; WND.wreck=!!Wind.KINDS[k].storm||k==='hush'; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
+function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; weather.put=null;   /* the sky is the cycle's again: forget what a hand set before (else the next frame takes it back) */
+  WND.wreck=!!Wind.KINDS[k].storm||k==='hush'; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
 function wxdMix(o,front){ const k=weather.kind==='custom'?'custom2':'custom', K=Wind.KINDS[k]; for(const f of WXD.mix) K[f]=0; K.storm=0; Object.assign(K,o); const d=o.dir||(Math.random()<.5?-1:1); delete K.dir;
   weather.dir=d; wxdGo(k,front); weather.dir=d; const f=weather.fronts[weather.fronts.length-1]; f.d=d; if(f.x!=null&&Math.abs(f.x)>1e5) f.x=d*1e6; }   /* begin may have turned a weak wind round */
 // the sliders show what the sky brings here now; moving one turns that into your own mix and changes the one thing
@@ -84263,8 +84274,8 @@ function hcFollow(){ const w=window.GDPix&&GDPix.where&&GDPix.where(); if(!w||HC
 // the world is there: he goes on from where he got to in the picture m. s: the little game's last state. False: this world doesn't
 // stand where the picture was taken (an older save, another world)
 function hcPut(s,m){ const p=player, X=m.cam[0]-m.vx, Y=m.cam[1]; if(HC.ok!==m.t){ if(Math.abs(p.x+p.w/2-X-m.x)>6||Math.abs(p.y+p.h-Y-m.y)>10){ HC.ok=-1; return false; } HC.ok=m.t; }   // (the window may be another size now: places are in the world's px)
-  const free=(x,y)=>{ for(let j=1;j<=p.h;j+=2) for(const i of [0,p.w/2,p.w-1]) if(solid(Math.floor(x+i),Math.floor(y+p.h-j))) return false; return true; }, x=X+s.gx-p.w/2, y=Y+s.gy-p.h; let u=0; while(u<8&&!free(x,y-u)) u++;
-  if(u>7) return false; p.x=x; p.y=y-u; p.vx=s.vx; p.vy=s.on?0:s.vy; p.face=s.f; cfx=camX=clamp(X+s.cx,0,Math.max(0,W-VW)); cfy=camY=clamp(Y+(s.cy||0),0,Math.max(0,H-VH)); csReset(); HC.safe=time+2;   // nobody waiting there gets a free hit
+  const free=(x,y)=>{ for(let j=1;j<=p.h;j+=2) for(const i of [0,p.w/2,p.w-1]) if(solid(Math.floor(x+i),Math.floor(y+p.h-j))) return false; return true; }, x0=X+s.gx-p.w/2, y=Y+s.gy-p.h; let u=-1, x=x0; for(let d=0;d<=16&&u<0;d++) for(const k of [0,-1,1,-2,2,-3,3,-4,4,-6,6]) if(free(x0+k,y-d)){ u=d; x=x0+k; break; }   // the nearest free place: the picture's ground is a pixel or two off
+  if(u<0) return Math.abs(p.x+p.w/2-X-s.gx)<20&&Math.abs(p.y+p.h-Y-s.gy)<24; p.x=x; p.y=y-u;   // (nowhere free: he stays where the warm-up put him, if that is near) p.vx=s.vx; p.vy=s.on?0:s.vy; p.face=s.f; cfx=camX=clamp(X+s.cx,0,Math.max(0,W-VW)); cfy=camY=clamp(Y+(s.cy||0),0,Math.max(0,H-VH)); csReset(); HC.safe=time+2;   // nobody waiting there gets a free hit
   return true; }
 cbHarm=extendFn(cbHarm,b=>function(...a){ return !(HC.safe>time)&&b.apply(this,a); });
 // @@SMOOTHSTART begin (tools/smoothstart_game.js, docs/perf.md "Smooth start")
