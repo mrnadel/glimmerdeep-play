@@ -52568,7 +52568,8 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   IP.lantern = () => !dark;
   function prep() {   // its canvases and its worker
     if (hc) return loading;
-    const w = document.querySelector('.gdinv .wrap'), mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
+    const w = document.querySelector('.gdinv .wrap'); if (!w || !w.querySelector('.gpv')) return null;   // the gear panel (gear.js) is not built yet: try again later
+    const mk = (n, c, W, Q) => { const e = cv(W || 230, Q || 230); e.className = 'iphang ' + c; if (!n) e.style.zIndex = 0; n ? w.append(e) : w.prepend(e); return e; };
     const C = [mk(0, 'wide'), mk(1, 'wide'), hc = mk(1, 'hang', HG.w, HG.h), cc = cv(96, 93)];   // under the slots: the beam; over them: their lit rims
     w.querySelector('.gpv').prepend(cc); cc.className = 'cave';
     btn = document.createElement('button'); btn.type = 'button'; btn.tabIndex = -1; btn.className = 'iplan'; btn.setAttribute('aria-hidden', 'true');   // nothing is ever drawn around the lantern: no tooltip, no focus box. And it must not keep the keyboard (Space is jump)
@@ -52617,7 +52618,7 @@ html.ipoe:not(.t2port) body .gdinv.um-open .wrap > .pnl.cp,html.ipoe:not(.t2port
   function hang(on) {
     on = on && IP.on() && !port(); if (on === hung) return; hung = on;
     if (!on) { removeEventListener('pointermove', knock); if (LT) LT({ t: 'close' }); return; }
-    prep(); LT({ t: 'open', calm: rm() }); if (!box) measure(700); addEventListener('pointermove', knock, { passive: true });
+    prep(); if (!LT) { hung = false; return; } LT({ t: 'open', calm: rm() }); if (!box) measure(700); addEventListener('pointermove', knock, { passive: true });
   }
 
   IP.apply = function () {
@@ -56346,7 +56347,7 @@ function updateParts(dt){
   const g=420;
   for(const p of parts){
     p.life-=dt;
-    if(p.leaf){ p.vy=Math.min(p.vy+50*dt,22); p.vx+=(Math.sin(time*2.6+p.y*.3)*18-p.vx)*dt*2; p.x+=p.vx*dt; p.y+=p.vy*dt; if(solid(p.x|0,p.y|0)){ p.y-=p.vy*dt; p.vy=0; p.vx*=.5; } continue; }
+    if(p.leaf){ p.vy=Math.min(p.vy+50*dt,22); p.vx+=(Math.sin(time*2.6+p.y*.3)*18+Wind.at(p.x|0)*22-p.vx)*dt*2;   /* falling leaves go with the wind */ p.x+=p.vx*dt; p.y+=p.vy*dt; if(solid(p.x|0,p.y|0)){ p.y-=p.vy*dt; p.vy=0; p.vx*=.5; } continue; }
     if(p.smoke){ p.vy-=6*dt; p.vx+=(Math.sin(time*1.7+p.y*.2)*6-p.vx)*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; continue; }
     if(!p.settle){ p.vy+=g*dt*(p.glow&&!p.shard?.4:1); const ox=p.x, oy=p.y; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.985;
       if(solid(p.x|0,p.y|0)){ if(p.bounce||p.shard){ p.x=ox; p.y=oy; p.vy*=-.35; p.vx*=.6; if(Math.abs(p.vy)<8) p.life=Math.min(p.life,.25); } else if(!p.glow) p.life=0; }
@@ -57623,8 +57624,9 @@ function drawLeaves_0(back){
     if(back) snaTree(tr,e);
     for(const cp of e.comps){ if(cp.back!==!!back) continue;
       let dx=0, dy=0;
-      if(cp.amp){ const w=Wind.at(cp.x), v=Math.sin(time*cp.sp+cp.ph)*(.75+Math.abs(w)*.3)+w*1.5+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0);
-        dx=clamp(Math.round(v*cp.amp),-5,5); dy=cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0; }
+      if(cp.amp){ const w=Wind.at(cp.x), a=Math.abs(w), hard=a>1?a-1:0;   /* past a strong wind the crowns lean far over and thrash */
+        const v=Math.sin(time*cp.sp+cp.ph)*(.75+a*.3)+w*(1.5+hard*.7)+Math.sin(time*(6+cp.sp*3)+cp.ph*2)*hard*.9+(bent&&WND.bent.has(tr)?Math.sin(time*11+cp.ph)+Wind.dir:0), m=5+Math.min(4,hard*3);
+        dx=clamp(Math.round(v*cp.amp),-m,m); dy=(cp.bob&&Math.sin(time*cp.sp*1.7+cp.ph)>.82?1:0)+(hard>.2?Math.min(2,Math.abs(dx)>>2):0); }
       if(cp.ov){ dx+=Math.round(clamp(cp.ov,-4,4)); dy+=Math.round(clamp(cp.oy,-2,2)); }
       cp.dx=dx; cp.dy=dy; lcDraw(cp,cp.x+dx,cp.y+dy); }
   }
@@ -74783,6 +74785,105 @@ window.__FBG.render=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefi
   T('fakeit',()=>typeof FK!=='undefined'?{on:FK.on,st:FK.st}:null);
   return o; };
 // @@FEEDBACK-GLUE end
+// @@MENUBTN begin
+// Menu button (feedback 20261205-053748: "have hamburger button that opens context menu with all menus and ui like settings
+// or world map etc. the goal is to not rely only on hotkeys"). A round charm on the hotbar's top edge, left of the bag
+// charm; a click opens a list of every menu with its key, so a player can reach everything with the mouse and learn the
+// keys on the way. Touch has its own top bar and "More" menu (touch.js), so it is hidden there. docs/ui.md "O. Menu button".
+const MB={btn:null, box:null, on:false, sel:0, rows:[], tries:0};
+const mbKey=a=>{ try{ const l=typeof Keys!=='undefined'&&Keys.has&&Keys.has(a)?Keys.label(a):''; return l==='?'?'':l; }catch(e){ globalThis.softFail?.(e); return ''; } };
+// [id, label, key, run, shown?] in the order they show; null = a divider
+function mbItems(){
+  const has=n=>typeof window[n]!=='undefined';
+  return [
+    ['inv','Inventory',mbKey('inventory')||'I',()=>Inventory.toggle(),()=>has('Inventory')],
+    ['craft','Crafting',mbKey('crafting')||'C',()=>{ if(window.CraftDock&&!CraftDock.off) CraftDock.key(nearStations()); else Crafting.toggle(nearStations()); },()=>has('Crafting')],
+    ['map','World map',mbKey('map')||'Tab',()=>setMap(true)],
+    ['journal','Journal',mbKey('journal')||'J',()=>onrJournal(true),()=>{ try{ return onrOK(); }catch(e){ return false; } }],
+    ['outfit','Appearance',mbKey('wardrobe')||'Shift '+(mbKey('crafting')||'C'),()=>Outfit.open(),()=>has('Outfit')],
+    null,
+    ['settings','Settings','F10',()=>Settings.open(),()=>has('Settings')],
+    ['controls','Controls','',()=>{ setPaused(true); HUD2.showPause(true,'controls'); },()=>has('HUD2')],
+    ['saves','Saves','',()=>{ setPaused(true); HUD2.showPause(true,'saves'); },()=>has('HUD2')&&!!(HUD2.config.pages&&HUD2.config.pages.saves)],
+    ['feedback','Feedback','F8',()=>Feedback.toggle(),()=>!!(window.Feedback&&Feedback.toggle)],
+    ['sound',muted?'Sound: off':'Sound: on',mbKey('mute')||'M',()=>stgMute(!muted)],
+    null,
+    ['pause','Pause',mbKey('pause')||'Esc',()=>setPaused(true)],
+  ].filter(it=>!it||!it[4]||it[4]());
+}
+function mbCss(){
+  if(document.getElementById('mnu-style')) return;
+  const s=document.createElement('style'); s.id='mnu-style';
+  s.textContent=`.h2 .mnub{position:absolute;right:calc(var(--u)*58);bottom:calc(100% - var(--u)*3);z-index:3;width:calc(var(--u)*18);height:calc(var(--u)*18);display:none;place-items:center;pointer-events:auto;cursor:pointer;image-rendering:pixelated}
+html:not(.t2on) .h2 .hb.on~.mnub{display:grid}
+.h2 .mnub:hover,.h2 .mnub.on{filter:brightness(1.2)}
+.h2 .mnub:active .i,.h2 .mnub.on .i{transform:translateY(var(--u))}
+.h2 .mnub .i{width:calc(var(--u)*10);height:calc(var(--u)*10);background:var(--ic-menu) 0 0/100% 100%;image-rendering:pixelated}
+.mnu{position:fixed;z-index:60;display:none;flex-direction:column;gap:0;min-width:calc(var(--u)*96);box-sizing:border-box;font-family:'Silkscreen','Courier New',monospace;font-size:var(--fs);line-height:1;-webkit-font-smoothing:none;user-select:none}
+html.uis.uis.uis.uis.uis .mnu.ui-panel{padding:var(--sp4) var(--sp4)}
+.mnu.on{display:flex}
+html.uis.uis.uis.uis.uis .mnu .ui-btn{justify-content:space-between;width:100%;box-sizing:border-box;text-align:left;min-height:calc(var(--u)*12)}
+html.uis.uis.uis.uis.uis .mnu .ui-btn small{margin-left:var(--sp6)}
+.mnu .sep{height:var(--u);margin:var(--sp1) var(--sp2);background:linear-gradient(90deg,transparent,var(--ui-brass-lo,#9c6428),transparent)}`;
+  document.head.appendChild(s);
+}
+// a 10x10 icon in the bag charm's style: three brass bars with an ink outline
+function mbIcon(){
+  const rows=['.oooooooo.','o55555554o','o44444443o','.oooooooo.','o55555554o','o44444443o','.oooooooo.','o55555554o','o44444443o','.oooooooo.'];
+  const P=(window.HUD2&&HUD2.palette)||{}, pal={o:P.out||'#1e1418',5:P.brassHi||'#fff0b4',4:P.brass||'#e8b250',3:P.brassLo||'#9c6428'};
+  const c=document.createElement('canvas'); c.width=10; c.height=10; const g=c.getContext('2d');
+  rows.forEach((r,y)=>{ for(let x=0;x<10;x++){ const col=pal[r[x]]; if(col){ g.fillStyle=col; g.fillRect(x,y,1,1); } } });
+  document.documentElement.style.setProperty('--ic-menu',`url(${c.toDataURL()})`);
+}
+function mbMount(){
+  const hb=document.querySelector('.h2 .hb'), bag=document.querySelector('.h2 .bagb');
+  if(!hb||!bag){ if(++MB.tries<120) setTimeout(mbMount,500); return; }
+  mbCss(); mbIcon();
+  const b=MB.btn=document.createElement('div'); b.className='mnub'; b.setAttribute('role','button'); b.setAttribute('aria-label','Menu'); b.title='Menu';
+  b.innerHTML='<div class="i"></div>'; b.style.background=bag.style.background; // the same round charm as the bag
+  b.addEventListener('pointerdown',e=>{ e.stopPropagation(); e.preventDefault(); if(e.button===0) mbOpen(!MB.on); });
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+  hb.parentNode.appendChild(b);
+  const m=MB.box=document.createElement('div'); m.className='mnu ui-panel'; m.setAttribute('role','menu');
+  m.addEventListener('pointerdown',e=>e.stopPropagation()); m.addEventListener('contextmenu',e=>e.preventDefault());
+  document.body.appendChild(m);
+}
+function mbRender(){
+  const m=MB.box; m.innerHTML=''; MB.rows=[];
+  for(const it of mbItems()){
+    if(!it){ if(m.lastChild&&!m.lastChild.classList.contains('sep')) m.appendChild(Object.assign(document.createElement('div'),{className:'sep'})); continue; }
+    const [id,label,key,run]=it, r=document.createElement('button'); r.type='button'; r.className='ui-btn sm'; r.dataset.id=id; r.setAttribute('role','menuitem');
+    r.innerHTML=`<span>${label}</span>${key?`<small>${key}</small>`:''}`;
+    const i=MB.rows.length; r.addEventListener('mouseenter',()=>mbSel(i));
+    r.addEventListener('click',e=>{ e.stopPropagation(); mbRun(run); });
+    MB.rows.push(r); m.appendChild(r);
+  }
+}
+function mbSel(i){ MB.sel=(i+MB.rows.length)%MB.rows.length; MB.rows.forEach((r,k)=>r.classList.toggle('pri',k===MB.sel)); }
+function mbRun(run){ mbOpen(false); try{ if(typeof Audio2!=='undefined') Audio2.play('ui_click'); run(); }catch(e){ globalThis.softFail?.(e); } }
+function mbOpen(on){
+  if(!MB.box) return; MB.on=!!on; MB.btn.classList.toggle('on',MB.on);
+  if(!MB.on){ MB.box.classList.remove('on'); return; }
+  mbRender(); MB.box.classList.add('on'); mbSel(0);
+  // above the charm, its right edge on the charm's right edge, kept on screen
+  const b=MB.btn.getBoundingClientRect(), w=MB.box.offsetWidth, h=MB.box.offsetHeight, u=(window.HUD2&&HUD2.u)||2;
+  MB.box.style.left=Math.max(u*2,Math.min(innerWidth-w-u*2,b.right-w))+'px'; MB.box.style.top=Math.max(u*2,b.top-h-u*3)+'px';
+}
+MB.open=mbOpen; window.MenuBtn=MB;
+// while open the menu owns the keys: up/down (W/S) pick, Enter/Space run, Esc closes; any other key closes it and goes on
+addEventListener('keydown',e=>{
+  if(!MB.on) return; const c=e.code, eat=()=>{ e.preventDefault(); e.stopImmediatePropagation(); };
+  if(c==='ArrowDown'||c==='KeyS'){ eat(); mbSel(MB.sel+1); }
+  else if(c==='ArrowUp'||c==='KeyW'){ eat(); mbSel(MB.sel-1); }
+  else if(c==='Enter'||c==='Space'||c==='NumpadEnter'){ eat(); const r=MB.rows[MB.sel]; if(r) r.click(); }
+  else if(c==='Escape'){ eat(); mbOpen(false); }
+  else mbOpen(false);
+},true);
+// a click outside closes the menu; on the world it does only that (no dig or torch with it)
+addEventListener('pointerdown',e=>{ if(!MB.on||MB.box.contains(e.target)||MB.btn.contains(e.target)) return; mbOpen(false); if(e.target===cv){ e.preventDefault(); e.stopImmediatePropagation(); } },true);
+addEventListener('resize',()=>{ if(MB.on) mbOpen(false); });
+mbMount();
+// @@MENUBTN end
 // @@SPIKES begin
 // Spike recorder (tools/spikes_game.js, tools/patch_spikes.py, docs/perf.md "Spike recorder"). Inside the game IIFE right
 // after the feedback glue (uses its FBD_FN / FBD_OBJ lists). Every frame it keeps each wrapped system's exclusive ms in a
@@ -76571,9 +76672,8 @@ function rdWrap(){ if(RDG.wrapped) return; RDG.wrapped=true;
   bstSpawnTick=extendFn(bstSpawnTick,prev=>function(){ if(!rdCalm()) return prev(); });
   SaveSys.confirmNewWorld=()=>HUD2.say('This journey has one world');
   Events.ui.skyLayer(rdSky); }
-// Esc menu: start over (asks once more); Main menu leaves for the main game, where your other worlds are
+// Esc menu: start over (asks once more). Main menu opens over this place at once, like in any world; what you pick there reloads
 function rdNew(){ SaveSys.auto=false; location.href=location.pathname+'?new=1'; }
-cmpOpenMenu=function(){ try{ sessionStorage.removeItem('gd_menu_done'); }catch(_){ globalThis.softFail?.(_); } SaveSys.save('manual').finally(()=>{ SaveSys.auto=false; location.href=location.pathname; }); };
 function rdPause(){ const cur=HUD2.config&&HUD2.config.pauseItems; if(typeof cur!=='function'||cur._rd) return; const f=(b,s)=>cur(b,s).filter(q=>!/^rd(new|map)$/.test(q[0])).concat([['rdmap','World map','N'],['rdnew','Restart','']]); Object.assign(f,cur,{_rd:1}); HUD2.config.pauseItems=f; }
 addEventListener('keydown',e=>{ const t=e.target; if(e.code!=='KeyN'||e.repeat||paused||mapOpen||t&&(t.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(t.tagName))) return; rdWorld(); });
 addEventListener('hud2',e=>{ if(e.detail&&e.detail.action==='rdmap'){ setPaused(false); rdWorld(); } if(e.detail&&e.detail.action==='rdnew'){ if(performance.now()-RDG.askP<8000) rdNew(); else { RDG.askP=performance.now(); HUD2.say('Choose Restart again to start this journey over'); } } });
@@ -83533,7 +83633,7 @@ if(typeof CaveDeco!=='undefined') CaveDeco.glowCut=GB.cut;
 // @@WIND-GLUE begin
 // Wind in the world (docs/weather.md). src/modules/wind.js decides how the wind blows and what weather comes; here it meets the land:
 // shelter, draughts and lift, and what a wild storm does for good. Everything that asks "how does the air move here" calls wndAir.
-const WND={rage:0,hush:0,gloom:0,quiet:0,cold:0,mist:0,snow:0,petal:1,roofs:[],wet:1,here:1,was:false,air:0,drag:1,t:0,fell:0,due:[],bent:new Map(),stat:{fell:0,snap:0,carry:0,bolt:0,find:0,bones:0}};
+const WND={vis:[],tearT:0,havoc:1,wreck:false,rage:0,hush:0,gloom:0,quiet:0,cold:0,mist:0,snow:0,petal:1,roofs:[],wet:1,here:1,was:false,air:0,drag:1,t:0,fell:0,due:[],bent:new Map(),stat:{fell:0,snap:0,carry:0,bolt:0,find:0,bones:0}};
 const WND_MAXFELL=5;   // trees a storm may uproot
 // what a wild storm does to the land: seconds between two tries (sooner the harder it blows), then the deed
 const WND_DEEDS=[[7,wndFell],[4,wndSnap],[.6,wndCarry],[24,wndBolt]];
@@ -83558,10 +83658,15 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   Wind.update(dt,o.wind,camX,VW,W); o.wind=w.wind=Wind.at(x); Weather2.set(o);
   const e=Math.min(1,dt*.25); WND.rage=clamp((Math.abs(Wind.v)-1.2)/.6,0,1); WND.gloom=WND.rage*bw.snow*.8; WND.hush+=(L.hush-WND.hush)*e; WND.cold+=(L.cold-WND.cold)*e; WND.mist+=(L.fog-WND.mist)*e; WND.snow+=(L.snow-WND.snow)*e; WND.quiet+=(Math.max(L.hush,L.quiet)-WND.quiet)*e;
   if(L.storm>.5!==WND.was){ WND.was=L.storm>.5; if(WND.was){ WND.fell=0; for(const tr of trees) if(tr.alive&&!tr.bb&&tr.box&&treeNear(tr)) fdScare(tr); } else if(WND.seen&&!quiet) wndUncover(); WND.seen=WND.was; }   // the birds leave first
-  WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; for(const t of trees) if(t.bb&&!t.ruin&&t.alive!==false&&t.bb[1]>camX&&t.bb[0]<camX+VW&&t.bb[2]<camY+4&&t.bb[3]>camY) WND.roofs.push([t.bb[0]+3,t.bb[1]-3]); }
+  WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; WND.vis.length=0; for(const t of trees){ if(t.alive&&!t.bb&&t.box&&t.box[2]>camX&&t.box[0]<camX+VW&&t.box[3]>camY&&t.box[1]<camY+VH) WND.vis.push(t); }
+    for(const t of trees) if(t.bb&&!t.ruin&&t.alive!==false&&t.bb[1]>camX&&t.bb[0]<camX+VW&&t.bb[2]<camY+4&&t.bb[3]>camY) WND.roofs.push([t.bb[0]+3,t.bb[1]-3]); }
   for(const [tr,t] of WND.bent){ if(t>q) WND.bent.set(tr,t-q); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
   if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
-  wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
+  wndTear(dt); wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
+// in a hard wind the crowns lose leaves, and they go with the wind (bounded: a few dozen a second, only trees in view)
+function wndTear(dt){ const a=Math.abs(Wind.v), L=WND.vis; if(a<1.1||!L.length||parts.length>2500) return; WND.tearT+=dt*(a-1.1)*45;
+  while(WND.tearT>=1){ WND.tearT--; const tr=L[Math.random()*L.length|0], b=tr.box; for(let k=0;k<4;k++){ const x=b[0]+Math.random()*(b[2]-b[0])|0, y=b[1]+Math.random()*(b[3]-b[1])*.6|0, i=y*W+x;
+    if(x<0||x>=W||y<0||y>=H||mask[i]!==LEAF||treeOwn[i]!==tr.id) continue; const r=Math.random(); parts.push({x,y,vx:Wind.at(x)*28,vy:-4-r*12,life:2+r*1.5,max:3.5,c:unpackCss(treeCol[i]||packc(MAT[LEAF].tones[2])),leaf:true,glow:false}); break; } } }
 // the story's calm places and the Home and Roads trial page keep their land as it is, unless a storm was called up in Debug > Weather & Time (WND.wreck).
 // Journeys are the ordinary new worlds: their weather is the whole weather.
 const WND_TRIP=/trip\.html$/.test(location.pathname);
