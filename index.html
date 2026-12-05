@@ -26011,7 +26011,7 @@ window.ASSET_LIB = {"version":1,"built":"2026-12-02 10:01","rules":{"biomes":["f
       // with none close by stay put (the villager unstick would otherwise climb 8 px a frame straight up through rock)
       if (!busy && !h.human.free(v.x, v.y, a.doorMode()) && !unstuck(v, a.doorMode(), 24)) { v.vx = 0; v.vy = 0; a.x = v.x + 3; a.y = v.y + HH; return; }
       if (a.pose === 'sit' || a.pose === 'sleep' || a.pose === 'hurt' || a.pose === 'kneel') v.vx = 0;
-      // the hero's own ways over the land, and an eye for drops, water and fire (tools/npcbody_game.js). Somebody who strolls or flees turns back; with somewhere to be they climb or swim
+      // the hero's own ways over the land, and an eye for drops, water and fire (npcbody_game.js). Somebody who strolls or flees turns back; with somewhere to be they climb or swim
       const dm = a.doorMode(), blocked = h.human.step(v, dt, v.vx, { on: !!top && top !== 'wander' && top !== 'flee', noClimb: !!a.data.noClimb }, dm);
       if (blocked && v.og && a.want && a.hopCd <= 0 && !v.body.look && (a.blockedT > .25 || a.data.noClimb)) { // hop over a small obstacle (furniture, a fence)
         const dir = Math.sign(a.want); let clearAt = 0; for (let up = 5; up <= 16; up++) if (h.human.free(v.x + dir * 2, v.y - up, dm)) { clearAt = up; break; }
@@ -56274,7 +56274,7 @@ function drawRig(){
   rigG.putImageData(rigImg,0,0);
 }
 function L2W(lx,ly){ const fx=Math.round(player.x+player.w/2), fy=Math.round(player.y+player.h); return {x:fx+(player.face>0?lx:-lx-1)+.5,y:fy+ly+.5}; }
-// the pose for the current `player` state. People run these too (tools/npcbody_game.js): a new way to move added here is theirs as well
+// the pose for the current `player` state. People run these too (src/game/npcbody_game.js): a new way to move added here is theirs as well
 function heroFrame(dt,walking){ const p=player;
   const F=CHAR_FRAMES, av=Math.abs(p.vx); if(av>58) rig.running=true; else if(av<50) rig.running=false;
   let CF;
@@ -60662,7 +60662,7 @@ function r3dLook(){ /*perf7: same inputs as last frame -> same look*/
   return R3D.look; }
 // L-space screen angle (game convention: dirv(a)=[sin a, cos a], 0 = down, PI/2 = forward) of a model arm angle
 function r3dScrA(a,yaw){ return Math.atan2(Math.sin(a)*Math.cos(Rig3D.SK.yaw+(yaw||0)),Math.cos(a)); }
-// what the hero is doing on the terrain, for the rig (people too: tools/npcbody_game.js)
+// what the hero is doing on the terrain, for the rig (people too: npcbody_game.js)
 function r3dTrv(){ const p=player;
   let trv=null; if(typeof TRV!=='undefined'&&TRV){ const m=TRV.mode;
     // (climb_2) phase in cycles from the distance climbed; moving = moved in the last 0.12 s (real movement, not keys held)
@@ -76568,7 +76568,7 @@ function sqzEnd(){ TRV.mode=null; SQZ.t=0; SQZ.lx=-9; SQZ.cd=.03; player.vy=0; }
 window.__sqz=()=>({mode:TRV.mode,s:+SQZ.s.toFixed(1),len:+SQZ.len.toFixed(1),n:SQZ.n,vh:+SQZ.vh.toFixed(1),finds:SQZ.finds,runs:SQZ.runs});
 // @@SCRAMBLE end
 // @@NPCBODY begin
-// People move like the hero (tools/npcbody_game.js, tools/patch_npcbody.py, docs/villagers.md "Walking the land"). Runs inside the
+// People move like the hero (docs/villagers.md "Walking the land"). Runs inside the
 // game IIFE, after the hero's movement modules. There are no terrain animations in here: a person has their own copy of the hero's
 // movement state (player, TRV, SLO, SQZ, MVF, rig), bodyIn swaps it in, and the hero's OWN functions run on it. So a new way to
 // move or a new pose for the hero reaches everybody. What is here is judgement: where to walk, jump, climb, swim or turn back.
