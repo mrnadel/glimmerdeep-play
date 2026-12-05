@@ -10,12 +10,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Glimmerdeep">
 <script>
-// Home and Roads, the trial (docs/roads.md): the world of a journey and the journey record. Own <script> block before every
-// other one, only in trip.html (tools/build_trip.py). window.RD is the one thing the places share; each place is its own
-// save slot. World, home and player are separate, and change only through the functions below (multiplayer stays possible).
+// Home and Roads (docs/roads.md): the world of a journey and the journey record. Own <script> block before every other one.
+// Every new open world is a journey (Campaign marks it with RD.mark); worlds made before stay plain open worlds, and story slots
+// never are. Without a journey window.RD does not exist and nothing of Home and Roads runs. window.RD is the one thing the
+// places share; each place is its own save slot. World, home and player are separate, and change only through the functions below (multiplayer stays possible).
 (function () {
   'use strict';
-  const q = new URLSearchParams(location.search), KEY = 'gd_roads:' + location.pathname, V = 5, W = 400, H = 216;
+  const q = new URLSearchParams(location.search), V = 5, W = 400, H = 216, LIVE = /^\/(glimmerdeep-play\/)?(index\.html)?$/.test(location.pathname), DB0 = LIVE ? 'glimmerdeep' : 'glimmerdeep:' + location.pathname;
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { globalThis.softFail?.(e); } };
+  const flag = p => DB0 + '.' + p + '.roads', keyOf = p => 'gd_roads:' + DB0 + ':' + p, dbOf = w => 'glimmerdeep:roads:' + w;   // p: the open world's name in menu keys ('open', 'w2'..'w6')
+  window.RDMark = p => lsSet(flag(p), '1');   // Campaign: this new open world is a journey
+  window.RDWipe = p => { let J0 = null; try { J0 = JSON.parse(lsGet(keyOf(p))); } catch (e) { globalThis.softFail?.(e); } if (J0 && J0.world) { try { indexedDB.deleteDatabase(dbOf(J0.world.id)); } catch (e) { globalThis.softFail?.(e); } } lsSet(keyOf(p), null); lsSet(flag(p), null); };
+  const raw = lsGet(DB0 + '.profile') || '', prof = /^w[2-6]$/.test(raw) ? raw : /^c[1-3]$/.test(raw) ? null : 'open', trial = /trip\.html$/.test(location.pathname);
+  const hint = prof && DB0 + (prof === 'open' ? '' : '.' + prof) + '.save.hint'; if (prof && !q.has('story') && !lsGet(hint)) window.RDMark(prof);   // a world slot with nothing in it starts as a journey too
+  if (q.has('story') || !prof || !(trial || lsGet(flag(prof)) === '1')) return;   // not a journey: the plain open world or a story
+  const KEY = keyOf(prof);
   // ---- what a world is made of. Add a row and it can turn up in the next journey
   // wonder: [landmark the game can guarantee (src/game/dbgfeat_game.js), its shape on the map, what people say, how a stone describes it]
   const LANDS = {
@@ -93,7 +102,7 @@
     if (!easy && Object.values(shown).some(k => k > 2)) return null;
     return { P, roads: E.map(e => e.map(i => ids[i])), lamp: ids[last], keep: K, order, city: !!city, need: need[I.indexOf(last)], maybe: deepest.length, lands: Object.keys(n).length };
   }
-  const id = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), dbOf = w => 'glimmerdeep:roads:' + w;
+  const id = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
   const fresh = () => { const seed = 1 + Math.floor(Math.random() * 2e9); return { v: V, trip: 0, world: { id: id(), seed, lamp: { place: world(seed).lamp, lit: 0 } }, home: { lit: 0, told: 0, keepsakes: [], roads: [] },
     players: { me: { place: 'home', seen: ['home'], heard: [], deep: {}, marks: [], holding: [], carry: null, from: '', tod: null } } }; };
   let J = null; try { J = JSON.parse(localStorage.getItem(KEY)); } catch (e) { globalThis.softFail?.(e); }
@@ -101,6 +110,7 @@
     if (J && J.world) { try { indexedDB.deleteDatabase(dbOf(J.world.id)); } catch (e) { globalThis.softFail?.(e); } for (const k of Object.keys(localStorage)) if (k.startsWith(dbOf(J.world.id))) localStorage.removeItem(k); }
     J = fresh(); try { localStorage.setItem(KEY, JSON.stringify(J)); } catch (e) { globalThis.softFail?.(e); }
   }
+  lsSet(hint, '{"roads":1}');   // the menu lists this world (each place keeps its own hint in the journey's database)
   if (q.has('new')) { q.delete('new'); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '')); }   // a reload must not start over
   const me = J.players.me, WD = world(J.world.seed), P = WD.P, ROADS = WD.roads, KEEP = WD.keep, write = () => { try { localStorage.setItem(KEY, JSON.stringify(J)); return true; } catch (e) { console.warn('[roads] journey not saved', e); return false; } };
   window.RD = {
@@ -12579,7 +12589,8 @@ const KINDS={
   firstsnow:{often:1,when:'night',wind:0,snow:.9,quiet:1,sec:[70,110]},
   hush:{wind:.02,hush:1,sec:[26,38],then:'wild'},
   wild:{rain:1,wind:2,storm:1,sec:[90,130],then:'after'},
-  after:{wind:.1,fog:.4,sec:[50,80]}};
+  after:{wind:.1,fog:.4,sec:[50,80]},
+  custom:{wind:0,sec:[300,300]}};   // Debug > Weather & Time: your own mix (src/game/weather_debug.js), never picked by the cycle
 const FIRST=[1.5,2.5], AGAIN=[4,6];   // game days until the first wild storm, and between two
 const EDGE=150;                       // how wide the edge of a front is
 const R=Math.random, roll=r=>r[0]+R()*(r[1]-r[0]), clamp=(v,a,b)=>v<a?a:v>b?b:v;
@@ -18708,7 +18719,8 @@ const DB=window.RD?RD.db:LIVE?'glimmerdeep':'glimmerdeep:'+LOC.pathname, STORE='
 // @@CAMPAIGN profiles (docs/campaign.md): '' = the Open World (the old keys), c1..c3 = story slots, each with its own records, hint and journal
 const PROF=(()=>{ try{ const p=localStorage.getItem(DB+'.profile')||''; return /^(c[1-3]|w[2-6])$/.test(p)?p:''; }catch(e){ return ''; } })();
 const CMPCH=(()=>{ try{ const c=+localStorage.getItem(DB+'.'+PROF+'.ch')||1; return PROF&&c>1&&c<=5?c:1; }catch(e){ return 1; } })(); /* @@CAMPAIGN each island its own save: cN, cN.ch2.. */
-let KEY=window.RD?RD.place:PROF?(CMPCH>1?PROF+'.ch'+CMPCH:PROF):'auto', PREV=KEY+'.prev', BACKUP=window.RD||PROF?KEY+'.backup':'backup', GOOD=KEY+'.good'; SaveSys.place=p=>{ KEY=p; PREV=p+'.prev'; BACKUP=p+'.backup'; GOOD=p+'.good'; HINT=DB+'.'+p+'.save.hint'; JK=LSK(p+'.quick'); jAt=0; }; SaveSys.profile=PROF; SaveSys.chapter=CMPCH;
+let KEY=window.RD?RD.place:PROF?(CMPCH>1?PROF+'.ch'+CMPCH:PROF):'auto', PREV=KEY+'.prev', BACKUP=window.RD||PROF?KEY+'.backup':'backup', GOOD=KEY+'.good';   /* Home and Roads: each place is its own slot in the journey's database, and the slot changes while the page runs (SaveSys.place) */
+SaveSys.place=p=>{ KEY=p; PREV=p+'.prev'; BACKUP=p+'.backup'; GOOD=p+'.good'; HINT=DB+'.'+p+'.save.hint'; JK=LSK(p+'.quick'); jAt=0; }; SaveSys.profile=PROF; SaveSys.chapter=CMPCH;
 // renamed ids: REMAP.items['old_id']='new_id' (inventory, chests, gear), REMAP.mats[oldId]=newId (world mask)
 SaveSys.REMAP={items:{},mats:{}};
 // player data that survives when the world cannot load (a part can also register with keep:true)
@@ -22045,7 +22057,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
 //                'select'  {label, options:[[value,label],...], get, set}
 //                'row'     {label, buttons:[{label, onClick, on?}]}     one labelled line of buttons
 //                'info'    {text:()=>string}                            refreshed while the tab is visible
-//                'el'      {el}                                         any element
+//                'el'      {el}                                         any element (class dx-wide: its section opens wide)
 //     spec.id (optional) keeps a second add() with the same id from adding a duplicate.
 //   Debug.adopt(el, section?)   move an existing row into a section (section guessed from its label when omitted)
 //   Debug.open(section) / Debug.close()   open / close a category popover
@@ -22075,6 +22087,7 @@ root.Biomes={IDS,NAME,BAND,PETALS,init,at,idx,w,weights,pick,pickCol,segments,ti
     [/^ (biome|biome blend)\b/i, 'World', 'Biomes'],
     [/^ (world width|world depth|shape|height|roughness|ground level|dirt depth|update while dragging|build)\b/i, 'World', 'Ground shape'],
     [/^(dxSnowAmt|dxFog|dxRainAmt|dxSand|dxSnowCover) |^ (rain|time [\d.]+$)/i, 'Weather & Time', 'Fine tuning'],
+    [/^(wxHero|wxDeep) /, 'Weather & Time', 'Caves & hero'],
     [/^(evComp|evSim) |^ (simulate|companions)/i, 'Events', 'Event tools'],
   ];
   // quick-give buttons and doubles the pickers and the Cheats row replaced
@@ -22293,7 +22306,7 @@ html #dbg.dx-slim .dx-head h3{display:none}
     ui.open = name; st.tab = name; st.pop = true; save();
     for (const n of SECTIONS) { ui.secs[n].classList.toggle('on', n === name); ui.cats[n].classList.toggle('on', n === name); }
     ui.ph.innerHTML = ui.cats[name].querySelector('img') ? ui.cats[name].querySelector('img').outerHTML : ''; ui.ph.appendChild(document.createTextNode(name));
-    ui.pop.classList.toggle('wide', !!ui.secs[name].querySelector(':scope > .dx-pick'));
+    ui.pop.classList.toggle('wide', !!ui.secs[name].querySelector(':scope > .dx-pick, :scope > .dx-wide'));
     ui.pop.classList.add('on'); for (const r of rowsOf(name)) if (r._dxShow) r._dxShow(); place(); refresh();
     const hit = [...rowsOf(name)].find(r => r.classList.contains('dx-hit-me'));
     requestAnimationFrame(() => { if (hit) hit.scrollIntoView({ block: 'nearest' }); else ui.body.scrollTop = ui.q.value ? 0 : (st.scroll[name] || 0); place(); });
@@ -50076,7 +50089,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
     C.menu.busy(o.fresh ? (p[0] === 'c' ? 'Setting out' : 'Making a new world') : 'Opening');
     const dead = !!C.gone; if (o.fresh && id(p) === C.gone) C.gone = null;   // the open story was deleted: nothing to save; a new story may reuse its slot
     try { if (C.host && C.host.save && !dead) await Promise.race([C.host.save(), new Promise(r => setTimeout(r, 4000))]); } catch (e) { globalThis.softFail?.(e); }
-    if (o.fresh && p[0] !== 'c') { await C.wipe(id(p)); lsSet(MK(p), JSON.stringify({ name: NAMES(), at: Date.now() })); }   // a new open world
+    if (o.fresh && p[0] !== 'c') { await C.wipe(id(p)); lsSet(MK(p), JSON.stringify({ name: NAMES(), at: Date.now() })); if (window.RDMark) window.RDMark(id(p)); }   // a new open world is a Home and Roads journey (docs/roads.md)
     if (o.fresh && p[0] === 'c') { await C.wipe(p); ssSet('gd_cmp_intro', '1'); C.setSlot(p, { ch: 1, parts: 0, at: Date.now(), name: C.CHAPTERS[0].name, done: 0, seed: 1 + ((Math.random() * 2147483000) | 0) }); }   // @@HEARTHISLE every new story draws its own island seed
     lsSet(PK, p || null);
     if (C.host && C.host.keep && !dead && !window.__AUTOMATED) C.host.keep();   // what is around you, for when you come back
@@ -50090,6 +50103,7 @@ ${H} #dbg .dx-q:focus{outline:1px solid ${C.gold}}
   const NAMES = () => { const a = ['Amber', 'Silver', 'Quiet', 'Mossy', 'Hidden', 'Golden', 'Misty', 'Ember', 'Willow', 'Frost', 'Hazel', 'Raven', 'Honey', 'Starlit'], b = ['Hollow', 'Vale', 'Reach', 'Glen', 'Wilds', 'Moor', 'Dell', 'Grove'], q = L => L[Math.random() * L.length | 0], had = new Set(OPEN.map(p => C.meta(p).name)); let n = ''; for (let i = 0; i < 20 && (!n || had.has(n)); i++) n = q(a) + ' ' + q(b); return n; };
   // remove a slot's saves (IndexedDB records, hint, journal). 'open' = the first open world, whose older copies (previous world, backups) stay
   C.wipe = function (p) {
+    if (window.RDWipe && !/^c/.test(p)) window.RDWipe(p);   // a Home and Roads journey goes with its world
     lsSet(DB + '.snap.' + p, null);
     const first = p === 'open'; p = first ? 'auto' : okProf(p); if (!p) return Promise.resolve(false);
     if (first) for (const q of [DB + '.save.hint', DB + '.save.quick']) lsSet(q, null);
@@ -56967,9 +56981,7 @@ function dbgInit(){
   <label class="sl">World depth <input type="range" id="tgWH" min="1" max="6" step="1"><b></b></label>
   <div class="g"><span>Size</span><button data-ws="1x1">Tiny</button><button data-ws="3x2">Small</button><button data-ws="8x3">Medium</button><button data-ws="16x4">Large</button><button data-ws="24x6">Huge</button><button data-ws="48x6">Giant</button><button data-a="map">Map</button></div>
   <small id="tgGen"></small>
-  <div class="g"><span>Weather</span><button data-a="clear">Clear</button><button data-a="rain">Rain</button><button data-a="storm">Storm</button><button data-a="snowfall">Snow</button></div>
   <div class="g"><span>Zoom</span><button data-z="0">Auto</button><button data-z="2">2</button><button data-z="3">3</button><button data-z="4">4</button><button data-z="5">5</button><button data-z="6">6</button><button data-z="7">7</button></div>
-  <div class="g"><span>Time</span><button data-a="dawn">Dawn</button><button data-a="noon">Noon</button><button data-a="dusk">Dusk</button><button data-a="night">Night</button><button data-a="fast" class="t">Fast</button></div>
   <div class="g"><span>Player</span><button data-a="fly" class="t">Fly</button><button data-a="bright" class="t">Full bright</button><button data-a="inf" class="t">∞ torches</button></div>
   <div class="g"><span>Shape</span><button data-sh="hills">Hills</button><button data-sh="flat">Flat</button><button data-sh="mountains">Mountains</button><button data-sh="cliffs">Cliffs</button><button data-sh="valley">Valley</button><button data-sh="plateaus">Plateaus</button></div>
   <label class="sl">Height <input type="range" id="tgHeight" min="0" max="2" step=".05"><b></b></label>
@@ -57018,9 +57030,6 @@ function dbgInit(){
     if(b.dataset.sh){ TG.shape=b.dataset.sh; regen(); }
     if(a==='bigcaves'){ TG.bigCaves=!TG.bigCaves; regen(); } if(a==='houses'){ TG.houses=!TG.houses; regen(); } if(a==='ruins'){ TG.ruins=!TG.ruins; regen(); } if(a==='lock') TG.lock=!TG.lock; if(a==='regen') regen();
     if(b.dataset.z!==undefined){ try{ localStorage.setItem(portV()?'gd_zoomp':'gd_zoom',b.dataset.z); }catch(_){ globalThis.softFail?.(_); } if(typeof HUD2!=='undefined') HUD2.toast('Zoom '+(b.dataset.z==='0'?'auto':'x'+b.dataset.z)); dispatchEvent(new Event('resize')); return; }
-    if(a==='snowfall'){ weather.target=0; weather.rain=0; weather.storm=false; weather.timer=1e9; window.__forceSnow=1; if(typeof Weather2!=='undefined') Weather2.set({rain:0,storm:0,snow:1},true); }
-    if(a==='clear'||a==='rain'||a==='storm'){ window.__forceSnow=0; if(typeof Weather2!=='undefined') Weather2.set({snow:0},true); weather.target=a==='clear'?0:1; weather.storm=a==='storm'; weather.timer=1e9; if(typeof Weather2!=='undefined'){ Weather2.set({rain:weather.target,storm:weather.storm?1:0},true); if(a==='storm') Weather2.strike(.3); } else { weather.rain=weather.target; if(a==='storm'){ weather.thunderT=.5; } drops.length=a==='clear'?0:drops.length; } }
-    if(a==='dawn') tod=.25; if(a==='noon') tod=.5; if(a==='dusk') tod=.74; if(a==='night') tod=.0;
     if(a==='fast') DBG.fast=!DBG.fast; if(a==='fly') DBG.fly=!DBG.fly; if(a==='bright') DBG.bright=!DBG.bright; if(a==='inf') DBG.infTorch=!DBG.infTorch;
     if(a==='new') setup(); if(a==='refresh'){ TG.keepPlayer=true; regen(); TG.keepPlayer=false; } if(a==='clearhouses') removeHouses(); if(a==='spawnmobs'&&typeof Mobs!=='undefined') Mobs.spawnAround(mobWorld,player,4); if(a==='mobsoff'){ DBG.mobs=DBG.mobs===false?true:false; if(DBG.mobs===false&&typeof Mobs!=='undefined') Mobs.clear(); } if(a==='fireall'){ for(let y=SY0;y<SY0+SWH;y++) for(let x=SX0;x<SX0+SWW;x++){ const i=y*W+x; if(mask[i]===TRUNK&&Math.random()<.02) ignite(i); } }
     b.blur(); syncDbg(); });
@@ -60422,8 +60431,6 @@ function dxGlue(){ if(typeof Debug==='undefined'||dxGlue.done) return; dxGlue.do
   Debug.add('Weather & Time',{id:'dxRainAmt',type:'slider',label:'Rain amount',min:0,max:1,step:.05,get:()=>weather.target,
     set:v=>{ window.__forceSnow=0; weather.target=v; weather.timer=1e9; const w=W2(); if(w) w.set({rain:v},true); }});
   if(typeof DS!=='undefined') Debug.add('Weather & Time',{id:'dxSand',type:'toggle',label:'Sandstorm (desert)',get:()=>!!DS.dbgStorm,set:v=>{ DS.dbgStorm=v; }});
-  Debug.add('Weather & Time',{id:'dxDay',type:'slider',label:'Time of day',min:0,max:24,step:.25,get:()=>tod*24,set:v=>{ tod=v/24; },
-    fmt:v=>String(Math.floor(v)).padStart(2,'0')+':'+String(Math.round((v%1)*60)).padStart(2,'0')});
   Debug.add('World',{id:'dxZoom',type:'info',text:()=>{ let z='auto'; try{ z=+localStorage.getItem('gd_zoom')||'auto'; }catch(_){ globalThis.softFail?.(_); } return `zoom ${z} · ${typeof S!=='undefined'?(+S).toFixed(2)+' css px per art px':''}`; }});
   // items: every item with its thumbnail; click puts it in the pack, drag puts it in a slot or on the ground
   if(typeof Items!=='undefined'&&typeof Inventory!=='undefined'){ let max=false;
@@ -73480,9 +73487,9 @@ function dfPref(){ const D=DBGF; if(D&&D.sel) return D.sel.map(id=>({id})); let 
   return v.split(',').map(s=>s.trim()).filter(Boolean).map(id=>({id})); }
 function dfHook(k,f){ dfInit().hooks[k]=f; }
 // ---- generation side -------------------------------------------------------------------------------------------------
-// a world made with forced features remembers them by seed (localStorage gd_force_seeds_rd, never in the save): loading its save
+// a world made with forced features remembers them by seed (localStorage gd_force_seeds, never in the save): loading its save
 // regenerates the same world under the saved terrain, so what generate() derives and the save does not hold still matches
-function dfSeedMap(){ try{ return JSON.parse(localStorage.getItem('gd_force_seeds_rd')||'{}')||{}; }catch(_){ return {}; } }
+function dfSeedMap(){ try{ return JSON.parse(localStorage.getItem(window.RD?'gd_force_seeds_rd':'gd_force_seeds')||'{}')||{}; }catch(_){ return {}; } }
 function dfRand(){ const D=DBGF; return D&&D.inGen&&D.rng?D.rng():Math.random(); }
 function dfGenStart(){ const D=dfInit(); D.ruinT=null; D.giantTry=0; D.inGen=true; let s0=(TG.seed|0)^0x2f9a3b; D.rng=()=>{ s0=(s0+0x6D2B79F5)|0; let t=Math.imul(s0^(s0>>>15),s0|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; };
   if(typeof SaveSys!=='undefined'&&SaveSys.loading){ const m=dfSeedMap()[String(TG.seed|0)]; D.cur=Array.isArray(m)?m.filter(e=>e&&D.by[e.id]):[]; D.mode='load'; D.once=null; D.used=D.cur.length?'load':null; return; }
@@ -73501,7 +73508,7 @@ function dfStage(st){ const D=DBGF; if(!D||!D.cur.length) return; for(const e of
 function dfGenEnd(){ const D=DBGF; if(!D) return; D.post=null; try{ dfGenEnd0(D); } finally{ D.inGen=false; } }
 function dfGenEnd0(D){
   if(!D.cur.length){ D.pend=null; D.booted=true; dfBadge(); return; }
-  if(D.mode!=='load') try{ const m=dfSeedMap(); delete m[String(WSEED)]; m[String(WSEED)]=D.cur.map(e=>e.x!=null?{id:e.id,x:e.x,y:e.y}:{id:e.id}); const k=Object.keys(m); while(k.length>16) delete m[k.shift()]; localStorage.setItem('gd_force_seeds_rd',JSON.stringify(m)); }catch(_){ globalThis.softFail?.(_); }
+  if(D.mode!=='load') try{ const m=dfSeedMap(); delete m[String(WSEED)]; m[String(WSEED)]=D.cur.map(e=>e.x!=null?{id:e.id,x:e.x,y:e.y}:{id:e.id}); const k=Object.keys(m); while(k.length>16) delete m[k.shift()]; localStorage.setItem(window.RD?'gd_force_seeds_rd':'gd_force_seeds',JSON.stringify(m)); }catch(_){ globalThis.softFail?.(_); }
   for(const e of D.cur){ const F=D.by[e.id]; if(!F||F.stage!=='end'||!F.place) continue; try{ if(!F.has(e)) F.place(e,false); }catch(err){ console.warn('dbgfeat end',e.id,err); } }
   // teleport (and retry with another seed) only after a panel action or for the first world of the page, not after a
   // slider's same-seed regeneration
@@ -76389,7 +76396,7 @@ function bodyPose(v,dt,ax,sp){ const b=v.body||(v.body=bodyNew()); if(!ax&&!b.bu
   bodyIn(v,ax); try{ sloStep(dt,ax,sp||20); b.key=bodyKey(b); } finally { bodyOut(v); } }
 window.__body=()=>({keys:BODY.K.length,stats:Object.assign({},BODY.stats)});
 // @@NPCBODY end
-// ---- Home and Roads, the trial (docs/roads.md). Only in trip.html: everything here needs window.RD (tools/roads_boot.js).
+// ---- Home and Roads (docs/roads.md). Runs only in a journey: everything here needs window.RD (src/roads/boot.js).
 var RDG={ready:false,wrapped:false,trip:-1,loads:[],hearth:null,lamp:null,keep:null,hold:0,deepT:0,busy:false,gl:[],humT:0,stormT:-99,askP:-1e9,spr:{},mask:null};
 if(window.RD){
 const rdHome=()=>RD.place==='home', rdP=()=>RD.PLACES[RD.place], rdSay=(t,at)=>{ try{ Speech.say('rd:'+(at?'fire':'me'),t,{anchor:()=>at?{x:at.x,y:at.y-24}:{x:player.x+3,y:player.y-3}}); }catch(e){ HUD2.say(t); } }, rdSnd=(n,o)=>{ try{ Audio2.play(n,o); }catch(e){ globalThis.softFail?.(e); } }, rdWait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -76563,10 +76570,10 @@ function rdWrap(){ if(RDG.wrapped) return; RDG.wrapped=true;
   Events.why=extendFn(Events.why,prev=>function(def){ return rdCalm()&&!/^nature\./.test(def&&def.id||'')?'roads: home is quiet':prev.apply(this,arguments); });
   bstSpawnTick=extendFn(bstSpawnTick,prev=>function(){ if(!rdCalm()) return prev(); });
   SaveSys.confirmNewWorld=()=>HUD2.say('This journey has one world');
-  Events.ui.skyLayer(rdSky); Campaign.newWorld=()=>{ rdNew(); return true; }; }
+  Events.ui.skyLayer(rdSky); }
 // Esc menu: start over (asks once more); Main menu leaves for the main game, where your other worlds are
 function rdNew(){ SaveSys.auto=false; location.href=location.pathname+'?new=1'; }
-cmpOpenMenu=function(){ try{ sessionStorage.removeItem('gd_menu_done'); }catch(_){ globalThis.softFail?.(_); } SaveSys.save('manual').finally(()=>{ SaveSys.auto=false; location.href=location.pathname.replace(/[^/]*$/,''); }); };
+cmpOpenMenu=function(){ try{ sessionStorage.removeItem('gd_menu_done'); }catch(_){ globalThis.softFail?.(_); } SaveSys.save('manual').finally(()=>{ SaveSys.auto=false; location.href=location.pathname; }); };
 function rdPause(){ const cur=HUD2.config&&HUD2.config.pauseItems; if(typeof cur!=='function'||cur._rd) return; const f=(b,s)=>cur(b,s).filter(q=>!/^rd(new|map)$/.test(q[0])).concat([['rdmap','World map','N'],['rdnew','Restart','']]); Object.assign(f,cur,{_rd:1}); HUD2.config.pauseItems=f; }
 addEventListener('keydown',e=>{ const t=e.target; if(e.code!=='KeyN'||e.repeat||paused||mapOpen||t&&(t.isContentEditable||/INPUT|TEXTAREA|SELECT/.test(t.tagName))) return; rdWorld(); });
 addEventListener('hud2',e=>{ if(e.detail&&e.detail.action==='rdmap'){ setPaused(false); rdWorld(); } if(e.detail&&e.detail.action==='rdnew'){ if(performance.now()-RDG.askP<8000) rdNew(); else { RDG.askP=performance.now(); HUD2.say('Choose Restart again to start this journey over'); } } });
@@ -83553,7 +83560,7 @@ function wndFrame(dt){ const w=weather, L=WND_SKY, quiet=wndQuiet(), q=wndTime(d
   if(L.storm>.5!==WND.was){ WND.was=L.storm>.5; if(WND.was){ WND.fell=0; for(const tr of trees) if(tr.alive&&!tr.bb&&tr.box&&treeNear(tr)) fdScare(tr); } else if(WND.seen&&!quiet) wndUncover(); WND.seen=WND.was; }   // the birds leave first
   WND.t-=dt; if(WND.t<=0){ WND.t=.1; wndFeel(); WND.roofs.length=0; for(const t of trees) if(t.bb&&!t.ruin&&t.alive!==false&&t.bb[1]>camX&&t.bb[0]<camX+VW&&t.bb[2]<camY+4&&t.bb[3]>camY) WND.roofs.push([t.bb[0]+3,t.bb[1]-3]); }
   for(const [tr,t] of WND.bent){ if(t>q) WND.bent.set(tr,t-q); else { WND.bent.delete(tr); if(trees.includes(tr)) wndUproot(tr); } }
-  if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage)<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
+  if(WND.rage>.3&&!quiet&&w.storm) for(let k=0;k<WND_DEEDS.length;k++){ const d=WND_DEEDS[k]; if((WND.due[k]=(WND.due[k]==null?d[0]:WND.due[k])-q*WND.rage*(WND.havoc||1))<=0){ WND.due[k]=d[0]*(.6+Math.random()*.8); d[1](); } }
   wxFrame(dt,q); moonTick(dt,q/stgDayLen()); }
 // the story's calm places and the Home and Roads trial keep their land as it is
 function wndQuiet(){ return !!window.RD||cmpCalm(); }
@@ -83627,9 +83634,6 @@ function wndPatch(x0,d){ if(x0<50||x0>W-80||player.x>x0-40&&player.x<x0+70||!wnd
 function wndUncover(){ const ks=Object.keys(BONE_KINDS).filter(k=>BONE_KINDS[k].size===1); for(let k=0;k<40;k++){ const x=(Math.random()*W)|0, b=bnBio(x); if(b!=='desert'&&b!=='snow'||x>camX-VW*.6&&x<camX+VW*1.4) continue;
     const e=x+90; if(e>W-12||x<12||!wndFree(x-8,e+8)||e>camX-20&&x<camX+VW+20||lfOver(x-4,e+4)||BIO.pools.some(p=>x<p.x1+8&&e>p.x0-8)||trees.some(t=>t.alive&&!t.bb&&t.x>x-10&&t.x<e+10)) continue;
     if(stampRuin(bnMake(ks[(Math.random()*ks.length)|0],x,Math.random),x)) WND.stat.bones++; return; } }
-if(window.Debug&&Debug.add) for(const [k,l] of [['hush','Wild storm (from the hush before it)'],['wild','Wild storm now'],['windy','Windy'],['fair','Fair weather'],['mist','Mist'],['frost','Frost (lakes freeze)'],['starlit','Starlit stillness (at night)'],['firstsnow','Silent snow']])
-  Debug.add('Weather & Time',{id:'wnd_'+k,type:'button',label:l,onClick:()=>{ window.__forceSnow=0; Wind.begin(weather,k,true); }});
-if(window.Debug&&Debug.add) Debug.add('Weather & Time',{id:'wnd_front',type:'button',label:'Rain front coming in',onClick:()=>{ window.__forceSnow=0; Wind.begin(weather,'fair',true); Wind.begin(weather,'rain'); }});
 window.__wnd=()=>({kind:weather.kind,v:+Wind.v.toFixed(2),air:+WND.air.toFixed(2),rage:+WND.rage.toFixed(2),days:+(weather.wildIn||0).toFixed(2),...WND.stat});
 // @@WIND-GLUE end
 // @@WEATHER-GLUE begin
@@ -83757,8 +83761,6 @@ function wxDraw(Sd){ ctx.save(); wxIceDraw(Sd); wxStarDraw(Sd); wxWhite(Sd); wxF
 lootDraw=extendFn(lootDraw,base=>function(Sd){ wxDraw(Sd); return base.apply(this,arguments); });
 campLights=extendFn(campLights,base=>function(L){ base(L); wxLights(L); });
 SaveSys.register('weather',{order:140,defaults:{ice:[],ponds:[]},save:()=>({v:1,ice:WX.ice.slice(),ponds:[...WX.ponds]}),load(d){ WX.mask=mask; WX.ice=(d.ice||[]).slice(); WX.ponds=new Map(d.ponds||[]); WX.stag=null; },reset(){ WX.ice=[]; WX.ponds.clear(); WX.stag=null; }});
-if(window.Debug&&Debug.add){ Debug.add('Weather & Time',{id:'wxHero',type:'toggle',label:'Hero reacts to the weather (try it)',get:()=>WX.hero,set:v=>{ WX.hero=v; }});
-  Debug.add('Weather & Time',{id:'wxDeep',type:'button',label:'Weather of this cave layer',onClick:()=>{ const L=layerAt(player.x|0,player.y|0); if(L){ WX.deep.on=true; WX.deep.k=L; WX.deep.t=60; } }}); }
 window.__wx=()=>({cozy:+WX.cozy.toFixed(2),home:!!WX.home,deep:WX.deep.on?WX_DEEP[WX.deep.k].name:'',sky:Object.assign({},WND_SKY),ice:WX.ice.length/2,ponds:WX.ponds.size,stars:WX.stars.length/3,stag:!!WX.stag,...WX.stat});
 // @@WEATHER-GLUE end
 // Moon nights (docs/weather.md): now and then the moon rises red or blue, or not at all, and the night is another one until dawn.
@@ -83798,8 +83800,57 @@ function moonDraw(Sd){ if(weather.moon!=='blue'||MOON.k<.05) return; let n=0; fo
 // black: in the dark, crystals and old bones in the rock around you catch the starlight
 function moonGlint(){ for(let k=0;k<50;k++){ const x=player.x+(Math.random()-.5)*170|0, y=player.y+(Math.random()-.3)*130|0; if(x<1||y<1||x>=W||y>=H) continue; const m=mask[y*W+x]; if(m===CRYS||m===BN_FOS){ VFX.emit('sparkle',x,y,{power:.7}); return; } } }
 lootDraw=extendFn(lootDraw,base=>function(Sd){ ctx.save(); moonDraw(Sd); ctx.restore(); return base.apply(this,arguments); });
-if(window.Debug&&Debug.add) for(const k in WX_MOONS) Debug.add('Weather & Time',{id:'moon_'+k,type:'button',label:'Tonight: '+k+' moon',onClick:()=>{ tod=.86; MOON.night=true; weather.moon=k; MOON.k=.6; }});
 window.__moon=()=>({moon:weather.moon,k:+MOON.k.toFixed(2),days:+(weather.moonIn||0).toFixed(2)});
+// Debug > Weather & Time: one place to call up any weather, or mix your own, up to a wind no spell ever brings.
+// The mix is the spell 'custom' of the Wind module (never chosen by the cycle): the sliders write its row and start it here.
+// "Hold" keeps whatever is on until "Back to normal"; "Havoc" speeds up what a wild storm does to the land (debug only).
+const WXD={hold:false,front:false,mix:['wind','rain','fog','snow','cold','hush']};
+const wxdK=()=>Wind.KINDS.custom;
+function wxdHold(){ if(WXD.hold) weather.timer=1e9; }
+// start a spell: here at once, or rolling in from upwind
+function wxdGo(k,front){ window.__forceSnow=0; weather.hand=false; if(front&&weather.fronts&&weather.fronts.length) Wind.begin(weather,k); else Wind.begin(weather,k,true); wxdHold(); }
+function wxdMix(o,front){ const K=wxdK(); for(const f of WXD.mix) K[f]=0; K.storm=0; Object.assign(K,o); const d=o.dir||(Math.random()<.5?-1:1); delete K.dir;
+  weather.dir=d; wxdGo('custom',front); weather.dir=d; weather.fronts[weather.fronts.length-1].d=d; }
+// the sliders show what the sky brings here now; moving one turns that into your own mix and changes the one thing
+function wxdNow(f){ return f==='wind'?WND_SKY.wind*(weather.dir||1):WND_SKY[f]||0; }
+function wxdSet(f,v){ const K=wxdK(); if(weather.kind!=='custom'){ for(const q of WXD.mix) K[q]=wxdNow(q); K.storm=WND_SKY.storm>.5?1:0; wxdGo('custom'); }
+  if(f==='wind'){ K.wind=Math.abs(v); weather.dir=v<0?-1:1; } else K[f]=v; wxdHold(); }
+function wxdNormal(){ WXD.hold=false; WND.havoc=1; window.__forceSnow=0; window.__forceFog=0; if(typeof DS!=='undefined') DS.dbgStorm=undefined; wxdGo('fair'); weather.timer=20; }
+function wxdChaos(){ const r=Math.random, wild=r()<.7; wxdMix({wind:wild?1.8+r()*1.2:.6+r()*1.4,rain:r()<.7?.5+r()*.5:0,fog:r()*r(),snow:r()<.35?.4+r()*.6:0,cold:r()<.25?1:0,storm:wild?1:0},WXD.front); WND.havoc=wild?2+r()*4|0:1;
+  if(r()<.4){ const L=Object.keys(WX_MOONS); wxdMoon(L[r()*L.length|0]); } }
+function wxdMoon(k){ if(k&&daylight01()>.4) tod=.86; MOON.night=true; weather.moon=k; MOON.k=k?.6:0; }
+const wxdName=()=>({still:'Still',fair:'Fair',windy:'Windy',shower:'Shower',rain:'Rain',mist:'Mist',frost:'Frost',starlit:'Starlit stillness',firstsnow:'Silent snow',hush:'The hush before a storm',wild:'WILD STORM',after:'After the storm',custom:'Your mix'})[weather.kind]||weather.kind||'?';
+function wxdLine(){ const w=Wind.v, a=Math.abs(w), s=WND_SKY, bits=[]; if(s.rain>.05) bits.push('rain '+(s.rain*100|0)+'%'); if(s.snow>.05) bits.push('snow'); if(s.fog>.1) bits.push('fog'); if(s.cold>.3) bits.push('frost'); if(s.storm>.5) bits.push('storm');
+  const n=(weather.fronts||[]).filter(f=>Math.abs(f.x)<1e5).length, h=tod*24;
+  return wxdName()+(WXD.hold?'  (held)':'')+'\nwind '+(w<0?'← ':'→ ')+a.toFixed(1)+(a>1.8?'  RAGING':a>1?'  strong':'')+(bits.length?'  ·  '+bits.join(', '):'')+
+    '\n'+String(h|0).padStart(2,'0')+':'+String((h%1)*60|0).padStart(2,'0')+(weather.moon?'  ·  '+weather.moon+' moon':'')+(n?'  ·  a front crossing':'')+(WND.havoc>1?'  ·  havoc x'+WND.havoc:''); }
+function wxdPanel(){ const D='Weather & Time', P=(label,k,front)=>({label,onClick:()=>wxdGo(k,front==null?WXD.front:front),on:()=>weather.kind===k});
+  // what is on now, always in view
+  const now=document.createElement('pre'); now.className='dx-wide'; now.style.cssText='margin:0;padding:4px 6px;color:#ffd47e;background:rgba(0,0,0,.35);white-space:pre-wrap'; Debug.add(D,{id:'wxdNow',type:'el',el:now});
+  setInterval(()=>{ if(now.offsetParent){ const t=wxdLine(); if(now.textContent!==t) now.textContent=t; } },300);
+  Debug.add(D,{id:'wxdCalm',type:'row',label:'Calm',buttons:[P('Fair','fair'),P('Still','still'),P('Windy','windy'),P('Mist','mist'),P('Frost','frost'),P('Starlit','starlit'),P('Silent snow','firstsnow')]});
+  Debug.add(D,{id:'wxdWet',type:'row',label:'Wet',buttons:[P('Shower','shower'),P('Rain','rain'),{label:'Rain front coming in',onClick:()=>{ wxdGo('fair',false); wxdGo('rain',true); }}]});
+  Debug.add(D,{id:'wxdWild',type:'row',label:'Wild',buttons:[P('Hush, then storm','hush'),P('Wild storm','wild'),
+    {label:'Hurricane',onClick:()=>{ wxdMix({wind:3,rain:1,fog:.25,storm:1,dir:weather.dir||1},WXD.front); WND.havoc=5; }},
+    {label:'Blizzard',onClick:()=>wxdMix({wind:2.2,snow:1,fog:.6,cold:1,storm:1},WXD.front)},
+    {label:'Chaos!',onClick:wxdChaos}]});
+  Debug.add(D,{id:'wxdArrive',type:'row',label:'Arrives',buttons:[{label:'Here, at once',onClick:()=>{ WXD.front=false; },on:()=>!WXD.front},{label:'Rolling in from upwind',onClick:()=>{ WXD.front=true; },on:()=>WXD.front}]});
+  Debug.add(D,{id:'wxdMoon',type:'row',label:'Moon tonight',buttons:[...Object.keys(WX_MOONS).map(k=>({label:k[0].toUpperCase()+k.slice(1),onClick:()=>wxdMoon(k),on:()=>weather.moon===k})),{label:'Plain',onClick:()=>wxdMoon(''),on:()=>!weather.moon}]});
+  const T=(label,h)=>({label,onClick:()=>{ tod=h/24; }});
+  Debug.add(D,{id:'wxdTime',type:'row',label:'Time',buttons:[T('Dawn',6.5),T('Noon',12),T('Dusk',19),T('Midnight',0),{label:'Fast time',onClick:()=>{ DBG.fast=!DBG.fast; },on:()=>DBG.fast}]});
+  Debug.add(D,{id:'dxDay',type:'slider',label:'Time of day',min:0,max:24,step:.25,get:()=>tod*24,set:v=>{ tod=v/24; },
+    fmt:v=>String(Math.floor(v)).padStart(2,'0')+':'+String(Math.round((v%1)*60)).padStart(2,'0')});
+  // your own mix
+  Debug.add(D,{id:'wxdMixHd',type:'row',label:'Mix your own',buttons:[]});
+  const S=(f,label,min,max)=>Debug.add(D,{id:'wxd_'+f,type:'slider',label,min,max,step:.05,get:()=>wxdNow(f),set:v=>wxdSet(f,v),fmt:v=>f==='wind'?(v<0?'← ':'→ ')+Math.abs(v).toFixed(1):(v*100|0)+'%'});
+  S('wind','Wind',-3,3); S('rain','Rain',0,1); S('snow','Snow',0,1); S('fog','Fog',0,1); S('cold','Frost',0,1); S('hush','Hush',0,1);
+  Debug.add(D,{id:'wxdStorm',type:'toggle',label:'Storm (lightning, trees fall, sand moves)',get:()=>WND_SKY.storm>.5,set:v=>wxdSet('storm',v?1:0)});
+  Debug.add(D,{id:'wxdHavoc',type:'slider',label:'Havoc speed',min:1,max:10,step:1,get:()=>WND.havoc||1,set:v=>{ WND.havoc=v; },fmt:v=>'x'+v});
+  Debug.add(D,{id:'wxdKeep',type:'row',label:'',buttons:[{label:'Hold this weather',onClick:()=>{ WXD.hold=!WXD.hold; weather.timer=WXD.hold?1e9:30; },on:()=>WXD.hold},{label:'Back to normal',onClick:wxdNormal}]});
+  // rarer things
+  Debug.add(D,{id:'wxHero',type:'toggle',label:'Hero reacts to the weather (try it)',get:()=>WX.hero,set:v=>{ WX.hero=v; }});
+  Debug.add(D,{id:'wxDeep',type:'button',label:'Weather of this cave layer',onClick:()=>{ const L=layerAt(player.x|0,player.y|0); if(L){ WX.deep.on=true; WX.deep.k=L; WX.deep.t=60; } }}); }
+if(window.Debug&&Debug.add) wxdPanel();
 // @@LOOTFX begin
 // ---------- loot look (tools/lootfx_game.js, docs/juice.md "Loot look"): ground items, neon style (reference: Neon Abyss 2) ----------
 // Every item is its hotbar / pack thumbnail (lootIcon), one game pixel per picture pixel, with a thin neon outline in its rarity colour, a glow of flat
@@ -83980,7 +84031,9 @@ gtFly=extendFn(gtFly,b=>function(f,dt){ HC.fly=time; return b(f,dt); });
 function hcKeep(){ if(Date.now()-HC.at<1500) return; HC.at=Date.now(); let o=null; try{ o=hcTake(); }catch(e){ HC.on=0; globalThis.softFail?.(e); } const k=HC_KEY(Campaign.profile);
   try{ if(o) localStorage.setItem(k,JSON.stringify(o)); else localStorage.removeItem(k); }catch(e){ localStorage.removeItem(k); } }
 if(typeof SaveSys!=='undefined'&&SaveSys.quickSave) SaveSys.quickSave=extendFn(SaveSys.quickSave,b=>function(r){ const L=[]; if(SaveSys.auto) for(const k of Object.keys(localStorage)) if(k.startsWith(Campaign.DB+'.snap.')){ L.push([k,localStorage.getItem(k)]); localStorage.removeItem(k); }
-  const ok=b.call(this,r); for(const [k,v] of L) try{ localStorage.setItem(k,v); }catch(e){ break; } if(ok&&!window.__AUTOMATED||ok&&/[?&]play=1/.test(location.search)) hcKeep(); return ok; });
+  const ok=b.call(this,r); for(const [k,v] of L) try{ localStorage.setItem(k,v); }catch(e){ break; }
+  const live=ok||SaveSys.ready&&SaveSys.auto&&!SaveSys.loading&&Campaign.ready;   // (also when the save was skipped as just written: the picture is still taken)
+  if(live&&(!window.__AUTOMATED||/[?&]play=1/.test(location.search))) hcKeep(); return ok; });
 // while the world warms up behind the picture, it does so around the place he has got to by now
 function hcFollow(){ const w=window.GDPix&&GDPix.where&&GDPix.where(); if(!w||HC.ok===-1) return; const [s,m]=w, p=player; if(HC.ok===m.t&&Math.abs(m.cam[0]-m.vx+s.gx-p.x-p.w/2)<24&&Math.abs(camX-(m.cam[0]-m.vx+s.cx))<24) return; hcPut(s,m); }
 // the world is there: he goes on from where he got to in the picture m. s: the little game's last state. False: this world doesn't
