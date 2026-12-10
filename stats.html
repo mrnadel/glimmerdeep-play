@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Play data</title>
+<style>
+:root{--bg:#eef1ee;--card:#f9faf8;--ink:#17211f;--mute:#5d6b67;--line:#d3dbd6;--bar:#2c7a74;--bar2:#9cc7c1;--warn:#b5651d;--bad:#a8362f;--bot:#6b5aa6;--sh:0 1px 0 rgba(0,0,0,.04)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101716;--card:#172120;--ink:#e6efec;--mute:#93a5a0;--line:#2a3837;--bar:#58b3ab;--bar2:#2d5a56;--warn:#e0a458;--bad:#ef7d72;--bot:#a99be0}}
+:root[data-theme=dark]{--bg:#101716;--card:#172120;--ink:#e6efec;--mute:#93a5a0;--line:#2a3837;--bar:#58b3ab;--bar2:#2d5a56;--warn:#e0a458;--bad:#ef7d72;--bot:#a99be0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2{font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif;font-weight:600;letter-spacing:-.01em;margin:0}
+h1{font-size:1.7rem}
+h2{font-size:1.2rem;margin-bottom:.15rem}
+main{max-width:1080px;margin:0 auto;padding:0 16px 64px}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;padding:28px 0 14px}
+.sub{color:var(--mute);font-size:.9rem;margin:2px 0 0}
+.bar-f{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+select,input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-height:38px}
+button{cursor:pointer;background:var(--bar);color:#fff;border-color:transparent;font-weight:600}
+:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
+.gate{max-width:420px;margin:12vh auto;padding:0 16px}
+.gate form{display:flex;gap:8px;margin-top:16px}.gate input{flex:1}
+.err{color:var(--bad);min-height:1.4em;margin-top:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile b{display:block;font-size:1.7rem;line-height:1.2;font-weight:600}.tile span{color:var(--mute);font-size:.85rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:14px;box-shadow:var(--sh)}
+section>p{margin:0 0 12px;color:var(--mute);font-size:.88rem;max-width:70ch}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.grid2>div h3{font-size:.95rem;margin:0 0 6px;font-weight:600}
+.row{display:grid;grid-template-columns:minmax(80px,34%) 1fr auto;gap:8px;align-items:center;padding:3px 0}
+.row .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.9rem}
+.row .t{height:12px;background:var(--bar2);border-radius:0 4px 4px 0;position:relative}
+.row .t i{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
+.row .n{font-size:.85rem;color:var(--mute);min-width:3ch;text-align:right}
+.row.warn .t i{background:var(--warn)}.row.bad .t i{background:var(--bad)}
+.cols{display:flex;align-items:flex-end;gap:6px;height:150px;padding-top:8px}
+.cols>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.cols .b{width:100%;max-width:46px;background:var(--bar);border-radius:4px 4px 0 0;min-height:1px}
+.cols .b.s{background:var(--bar2);margin-top:2px}
+.cols small{color:var(--mute);font-size:.72rem;margin-top:4px;white-space:nowrap}.cols em{font-style:normal;font-size:.78rem}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+td.w{white-space:normal;text-align:left;min-width:12em}
+.fn{display:inline-block;height:10px;background:var(--bar);border-radius:0 3px 3px 0;vertical-align:middle}
+.bot{color:var(--bot)}.delta.up{color:var(--warn)}
+canvas{width:100%;max-width:640px;background:var(--bg);border:1px solid var(--line);border-radius:8px;display:block;image-rendering:pixelated}
+.fb{padding:10px 0;border-bottom:1px solid var(--line)}.fb:last-child{border:0}.fb q{display:block;quotes:none}.fb small{color:var(--mute)}
+.key{display:flex;gap:14px;font-size:.8rem;color:var(--mute);margin:0 0 8px}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.empty{color:var(--mute);font-size:.9rem}
+@media (max-width:560px){h1{font-size:1.4rem}.row{grid-template-columns:minmax(70px,38%) 1fr auto}}
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <h1>Play data</h1>
+  <p class="sub">Anonymous play sessions of the demo. Enter the passphrase to read them.</p>
+  <form id="gf"><input id="pw" type="password" autocomplete="current-password" placeholder="Passphrase" aria-label="Passphrase" required><button>Open</button></form>
+  <div class="err" id="ge" role="alert"></div>
+</div>
+<main id="app" hidden>
+  <header>
+    <div><h1>Play data</h1><p class="sub" id="meta"></p></div>
+    <div class="bar-f">
+      <label class="sub" for="fb">Build</label><select id="fb"></select>
+      <label class="sub" for="fr">Days</label><select id="fr"><option value="3">3</option><option value="7" selected>7</option><option value="14">14</option><option value="30">30</option><option value="365">All</option></select>
+      <button id="go">Refresh</button>
+    </div>
+  </header>
+  <div class="err" id="err"></div>
+  <div class="tiles" id="tiles"></div>
+  <section><h2>Players and sessions per day</h2><p>A player is one browser. A session is one visit.</p><div class="key"><span><i style="background:var(--bar)"></i>players</span><span><i style="background:var(--bar2)"></i>sessions</span></div><div class="cols" id="daily"></div></section>
+  <section><h2>How long a visit lasts</h2><p>Minutes between opening the game and the last thing it heard from the page.</p><div id="len"></div></section>
+  <section><h2>Story steps reached</h2><p>Players who reached each step, in the order players meet them. Game minutes count play only (not paused); real minutes are the clock. The bot column is the play bot median from the docs pacing record.</p><div class="tw" id="funnel"></div></section>
+  <section><h2>Where visits end</h2><p>The last step and place each visit was at: where people stop.</p><div id="quits"></div></section>
+  <section><h2>Deaths</h2><div class="grid2"><div><h3>By what was nearest</h3><div id="dc"></div></div><div><h3>By place</h3><div id="dp"></div></div><div><h3>By story step</h3><div id="ds"></div></div></div></section>
+  <section><h2>Stalls</h2><p>Three game minutes on one step with no progress, counted once per visit and step.</p><div id="stalls"></div></section>
+  <section><h2>Items</h2><p>Game minute when each item was first held (found) or first crafted, median over players.</p><div class="tw" id="items"></div></section>
+  <section><h2>Places</h2><div class="grid2"><div><h3>Time spent before moving on (median seconds)</h3><div id="dwell"></div></div><div><h3>Entered most</h3><div id="enter"></div></div></div>
+    <h3 style="margin:18px 0 6px;font-size:.95rem">Where players stand</h3><p>Position samples every 10 seconds. Brighter means more time spent there.</p><div class="bar-f" style="margin-bottom:8px"><label class="sub" for="hp">Place</label><select id="hp"></select></div><canvas id="heat" width="640" height="320" aria-label="Heat map of player positions"></canvas></section>
+  <section><h2>Speed</h2><p>Median frames per second, and the 90th percentile of each minute's slowest frame, by device.</p><div class="tw" id="fps"></div></section>
+  <section><h2>Errors</h2><div class="tw" id="errs"></div></section>
+  <section><h2>What players wrote</h2><div id="fbk"></div></section>
+</main>
+<script>
+const BOTS={"steps":{"wake":{"med":0.2,"n":1},"pick":{"med":0.2,"n":1},"spear":{"med":0.2,"n":1},"hunt":{"med":0.8,"n":1},"meat":{"med":2.2,"n":1},"flower":{"med":2.2,"n":1},"ring":{"med":2.2,"n":1},"chip":{"med":2.8,"n":1},"usechip":{"med":2.8,"n":1},"t1":{"med":2.8,"n":1}},"items":{"stick":0.2,"pickaxe_worn":0.2,"dirt":0.2,"stone":0.2,"spear_worn":0.8,"soft_fur":0.8,"live_moth":0.2,"wildflower":0.8,"raw_meat":0.8,"bone":0.8,"berries":2.8,"power_cell":1.2,"skill_charm":2.8,"mushroom":3.2,"live_bird":1.2,"mammoth_wool":4.8,"light_stone":4.8,"hide_wings":6.2,"bronze_bar":6.2,"pickaxe_copper":6.2,"bronze_bit":6.8,"feather":8.2,"silk":8.2,"spring_wraps":11.2,"iron_bar":11.8,"pickaxe_iron":12.2,"ram_harness":12.2},"runs":3};
+const URL_="https://dmnvnoopxyzgperjwhyv.supabase.co",KEY="sb_publishable_kCFMcYB8jmDgRGeaFDRcvA_LpGTNj2R";
+const $=id=>document.getElementById(id),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let PW=''; try{PW=sessionStorage.getItem('gdpw')||''}catch(e){}
+async function rpc(fn,a){const r=await fetch(URL_+'/rest/v1/rpc/'+fn,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify(Object.assign({p:PW},a||{}))});
+  if(r.status===403||r.status===401)throw new Error('denied');if(!r.ok)throw new Error(fn+' failed ('+r.status+')');return r.json();}
+const day=d=>d.toISOString().slice(0,10),f1=v=>v==null?'-':(+v).toFixed(1).replace(/\.0$/,'');
+const nice=s=>String(s).replace(/_/g,' ');
+function bars(el,rows,o={}){o=Object.assign({k:'k',v:'n',cls:''},o);const max=Math.max(1,...rows.map(r=>+r[o.v]||0));
+  el.innerHTML=rows.length?rows.map(r=>`<div class="row ${o.cls}" title="${esc(r[o.k])}: ${r[o.v]}"><span class="l">${esc(nice(r[o.k]))}</span><span class="t"><i style="width:${Math.max(1,100*r[o.v]/max)}%"></i></span><span class="n">${r[o.v]}${o.unit||''}</span></div>`).join(''):'<div class="empty">Nothing yet.</div>';}
+function table(el,head,rows){el.innerHTML=rows.length?`<table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<div class="empty">Nothing yet.</div>';}
+async function load(){
+  $('err').textContent='';const b=$('fb').value||null,n=+$('fr').value,d2=day(new Date(Date.now()+864e5)),d1=day(new Date(Date.now()-n*864e5)),a={b,d1,d2};
+  const [daily,len,fun,quits,deaths,stalls,items,places,fps,errs,fbk]=await Promise.all(['stats_daily','stats_lengths','stats_funnel','stats_quits','stats_deaths','stats_stalls','stats_items','stats_places','stats_fps','stats_errors','stats_feedback'].map(f=>rpc(f,a)));
+  const players=new Set(),tot=daily.reduce((s,r)=>({p:s.p+r.players,s:s.s+r.sessions}),{p:0,s:0});
+  const lt={'<1':.5,'1-5':3,'5-10':7.5,'10-20':15,'20-40':30,'40-60':50,'60+':70},ls=len.reduce((s,r)=>s+r.n,0);let c=0,medB='-';for(const r of len){c+=r.n;if(c>=ls/2){medB=r.bucket+' min';break}}
+  const top=fun.length?Math.max(...fun.map(r=>r.players)):0,first=fun[0]?fun[0].players:0,last=fun.length?fun[fun.length-1]:null;
+  $('tiles').innerHTML=[[daily.length?Math.max(...daily.map(r=>r.players)):0,'most players in a day'],[tot.s,'visits'],[medB,'typical visit'],[last?last.step:'-','furthest step reached'],[deaths.cause.reduce((s,r)=>s+r.n,0),'deaths']].map(t=>`<div class="tile"><b>${esc(t[0])}</b><span>${t[1]}</span></div>`).join('');
+  $('daily').innerHTML=daily.length?daily.map(r=>{const m=Math.max(...daily.map(x=>x.sessions));return `<div title="${r.day}: ${r.players} players, ${r.sessions} sessions"><em>${r.players}</em><span class="b" style="height:${100*r.players/m*.85}%"></span><span class="b s" style="height:${100*(r.sessions-r.players)/m*.85}%"></span><small>${r.day.slice(5)}</small></div>`}).join(''):'<div class="empty">No visits in this range.</div>';
+  bars($('len'),len,{k:'bucket',v:'n',unit:''});
+  const bs=BOTS.steps||{};
+  table($('funnel'),['Step','Reached','Players','Game min','Real min','Bot min','Slower than bot'],fun.map(r=>{const bt=bs[r.step],dl=bt&&bt.med!=null?r.med_gm-bt.med:null;return [esc(nice(r.step)),`<span class="fn" style="width:${Math.max(2,90*r.players/(top||1))}px"></span>`,`${r.players} <span class="sub">(${Math.round(100*r.players/(first||1))}%)</span>`,f1(r.med_gm),f1(r.med_real),bt?`<span class="bot">${f1(bt.med)}</span>`:'-',dl==null?'-':`<span class="delta ${dl>3?'up':''}">${dl>0?'+':''}${f1(dl)}</span>`]}));
+  if(!fun.length)$('funnel').innerHTML='<div class="empty">No story steps yet.</div>';
+  bars($('quits'),quits.slice(0,14).map(r=>({k:r.step+' at '+r.place,n:r.n})),{cls:'warn'});
+  bars($('dc'),deaths.cause,{cls:'bad'});bars($('dp'),deaths.place,{cls:'bad'});bars($('ds'),deaths.step,{cls:'bad'});
+  bars($('stalls'),stalls.map(r=>({k:r.step,n:r.n})),{cls:'warn'});
+  const bi=BOTS.items||{};table($('items'),['Item','What','Players','Game min','Bot min'],items.map(r=>[esc(nice(r.item)),r.kind==='item_first'?'first held':'first crafted',r.players,f1(r.med_gm),r.kind==='item_first'&&bi[r.item]?`<span class="bot">${f1(bi[r.item])}</span>`:'-']));
+  bars($('dwell'),places.dwell.map(r=>({k:r.place,n:r.med_secs})),{unit:' s'});bars($('enter'),places.enter.map(r=>({k:r.place,n:r.n})));
+  const hp=$('hp'),was=hp.value;hp.innerHTML=places.samples.map(r=>`<option value="${esc(r.place)}">${esc(r.place)} (${r.n})</option>`).join('');if(was&&places.samples.some(r=>r.place===was))hp.value=was;PLACES=a;heat();
+  table($('fps'),['Device','Screen','Visits','Minutes','Median fps','Slowest frame (ms)'],fps.map(r=>[r.cls,r.size,r.sessions,r.minutes,r.med_fps,r.worst_ms_p90]));
+  table($('errs'),['Error','Kind','Times','Players','Last seen'].map(esc),errs.map(r=>[`<span style="white-space:normal;display:inline-block;max-width:46ch">${esc(r.msg)}</span>`,r.kind,r.n,r.players,r.last_day]));
+  $('fbk').innerHTML=fbk.length?fbk.map(r=>`<div class="fb"><q>${esc(r.msg)}</q><small>${new Date(r.at).toLocaleString()} · ${esc(r.build)} · step ${esc(nice(r.step||'?'))} at ${esc(r.place||'?')}${r.gm!=null?' · game min '+f1(r.gm):''}</small></div>`).join(''):'<div class="empty">No messages yet.</div>';
+}
+let PLACES=null;
+async function heat(){const cv=$('heat'),g=cv.getContext('2d'),pl=$('hp').value,cs=getComputedStyle(document.documentElement);g.clearRect(0,0,cv.width,cv.height);if(!pl)return;
+  const h=await rpc('stats_heat',Object.assign({},PLACES,{pl,bin:16}));const cells=h.cells;if(!cells.length)return;
+  const x0=Math.min(...cells.map(c=>c[0])),x1=Math.max(...cells.map(c=>c[0])),y0=Math.min(...cells.map(c=>c[1])),y1=Math.max(...cells.map(c=>c[1])),mx=Math.max(...cells.map(c=>c[2]));
+  const cw=Math.max(2,Math.min(24,Math.floor(Math.min(cv.width/(x1-x0+1),cv.height/(y1-y0+1))))),col=cs.getPropertyValue('--bar').trim()||'#2c7a74';
+  const ox=(cv.width-cw*(x1-x0+1))/2,oy=(cv.height-cw*(y1-y0+1))/2;g.fillStyle=col;
+  for(const [x,y,n] of cells){g.globalAlpha=.18+.82*Math.sqrt(n/mx);g.fillRect(ox+(x-x0)*cw,oy+(y-y0)*cw,cw,cw)}g.globalAlpha=1;}
+async function start(){
+  const bl=await rpc('stats_builds');const sel=$('fb');sel.innerHTML='<option value="">All builds</option>'+bl.map(r=>`<option value="${esc(r.build)}">${esc(r.build)} (${r.sessions} visits)</option>`).join('');
+  if(bl.length)sel.value=bl[0].build;$('meta').textContent=bl.length?bl.length+' builds, newest first':'No data yet';await load();}
+function show(){ $('gate').hidden=true;$('app').hidden=false; }
+async function enter(){try{await start();show()}catch(e){$('app').hidden=true;$('gate').hidden=false;if(e.message==='denied'){try{sessionStorage.removeItem('gdpw')}catch(_){}$('ge').textContent='That passphrase is not right.'}else $('ge').textContent=e.message+'. Check the connection and try again.'}}
+$('gf').onsubmit=e=>{e.preventDefault();PW=$('pw').value.trim();try{sessionStorage.setItem('gdpw',PW)}catch(_){}$('ge').textContent='';enter()};
+$('go').onclick=()=>load().catch(e=>$('err').textContent=e.message);$('fb').onchange=$('fr').onchange=$('go').onclick;$('hp').onchange=()=>heat().catch(e=>$('err').textContent=e.message);
+if(PW)enter();
+</script>
+</body>
+</html>
