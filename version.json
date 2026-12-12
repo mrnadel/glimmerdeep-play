@@ -1,1 +1,1 @@
-{"build": "9b29dcbc5379", "commit": "0d9475b400f5e35f6449b76e5fb70320641d70f7", "changes": ["Feedback works for public players (text goes to analytics when no feedback server); itch.io zip tool"]}
+{"build": "c25bee3aaa69", "commit": "ae49abac27c324c57a60d310d54c066da7d1a81e", "changes": ["Debug: Blockout view (flat materials, sky, trees, fluids, yellow object markers)", "Plan: kingdom building (40 pieces, rooms, wall strength vs raids, rank = home stage), Kingdom tab, S16", "docs: feedback for public players, itch zip"]}
