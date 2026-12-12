@@ -1,1 +1,1 @@
-{"build": "6522a96487fe", "commit": "c34b5240fd3d514b19c4d16f9dfd8cd2df440fd4", "changes": ["Debug: closing the panel ends god mode"]}
+{"build": "c82f63a9979f", "commit": "24d1c0f7ce7c145ea181b7ce27fbb8c9120cc675", "changes": ["Map: ore specks driven by an ore flag on the material (tin and star show too)", "Rules: new code keeps the road open for one continuous world"]}
