@@ -1,1 +1,1 @@
-{"build": "835d6973b8ef", "commit": "83fe1223c0402e1c3dd61adb98b60d919832fc1c", "changes": ["Star map: unseen planets start dark and light when pointed at, first-open pull-back, smooth star glow", "Docs: mark the old story (family taken) as outdated, point to Paint It Back"]}
+{"build": "f4a1f6421a89", "commit": "14b1f02287e6ecf7e644abdd274b2d78fa1e2adf", "changes": ["Star map: rim light and ping on unseen worlds, reveal burst with sound, orbit trails", "In-game art: held-look previews for all 23 weapon kinds (4 boards), method scripts, registry held/sprite=wip; "]}
