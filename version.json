@@ -1,1 +1,1 @@
-{"build": "356caf03900e", "commit": "6c002d9197832b02fc49852c006b7755d0d2774d", "changes": ["Gear panel: empty slots show painted type icons (helmet, mail, boots, cape, charm, shield, pack, sword, flask)"]}
+{"build": "0998bd7b7cce", "commit": "7e08da09058cb3bd80a2c143371b2568bc5e1522", "changes": ["Speech: people take turns (a line waits while someone near is speaking, shown as a mark); no clear spot means ", "Hit zones: strike a stag in the legs and it limps, slows and bleeds"]}
