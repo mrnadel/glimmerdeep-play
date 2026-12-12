@@ -1,1 +1,1 @@
-{"build": "7c0deddd9daa", "commit": "89d6cdb819d02371eb8118f6237f3306d44b931a", "changes": []}
+{"build": "3b30a6930571", "commit": "c2b15a6382f29348bac74157316184609e5540af", "changes": ["Debug menu: Star system map button (More > Map), always open in debug mode", "Plan: Twin blades kind (7 pieces, Flurry, takes the off-hand), Bell Mace becomes the Toll Mace, mace is a spik", "Plan S15: held-look method from the pilot (Combat.drawHeld, WM_MOVES, cost per kind)", "Plan page: drop the hand-drawn weapon icon group, clear its registry marks (inventory icons stay the approved "]}
