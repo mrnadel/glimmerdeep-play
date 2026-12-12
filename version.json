@@ -1,1 +1,1 @@
-{"build": "f4a1f6421a89", "commit": "14b1f02287e6ecf7e644abdd274b2d78fa1e2adf", "changes": ["Star map: rim light and ping on unseen worlds, reveal burst with sound, orbit trails", "In-game art: held-look previews for all 23 weapon kinds (4 boards), method scripts, registry held/sprite=wip; "]}
+{"build": "329777d2d656", "commit": "423156eb3a82694df4cebd08293d0dde95734453", "changes": ["Star map: no marks drawn round planets; unseen worlds warm toward light while held"]}
