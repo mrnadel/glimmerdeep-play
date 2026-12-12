@@ -1,1 +1,1 @@
-{"build": "a567762a7f1b", "commit": "d5aed1cf07ae5bfb6cea8121ef07db0e09852c6d", "changes": ["Map: ore (copper, iron, glimmer, ancient) shows as coloured specks in every revealed cell", "Plan: which attackers break walls (20 of 57), roles for the rest, Kingdom tab table", "publish_demo --itch: no update banner or version file in the zip"]}
+{"build": "6522a96487fe", "commit": "c34b5240fd3d514b19c4d16f9dfd8cd2df440fd4", "changes": ["Debug: closing the panel ends god mode"]}
