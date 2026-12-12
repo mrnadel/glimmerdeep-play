@@ -1,1 +1,1 @@
-{"build": "437dca806e0f", "commit": "9e8f4e5eae71d417494aadb819e9a32aaceace88", "changes": ["Wounds are grown from a seed: ragged blob, rim, wet glint, runnels, flecks; ground stains vary"]}
+{"build": "92c9f2049931", "commit": "06d713a80e58620e95cb383bd5a2b0928985848d", "changes": ["Star map: redraw every frame at ~0.7 ms of JS: kept background picture, cached hashes, sprites for rings and d", "Marketing library: stills recipes 11-20 (places) and redo of 03, 04, 10", "Marketing library: living-world extras 51-54"]}
