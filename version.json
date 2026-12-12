@@ -1,1 +1,1 @@
-{"build": "0998bd7b7cce", "commit": "7e08da09058cb3bd80a2c143371b2568bc5e1522", "changes": ["Speech: people take turns (a line waits while someone near is speaking, shown as a mark); no clear spot means ", "Hit zones: strike a stag in the legs and it limps, slows and bleeds"]}
+{"build": "a887a8c0be7a", "commit": "af3463f86b182fb9ec6b77e442a641db34498ffc", "changes": ["Sea: creatures drawn once after the lighting in their own colours; no sheared underwater bands in sea maps"]}
