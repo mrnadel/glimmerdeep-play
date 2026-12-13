@@ -70275,6 +70275,131 @@ Mobs.hooks.tick.push(dt => { spinTick(dt); discTick(dt); slingTick(dt); orbTick(
     for (const q of KM.fx) { const u = (T - q.t0) / .4; if (u > 1 || q.k !== 'blast') continue; const C = ramp(q.c); ctx.globalAlpha = 1 - u * u; for (let k = 0; k < 2; k++) { const r = NUM.orb.R * Math.max(0, u - k * .15), n = Math.ceil(r * 4); for (let i = 0; i < n; i++) { const g = i / n * 6.2832; put(q.x + Math.cos(g) * r, q.y + Math.sin(g) * r * .85, k ? C[1] : '#ffffff'); } } ctx.globalAlpha = 1; }
     ctx.restore(); }); }
 })();
+// Weapon-kind moves, part 4 (docs/combat.md "Weapon moves", docs/weapon-kinds-status.md): Grav tether (Rip), Cryo thrower (Flash freeze), Thermal lance (Thaw burst), Flare caster (Sunburst),
+// then Drone rack (Dive strike), Mine layer (Detonate all), Sonic emitter (Decoy ping), Nanite sprayer (Swarm). Same pattern as kindmoves2_game.js: a `WMV.K` row (cooldown, tooltip), a `WM_DO`
+// function (the press), one pose through wmAct. Loads after kindmoves2_game.js; only adds to the tables. The weapons are space-metal rows built later (Phase 6): the moves are tested on
+// their existing item rows (Debug > Items). Held looks: `heldlooks_game.js` (not edited here). Effect art here (frost cone, ice block, burst ring, flare sun, beams) is new and awaits approval.
+// Plain data and string ids only; the foes' own flags decide who a move works on (a shield, a boss, dark), never a name.
+(function () {
+'use strict';
+if (typeof WMV === 'undefined' || typeof WM_DO === 'undefined' || typeof wmAct !== 'function' || typeof fireShots !== 'function') return;
+const KM = { rips: [], ice: [], floes: [], burns: [], bursts: [], flare: null, last: {}, fx: [], rip: 0, freezes: 0, thaws: 0, flares: 0 };
+window.KindMoves3 = KM;
+Object.assign(WMV.K, {
+  grav_tether: { name: 'Rip', t: 9, say: 'Tears a foe\'s shield off, or drags it in' },
+  cryo_thrower: { name: 'Flash freeze', t: 10, say: 'Freezes foes and water in a cone' },
+  thermal_lance: { name: 'Thaw burst', t: 10, say: 'A fire burst: frozen foes shatter, ice melts' },
+  flare_caster: { name: 'Sunburst', t: 9, say: 'A stuck flare bursts: hurts dark things most' } });
+// the numbers (docs/combat.md): rip = reach 150 px in the aim cone, 1.3x, a front shield is torn off for 8 s and the foe stunned 1.2 s, a foe without one is dragged in and stunned 0.4 s, a boss only takes the hit;
+// freeze = cone 120 px (half angle 0.5 rad), 0.6x, foes held 3 s in ice (a boss only staggers), water cells in the cone turn to ice (at most 160); thaw = burst 40 px at the aim (up to 110 px out),
+// 1.0x and burning 0.15x every 0.5 s for 3 s, a frozen foe takes 2.5x, floes of the cryo thrower within it melt back to water; flare = arcs at 320 px/s, sticks on ground or foe, bursts 0.45 s later: 52 px,
+// dark foes 2.5x, others 0.8x and stunned 0.4 s, then burns dark things within 44 px for 6 s (0.15x every 0.5 s); one flare out at a time
+const NUM = { rip: { reach: 150, cone: .35, k: 1.3, down: 8, stun: 1.2, pull: 160, pstun: .4, fly: .3 }, frost: { range: 120, half: .5, k: .6, hold: 3, cells: 160 }, thaw: { out: 110, R: 40, k: 1, shatter: 2.5, burn: .15, every: .5, T: 3 },
+  flare: { v: 320, g: 160, fuse: .45, R: 52, dark: 2.5, k: .8, stun: .4, glowT: 6, tickR: 44, tick: .15 } };
+KM.NUM = NUM;
+const live = m => m && !m.dead && !m.hidden && !m.under;
+const isBoss = m => !!(m.boss || (m.def && m.def.boss));
+const faceOf = () => (player.face = mx < player.x + 3 ? -1 : 1);
+const hit = (m, s, k, kb) => { m.iframe = 0; return cbStrike(m, hpR(s.dmg * k), kb || 0, 0, 'sword'); };
+const stun = (m, t) => typeof ffStun === 'function' && ffStun(m, t);
+const mid = () => [player.x + player.w / 2, player.y + player.h / 2 - 2];
+const hand = () => rig.hand || { x: player.x + 3, y: player.y + 6 };
+const fx = o => { KM.fx.push(o); if (KM.fx.length > 24) KM.fx.shift(); };
+const aimVec = () => { const c = mid(), dx = mx - c[0], dy = my - c[1], d = Math.hypot(dx, dy) || 1; return [dx / d, dy / d, d, c]; };
+const sling = () => wmAct(.4, { kind: 'sling' }, a => { a.spin = a.t * 30; a.ang = Math.PI * .92 + Math.sin(a.spin) * .35; });
+const iceId = () => (typeof ICE !== 'undefined' ? ICE : 43);
+const burn = (m, s, c) => { const o = KM.burns.find(q => q.m === m); if (o) { o.until = time + NUM.thaw.T; return; } KM.burns.push({ m, s, c, until: time + NUM.thaw.T, next: time + NUM.thaw.every }); };
+
+// ---------- Grav tether: a beam grapple latches the foe; a front shield is torn off and flies to your feet, a foe without one is dragged in ----------
+const tear = m => { const K1 = window.KindMoves; if (!K1 || !(m.def && m.def.guard) || isBoss(m) || m._dgOn) return false; m._dgOn = m.def; m.def = Object.assign({}, m.def, { guard: 0 }); m._dgT = time + NUM.rip.down; K1.dis.push(m); return true; };
+WM_DO.grav_tether = function () { const [ux, uy, , c] = aimVec(), R = NUM.rip, st = itSel(), s = Items.stats(st), h = hand(); let b = null, bs = 1e9;
+  for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m), dx = q[0] - c[0], dy = q[1] - c[1], d = Math.hypot(dx, dy) || 1; if (d > R.reach + (m.w || 0) / 2 || (dx * ux + dy * uy) / d < R.cone) continue; const sc = d - (m.def && m.def.guard ? 60 : 0); if (sc < bs) { bs = sc; b = m; } }
+  if (!b) return 0; sling(); const q = cbMid(b), heavy = isBoss(b) || b.mass > 6, off = tear(b); hit(b, s, R.k, 0);
+  if (!b.dead && !heavy) { if (off) stun(b, R.stun); else { b.vx = (Math.sign(c[0] - q[0]) || 1) * R.pull; b.vy = -40; b.onGround = false; stun(b, R.pstun); } }
+  KM.rips.push({ b, x0: h.x, y0: h.y, t0: time, c: s.tier | 0, sh: off ? { x: q[0], y: q[1], t0: time } : null }); KM.rip++; KM.last.rip = { foe: b.id, torn: off, dragged: !off && !heavy };
+  Mobs.puff(q[0], q[1], off ? 12 : 6, off ? ['#8a98a8', '#cfd8e0', '#7ad8ff'] : ['#cfe8ff', '#7ad8ff'], { sp: 60, drag: 2, life: .35, glow: true });
+  cbSnd('whoosh', .7, h.x, h.y, { pitch: 1.5 }); cbSnd('tick', .7, q[0], q[1], { pitch: .5 }); return 1; };
+function ripTick() { for (let i = KM.rips.length - 1; i >= 0; i--) { const r = KM.rips[i], u = (time - r.t0) / NUM.rip.fly;
+    if (r.sh && u >= 1) { const K1 = window.KindMoves; if (K1) K1.shields.push({ x: player.x + player.w / 2 + player.face * 9, y: player.y + player.h - 6, vy: 0, t: Math.max(1, NUM.rip.down - NUM.rip.fly), rest: 0 }); r.sh = null; }
+    if (time - r.t0 > .5) KM.rips.splice(i, 1); } }
+
+// ---------- Cryo thrower: a cone of frost; foes in it are held in ice, water in it turns to ice floes ----------
+WM_DO.cryo_thrower = function () { const [ux, uy, , c] = aimVec(), F = NUM.frost, st = itSel(), s = Items.stats(st), h = hand(); let n = 0, iced = 0;
+  sling(); const ca = Math.cos(F.half);
+  for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m), dx = q[0] - c[0], dy = q[1] - c[1], d = Math.hypot(dx, dy) || 1; if (d > F.range + (m.w || 0) / 2 || d > 6 && (dx * ux + dy * uy) / d < ca) continue;
+    n++; hit(m, s, F.k, 0); if (m.dead) continue; const ok = stun(m, F.hold); if (ok && !isBoss(m)) { m._icedT = time + F.hold; KM.ice.push({ m, until: time + F.hold }); iced++; } }
+  let cells = 0; const x0 = Math.max(1, Math.floor(c[0] - F.range)), x1 = Math.min(W - 2, Math.ceil(c[0] + F.range)), y0 = Math.max(1, Math.floor(c[1] - F.range)), y1 = Math.min(H - 2, Math.ceil(c[1] + F.range));
+  if (typeof Fluids !== 'undefined' && Fluids.at) { for (let y = y0; y <= y1 && cells < F.cells; y++) for (let x = x0; x <= x1 && cells < F.cells; x++) { const dx = x - c[0], dy = y - c[1], d = Math.hypot(dx, dy); if (d > F.range || d > 6 && (dx * ux + dy * uy) / d < ca) continue;
+      if (!Fluids.at(x, y) || mask[y * W + x]) continue; Fluids.remove(x, y, 0); mask[y * W + x] = iceId(); treeCol[y * W + x] = 0; KM.floes.push(y * W + x); cells++; }
+    if (cells) { markDirty(x0, y0, x1, y1); if (KM.floes.length > 400) KM.floes.splice(0, KM.floes.length - 400); } }
+  fx({ k: 'frost', x: c[0], y: c[1], ux, uy, t0: time, c: s.tier | 0 }); KM.freezes++; KM.last.freeze = { foes: n, iced, cells };
+  Mobs.puff(h.x + ux * 14, h.y + uy * 14, 14, ['#ffffff', '#cfeeff', '#86b8da'], { sp: 90, drag: 2, life: .4, glow: true }); cbSnd('whoosh', .8, h.x, h.y, { pitch: 1.9 }); cbSnd('cb_twang', .5, h.x, h.y, { pitch: 1.9 }); return 1; };
+
+// ---------- Thermal lance: a burst of heat where you point; frozen foes shatter, the rest burn, floes melt ----------
+WM_DO.thermal_lance = function () { const [ux, uy, d, c] = aimVec(), T = NUM.thaw, st = itSel(), s = Items.stats(st), h = hand(), r = Math.min(d, T.out), px = c[0] + ux * r, py = c[1] + uy * r; let shat = 0, burnt = 0, melt = 0;
+  sling();
+  for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m); if (Math.hypot(q[0] - px, q[1] - py) > T.R + (m.w || 0) / 2) continue;
+    if (m._icedT > time) { m._icedT = 0; KM.ice = KM.ice.filter(q => q.m !== m); if (typeof FF !== 'undefined') FF.stun.delete(m.id); hit(m, s, T.shatter, 0); shat++; Mobs.puff(q[0], q[1], 12, ['#ffffff', '#cfeeff', '#86b8da'], { sp: 110, drag: 2, life: .4 }); }
+    else { hit(m, s, T.k, 0); burnt++; if (!m.dead) burn(m, s, s.tier | 0); } }
+  if (typeof Fluids !== 'undefined' && KM.floes.length) { const keep = []; for (const i of KM.floes) { const x = i % W, y = (i / W) | 0; if (Math.hypot(x - px, y - py) <= T.R && mask[i] === iceId()) { mask[i] = 0; treeCol[i] = 0; Fluids.add(x, y, 0); melt++; } else keep.push(i); } KM.floes = keep;
+    if (melt) markDirty(Math.floor(px - T.R), Math.floor(py - T.R), Math.ceil(px + T.R), Math.ceil(py + T.R)); }
+  fx({ k: 'burst', x: px, y: py, t0: time, c: s.tier | 0 }); KM.thaws++; KM.last.thaw = { shattered: shat, burned: burnt, melted: melt }; shake = Math.max(shake, 2); hitstop = Math.max(hitstop, .04);
+  Mobs.puff(px, py, 18, ['#fff3c0', '#ffb84a', '#ff7a2a'], { sp: 100, drag: 2, life: .4, glow: true }); cbSnd('blast', .5, px, py, { pitch: 1.6 }); cbSnd('whoosh', .7, h.x, h.y, { pitch: .8 }); return 1; };
+function burnTick() { for (let i = KM.burns.length - 1; i >= 0; i--) { const q = KM.burns[i]; if (q.m.dead || time >= q.until) { KM.burns.splice(i, 1); continue; }
+    if (time >= q.next) { q.next = time + NUM.thaw.every; if (hit(q.m, q.s, NUM.thaw.burn, 0)) { const p = cbMid(q.m); Mobs.puff(p[0], p[1] - 3, 2, ['#ffb84a', '#ff7a2a'], { sp: 18, life: .25, glow: true }); } } } }
+function iceTick() { KM.ice = KM.ice.filter(q => !q.m.dead && time < q.until && (typeof FF === 'undefined' || FF.stun.has(q.m.id))); }
+
+// ---------- Flare caster: a flare arcs out and sticks on ground or foe; it bursts into a small sun, then stays lit and burns dark things near it ----------
+WM_DO.flare_caster = function () { if (KM.flare) return 0; const [ux, uy, , c] = aimVec(), F = NUM.flare, st = itSel(), s = Items.stats(st), h = hand(); sling();
+  KM.flare = { x: h.x, y: h.y, vx: ux * F.v, vy: uy * F.v, ph: 0, t: 0, s, c: s.tier | 0, on: null, burst: 0 }; KM.flares++; cbSnd('cb_twang', .6, h.x, h.y, { pitch: 1.7 }); cbSnd('whoosh', .5, h.x, h.y, { pitch: 1.6 }); return 1; };
+function flareBurst(Q) { const F = NUM.flare; let dark = 0, other = 0; for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m); if (Math.hypot(q[0] - Q.x, q[1] - Q.y) > F.R + (m.w || 0) / 2) continue;
+    if (m.def && m.def.dark) { hit(m, Q.s, F.dark, 0); dark++; } else { hit(m, Q.s, F.k, 0); if (!m.dead) stun(m, F.stun); other++; } }
+  fx({ k: 'sun', x: Q.x, y: Q.y, t0: time, c: Q.c }); KM.last.flare = { dark, other }; shake = Math.max(shake, 3); hitstop = Math.max(hitstop, .05); Mobs.puff(Q.x, Q.y, 22, ['#ffffff', '#fff3c0', '#ffd060', '#ff9a30'], { sp: 120, drag: 2, life: .5, glow: true });
+  cbSnd('blast', .55, Q.x, Q.y, { pitch: 1.8 }); cbSnd('cb_twang', .5, Q.x, Q.y, { pitch: 2 }); }
+function flareTick(dt) { const Q = KM.flare, F = NUM.flare; if (!Q) return; if (CB.dead) { KM.flare = null; return; } Q.t += dt;
+  if (Q.ph === 0) { const n = Math.max(1, Math.ceil(Math.hypot(Q.vx, Q.vy) * dt / 3));
+    for (let i = 0; i < n && Q.ph === 0; i++) { Q.x += Q.vx * dt / n; Q.y += Q.vy * dt / n; Q.vy += F.g * dt / n;
+      for (const m of Mobs.list()) { if (!live(m)) continue; const B = Mobs.box(m); if (Q.x >= B[0] - 1 && Q.x <= B[2] + 1 && Q.y >= B[1] - 1 && Q.y <= B[3] + 1) { Q.on = m; Q.ox = Q.x - m.x; Q.oy = Q.y - m.y; Q.ph = 1; break; } }
+      if (Q.ph === 0 && (solid(Q.x | 0, Q.y | 0) || Q.x < 2 || Q.x > W - 2 || Q.y > H - 2)) { Q.x -= Q.vx * dt / n; Q.y -= Q.vy * dt / n; Q.ph = 1; } }
+    if (Q.ph === 1) { Q.t = 0; cbSnd('tick', .6, Q.x, Q.y, { pitch: 1.4 }); } return; }
+  if (Q.on && !Q.on.dead) { Q.x = Q.on.x + Q.ox; Q.y = Q.on.y + Q.oy; }
+  if (Q.ph === 1 && Q.t >= F.fuse) { Q.ph = 2; Q.t = 0; Q.next = time + .5; flareBurst(Q); return; }
+  if (Q.ph === 2) { if (time >= Q.next) { Q.next = time + F.tick * 0 + .5; for (const m of Mobs.list()) { if (!live(m) || !(m.def && m.def.dark)) continue; const p = cbMid(m); if (Math.hypot(p[0] - Q.x, p[1] - Q.y) <= F.tickR) { if (hit(m, Q.s, F.tick, 0)) Mobs.puff(p[0], p[1] - 3, 2, ['#ffd060', '#ff9a30'], { sp: 18, life: .25, glow: true }); } } }
+    if (Q.t >= F.glowT) KM.flare = null; } }
+
+Mobs.hooks.tick.push(dt => { ripTick(); burnTick(); iceTick(); flareTick(dt); });
+
+// ---------- what you see ----------
+{ mvfGlow = extendFn(mvfGlow, o => function (Sd) { o(Sd); const T = time; ctx.save(); ctx.imageSmoothingEnabled = false; const put = (x, y, c, w) => { ctx.fillStyle = c; ctx.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
+    const ramp = c => Items.TIERS[c | 0].metal, ring = (cx, cy, r, f) => { const n = Math.max(6, Math.ceil(r * 5)); for (let i = 0; i < n; i++) { const g = i / n * 6.2832; f(cx + Math.cos(g) * r, cy + Math.sin(g) * r * .85, i); } };
+    const line = (a, b, f) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])); for (let i = 0; i <= n; i++) { const u = n ? i / n : 0; f(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, i); } };
+    // the grav tether: a beam from the hand to the foe, a bright core and a pulse running along it, and the torn shield flying to your feet
+    for (const r of KM.rips) { const u = (T - r.t0) / .5, e = cbMid(r.b), C = ramp(r.c); ctx.globalAlpha = Math.max(0, 1 - u * u); line([r.x0, r.y0], e, (x, y, i) => { put(x, y, i % 4 < 2 ? '#7ad8ff' : C[2]); if ((i + Math.floor(T * 60)) % 9 === 0) put(x, y - 1, '#ffffff'); });
+      put(e[0] - 2, e[1] - 2, '#7ad8ff', 4); put(e[0] - 1, e[1] - 1, '#ffffff', 2); ctx.globalAlpha = 1;
+      if (r.sh) { const k = Math.min(1, (T - r.sh.t0) / NUM.rip.fly), x = r.sh.x + (player.x + player.w / 2 + player.face * 9 - r.sh.x) * k, y = r.sh.y + (player.y + player.h - 6 - r.sh.y) * k - Math.sin(k * 3.14) * 10;
+        for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 5 - (yy > 3 ? yy - 3 : 0); xx++) put(x - 2 + xx, y - 3 + yy, yy < 1 || xx < 1 ? '#6a7480' : (xx + yy) % 3 ? '#9aa4b0' : '#cfd8e0'); put(x, y - 1, '#e8c070'); } }
+    // the frost cone: spreading white and pale-blue crystals along the aim, thinning out
+    for (const q of KM.fx) { const u = (T - q.t0) / .45; if (u > 1) continue;
+      if (q.k === 'frost') { const F = NUM.frost, a0 = Math.atan2(q.uy, q.ux), g = Math.min(1, u * 2.2 + .15);   // a pale wedge first, then crystals that thin out
+        ctx.globalAlpha = (1 - u) * .3; for (let r = 6; r < F.range * g; r += 2) for (let k = -8; k <= 8; k++) { const a = a0 + k / 8 * F.half * (r / F.range * .8 + .2); put(q.x + Math.cos(a) * r, q.y + Math.sin(a) * r, '#bfe8ff', 2); }
+        ctx.globalAlpha = 1 - u * u; for (let r = 8; r < F.range * g; r += 2) for (let k = -6; k <= 6; k++) { if (((r * 7 + k * 13) & 3) > 1) continue; const a = a0 + k / 6 * F.half * (r / F.range * .8 + .2); put(q.x + Math.cos(a) * r, q.y + Math.sin(a) * r, (r + k) % 5 < 2 ? '#ffffff' : (r + k) % 5 < 4 ? '#cfeeff' : '#86b8da', (r + k) % 6 === 0 ? 2 : 1); } ctx.globalAlpha = 1; }
+      else if (q.k === 'burst') { const C = ramp(q.c); if (u < .5) { const rr = NUM.thaw.R * (.35 + u * .9); ctx.globalAlpha = (.5 - u) * 1.1; for (let dy = -rr; dy <= rr; dy += 1) { const w = Math.sqrt(Math.max(0, rr * rr - dy * dy)); ctx.fillStyle = Math.abs(dy) < rr * .5 ? '#fff3c0' : '#ffb84a'; ctx.fillRect(Math.floor(q.x - w) * Sd, Math.floor(q.y + dy * .85) * Sd, Math.ceil(2 * w) * Sd, Sd); } } ctx.globalAlpha = 1 - u * u; for (let k = 0; k < 3; k++) { const r = NUM.thaw.R * Math.max(0, u * 1.2 - k * .12); if (r < 2) continue; ring(q.x, q.y, r, (x, y, i) => put(x, y, k === 0 ? '#ffffff' : k === 1 ? (i % 2 ? '#ffd060' : '#ff9a30') : '#d4501c', 2)); }
+        for (let i = 0; i < 9; i++) { const g = i * 2.4 + q.t0 * 7, r = 4 + u * 30; put(q.x + Math.cos(g) * r, q.y + Math.sin(g) * r * .8 - u * 14, i % 2 ? '#ffb84a' : '#ff7a2a', 2); } ctx.globalAlpha = 1; }
+      else if (q.k === 'sun') { if (u < .45) { const rr = NUM.flare.R * (.3 + u * 1.2); ctx.globalAlpha = (.45 - u) * 1.3; for (let dy = -rr; dy <= rr; dy += 1) { const w = Math.sqrt(Math.max(0, rr * rr - dy * dy)); ctx.fillStyle = Math.abs(dy) < rr * .5 ? '#ffffff' : '#fff3c0'; ctx.fillRect(Math.floor(q.x - w) * Sd, Math.floor(q.y + dy * .85) * Sd, Math.ceil(2 * w) * Sd, Sd); } } ctx.globalAlpha = 1 - u * u; const R = NUM.flare.R * Math.min(1, u * 2.4); ring(q.x, q.y, R, (x, y, i) => put(x, y, i % 3 ? '#fff3c0' : '#ffffff', 2)); ring(q.x, q.y, R * .6, (x, y, i) => put(x, y, '#ffd060')); for (let i = 0; i < 12; i++) { const g = i / 12 * 6.2832 + q.t0, l1 = 8 + u * 40; line([q.x + Math.cos(g) * 8, q.y + Math.sin(g) * 8], [q.x + Math.cos(g) * l1, q.y + Math.sin(g) * l1], (x, y, j) => put(x, y, j % 2 ? '#ffffff' : '#ffd060')); } ctx.globalAlpha = 1; } }
+    // ice: every foe held in it sits in a pale blue block with a glint; a thin melt line shows when it is about to go
+    for (const q of KM.ice) { const B = Mobs.box(q.m), w = B[2] - B[0] + 2, h = B[3] - B[1] + 2, left = q.until - T; ctx.globalAlpha = .5; put(B[0] - 1, B[1] - 1, '#bfe8ff', 1); ctx.fillStyle = '#bfe8ff'; ctx.fillRect(Math.floor(B[0] - 1) * Sd, Math.floor(B[1] - 1) * Sd, Math.ceil(w) * Sd, Math.ceil(h) * Sd); ctx.globalAlpha = 1;
+      for (let i = 0; i < w; i++) { put(B[0] - 1 + i, B[1] - 1, '#eefaff'); put(B[0] - 1 + i, B[3], '#6aa8d0'); } for (let j = 0; j < h; j++) { put(B[0] - 1, B[1] - 1 + j, '#eefaff'); put(B[2] + 1 - 1, B[1] - 1 + j, '#86b8da'); }
+      for (let k = 0; k < 3; k++) put(B[0] + 1 + k * 2, B[1] + 1 + k * 2, '#ffffff'); if (left < .6 && Math.sin(T * 30) > 0) put(B[0] + w / 2 - 1, B[3] - 2, '#ffffff', 2); }
+    // burning foes: two or three flames flickering over the body
+    for (const q of KM.burns) { const B = Mobs.box(q.m), w = B[2] - B[0]; for (let k = 0; k < 3; k++) { const x = B[0] + w * (k + .5) / 3, f = Math.sin(T * 22 + k * 2.1); put(x - 1, B[1] - 2 + f, '#ff7a2a', 2); put(x - 1, B[1] - 4 + f * 1.4, k % 2 ? '#ffd060' : '#fff3c0', 1); put(x, B[1] - 1, '#ffb84a'); } }
+    // the flare: a bright core with rays; once it bursts it stays a lit sun over the place it stuck to
+    const Q = KM.flare; if (Q) { const pul = Q.ph === 1 ? Math.min(1, Q.t / NUM.flare.fuse) : 0, big = Q.ph === 2 ? 1 : 0;
+      if (Q.ph === 0) { for (let i = 1; i < 6; i++) { ctx.globalAlpha = .6 - i * .1; put(Q.x - Q.vx * i * .012, Q.y - Q.vy * i * .012, '#ffd060'); } ctx.globalAlpha = 1; }
+      put(Q.x - 2, Q.y - 2, '#ff9a30', 4); put(Q.x - 1, Q.y - 1, '#ffffff', 2);
+      const rays = big ? 8 : 4, L = big ? 6 + Math.sin(T * 17) * 1.5 : 3 + pul * 3; for (let i = 0; i < rays; i++) { const g = i / rays * 6.2832 + T * 2; for (let j = 3; j < L + 3; j++) put(Q.x + Math.cos(g) * j, Q.y + Math.sin(g) * j, j > L ? '#ffd060' : '#fff3c0'); }
+      if (big) { ctx.globalAlpha = .18 + .06 * Math.sin(T * 9); ring(Q.x, Q.y, NUM.flare.tickR * .7, (x, y) => put(x, y, '#ffd060', 2)); ctx.globalAlpha = 1; } }
+    ctx.restore(); }); }
+})();
 // Plan parts and tied gear of age 3 (living-world plan S11, Phase 5): the `part or tied gear` rows of the star age the game did not have yet
 // (docs/gear-tree.json nodes, registry type `part or tied gear`, age 3), and stone_titan_scale (an age 4 part the Walking hill drops, owned here).
 // Same shape as planparts2_game.js: through Content (docs/content.md); icons from previews/gpt_icons/plan/ packed into src/modules/item_art.js
@@ -72157,7 +72282,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="ecd9f6e44985";
+<script>window.GD_BUILD="bf805b7fe196";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

@@ -1,1 +1,1 @@
-{"build": "ecd9f6e44985", "commit": "0a2c8eace42ae33fd2aae25523d67ed49e57e599", "changes": ["Fix page load crash: guard ThemedEvents.STAND in clans2_game.js (the table is only in an uncommitted edit)", "Debug creatures: placeholders show as ? in the picker, grouped"]}
+{"build": "bf805b7fe196", "commit": "3e74857f7c66d0afbfd2f378a15c266105268807", "changes": ["S15: Grav tether, Cryo thrower, Thermal lance, Flare caster moves", "Publish: boot the built page headless first, refuse on a load error"]}
