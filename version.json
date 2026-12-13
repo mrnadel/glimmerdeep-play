@@ -1,1 +1,1 @@
-{"build": "01b92225322a", "commit": "9510af2acd744933b20ddfba54f44e8f01a3282c", "changes": ["Inventory lantern: lit slot rims follow the pack when it scrolls"]}
+{"build": "f1772cd479ae", "commit": "705b66695b83ddd772961acc299ea2dc5d34ef09", "changes": ["page.html: drop an include of a file that is not committed yet (hostilerows1_game.js), so main builds", "S11: age 1 materials, parts and tied gear"]}
