@@ -1,1 +1,1 @@
-{"build": "223a83d1b201", "commit": "3d8bad3baa6c5d10af96cc2d22030250f7299e4c", "changes": ["S16: wall strength and paths"]}
+{"build": "e0ae2add0f43", "commit": "af35d0b31ae3d89d9b392945e595602be4e33cbe", "changes": ["Fix include order: creature_sprites_kit.js and the rhino file load before the creature files", "Creature sprites: cave_bear, cave_lion", "Plan checklist: tick S16 items, strength, mending, Two Crowns walls"]}
