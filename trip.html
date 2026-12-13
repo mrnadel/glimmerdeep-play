@@ -70549,6 +70549,88 @@ const Clans = (() => {
   C.save = S => JSON.parse(JSON.stringify(S));
   C.load = d => { if (!d || typeof d !== 'object' || !d.clans) return null; const S = JSON.parse(JSON.stringify(d)); S.order = (S.order || Object.keys(S.clans)).filter(id => S.clans[id]); S.caravans = S.caravans || {}; S.log = S.log || []; S.serial = S.serial | 0; return S; };
   return C; })();
+// ---------- S13a planet generation: pure data (living-world plan S13a, docs/gear-tree.json `space.gen` and `space.genRules`) ----------
+// A system is made from one code. The archetype of a planet is rolled FIRST, then its five values (heat, sun, sea, gravity, air) inside the archetype's box, so the shares hold.
+// The first five planet slots draw from a shuffled deck of the five metal archetypes (every metal in every seed); 1 to 3 extras roll by share (never the yard); the Maker's yard is the
+// fixed last body. Sub-seeds, all through rng(name) (Content.rng on the page, any seeded generator in a test): system:count, system:deck, system:extra:{n}, planet:{n}:tier, :values,
+// :patch, :ore, :great. Nothing here reads a position, a cell or the map: ore is an offset from the ship's own anchor (hop 0 = the landing map, 1 and 2 = the maps beside it), so the same
+// planet is the same wherever the ship stands. Plain data with string ids: it saves and travels. The landing (the map built from this) is planets_land_game.js.
+const Planets = (() => {
+  const P = {};
+  const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h | 0; };
+  P.rng = s => { let a = hash(String(s)) || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+  // box: [min, max] of each value; share: the extras' roll (percent); metal: the ore id (docs/gear-tree.json tiers[9..13]); great: the one that rules it; land: the landmark of a Legendary planet
+  P.ARCH = {
+    dust:  { name: 'Dust plains and craters',        share: 30, metal: 'moonsilver',  bar: 'moonsilver_bar',  fab: 'dust_fabricator',    great: 'void_moth',      land: 'fallen_ship',
+             heat: [.3, .7],  sun: [.6, 1],  sea: [0, 0],    gravity: [.15, .45], air: [0, .15] },
+    frozen:{ name: 'Frozen sea',                     share: 25, metal: 'rimesteel',   bar: 'rimesteel_bar',   fab: 'cryo_fabricator',    great: 'ice_leviathan',  land: 'frozen_titan',
+             heat: [0, .15],  sun: [.3, .7], sea: [.4, .9],  gravity: [.7, 1.2],   air: [.3, .7] },
+    heavy: { name: 'Heavy plateaus and gorges',      share: 17, metal: 'gravite',     bar: 'gravite_bar',     fab: 'gravity_fabricator', great: 'the_crusher',    land: 'sky_bridge',
+             heat: [.3, .7],  sun: [.4, .8], sea: [0, .3],   gravity: [1.6, 2],    air: [.7, 1] },
+    ash:   { name: 'Ash and lava fields',            share: 13, metal: 'emberite',    bar: 'emberite_bar',    fab: 'thermal_fabricator', great: 'lava_giant',     land: 'glass_caldera',
+             heat: [.85, 1],  sun: [.7, 1],  sea: [0, .2],   gravity: [.8, 1.3],   air: [.4, .8] },
+    dark:  { name: 'Lightless lands and deep pools', share: 12, metal: 'nightsteel',  bar: 'nightsteel_bar',  fab: 'dark_fabricator',    great: 'the_eyeless',    land: 'lit_island',
+             heat: [.3, .6],  sun: [0, .1],  sea: [.3, .7],  gravity: [.8, 1.2],   air: [.6, 1] },
+    yard:  { name: "The Maker's yard",               share: 0,  metal: null,          bar: null,              fab: null,                 great: 'the_maker',      land: 'the_yard',
+             heat: [.5, .5],  sun: [.6, .6], sea: [0, 0],    gravity: [1, 1],      air: [.3, .3] } };
+  P.METALS = ['dust', 'frozen', 'heavy', 'ash', 'dark'];                       // the deck: one of each in the first five slots
+  P.TIERS = [['common', 50], ['uncommon', 30], ['rare', 13], ['epic', 5.5], ['legendary', 1.5]];   // percent
+  P.WEATHERS = ['fog', 'storm', 'windless'];                                   // an Uncommon planet: one weather rules it
+  P.CLIMB = [1, 1.1, 1.2, 1.3, 1.4];                                           // found loot by the order the 1st to 5th planet is finished
+  P.RING = 12;                                                                 // tiles: the ship's light; the first vein lies inside it
+  P.MIN_ORE = 120;                                                             // ore within 2 hops of the landing, per guaranteed planet
+  P.HOPS = 2;
+  const ri = (r, a, b) => a + Math.floor(r() * (b - a + 1));
+  const rf = (r, a, b) => a + r() * (b - a);
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const shuffle = (r, a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+  const byShare = (r, ids) => { let tot = 0; for (const id of ids) tot += P.ARCH[id].share; let x = r() * tot; for (const id of ids) { x -= P.ARCH[id].share; if (x < 0) return id; } return ids[ids.length - 1]; };
+  P.values = (r, arch) => { const A = P.ARCH[arch], v = {}; for (const k of ['heat', 'sun', 'sea', 'gravity', 'air']) v[k] = r3(rf(r, A[k][0], A[k][1])); return v; };
+  P.tier = r => { let x = r() * 100; for (const [t, w] of P.TIERS) { x -= w; if (x < 0) return t; } return 'common'; };
+  // ore: veins as offsets from the ship's anchor. The first vein is inside the ring (hop 0); the rest are within 2 hops; the total is at least MIN_ORE
+  P.ore = (r, metal) => {
+    if (!metal) return { metal: null, veins: [], total: 0 };
+    const veins = []; let a = r() * Math.PI * 2, d = rf(r, 5, P.RING - 1);
+    veins.push({ hop: 0, dx: Math.round(Math.cos(a) * d), dy: Math.round(Math.sin(a) * d) * .5 | 0, n: ri(r, 24, 40) });
+    const more = ri(r, 4, 7);
+    for (let i = 0; i < more; i++) { const hop = i < 2 ? 0 : ri(r, 0, P.HOPS); veins.push({ hop, dx: ri(r, -90, 90), dy: ri(r, -20, 20), n: ri(r, 18, 36) }); }
+    let tot = 0; for (const v of veins) tot += v.n; let k = 1;
+    while (tot < P.MIN_ORE) { veins[k % veins.length].n += 12; tot += 12; k++; }
+    return { metal, veins, total: tot };
+  };
+  // one planet: n is its slot (1-based); arch is dealt by the system (deck, extra or the yard); every other draw comes from planet:{n}:...
+  P.planet = (rng, n, arch, order) => {
+    const A = P.ARCH[arch], isYard = arch === 'yard';
+    const p = { id: String(n), n, arch, name: A.name, metal: A.metal, bar: A.bar, fab: A.fab, great: A.great, order: order || 0 };
+    const tr = rng('planet:' + n + ':tier'); p.tier = isYard ? 'legendary' : P.tier(tr);
+    p.values = P.values(rng('planet:' + n + ':values'), arch);
+    const pr = rng('planet:' + n + ':patch'); p.twist = { kind: 'plain' };
+    if (isYard) p.twist = { kind: 'yard' };
+    else if (p.tier === 'uncommon') p.twist = { kind: 'weather', weather: P.WEATHERS[Math.floor(pr() * 3)] };
+    else if (p.tier === 'rare') p.twist = { kind: 'patch', patch: p.values.heat > .6 ? 'fire' : 'dark', share: .08, maxOre: 6 };
+    else if (p.tier === 'epic') { const o = P.METALS.filter(x => x !== arch), a2 = o[Math.floor(pr() * o.length)]; p.twist = { kind: 'halves', second: a2, share: .5, metal2: P.ARCH[a2].metal }; }
+    else if (p.tier === 'legendary') p.twist = { kind: 'landmark', landmark: A.land };
+    p.ore = P.ore(rng('planet:' + n + ':ore'), A.metal);
+    p.greatAt = { hop: ri(rng('planet:' + n + ':great'), 1, P.HOPS) };   // the great one's sign lies a hop or two out
+    p.code = null;
+    return p;
+  };
+  // a system: planets[0..] in orbit order (guaranteed five, extras, then the yard last)
+  P.make = (rng, code) => {
+    const count = ri(rng('system:count'), 1, 3), deck = shuffle(rng('system:deck'), P.METALS), arch = deck.slice();
+    for (let i = 0; i < count; i++) arch.push(byShare(rng('system:extra:' + i), P.METALS));
+    arch.push('yard');
+    const S = { code: code || '', count, deck, planets: arch.map((a, i) => P.planet(rng, i + 1, a, i + 1)) };
+    for (const p of S.planets) p.code = S.code + '/' + p.n;
+    return S;
+  };
+  // the offsets a landing turns into positions: the ship's anchor x (and ground y) are passed in, never stored
+  P.veinsAt = (p, ax, ay) => p.ore.veins.map(v => ({ hop: v.hop, x: ax + v.dx, y: ay + v.dy, n: v.n }));
+  // visit order -> found-loot climb (x1.0 to 1.4): finished = the list of planet ids already finished, in order; the climb of the next planet landed on is by its place in that list
+  P.climb = (finished, id) => { const i = finished.indexOf(id); const k = i < 0 ? finished.length : i; return P.CLIMB[Math.min(k, P.CLIMB.length - 1)]; };
+  // the Star walls: which planet a slot picks (the yard stays shut until five hearts hang on the ship's wall)
+  P.pick = (S, n, hearts) => { const p = S.planets[n - 1]; if (!p) return null; if (p.arch === 'yard' && (hearts | 0) < 5) return null; return p; };
+  return P; })();
 // ---------- S6 clans, the page part (clans_game.js holds the rules; tools/qa/clansim.js proves them) ----------
 // What lives here: the clans of this world (made once from Content.rng('clans'), saved as part `clans`), the nightly schedule tied to the night ring's own night counter, and the first
 // clan event on the themed-events engine (S4): Clan scouting party (scouts and hounds, then spearmen, a banner-bearer leader who drops a Clan banner).
@@ -74637,7 +74719,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="39b0376318cd";
+<script>window.GD_BUILD="608f012c6bf0";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
