@@ -1,1 +1,1 @@
-{"build": "608f012c6bf0", "commit": "86f5301a8a66a0fc57cbf0de48ee2581e2b8ec33", "changes": ["S13a: planet generation"]}
+{"build": "184892e66896", "commit": "209404d88a2c4501327178b102988ec7ba295e22", "changes": ["S11: age 4 plain sets and space loot bands", "S13a: space ores, bars and fabricators", "loader.md: mark the doors cause as a hypothesis", "Loader: seamless_check names what ended the edge wait; loader.md findings of round 3 (default stays off)"]}
