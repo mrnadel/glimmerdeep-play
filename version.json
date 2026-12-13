@@ -1,1 +1,1 @@
-{"build": "3e9ebbabfa15", "commit": "1c0c0b6463ee3a6facc00007803fb408d1a916c8", "changes": ["Mobs: include the combat polish layer in the page", "Mobs: shared combat polish (anticipation, smear, sparks, hit-flash, squash)", "Raw items: powder, tar, copper wire, power cell, ship scrap, clay jar, chain, bolts; unblocks the machines and"]}
+{"build": "08e65010f4c2", "commit": "6c1246a8bd2b9be864a3237f8de972185794d357", "changes": ["Restore the gear and kit files removed by a bulk commit (checklist tick swept others' staged deletions)"]}
