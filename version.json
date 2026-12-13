@@ -1,1 +1,1 @@
-{"build": "766611e39b96", "commit": "b969a9f9d1a3eb71097d08704bb5f565a3f1c438", "changes": ["Swing trail: walk between sparse trail points round the shoulder (arc), so fast weapons are smooth, not polygo"]}
+{"build": "a7dafa5eea33", "commit": "4bc2bce63b529da4deb514fb6ed902fc5118e70a", "changes": ["Hover a gear item in pack/hotbar: light the gear slot it goes to", "Whirlwind: duration and look scale with rarity"]}
