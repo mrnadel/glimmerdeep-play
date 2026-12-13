@@ -1,1 +1,1 @@
-{"build": "7ed2229300a8", "commit": "8f4620fb81b6d197f8d96591ea29f62049003399", "changes": ["Swing trail perf: paint into a reused grid and draw merged row runs instead of a Map and one rect per pixel (a"]}
+{"build": "6e89246111a5", "commit": "620bd3d130f278cb88b08071366dfd2b0a3cf672", "changes": ["S2b: iron-age creature rows and spawning"]}
