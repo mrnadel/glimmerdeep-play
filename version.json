@@ -1,1 +1,1 @@
-{"build": "ed8fbb4ed37b", "commit": "4bc2bce63b529da4deb514fb6ed902fc5118e70a", "changes": []}
+{"build": "7ed2229300a8", "commit": "8f4620fb81b6d197f8d96591ea29f62049003399", "changes": ["Swing trail perf: paint into a reused grid and draw merged row runs instead of a Map and one rect per pixel (a"]}
