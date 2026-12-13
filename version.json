@@ -1,1 +1,1 @@
-{"build": "f1772cd479ae", "commit": "705b66695b83ddd772961acc299ea2dc5d34ef09", "changes": ["page.html: drop an include of a file that is not committed yet (hostilerows1_game.js), so main builds", "S11: age 1 materials, parts and tied gear"]}
+{"build": "7976a62de85d", "commit": "b95f2696b73234351dae7b22274571be316dd723", "changes": ["Hero swing trail: a big filled crescent (wide in the middle, pointed ends, white core, rarity-tinted rim) inst", "Testing the living world: world codes, debug spawns", "Plan checklist: tick age 1 materials and parts"]}
