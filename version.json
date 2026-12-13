@@ -1,1 +1,1 @@
-{"build": "b28236aabe46", "commit": "a02397e579be3b914d7e6608a87c336d8ca13e9d", "changes": ["Tooltip: held item no longer compared against another hotbar item", "Weapons: status of the 82 weapon rows (no row rides an existing move kind)", "Plan checklist: tick age 2 materials and parts"]}
+{"build": "d4001eafe9b3", "commit": "90ca1f120c4ea40201f655e3987a6533d263bfec", "changes": ["Buffs: one registry for timed effects, HUD tiles (green help, red hurt, timer wedge)"]}
