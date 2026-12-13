@@ -1,1 +1,1 @@
-{"build": "604be590f500", "commit": "25afd9bbd7989d60f90f94d66c4cd05fd3ab252a", "changes": ["S5a: age 0-1 defences as placeable things", "S15: Gun and Maul kind moves", "Plan checklist: tick S4a stages, rooms and home banner"]}
+{"build": "383109f8f443", "commit": "bed36909385bfa5099b9695b7366d978017ed2bb", "changes": ["Plan checklist: tick S5a defences", "Creatures without real sprites draw as a ? box (placeholder), switchable", "Plan checklist: tick Gun and Maul kinds"]}
