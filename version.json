@@ -1,1 +1,1 @@
-{"build": "e0ae2add0f43", "commit": "af35d0b31ae3d89d9b392945e595602be4e33cbe", "changes": ["Fix include order: creature_sprites_kit.js and the rhino file load before the creature files", "Creature sprites: cave_bear, cave_lion", "Plan checklist: tick S16 items, strength, mending, Two Crowns walls"]}
+{"build": "75df5a0b2950", "commit": "f3f83079e10aba39efae71803684c2476a2f7b3e", "changes": ["Creature sprites: shard_boar, old_boar", "Creature sprites: wolf, mother_wolf, black_wolf"]}
