@@ -1,1 +1,1 @@
-{"build": "13bc12ed8dc5", "commit": "c034f4fe3adf5b3d369940e19a8d040635d21dec", "changes": ["S2b: stone-age creature rows; natural spawning for the first 15 rows"]}
+{"build": "eaeddb7277c4", "commit": "65fc8c24319fa50f3697a090ef8622fb1006e43e", "changes": ["Ores: earth metals generate in their ages", "Rename glimmerdeep to kedemgame (repos, storage keys, docs, tools)", "Plan checklist: tick S2b stone-age rows"]}
