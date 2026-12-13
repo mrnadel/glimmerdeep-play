@@ -70283,25 +70283,36 @@ Mobs.hooks.tick.push(dt => { spinTick(dt); discTick(dt); slingTick(dt); orbTick(
 (function () {
 'use strict';
 if (typeof WMV === 'undefined' || typeof WM_DO === 'undefined' || typeof wmAct !== 'function' || typeof fireShots !== 'function') return;
-const KM = { rips: [], ice: [], floes: [], burns: [], bursts: [], flare: null, last: {}, fx: [], rip: 0, freezes: 0, thaws: 0, flares: 0 };
+const KM = { rips: [], ice: [], floes: [], burns: [], bursts: [], flare: null, last: {}, fx: [], rip: 0, freezes: 0, thaws: 0, flares: 0, drones: [], mines: [], decoy: null, cloud: null, dives: 0, dets: 0, pings: 0, swarms: 0, diveHits: 0 };
 window.KindMoves3 = KM;
 Object.assign(WMV.K, {
   grav_tether: { name: 'Rip', t: 9, say: 'Tears a foe\'s shield off, or drags it in' },
   cryo_thrower: { name: 'Flash freeze', t: 10, say: 'Freezes foes and water in a cone' },
   thermal_lance: { name: 'Thaw burst', t: 10, say: 'A fire burst: frozen foes shatter, ice melts' },
-  flare_caster: { name: 'Sunburst', t: 9, say: 'A stuck flare bursts: hurts dark things most' } });
+  flare_caster: { name: 'Sunburst', t: 9, say: 'A stuck flare bursts: hurts dark things most' },
+  drone_rack: { name: 'Dive strike', t: 8, say: 'Three drones dive at a foe, then hover' },
+  mine_layer: { name: 'Detonate all', t: 8, say: 'Lays six mines, then blows them all' },
+  sonic_emitter: { name: 'Decoy ping', t: 12, say: 'A sound that foes turn toward for 4 s' },
+  nanite_sprayer: { name: 'Swarm', t: 11, say: 'A cloud rides a foe and eats its shield' } });
 // the numbers (docs/combat.md): rip = reach 150 px in the aim cone, 1.3x, a front shield is torn off for 8 s and the foe stunned 1.2 s, a foe without one is dragged in and stunned 0.4 s, a boss only takes the hit;
 // freeze = cone 120 px (half angle 0.5 rad), 0.6x, foes held 3 s in ice (a boss only staggers), water cells in the cone turn to ice (at most 160); thaw = burst 40 px at the aim (up to 110 px out),
 // 1.0x and burning 0.15x every 0.5 s for 3 s, a frozen foe takes 2.5x, floes of the cryo thrower within it melt back to water; flare = arcs at 320 px/s, sticks on ground or foe, bursts 0.45 s later: 52 px,
-// dark foes 2.5x, others 0.8x and stunned 0.4 s, then burns dark things within 44 px for 6 s (0.15x every 0.5 s); one flare out at a time
+// dark foes 2.5x, others 0.8x and stunned 0.4 s, then burns dark things within 44 px for 6 s (0.15x every 0.5 s); one flare out at a time;
+// drones = 3 at most (new ones fill the gaps up to 3), live 8 s, each dives at the foe nearest the cursor (within 260 px) at 420 px/s for 1.1x then hovers again, 0.12 s apart;
+// mines = 6 at most, thrown to the cursor in a 50 px line, stick to ground or foe, armed after 0.6 s, a foe within 12 px sets one off (34 px, 1.3x, chains 0.08 s), the press with mines out detonates all, 8 s cooldown (0.8 s after laying), they last 45 s, never hurt you;
+// decoy = a sound device up to 180 px out for 4 s, foes within 240 px of it (not a boss) turn on it instead of you (their blows on it do nothing), one at a time;
+// swarm = one cloud (cap 1) sent at the foe nearest the cursor (within 220 px), rides it 8 s, 0.25x every 0.5 s, a front shield is eaten off it for the rest of the cloud, moves to a near foe if it dies
 const NUM = { rip: { reach: 150, cone: .35, k: 1.3, down: 8, stun: 1.2, pull: 160, pstun: .4, fly: .3 }, frost: { range: 120, half: .5, k: .6, hold: 3, cells: 160 }, thaw: { out: 110, R: 40, k: 1, shatter: 2.5, burn: .15, every: .5, T: 3 },
-  flare: { v: 320, g: 160, fuse: .45, R: 52, dark: 2.5, k: .8, stun: .4, glowT: 6, tickR: 44, tick: .15 } };
+  flare: { v: 320, g: 160, fuse: .45, R: 52, dark: 2.5, k: .8, stun: .4, glowT: 6, tickR: 44, tick: .15 },
+  drone: { n: 3, reach: 260, life: 8, dive: 420, k: 1.1, rise: .35, gap: .12 }, mine: { n: 6, tf: .42, g: 220, spread: 10, arm: .6, trig: 12, R: 34, k: 1.3, chain: .08, lay: .8, life: 45 }, decoy: { out: 180, R: 240, T: 4, ping: .7 },
+  swarm: { reach: 220, T: 8, tick: .5, k: .25, speed: 200, near: 120, idle: .8 } };
 KM.NUM = NUM;
 const live = m => m && !m.dead && !m.hidden && !m.under;
 const isBoss = m => !!(m.boss || (m.def && m.def.boss));
 const faceOf = () => (player.face = mx < player.x + 3 ? -1 : 1);
 const hit = (m, s, k, kb) => { m.iframe = 0; return cbStrike(m, hpR(s.dmg * k), kb || 0, 0, 'sword'); };
 const stun = (m, t) => typeof ffStun === 'function' && ffStun(m, t);
+const inBox = (m, x, y, g) => { const B = Mobs.box(m); return x >= B[0] - g && x <= B[2] + g && y >= B[1] - g && y <= B[3] + g; };
 const mid = () => [player.x + player.w / 2, player.y + player.h / 2 - 2];
 const hand = () => rig.hand || { x: player.x + 3, y: player.y + 6 };
 const fx = o => { KM.fx.push(o); if (KM.fx.length > 24) KM.fx.shift(); };
@@ -70311,10 +70322,10 @@ const iceId = () => (typeof ICE !== 'undefined' ? ICE : 43);
 const burn = (m, s, c) => { const o = KM.burns.find(q => q.m === m); if (o) { o.until = time + NUM.thaw.T; return; } KM.burns.push({ m, s, c, until: time + NUM.thaw.T, next: time + NUM.thaw.every }); };
 
 // ---------- Grav tether: a beam grapple latches the foe; a front shield is torn off and flies to your feet, a foe without one is dragged in ----------
-const tear = m => { const K1 = window.KindMoves; if (!K1 || !(m.def && m.def.guard) || isBoss(m) || m._dgOn) return false; m._dgOn = m.def; m.def = Object.assign({}, m.def, { guard: 0 }); m._dgT = time + NUM.rip.down; K1.dis.push(m); return true; };
+const tear = (m, down) => { const K1 = window.KindMoves; if (!K1 || !(m.def && m.def.guard) || isBoss(m) || m._dgOn) return false; m._dgOn = m.def; m.def = Object.assign({}, m.def, { guard: 0 }); m._dgT = time + down; K1.dis.push(m); return true; };
 WM_DO.grav_tether = function () { const [ux, uy, , c] = aimVec(), R = NUM.rip, st = itSel(), s = Items.stats(st), h = hand(); let b = null, bs = 1e9;
   for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m), dx = q[0] - c[0], dy = q[1] - c[1], d = Math.hypot(dx, dy) || 1; if (d > R.reach + (m.w || 0) / 2 || (dx * ux + dy * uy) / d < R.cone) continue; const sc = d - (m.def && m.def.guard ? 60 : 0); if (sc < bs) { bs = sc; b = m; } }
-  if (!b) return 0; sling(); const q = cbMid(b), heavy = isBoss(b) || b.mass > 6, off = tear(b); hit(b, s, R.k, 0);
+  if (!b) return 0; sling(); const q = cbMid(b), heavy = isBoss(b) || b.mass > 6, off = tear(b, R.down); hit(b, s, R.k, 0);
   if (!b.dead && !heavy) { if (off) stun(b, R.stun); else { b.vx = (Math.sign(c[0] - q[0]) || 1) * R.pull; b.vy = -40; b.onGround = false; stun(b, R.pstun); } }
   KM.rips.push({ b, x0: h.x, y0: h.y, t0: time, c: s.tier | 0, sh: off ? { x: q[0], y: q[1], t0: time } : null }); KM.rip++; KM.last.rip = { foe: b.id, torn: off, dragged: !off && !heavy };
   Mobs.puff(q[0], q[1], off ? 12 : 6, off ? ['#8a98a8', '#cfd8e0', '#7ad8ff'] : ['#cfe8ff', '#7ad8ff'], { sp: 60, drag: 2, life: .35, glow: true });
@@ -70367,10 +70378,75 @@ function flareTick(dt) { const Q = KM.flare, F = NUM.flare; if (!Q) return; if (
   if (Q.ph === 2) { if (time >= Q.next) { Q.next = time + F.tick * 0 + .5; for (const m of Mobs.list()) { if (!live(m) || !(m.def && m.def.dark)) continue; const p = cbMid(m); if (Math.hypot(p[0] - Q.x, p[1] - Q.y) <= F.tickR) { if (hit(m, Q.s, F.tick, 0)) Mobs.puff(p[0], p[1] - 3, 2, ['#ffd060', '#ff9a30'], { sp: 18, life: .25, glow: true }); } } }
     if (Q.t >= F.glowT) KM.flare = null; } }
 
-Mobs.hooks.tick.push(dt => { ripTick(); burnTick(); iceTick(); flareTick(dt); });
+// ---------- Drone rack: up to three hunter drones (new ones fill the gaps); every drone dives at the foe nearest the cursor, hits it, and hovers over you again until its 8 s are up ----------
+const freeSlot = () => { for (let i = 0; i < NUM.drone.n; i++) if (!KM.drones.some(q => q.slot === i)) return i; return -1; };
+WM_DO.drone_rack = function () { const [, , , c] = aimVec(), D = NUM.drone, st = itSel(), s = Items.stats(st), h = hand(); let b = null, bd = 1e9;
+  for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m); if (Math.hypot(q[0] - c[0], q[1] - c[1]) > D.reach) continue; const d = Math.hypot(q[0] - mx, q[1] - my); if (d < bd) { bd = d; b = m; } }
+  if (!b) return 0; sling(); let made = 0;
+  while (KM.drones.length < D.n) { const sl = freeSlot(); if (sl < 0) break; KM.drones.push({ x: h.x, y: h.y, slot: sl, ph: 0, t: 0, life: D.life, s, c: s.tier | 0, tgt: null, at: null, fresh: 1, trail: [] }); made++; }
+  let j = 0; for (const q of KM.drones) { q.tgt = b; q.at = time + (q.fresh ? D.rise : 0) + j * D.gap; q.s = s; j++; }
+  KM.dives++; KM.last.dive = { drones: KM.drones.length, made, foe: b.id }; cbSnd('whoosh', .6, h.x, h.y, { pitch: 1.7 }); cbSnd('tick', .6, h.x, h.y, { pitch: 1.2 }); return 1; };
+function droneTick(dt) { const D = NUM.drone, c = mid();
+  for (let i = KM.drones.length - 1; i >= 0; i--) { const q = KM.drones[i]; q.t += dt; if (CB.dead || q.t >= q.life) { Mobs.puff(q.x, q.y, 6, ['#fadfa7', '#9aa4b0'], { sp: 40, life: .3 }); KM.drones.splice(i, 1); continue; }
+    if (q.ph === 1) { if (!q.tgt || q.tgt.dead) { q.ph = 0; continue; } const p = cbMid(q.tgt), dx = p[0] - q.x, dy = p[1] - q.y, d = Math.hypot(dx, dy) || 1, st = Math.min(d, D.dive * dt); q.x += dx / d * st; q.y += dy / d * st; q.trail.push([q.x, q.y]); if (q.trail.length > 7) q.trail.shift();
+      if (d < 7) { if (hit(q.tgt, q.s, D.k, .3)) { KM.diveHits++; Mobs.puff(p[0], p[1], 6, ['#ffffff', '#fadfa7', '#ffb84a'], { sp: 70, life: .25, glow: true }); cbSnd('cb_hit', .6, p[0], p[1], { pitch: 1.3 }); } q.ph = 0; q.at = null; } continue; }
+    const hx = c[0] + (q.slot - 1) * 14, hy = c[1] - 26 + Math.sin(time * 5 + q.slot * 2) * 1.5, k = Math.min(1, dt * 9); q.x += (hx - q.x) * k; q.y += (hy - q.y) * k; if (q.trail.length) q.trail.shift(); if (Math.hypot(hx - q.x, hy - q.y) < 3) q.fresh = 0;
+    if (q.at != null && time >= q.at && q.tgt && !q.tgt.dead) { q.ph = 1; q.at = null; q.fresh = 0; cbSnd('whoosh', .3, q.x, q.y, { pitch: 2 }); } } }
+
+// ---------- Mine layer: the press lays six sticky mines in a line at the cursor; the next press detonates every mine out; a foe that walks up to one sets it off ----------
+const layMine = (x, y, vx, vy, s, c) => { if (KM.mines.length >= NUM.mine.n) return false; KM.mines.push({ x, y, vx, vy, ph: 0, t: 0, s, c, on: null, fuse: 0, born: time }); return true; };
+KM.lay = layMine;
+WM_DO.mine_layer = function () { const st = itSel(), s = Items.stats(st), h = hand(), M = NUM.mine; sling();
+  if (KM.mines.length) { let k = 0; for (const q of KM.mines) q.fuse = time + k++ * M.chain; KM.dets++; KM.last.det = { mines: KM.mines.length }; cbSnd('tick', .7, h.x, h.y, { pitch: 1.8 }); return 1; }
+  const [, , , c] = aimVec(); let n = 0;
+  for (let i = 0; i < M.n; i++) { const tx = mx + (i - (M.n - 1) / 2) * M.spread, ty = my, tf = M.tf; if (layMine(h.x, h.y, (tx - h.x) / tf, (ty - h.y - .5 * M.g * tf * tf) / tf, s, s.tier | 0)) n++; }
+  KM.last.lay = { laid: n }; WMV.cdNext = M.lay; cbSnd('cb_twang', .6, h.x, h.y, { pitch: .9 }); cbSnd('whoosh', .6, h.x, h.y, { pitch: 1.2 }); return 1; };
+function mineBoom(q) { const M = NUM.mine; let n = 0; for (const m of Mobs.list().slice()) { if (!live(m)) continue; const p = cbMid(m); if (Math.hypot(p[0] - q.x, p[1] - q.y) > M.R + (m.w || 0) / 2) continue; if (hit(m, q.s, M.k, .6)) { n++; if ((m.mass || 1) < 4) { m.vx += (Math.sign(p[0] - q.x) || 1) * 120; m.vy -= 60; } } }
+  for (const o of KM.mines) if (o !== q && !o.fuse && Math.hypot(o.x - q.x, o.y - q.y) <= M.R) o.fuse = time + M.chain; KM.last.boom = { foes: n };
+  fx({ k: 'boom', x: q.x, y: q.y, t0: time, c: q.c }); shake = Math.max(shake, 2); Mobs.puff(q.x, q.y, 12, ['#fff3c0', '#ffb84a', '#ff7a2a', '#6a6670'], { sp: 90, drag: 2, life: .4, glow: true }); cbSnd('blast', .4, q.x, q.y, { pitch: 1.4 }); }
+function mineTick(dt) { const M = NUM.mine; if (!KM.mines.length) return; const go = [];
+  for (const q of KM.mines) { q.t += dt;
+    if (q.ph === 0) { const n = Math.max(1, Math.ceil(Math.hypot(q.vx, q.vy) * dt / 3));
+      for (let i = 0; i < n && q.ph === 0; i++) { q.x += q.vx * dt / n; q.y += q.vy * dt / n; q.vy += M.g * dt / n;
+        for (const m of Mobs.list()) { if (!live(m)) continue; const B = Mobs.box(m); if (q.x >= B[0] - 1 && q.x <= B[2] + 1 && q.y >= B[1] - 1 && q.y <= B[3] + 1) { q.on = m; q.ox = q.x - m.x; q.oy = q.y - m.y; q.ph = 1; q.t = 0; break; } }
+        if (q.ph === 0 && (solid(q.x | 0, q.y | 0) || q.x < 2 || q.x > W - 2)) { q.x -= q.vx * dt / n; q.y -= q.vy * dt / n; q.ph = 1; q.t = 0; } }
+      if (q.ph === 0 && q.y > H - 2) q.fuse = -1; if (q.ph === 1) cbSnd('tick', .4, q.x, q.y, { pitch: .8 }); continue; }
+    if (q.on && !q.on.dead) { q.x = q.on.x + q.ox; q.y = q.on.y + q.oy; } else if (q.on) q.on = null;
+    if (!q.fuse && q.t >= M.arm) { for (const m of Mobs.list()) { if (live(m) && inBox(m, q.x, q.y, M.trig)) { q.fuse = time; break; } } }
+    if (!q.fuse && time - q.born > M.life) q.fuse = -1;
+    if (q.fuse && (q.fuse < 0 || time >= q.fuse)) go.push(q); }
+  for (const q of go) { const i = KM.mines.indexOf(q); if (i < 0) continue; KM.mines.splice(i, 1); if (q.fuse > 0 || q.fuse === 0) mineBoom(q); } }
+
+// ---------- Sonic emitter: a sound device set where you point; foes near it turn on it instead of you for 4 s (what they strike on it does nothing; walkers are drawn to it) ----------
+WM_DO.sonic_emitter = function () { if (KM.decoy) return 0; const [ux, uy, d, c] = aimVec(), D = NUM.decoy, st = itSel(), s = Items.stats(st), h = hand(), r = Math.min(d, D.out); let x = c[0] + ux * r, y = c[1] + uy * r; sling();
+  for (let k = 0; k < 90 && y < H - 2 && !solid(x | 0, (y + 1) | 0); k++) y++;
+  const Q = Object.assign({}, player, { who: 'decoy', until: 0, vx: 0, vy: 0 }); Q.x = x - player.w / 2; Q.y = y - player.h;
+  KM.decoy = { x, y, Q, t: 0, T: D.T, c: s.tier | 0, t0: time }; KM.pings++; fx({ k: 'ping', x, y, t0: time, c: s.tier | 0 }); cbSnd('cb_twang', .6, h.x, h.y, { pitch: 1.4 }); cbSnd('bst_swell', .5, x, y, { pitch: 1.6 }); return 1; };
+let wired = false;
+function wire() { if (wired) return; try { KM.next = mobWorld.target; mobWorld.target = (m, P) => { const D = KM.decoy; if (D && !isBoss(m) && !m.dead) { const q = cbMid(m); if (Math.hypot(q[0] - D.x, q[1] - D.y) <= NUM.decoy.R) return D.Q; } return KM.next ? KM.next(m, P) : P; }; wired = true; } catch (e) { KM.wireErr = String(e); } }   // mobWorld may not exist yet: tried again next tick
+cbEvent = extendFn(cbEvent, o => function (e) { if (e && e.who === 'decoy') return; return o.apply(this, arguments); });
+function decoyTick(dt) { const D = KM.decoy; if (!D) return; if (CB.dead) { KM.decoy = null; return; } D.t += dt; if (D.t >= D.T) { Mobs.puff(D.x, D.y - 3, 8, ['#58e4f1', '#ffffff'], { sp: 40, life: .3, glow: true }); KM.decoy = null; return; }
+  for (const m of Mobs.list()) { if (!live(m) || isBoss(m) || m.fly || m.kind === 'bat' || (typeof FF !== 'undefined' && FF.stun.has(m.id))) continue; const q = cbMid(m), dx = D.x - q[0]; if (Math.abs(dx) > NUM.decoy.R || Math.abs(dx) < 8) continue;   // a walker is drawn to the sound faster than it can walk away
+    const nx = m.x + Math.sign(dx) * Math.max(m.spd || 30, 30) * 2.2 * dt; if (typeof boxFree === 'function' && !boxFree(Math.round(nx), Math.round(m.y), m.w, m.h)) continue; m.x = nx; m.face = Math.sign(dx); }
+  if (((D.t / NUM.decoy.ping) | 0) !== (((D.t - dt) / NUM.decoy.ping) | 0)) { fx({ k: 'ping', x: D.x, y: D.y, t0: time, c: D.c }); cbSnd('bst_swell', .25, D.x, D.y, { pitch: 1.8 }); } }
+
+// ---------- Nanite sprayer: one cloud (cap 1) rides the foe nearest the cursor for 8 s, nibbling at it and eating a front shield off it ----------
+WM_DO.nanite_sprayer = function () { if (KM.cloud) return 0; const [, , , c] = aimVec(), N = NUM.swarm, st = itSel(), s = Items.stats(st), h = hand(); let b = null, bd = 1e9;
+  for (const m of Mobs.list()) { if (!live(m)) continue; const q = cbMid(m); if (Math.hypot(q[0] - c[0], q[1] - c[1]) > N.reach) continue; const d = Math.hypot(q[0] - mx, q[1] - my); if (d < bd) { bd = d; b = m; } }
+  if (!b) return 0; sling(); KM.cloud = { x: h.x, y: h.y, m: b, t: 0, T: N.T, next: 0, s, c: s.tier | 0, on: 0, idle: 0, nibbles: 0, eaten: 0 }; KM.swarms++; cbSnd('whoosh', .5, h.x, h.y, { pitch: 1.1 }); cbSnd('cb_twang', .4, h.x, h.y, { pitch: 2 }); return 1; };
+function cloudTick(dt) { const Q = KM.cloud, N = NUM.swarm; if (!Q) return; if (CB.dead) { KM.cloud = null; return; } Q.t += dt;
+  if (!Q.m || Q.m.dead || !live(Q.m)) { Q.m = null; let bd = N.near; for (const m of Mobs.list()) { if (!live(m)) continue; const p = cbMid(m), d = Math.hypot(p[0] - Q.x, p[1] - Q.y); if (d < bd) { bd = d; Q.m = m; } } Q.on = 0; }
+  if (Q.m) { Q.idle = 0; const p = cbMid(Q.m), dx = p[0] - Q.x, dy = p[1] - Q.y, d = Math.hypot(dx, dy) || 1;
+    if (d > 3) { const st = Math.min(d, N.speed * dt); Q.x += dx / d * st; Q.y += dy / d * st; } else { Q.x = p[0]; Q.y = p[1]; if (!Q.on) { Q.on = 1; Q.next = time + N.tick; } }
+    if (Q.on && time >= Q.next) { Q.next = time + N.tick; if (tear(Q.m, Math.max(.5, Q.T - Q.t))) { Q.eaten++; const K1 = window.KindMoves; if (K1) K1.shields.push({ x: p[0], y: p[1] - 2, vy: -60, t: Math.max(.5, Q.T - Q.t), rest: 0 }); }
+      if (hit(Q.m, Q.s, N.k, 0)) Q.nibbles++; } }
+  else if ((Q.idle += dt) > N.idle) Q.t = Q.T;
+  if (Q.t >= Q.T) { KM.last.swarm = { nibbles: Q.nibbles, eaten: Q.eaten }; Mobs.puff(Q.x, Q.y, 10, ['#fbd434', '#3a3a30'], { sp: 40, life: .4 }); KM.cloud = null; } }
+
+Mobs.hooks.tick.push(dt => { wire(); ripTick(); burnTick(); iceTick(); flareTick(dt); droneTick(dt); mineTick(dt); decoyTick(dt); cloudTick(dt); });
 
 // ---------- what you see ----------
-{ mvfGlow = extendFn(mvfGlow, o => function (Sd) { o(Sd); const T = time; ctx.save(); ctx.imageSmoothingEnabled = false; const put = (x, y, c, w) => { ctx.fillStyle = c; ctx.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
+{ mvfGlow = extendFn(mvfGlow, o => function (Sd) { o(Sd); const T = time; ctx.save(); ctx.imageSmoothingEnabled = false; const put = (x, y, c, w, h) => { ctx.fillStyle = c; ctx.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (h || w || 1) * Sd); };
     const ramp = c => Items.TIERS[c | 0].metal, ring = (cx, cy, r, f) => { const n = Math.max(6, Math.ceil(r * 5)); for (let i = 0; i < n; i++) { const g = i / n * 6.2832; f(cx + Math.cos(g) * r, cy + Math.sin(g) * r * .85, i); } };
     const line = (a, b, f) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1])); for (let i = 0; i <= n; i++) { const u = n ? i / n : 0; f(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, i); } };
     // the grav tether: a beam from the hand to the foe, a bright core and a pulse running along it, and the torn shield flying to your feet
@@ -70386,6 +70462,22 @@ Mobs.hooks.tick.push(dt => { ripTick(); burnTick(); iceTick(); flareTick(dt); })
       else if (q.k === 'burst') { const C = ramp(q.c); if (u < .5) { const rr = NUM.thaw.R * (.35 + u * .9); ctx.globalAlpha = (.5 - u) * 1.1; for (let dy = -rr; dy <= rr; dy += 1) { const w = Math.sqrt(Math.max(0, rr * rr - dy * dy)); ctx.fillStyle = Math.abs(dy) < rr * .5 ? '#fff3c0' : '#ffb84a'; ctx.fillRect(Math.floor(q.x - w) * Sd, Math.floor(q.y + dy * .85) * Sd, Math.ceil(2 * w) * Sd, Sd); } } ctx.globalAlpha = 1 - u * u; for (let k = 0; k < 3; k++) { const r = NUM.thaw.R * Math.max(0, u * 1.2 - k * .12); if (r < 2) continue; ring(q.x, q.y, r, (x, y, i) => put(x, y, k === 0 ? '#ffffff' : k === 1 ? (i % 2 ? '#ffd060' : '#ff9a30') : '#d4501c', 2)); }
         for (let i = 0; i < 9; i++) { const g = i * 2.4 + q.t0 * 7, r = 4 + u * 30; put(q.x + Math.cos(g) * r, q.y + Math.sin(g) * r * .8 - u * 14, i % 2 ? '#ffb84a' : '#ff7a2a', 2); } ctx.globalAlpha = 1; }
       else if (q.k === 'sun') { if (u < .45) { const rr = NUM.flare.R * (.3 + u * 1.2); ctx.globalAlpha = (.45 - u) * 1.3; for (let dy = -rr; dy <= rr; dy += 1) { const w = Math.sqrt(Math.max(0, rr * rr - dy * dy)); ctx.fillStyle = Math.abs(dy) < rr * .5 ? '#ffffff' : '#fff3c0'; ctx.fillRect(Math.floor(q.x - w) * Sd, Math.floor(q.y + dy * .85) * Sd, Math.ceil(2 * w) * Sd, Sd); } } ctx.globalAlpha = 1 - u * u; const R = NUM.flare.R * Math.min(1, u * 2.4); ring(q.x, q.y, R, (x, y, i) => put(x, y, i % 3 ? '#fff3c0' : '#ffffff', 2)); ring(q.x, q.y, R * .6, (x, y, i) => put(x, y, '#ffd060')); for (let i = 0; i < 12; i++) { const g = i / 12 * 6.2832 + q.t0, l1 = 8 + u * 40; line([q.x + Math.cos(g) * 8, q.y + Math.sin(g) * 8], [q.x + Math.cos(g) * l1, q.y + Math.sin(g) * l1], (x, y, j) => put(x, y, j % 2 ? '#ffffff' : '#ffd060')); } ctx.globalAlpha = 1; } }
+    // mine blasts and the decoy's pings: a flash and ring for a blast, cyan arcs spreading from the device
+    for (const q of KM.fx) { const u = (T - q.t0) / .45; if (u > 1) continue;
+      if (q.k === 'boom') { const R = NUM.mine.R; if (u < .4) { const rr = R * (.4 + u * 1.2); ctx.globalAlpha = (.4 - u) * 1.6; for (let dy = -rr; dy <= rr; dy += 1) { const w = Math.sqrt(Math.max(0, rr * rr - dy * dy)); ctx.fillStyle = Math.abs(dy) < rr * .5 ? '#fff3c0' : '#ffb84a'; ctx.fillRect(Math.floor(q.x - w) * Sd, Math.floor(q.y + dy * .85) * Sd, Math.ceil(2 * w) * Sd, Sd); } }
+        ctx.globalAlpha = 1 - u * u; for (let k = 0; k < 2; k++) { const r = R * Math.max(0, u * 1.1 - k * .15); if (r > 2) ring(q.x, q.y, r, (x, y, i) => put(x, y, k ? '#ff7a2a' : '#ffffff', 2)); } ctx.globalAlpha = 1; }
+      else if (q.k === 'ping') { ctx.globalAlpha = 1 - u; for (let k = 0; k < 3; k++) { const r = 8 + (u * 1.2 - k * .18) * 52; if (r < 8) continue; for (let a = -1.25; a <= 1.25; a += .55 / Math.max(6, r) * 6) for (const sd of [-1, 1]) put(q.x + sd * Math.cos(a) * r, q.y - 4 + Math.sin(a) * r * .8, k === 0 ? '#ffffff' : k === 1 ? '#58e4f1' : '#2a8aa8'); } ctx.globalAlpha = 1; } }
+    // the decoy: a small speaker on a stand with a horn, a bright dot that beats with the ping
+    const Dc = KM.decoy; if (Dc) { const C = ramp(Dc.c), bt = ((Dc.t / NUM.decoy.ping) % 1) < .25; put(Dc.x - 3, Dc.y - 5, '#2a3038', 6); put(Dc.x - 2, Dc.y - 5, C[1], 4); put(Dc.x - 2, Dc.y - 4, C[2], 2); put(Dc.x - 1, Dc.y - 3, '#1a1e24', 2); put(Dc.x - 4, Dc.y - 2, '#3a4048', 8, 1); for (let i = 0; i < 4; i++) put(Dc.x + 3 + i, Dc.y - 6 - (i >> 1), i > 2 ? '#58e4f1' : '#9aa4b0'); put(Dc.x - 1, Dc.y - 8, bt ? '#ffffff' : '#58e4f1', 2); }
+    // the drones: a small dark body with two blurred rotors and a warm light under it; a bright streak behind a diving one
+    for (const q of KM.drones) { const C = ramp(q.c); if (q.ph === 1) for (let i = 0; i < q.trail.length; i++) { ctx.globalAlpha = i / q.trail.length * .6; put(q.trail[i][0] - 1, q.trail[i][1], '#fadfa7', 2); } ctx.globalAlpha = 1;
+      put(q.x - 2, q.y - 1, '#2a2e34', 4); put(q.x - 1, q.y - 2, C[1], 2); put(q.x - 1, q.y - 1, C[2]); const f = Math.sin(T * 60 + q.slot) > 0; put(q.x - 5, q.y - 3, f ? '#cfd8e0' : '#6a7480', 3); put(q.x + 2, q.y - 3, f ? '#6a7480' : '#cfd8e0', 3); put(q.x - 1, q.y + 1, q.ph === 1 ? '#ff7a2a' : '#ffd060'); }
+    // the mines: a flat dome with a light, yellow while arming and a red blink once armed; white just before it goes
+    for (const q of KM.mines) { if (q.ph === 0) { put(q.x - 1, q.y - 1, '#4a4a50', 3); put(q.x, q.y, '#ffd060'); continue; } const armed = q.t >= NUM.mine.arm, C = ramp(q.c), go = q.fuse > 0 && T > q.fuse - .12;
+      put(q.x - 3, q.y - 1, '#2a2e34', 6, 1); put(q.x - 2, q.y - 2, '#4a4a50', 4); put(q.x - 2, q.y - 2, C[1], 2); put(q.x - 1, q.y - 3, go ? '#ffffff' : armed ? (Math.sin(T * 12 + q.x) > 0 ? '#ff4a3a' : '#7a2a24') : '#ffd060'); if (go) put(q.x - 4, q.y - 4, '#ffffff', 8); }
+    // the nanite cloud: a swarm of tiny gold and dark specks circling the foe it rides
+    const Cl = KM.cloud; if (Cl) { const n = 26, R = Cl.on ? 9 : 5; for (let i = 0; i < n; i++) { const g = T * (3 + (i % 5) * .7) + i * 2.4, r = R * (.4 + ((i * 37) % 10) / 10), x = Cl.x + Math.cos(g) * r, y = Cl.y + Math.sin(g * 1.3) * r * .8; put(x, y, i % 3 === 0 ? '#3a3a30' : i % 3 === 1 ? '#fbd434' : '#c8a020'); }
+      if (Cl.on) { ctx.globalAlpha = .12 + .06 * Math.sin(T * 8); ring(Cl.x, Cl.y, R, (x, y) => put(x, y, '#fbd434', 2)); ctx.globalAlpha = 1; } }
     // ice: every foe held in it sits in a pale blue block with a glint; a thin melt line shows when it is about to go
     for (const q of KM.ice) { const B = Mobs.box(q.m), w = B[2] - B[0] + 2, h = B[3] - B[1] + 2, left = q.until - T; ctx.globalAlpha = .5; put(B[0] - 1, B[1] - 1, '#bfe8ff', 1); ctx.fillStyle = '#bfe8ff'; ctx.fillRect(Math.floor(B[0] - 1) * Sd, Math.floor(B[1] - 1) * Sd, Math.ceil(w) * Sd, Math.ceil(h) * Sd); ctx.globalAlpha = 1;
       for (let i = 0; i < w; i++) { put(B[0] - 1 + i, B[1] - 1, '#eefaff'); put(B[0] - 1 + i, B[3], '#6aa8d0'); } for (let j = 0; j < h; j++) { put(B[0] - 1, B[1] - 1 + j, '#eefaff'); put(B[2] + 1 - 1, B[1] - 1 + j, '#86b8da'); }
@@ -72282,7 +72374,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="bf805b7fe196";
+<script>window.GD_BUILD="713db48d3c9a";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
