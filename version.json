@@ -1,1 +1,1 @@
-{"build": "872e4bf634a7", "commit": "3ff7cb6b4e3fd29170312886dbe6b065cfb7ad48", "changes": ["Placed art: defences", "Placed art: kingdom pieces", "Plan checklist: tick Chain flail, Prism, Return disc, Tether whip, Sentry orb"]}
+{"build": "ecd9f6e44985", "commit": "0a2c8eace42ae33fd2aae25523d67ed49e57e599", "changes": ["Fix page load crash: guard ThemedEvents.STAND in clans2_game.js (the table is only in an uncommitted edit)", "Debug creatures: placeholders show as ? in the picker, grouped"]}
