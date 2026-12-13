@@ -1,1 +1,1 @@
-{"build": "e53a914bb98c", "commit": "e5b22bc6af6381344ea04077c831595bad0d668a", "changes": ["S15: Core, Hands and the other slot items"]}
+{"build": "5e0642d4a334", "commit": "3d6ec4507ac1befb3165e4a4fff25a9ffca0bc0b", "changes": ["S8: balance assertions for ages 0-3 (raidsim.js --balance --bases)", "S5c: age 3 defences", "S5b: age 2 defences (and the S5c ones in the same file)"]}
