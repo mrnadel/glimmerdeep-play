@@ -1,1 +1,1 @@
-{"build": "50436fba1de2", "commit": "348abedc5fd90a0120243841f87218ea045be1d0", "changes": ["Combo chains: sword, hammer, twin blades and sling pass tools/qa/combochain.js"]}
+{"build": "c8058a93615e", "commit": "7e94f588bddcbf5eef0bb3eab88b9300b7c9cac9", "changes": ["Weapon tests: sling tooltip line no longer starts with A (itemaudit), itemmeta regenerated, dpsmatch holds the", "Rule: dedupe code as you go in whatever you touch (when possible and safe)"]}
