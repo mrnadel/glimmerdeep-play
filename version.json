@@ -1,1 +1,1 @@
-{"build": "7bb3f67e6ca7", "commit": "e758202a294621c8a68e7455fc75a707f6521eae", "changes": ["Weapon feel: guns"]}
+{"build": "46950e834e07", "commit": "d56243d7c8c85a497de6cfd7c15a23574414b666", "changes": ["Lifted rock: aim ghost and trajectory, tumbling bouncing throw, speed-scaled damage and impact effects", "Tooltip words: whole phrases (Cold meter, Cold resist, Sea depth, creature names) link as one", "S8: balance assertions for ages 0-3 (raidsim.js --balance --bases)", "S5c: age 3 defences", "S5b: age 2 defences (and the S5c ones in the same file)"]}
