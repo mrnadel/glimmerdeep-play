@@ -44590,10 +44590,10 @@ function hovCollect(CX, CY){
   if(!(px > -P && py > -P && px < VW + P && py < VH + P)) return false;
   const hit = b => px >= b[0] - P && px <= b[2] + P && py >= b[1] - P && py <= b[3] + P;
   for(const e of XR.ents){ if((e.k === 'mob' || e.k === 'critter' || e.k === 'villager') && hit(e.b)) out.push({ kind: e.k, o: e.o, box: e.b, S: XRST, f: e.f }); }
-  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.fN !== BS.dn || b.dying > 0 || b.corpse > 0) continue; const X = b.fX - CX, Y = b.fY - CY, box = [X, Y, X + f.w, Y + f.h]; if(!hit(box)) continue;
-    const m = XRM.get(f.c) || xrayBuild(f.c); if(m) out.push({ kind: 'beast', o: b, box, S: [[m, 0, 0, f.w, f.h, X, Y, false, f.w, f.h]], f: Y + f.h }); }
-  if(typeof LGD !== 'undefined' && LGD.live && LGD.live.f && !LGD.live.gone){ const L = LGD.live, q = L.f, X = q.X - CX, Y = q.Y - CY, box = [X, Y, X + q.f.w, Y + q.f.h];
-    if(L.drawn && L.da >= .5 && L.st !== 'dying' && hit(box)){ const m = XRM.get(q.f.c) || xrayBuild(q.f.c); if(m) out.push({ kind: 'legend', o: L, box, S: [[m, 0, 0, q.f.w, q.f.h, X, Y, false, q.f.w, q.f.h]], f: Y + q.f.h }); } }
+  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.fN !== BS.dn || b.dying > 0 || b.corpse > 0) continue; const cw = f.c.width, ch = f.c.height, X = b.fX - CX, Y = b.fY - CY, box = [X, Y, X + cw, Y + ch]; if(!hit(box)) continue;   // the picture's own size: a frame's w/h can be shorter than its canvas (legends paint 16 spare rows on top), and the outline must cover all of it
+    const m = XRM.get(f.c) || xrayBuild(f.c); if(m) out.push({ kind: 'beast', o: b, box, S: [[m, 0, 0, cw, ch, X, Y, false, cw, ch]], f: Y + ch }); }
+  if(typeof LGD !== 'undefined' && LGD.live && LGD.live.f && !LGD.live.gone){ const L = LGD.live, q = L.f, cw = q.f.c.width, ch = q.f.c.height, X = q.X - CX, Y = q.Y - CY, box = [X, Y, X + cw, Y + ch];
+    if(L.drawn && L.da >= .5 && L.st !== 'dying' && hit(box)){ const m = XRM.get(q.f.c) || xrayBuild(q.f.c); if(m) out.push({ kind: 'legend', o: L, box, S: [[m, 0, 0, cw, ch, X, Y, false, cw, ch]], f: Y + ch }); } }
   return out.length > 0; }
 // the creature whose pixels are nearest the pointer (within R), as { e, M, w, h, r0, r1 }
 function hovPick(CX, CY){
@@ -78402,7 +78402,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="8c01894fdf51";
+<script>window.GD_BUILD="d5a0d8e56330";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

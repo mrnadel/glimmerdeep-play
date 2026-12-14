@@ -1,1 +1,1 @@
-{"build": "8c01894fdf51", "commit": "570d28c262174a192e0562eca44c0e4ee196f699", "changes": ["Attack kinds: space kinds"]}
+{"build": "d5a0d8e56330", "commit": "ee09fa4c13436b417970bbc4b69ebbf0b363b7f0", "changes": ["Hover outline covers a legend's whole body: frame h was 16 rows short of its canvas, legs were cut off (feedba"], "log": [{"b": "d5a0d8e56330", "c": ["Hover outline covers a legend's whole body: frame h was 16 rows short of its canvas, legs were cut off (feedba"]}]}
