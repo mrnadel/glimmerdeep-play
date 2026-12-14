@@ -17519,6 +17519,160 @@ window.__bstArenas=()=>BST.arenas.map(a=>Object.assign({},a));
 window.__bstScan=()=>{ bstScan(); return {n:BST.arenas.length,ms:BST.scanMs}; };
 // @@BESTIARY-GLUE end
 // @@ELITES begin
+// Mob stats (docs/analytics.md "Mob stats"): why mobs get stuck, how they spend their time, how maneuvers end, how fights go and
+// how the feel (shake, hitstop, numbers) sits, from one light collector. Reads only: it never changes a mob, a hit or the world.
+//   Events (same queue, switch and privacy rules as src/modules/stats.js; none in automated runs, none when the player turned it off):
+//   mob_stuck {kind, cause, dur, depth, land}   a hunting mob stood still 1.5 s+ away from the hero (debounced, 6 a minute)
+//   maneuver {kind, type: jump|drop|leap, ok, n?}   an airborne move ended (ok = a jump landed level or higher and got somewhere; a drop landed under 110 px down)
+//   (health numbers are the flask's: the game stores tenths, hpTxt shows x10)
+//   encounter_summary {kinds, dur, dmg, hits, dps, dodge, dodgeOk, parry, punish, ttfh, ttk, kited, st}   one fight, from the first hunter to 4 s of quiet
+//   death_ctx {killer, attack, terrain, hpBefore, depth}   what killed the hero, on what, from how much health
+//   feel_comfort {shakeMeanPx, shakeMaxPx, hitstopMs, numbersPerSec, numbersPeak}   once a minute of play
+// Local use (tests, debug): window.__mobstats() = a snapshot, .reset(); set window.__mobstatsQA = 1 to collect without sending anything
+// (the harnesses do). Cost: one wrapper on update; per frame a few adds per hunting mob and no allocation (episodes allocate, rarely).
+(function () {
+  'use strict';
+  if (typeof Mobs === 'undefined' || typeof update !== 'function' || typeof extendFn === 'undefined') return;
+  const S = window.Stats, BUSY = { wind: 1, warn: 1, atk: 1, hurt: 1, stun: 1, recover: 1, flee: 1, fade: 1, dig: 1, hidden: 1, sleep: 1, dormant: 1, waking: 1, intro: 1, fight: 1, charge: 1, dash: 1, lunge: 1, leap: 1, crouch: 1, appear: 1, emerge: 1, drop: 1 };
+  const FLYM = { flier: 1, kite: 1, moth: 1, wisp: 1, ray: 1, gale: 1, mender: 1, caller: 1 }, ATK = { wind: 1, warn: 1, atk: 1, lunge: 1, charge: 1, dash: 1, leap: 1 };
+  const CAP = { mob_stuck: 6, maneuver: 12, encounter_summary: 6, death_ctx: 3, feel_comfort: 2 }, SENT = {}, SENTT = {}, RING = [], PEND = new Map(), K = {}, STATES = [], EPS = [];
+  const PR = { x: 0, y: 0, w: 0, h: 0 }, MS = { T: 0, on: false, noEnc: false, trace: false, seg: null, own: 0, ownN: 0, ownMax: 0, mobMs: 0, mobMax: 0, frames: 0, cause: null, isFly: null, take: null, hurt: null, tag: null, snap: null, reset: null };
+  let actT = -9, actV = false, tMob = 0, prevHs = 0, E = null, last = null, wasDead = false, rollTil = -1, rollTry = false, rollN0 = 0;
+  const F = { n: 0, sum: 0, max: 0, hs: 0, nums: 0, win: 0, win0: null, peak: 0, t: 0 };
+  const act = () => { const n = performance.now(); if (n - actT > 1000) { actT = n; actV = !!(window.__mobstatsQA || (S && S.active && S.active())); } return actV; };
+  const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+  const depthAt = (x, y) => { try { return typeof layerAt === 'function' ? layerAt(Math.max(0, x | 0), y | 0) | 0 : 0; } catch (e) { globalThis.softFail?.(e); return 0; } };
+  const landAt = x => { try { return typeof biomeAt === 'function' ? String(biomeAt(Math.max(0, x | 0)) || '').slice(0, 20) : ''; } catch (e) { globalThis.softFail?.(e); return ''; } };
+  const kd = k => K[k] || (K[k] = { n: 0, st: {}, ttrS: 0, ttrN: 0, ttkS: 0, ttkN: 0, hits: 0, dmg: 0, atk: {}, man: {}, stuckN: 0, stuckS: 0, cause: {} });
+  const isFly = m => { const p = m._lp; if (p) return !!p.fly; const d = m.def || {}; return !!(m.fly || d.place === 'air' || FLYM[d.move]); };
+  // ---- send: the local ring always (when collecting), the queue only through Stats (its switch, its rules), capped per minute
+  function send(name, d, m) {
+    const w = (MS.T / 60) | 0; if (SENTT[name] !== w) { SENTT[name] = w; SENT[name] = 0; }
+    if (SENT[name] >= CAP[name]) return; SENT[name]++;
+    RING.push({ ev: name, t: r1(MS.T), d }); if (RING.length > 80) RING.shift();
+    try { if (S && S.active && S.active() && S.ev) { const c = S.ctx ? S.ctx() : {}; if (m) { c.x = m.x; c.y = m.y; } S.ev(name, d, c); } } catch (e) { globalThis.softFail?.(e); } }
+  // ---- why a mob is stuck: the first probe that answers, from the same terrain helpers the movement code uses
+  function cause(m, P) {
+    const r = m._ms || {}, cx = m.x + m.w / 2;
+    if (m.under) return 'burrowing';
+    if (!MobNav.boxFree(cx, m.y + m.h - 1, Math.max(1, m.w - 2), Math.max(1, m.h - 3))) return 'embedded';
+    if (typeof bstLava === 'function' && bstLava(cx, m.y + m.h - 2)) return 'lava';
+    if (typeof bstWater === 'function' && bstWater(cx, m.y + m.h - 2)) return 'water';
+    if (r.pp && r.pn >= 12) { const n = r.pp.length >> 1; let len = 0, xa = 0, xp = 0; for (let k = 0; k < r.pn; k++) { const x = r.pp[((r.pi - r.pn + k + n) % n) * 2]; if (k === 0) xa = x; else len += Math.abs(x - xp); xp = x; } if (len > 40 && len > 3 * Math.abs(xp - xa) + 20) return 'loop'; }
+    const dir = (P.x + P.w / 2 > cx) ? 1 : -1, fly = isFly(m);
+    if (!fly && MobNav.headroom(m.x, m.y, m.w, m.h + 6) < m.h + 1) return 'ceiling';
+    const w = MobNav.wallAhead(m, dir), le = MobNav.ledgeAhead(m, dir, 120);
+    if (m.y + m.h > (r.y0 || 0) + 24 && w > 10) return 'pit';
+    if (w > 4 && le === 0) return 'wall';
+    if (le >= 8) return le > 100 ? 'gap' : 'ledge';
+    if (w > 0) return 'wall';
+    for (let k = 6; k <= 18; k += 6) { PR.x = m.x + dir * k; PR.y = m.y; PR.w = m.w; PR.h = m.h; if (MobNav.wallAhead(PR, dir) > 4) return 'wall'; const l2 = MobNav.ledgeAhead(PR, dir, 120); if (l2 >= 8) return l2 > 100 ? 'gap' : 'ledge'; }   // it stopped a few px short: look a little further
+    return 'other';
+  }
+  const rec = m => { let r = m._ms; if (r) return r;
+    r = m._ms = { t0: MS.T, seg: MS.seg, st: {}, ax: m.x, ay: m.y, at: MS.T, open: null, g: true, air: 0, tk: 0, tkx: 0, tky: 0, tkvy: 0, tks: '', ttr: false, tn: 0, pp: new Float32Array(32), pi: 0, pn: 0, y0: m.y + m.h, tr: null, eps: null, man: null, dead: false };
+    kd(m.kind).n++; return r; };
+  function stuckEnd(m, r, P, gone) { const o = r.open; if (!o) return; r.open = null; const dur = MS.T - o.at; if (dur < 1.5 || o.sent) return;
+    const K1 = kd(m.kind); K1.stuckN++; K1.stuckS += dur; K1.cause[o.cause] = (K1.cause[o.cause] || 0) + 1;
+    const ep = { kind: m.kind, cause: o.cause, dur: r1(dur), x: Math.round(m.x), y: Math.round(m.y), seg: r.seg, state: o.state, t: r1(o.at) }; (r.eps || (r.eps = [])).push(ep); if (EPS.length < 200) EPS.push(ep);
+    send('mob_stuck', { kind: m.kind, cause: o.cause, dur: r1(dur), depth: depthAt(m.x, m.y), land: landAt(m.x) }, m); }
+  function manEnd(m, r, ok) { const type = r.tks, K1 = kd(m.kind), a = K1.man[type] || (K1.man[type] = [0, 0, 0]); a[0]++; if (ok) a[1]++; else a[2]++;
+    (r.man || (r.man = [])).push([type, ok ? 1 : 0, r2(MS.T - r.tk)]);
+    const key = m.kind + '|' + type + '|' + (ok ? 1 : 0), p = PEND.get(key); if (p) p.n++; else if (PEND.size < 30) PEND.set(key, { kind: m.kind, type, ok: ok ? 1 : 0, n: 1 }); }
+  // ---- per mob, per frame
+  function mobStep(m, P, dt) {
+    const r = rec(m), s = m.state || '', K1 = kd(m.kind), fly = isFly(m), busy = !!BUSY[s];
+    r.st[s] = (r.st[s] || 0) + dt; K1.st[s] = (K1.st[s] || 0) + dt;
+    const cx = m.x + m.w / 2, dx = P.x + P.w / 2 - cx, dy = P.y + P.h - (m.y + m.h);
+    if (!r.ttr && Math.abs(dx) < 30 && Math.abs(dy) < 26) { r.ttr = true; K1.ttrS += MS.T - r.t0; K1.ttrN++; r.reachT = r2(MS.T - r.t0); }
+    // stuck: no 3 px of travel over 1.5 s while not winding up, attacking or hurt, and not near the hero
+    if (Math.abs(m.x - r.ax) + Math.abs(m.y - r.ay) > 3 || busy || dx * dx + dy * dy < 784) { if (r.open) stuckEnd(m, r, P); r.ax = m.x; r.ay = m.y; r.at = MS.T; }
+    else if (!r.open && MS.T - r.at >= 1.5) r.open = { at: r.at, cause: cause(m, P), state: s, sent: false };
+    else if (r.open && !r.open.sent && MS.T - r.at >= 10) { stuckEnd(m, r, P); r.open = { at: r.at, cause: 'other', state: s, sent: true }; }
+    // airborne moves (a ground mob leaving the ground and coming back): jump (took off rising), drop (walked or fell off), leap (fast rising)
+    if (!fly && !(m._lp && m._lp.hop)) {
+      const g = !!m.onGround;
+      if (r.g && !g) { r.air = 1; r.tk = MS.T; r.tkx = m.x; r.tky = m.y + m.h; r.tkvy = m.vy || 0; r.tks = ATK[s] || s === 'hurt' || s === 'stun' ? '' : (m.vy < -40 ? (Math.abs(m.vx || 0) > 60 ? 'leap' : 'jump') : 'drop'); }
+      else if (!r.g && g && r.air) { r.air = 0; if (r.tks) { const fall = m.y + m.h - r.tky; manEnd(m, r, r.tks === 'drop' ? fall < 110 : fall <= 4 && (fall <= -3 || Math.abs(m.x - r.tkx) >= 10) && MS.T - r.tk < 3); } }   // a jump counts when it got somewhere: level or higher, and up or 10 px along
+      r.g = g;
+    }
+    // 5 Hz: the short path (loop test) and, for the tools, the trace
+    r.tn -= dt; if (r.tn <= 0) { r.tn += .2; const n = r.pp.length >> 1; r.pp[r.pi * 2] = cx; r.pp[r.pi * 2 + 1] = m.y + m.h; r.pi = (r.pi + 1) % n; if (r.pn < n) r.pn++;
+      if (MS.trace) { let si = STATES.indexOf(s); if (si < 0) si = STATES.push(s) - 1; (r.tr || (r.tr = [])).push([r2(MS.T - r.t0), Math.round(m.x - (r.ox || 0)), Math.round(m.y + m.h - (r.oy || 0)), si]); } }
+  }
+  // ---- encounters
+  function encStart(P) { E = { t0: MS.T, last: MS.T, kinds: [], dmg: 0, hits: 0, firstHit: -1, dodge: 0, dodgeOk: 0, parry: 0, punish: 0, free: 0, maxFree: 0, ttk: 0, kills: 0, st: {}, hp0: P.hp }; E.pn = FFs('parries'); rollN0 = FFs('rolls'); }
+  const FFs = k => (typeof FF !== 'undefined' && FF.stats ? FF.stats[k] | 0 : 0);
+  function encEnd() { const e = E; E = null; if (!e) return; const dur = e.last - e.t0; if (dur < 2) return;   // from the first hunter to the last moment one was near
+    e.parry = FFs('parries') - e.pn; let tot = 0; for (const k in e.st) tot += e.st[k]; const st = {}; if (tot > 0) for (const k in e.st) if (e.st[k] / tot >= .05) st[k] = r2(e.st[k] / tot);
+    send('encounter_summary', { kinds: e.kinds.slice(0, 6), dur: r1(dur), dmg: r1(e.dmg * 10), hits: e.hits, dps: r2(e.dmg * 10 / Math.max(1, dur)), dodge: e.dodge, dodgeOk: e.dodgeOk, parry: e.parry, punish: e.punish, ttfh: e.firstHit < 0 ? null : r1(e.firstHit), ttk: e.kills ? r1(e.ttk / e.kills) : null, kited: e.maxFree >= 10 && e.hits === 0 ? 1 : 0, st }); }
+  MS.hurt = function (from, lost, atk, hpBefore) {   // a blow that took health (cbEvent wrapper below; the tools call it directly)
+    if (!act() || !(lost > 0)) return; const k = String(from || 'env').slice(0, 30), K1 = kd(k); K1.hits++; K1.dmg += lost;
+    let a = atk; if (!a) { const L = Mobs.list(); for (let i = 0; i < L.length; i++) if (L[i].kind === k && !L[i].dead) { a = L[i].state || ''; break; } } a = String(a || '?').slice(0, 20); K1.atk[a] = (K1.atk[a] || 0) + 1;
+    last = { from: k, atk: a, hpBefore: hpBefore != null ? hpBefore : (typeof player !== 'undefined' ? player.hp + lost : 0), t: MS.T };
+    if (E) { E.hits++; E.dmg += lost; E.free = 0; if (E.firstHit < 0) E.firstHit = MS.T - E.t0; if (rollTil > MS.T) rollTry = false; } };
+  MS.cause = cause; MS.isFly = isFly; MS.take = m => { const r = m && m._ms; return r ? { st: r.st, man: r.man, eps: r.eps, tr: r.tr, reach: r.reachT == null ? null : r.reachT } : null; };
+  MS.tag = (m, seg, ox, oy) => { const r = rec(m); r.seg = seg; r.ox = ox || 0; r.oy = oy || 0; r.t0 = MS.T; r.y0 = m.y + m.h; };
+  MS.snap = () => { const o = { T: r2(MS.T), on: actV, frames: MS.frames, cost: { ownMs: r2(MS.own / Math.max(1, MS.ownN) * 1000) / 1000, ownMaxMs: r2(MS.ownMax), mobMs: r2(MS.mobMs / Math.max(1, MS.ownN) * 1000) / 1000, mobMaxMs: r2(MS.mobMax) }, kinds: {}, stuck: EPS.slice(), events: RING.slice(), feel: Object.assign({}, F), states: STATES.slice() };
+    for (const k in K) { const a = K[k], man = {}; for (const t in a.man) man[t] = a.man[t].slice(); o.kinds[k] = { n: a.n, st: Object.assign({}, a.st), ttr: a.ttrN ? r2(a.ttrS / a.ttrN) : null, ttk: a.ttkN ? r2(a.ttkS / a.ttkN) : null, hits: a.hits, dmg: r1(a.dmg * 10), atk: Object.assign({}, a.atk), man, stuckN: a.stuckN, stuckS: r1(a.stuckS), cause: Object.assign({}, a.cause) }; } return o; };
+  MS.reset = () => { for (const k in K) delete K[k]; EPS.length = 0; RING.length = 0; PEND.clear(); E = null; last = null; MS.own = MS.ownN = MS.ownMax = MS.mobMs = MS.mobMax = MS.frames = 0; F.n = F.sum = F.max = F.hs = F.nums = F.win = F.peak = F.t = 0; };
+  window.MobStats = MS; window.__mobstats = MS.snap; MS.snap.reset = MS.reset;
+
+  // ---- hooks (all wrap, none replace)
+  Mobs.update = extendFn(Mobs.update, up => function () { if (!actV) return up.apply(this, arguments); const t0 = performance.now(); try { return up.apply(this, arguments); } finally { tMob = performance.now() - t0; } });
+  if (typeof Combat !== 'undefined' && Combat && Combat.num) Combat.num = extendFn(Combat.num, base => function () { F.nums++; F.win++; return base.apply(this, arguments); });
+  if (typeof cbEvent !== 'undefined') cbEvent = extendFn(cbEvent, base => function (e) {
+    if (!e || e.type !== 'hitPlayer' || !actV || typeof player === 'undefined') return base.apply(this, arguments);
+    const h0 = player.hp, r = base.apply(this, arguments); try { MS.hurt(e.from, h0 - player.hp, e.atk || e.attack, h0); } catch (x) { globalThis.softFail?.(x); } return r; });
+  if (typeof cbOnHit !== 'undefined') cbOnHit = extendFn(cbOnHit, base => function (m, dmg, killed) {
+    const r = base.apply(this, arguments);
+    try { if (actV && m && m._ms) { const q = m._ms;
+      if (E && FF_riposte()) E.punish++;
+      if (killed) { const K1 = kd(m.kind); K1.ttkS += MS.T - q.t0; K1.ttkN++; if (E) { E.ttk += MS.T - q.t0; E.kills++; } if (q.air && q.tks) { q.air = 0; manEnd(m, q, false); } q.dead = true; } } } catch (x) { globalThis.softFail?.(x); }
+    return r; });
+  const FF_riposte = () => typeof FF !== 'undefined' && FF.riposte > 0;
+
+  update = extendFn(update, base => function (dt) {
+    const r = base.apply(this, arguments);
+    if (!act()) return r;
+    try { const t0 = performance.now(); MS.frames++;
+      if (typeof player === 'undefined' || !player) return r;
+      deathCheck(player);
+      // feel: the hitstop frames (the game runs update(0)), shake pixels this frame, damage numbers per second
+      if (!(dt > 0)) { if (typeof hitstop !== 'undefined' && hitstop > 0) F.hs += 1000 / 60; return r; }
+      MS.T += dt; MS.mobMs += tMob; if (tMob > MS.mobMax) MS.mobMax = tMob;
+      if (typeof Shake !== 'undefined' && Shake.px) { const px = Math.hypot(Shake.px(), Shake.py()); F.sum += px; F.n++; if (px > F.max) F.max = px; }
+      F.t += dt; if (F.win0 == null || F.t - F.win0 >= 1) { if (F.win > F.peak) F.peak = F.win; F.win0 = F.t; F.win = 0; }
+      const L = Mobs.list(), P = player; let near = 0;
+      for (let i = 0; i < L.length; i++) { const m = L[i]; if (m.dead) { if (m._ms && m._ms.air && !m._ms.dead && m._ms.tks) { m._ms.dead = true; m._ms.air = 0; manEnd(m, m._ms, false); } continue; }
+        if (!m.agg || m.boss) { if (m._ms && m._ms.open) stuckEnd(m, m._ms, P); continue; }
+        const d = Math.abs(m.x + m.w / 2 - P.x - P.w / 2) + Math.abs(m.y - P.y);
+        if (d > 900 && !MS.noEnc) { if (m._ms && m._ms.open) stuckEnd(m, m._ms, P); continue; }
+        mobStep(m, P, dt);
+        if (d < 700) { near++; if (E) { if (E.kinds.indexOf(m.kind) < 0 && E.kinds.length < 8) E.kinds.push(m.kind); const q = E.st, s = m.state || ''; q[s] = (q[s] || 0) + dt; } else if (!MS.noEnc && !(P.hp <= 0)) { encStart(P); E.kinds.push(m.kind); } } }
+      if (E) { if (near) { E.last = MS.T; E.free += dt; if (E.free > E.maxFree) E.maxFree = E.free; } if (MS.T - E.last > 4) encEnd(); }
+      // dodge rolls started with a mob winding up close by: ok = no hit in the next .5 s
+      const rn = FFs('rolls');
+      if (E && rn !== rollN0) { rollN0 = rn; let thr = false; for (let i = 0; i < L.length; i++) { const m = L[i]; if (!m.dead && m.agg && ATK[m.state] && Math.abs(m.x - P.x) < 110) { thr = true; break; } } if (thr) { E.dodge++; rollTil = MS.T + .5; rollTry = true; } }
+      if (rollTil > 0 && MS.T >= rollTil) { if (E && rollTry) E.dodgeOk++; rollTil = -1; rollTry = false; }
+      if (MS.T - (MS.fT || 0) >= 60) { MS.fT = MS.T; feel(); }
+      if (MS.T - (MS.pT || 0) >= 10) { MS.pT = MS.T; for (const d of PEND.values()) { send('maneuver', d.n > 1 ? d : { kind: d.kind, type: d.type, ok: d.ok }); } PEND.clear(); }
+      const ms = performance.now() - t0; MS.own += ms; MS.ownN++; if (ms > MS.ownMax) MS.ownMax = ms;
+    } catch (x) { globalThis.softFail?.(x); }
+    return r; });
+  // death: the true source from the last blow, what the hero stood on (checked on hitstop frames too: the killing blow freezes the game)
+  function deathCheck(P) {
+    const dead = P.hp <= 0 || (typeof CB !== 'undefined' && CB.dead);
+    if (dead && !wasDead) { if (E) encEnd();
+      const cx = P.x + P.w / 2, fy = P.y + P.h, lv = last && MS.T - last.t < 8 ? last : null;
+      const ter = typeof bstLava === 'function' && bstLava(cx, fy - 2) ? 'lava' : typeof bstWater === 'function' && bstWater(cx, fy - 2) ? 'water' : !P.onGround ? 'air' : 'ground';
+      send('death_ctx', { killer: lv ? lv.from : 'env', attack: lv ? lv.atk : '?', terrain: ter, hpBefore: lv ? r1(lv.hpBefore * 10) : null, depth: depthAt(cx, fy) }); }
+    wasDead = !!dead;
+  }
+  function feel() { if (F.n < 600 && !F.nums) { F.n = F.sum = F.max = F.hs = F.nums = F.peak = 0; return; }
+    send('feel_comfort', { shakeMeanPx: r2(F.sum / Math.max(1, F.n)), shakeMaxPx: r1(F.max), hitstopMs: Math.round(F.hs), numbersPerSec: r2(F.nums / Math.max(1, F.t - (MS.fT0 || 0))), numbersPeak: F.peak });
+    F.n = F.sum = F.max = F.hs = F.nums = F.peak = 0; MS.fT0 = F.t; }
+})();
 // MobNav and MobAI: general terrain helpers for every mob brain, and a hook for brain-independent "maneuvers" (docs/proving-grounds.md).
 // Steps A of the Dead Cells enemy plan: nothing here changes how a mob behaves until a maneuver is added with MobAI.add.
 // Pure helpers over the mobs' own solid test (Mobs.kit.solid: ground, doors, furniture). A body is {x,y,w,h} (top-left, like m);
@@ -77193,6 +77347,226 @@ function init() { if (typeof Items === 'undefined' || !Items.order) return; cons
 WP.init = init; WP.install = install;
 if (typeof Items !== 'undefined' && Items.order) { try { init(); install(); } catch (e) { WP.stat.err++; globalThis.softFail?.(e); } }
 })();
+// Heavy hammers: hammer, mace, piston hammer (owner 2026-12-14: "make weapons feel like Dead Cells", after the twin blades, bows and daggers).
+// Dead Cells analogues: Flint (the charged warhammer: hold to charge, the charged blow crits), Giantkiller (slow, heavy, readable blows). Weight is the whole point.
+//  - LOOKS: fifteen heads, one silhouette per type (stone lashed boulder, rock boulder, bronze T hammer with a pick, quarry chisel-hammer, iron dumbbell sledge, star, moon crescent; copper
+//    spike ball, bronze flanged, iron six-blade, toll bell, mammoth-bone knob with tusks; three piston hammers: glimmer, ancient with twin tubes, boiler-room tank). 1 px strokes, no ring.
+//  - THE BODY: the wind-up coils (weight back, knees loaded, the head lifted and tipped back past the vertical), the blow slams with a planted step, the landing squashes, and the recovery
+//    is heavy: the body stays hunched and heaves the head back up. The far hand takes the haft (two hands). The head lags the haft in the swing (it whips through, overshoots, settles).
+//  - THE GROUND: every smash leaves a crack in the ground, a fan of dust, rock chips and a flash; the bigger the blow (finisher, charged) the bigger all of it. The piston hammer
+//    fires its piston on impact (the rod snaps out, a jet of steam from the vent, a second jet where the second blow lands).
+//  - THE CHARGE (hammer finisher): a ring around the head fills while the click is held, the body trembles and sinks, a tick at half and a ding when full. No words.
+//  - PISTON: the rod is compressed in the wind-up, a three-lamp pressure gauge on the cylinder fills (green, amber, red) as the swing winds up and the rod snaps out at the strike.
+// Plain data, no randomness in what happens; pose weights are stepped so the rig frame cache holds.
+(function () {
+'use strict';
+const HL = window.HeldLooks, U = HL && HL.util;
+if (!HL || !U || typeof Combat === 'undefined' || typeof Items === 'undefined' || !Combat.drawHeld || typeof cbStart === 'undefined') return;
+const { G, build, stamp, rampMetal, rampColor, WOOD, hex } = U;
+const HX = window.HammerLooks = { off: false, frames: 0, fx: [], steam: [], pz: null, stat: { smashes: 0, charged: 0, fires: 0, ticks: 0, err: 0 } };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EO = t => 1 - (1 - t) * (1 - t), EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const KINDS = { hammer: 1, mace: 1, piston_hammer: 1 };
+const isMine = inst => { const d = inst && Items.def(inst); return !!d && !!KINDS[d.kind]; };
+const held = () => { try { const st = typeof itSel === 'function' ? itSel() : null; return st && isMine(st) ? st : null; } catch (e) { return null; } };
+const cur = () => { try { return CB.atk; } catch (e) { return null; } };
+const mine = a => !!(a && a.ak && a.hxk);
+const mixc = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+
+// ---------- grids ----------
+const mk = (w, h) => { const g = []; for (let i = 0; i < h; i++) g.push(Array(w).fill('.')); return g; };
+const out = g => g.map(r => r.join(''));
+// a haft of `len` columns then the head rows (head column 0 sits at column pre+len); the haft rows are the two rows ar, ar+1; bands every 6 columns (cord for stone)
+function compose(pre, len, head, ar, o) { o = o || {}; const W = pre + len + Math.max(...head.map(s => s.length)), g = mk(W, head.length), C0 = pre + len;
+  for (let i = 0; i < C0 + 2 && i < W; i++) { const band = (i - 1) % 6 === 4 && i > pre, bot = o.bot || 'u';
+    g[ar][i] = band ? (o.cord ? 'c' : 'y') : i < 2 ? 'u' : 'w'; g[ar + 1][i] = band ? (o.cord ? 'k' : 'y') : i < 2 ? 'y' : bot; }
+  g[ar][0] = 'y'; g[ar + 1][0] = 'y';
+  head.forEach((s, r) => { for (let i = 0; i < s.length; i++) if (s[i] !== '.' && s[i] !== ' ') g[r][C0 + i] = s[i]; });
+  return g; }
+// a shaded disc: light from the top left (h l m d, the last ring e)
+function disc(g, cx, cy, r) { for (let y = Math.floor(cy - r - 1); y <= cy + r + 1; y++) for (let x = Math.floor(cx - r - 1); x <= cx + r + 1; x++) {
+    const d = Math.hypot(x - cx, y - cy); if (d > r + .3 || y < 0 || x < 0 || y >= g.length || x >= g[0].length) continue;
+    const q = Math.hypot(x - (cx - r * .35), y - (cy - r * .4)) / (r * 1.7); g[y][x] = d > r - .6 && (x - cx + y - cy) > 0 ? 'd' : q < .22 ? 'h' : q < .5 ? 'l' : q < .8 ? 'm' : 'd'; } }
+
+// ---------- the heads (one per type). grid letters: h l m d e = the metal ramp, w u y = wood, c k = cord, g G = gold, S s t = grey steel, o = hot ----------
+const D = {};
+// hammers
+D.stone = { L: 13, ar: 4, cord: 1, hc: 5, head: ['..hhhhh..', '.hhllllmm', 'hhlcllcmm', 'hllcccmmd', 'cclllcmmd', 'cllcccmdd', 'hlcllcmdd', '.lmmmmddd', '..mdddde.'], len: 18, pal: { h: [226, 222, 212], l: [184, 180, 170], m: [138, 134, 126], d: [90, 86, 82], e: [54, 50, 50], c: [156, 104, 60], k: [104, 68, 42] } };
+D.rock = { L: 13, ar: 5, cord: 1, hc: 5, head: ['...hhhh...', '..hhhllm..', '.hhllllmm.', 'hhlllmmmmd', 'hllllmmmmd', 'cllllmmmdd', 'kllmmmmddd', 'hllmmmmddd', '.lmmmmdddd', '..mmdddde.', '...eddee..'], len: 18, pal: { h: [214, 208, 194], l: [168, 160, 146], m: [122, 116, 104], d: [82, 76, 70], e: [48, 44, 42], c: [232, 214, 160], k: [176, 150, 100] } };
+D.bronzeH = { L: 14, ar: 5, hc: 5, head: ['hhhhhhhh', 'hllllllm', 'hlllllmd', 'hllllmmd', 'mmmmmddd', '.yllmmd.', '.ymmmdd.', '..hlmd..', '..llmd..', '...lmd..', '...md...', '...md...', '....d...'], len: 18 };
+D.quarry = { L: 13, ar: 3, hc: 5, head: ['.hhhh.........', 'hhllm.........', 'hllmmhhhhh....', 'hlmmmllllhhhhh', 'yllmmmmmmmdddd', 'hllmmdddddd...', 'hlmmm.........', '.dddd.........'], len: 24 };
+D.ironH = { L: 13, ar: 5, hc: 5, head: ['hhhhhhh', 'hlllllm', 'hllllmm', 'hlllmmd', 'mmmmddd', '.hllmd.', '.hlmmd.', '.mmddd.', 'hhhhhhh', 'hlllllm', 'hllllmm', 'hlllmmd', 'mddddde'], len: 20 };
+D.star = { L: 13, ar: 5, hc: 5, head: ['.....h.....', '....hhm....', '....hlm....', '...hhlmm...', '.hhhhlmmmd.', 'hhhhlllmmdd', 'hhhllmmmmdd', '.hhmmmmddd.', '...hmmmd...', '....hmd....', '....hmd....', '.....d.....'], len: 20, own: 1 };
+D.moon = { L: 13, ar: 5, hc: 5, head: ['..hhhhhh', '.hhlllmm', 'hhllm..d', 'hllm....', 'hlm.....', 'ylm.....', 'ymd.....', 'hlm.....', 'hllm....', 'hhlmd..d', '.hmmdddd', '..dddde.'], len: 19, own: 1 };
+// maces
+D.cmace = { L: 14, ar: 5, hc: 5, ball: { cx: 6, cy: 6, r: 4.2, w: 13, h: 13, sp: 8, spl: 2.8 }, len: 22 };
+D.bmace = { L: 14, ar: 5, hc: 5, head: ['....hhh....', '...hlllm...', '.hhhlllmhh.', 'hllhlllmllm', '.hdhllmmdd.', 'yllhlllmmd.', 'yllhllmmdd.', '.hdhllmmdd.', 'hllhlllmllm', '.hhhmmmdhh.', '...hlmmd...', '....ddd....'], len: 21 };
+D.imace = { L: 14, ar: 5, hc: 5, head: ['....hhh.....', '.h..hlm..h..', '.hh.hlm.hhm.', '.hhlhlmhlmm.', 'hhlllllllmmd', 'hhlllllllmmd', 'ylllmmmmmmdd', 'hhlmmmmmmmdd', '.hmm.dm.mdd.', '.hm..dd..md.', '....ddd.....'], len: 21 };
+D.toll = { L: 14, ar: 5, hc: 5, bell: 1, len: 22 };
+D.bone = { L: 14, ar: 5, hc: 5, ball: { cx: 5, cy: 6, r: 3.8, w: 14, h: 13, ang: [-.8, -.3, .3, .8], spl: 3.4 }, len: 22, own: 1,
+  pal: { h: [255, 250, 232], l: [240, 226, 196], m: [206, 184, 146], d: [140, 112, 84], e: [78, 62, 52] } };
+// piston hammers: haft, cylinder (gauge above it, vent on top), rod (variable), head (steel face plate)
+D.pgl = { piston: 1, L: 7, len: 27, gr: 2, gc: 1, vk: 5, cyl: ['.....hh...', '.....md...', '..........', '.hhhhhhhhe', 'hllllllllm', 'hllllmmmmm', 'hllmmmmmmd', 'hlmmmmmmdd', 'hmmmmmmddd', 'hmmmmmdddd', 'eddddddddd'], head: ['......hSSt', '.hhhhhhsst', '.hlllllsst', '.hllllmsst', '.hllllmsst', '.hlllmmsst', '.hllmmmsst', '.hlmmmdsst', '.hmmmddsst', '.mdddddsst', '.ddddddsst', '......ddtt'], car: 6, har: 6 };
+D.panc = { piston: 1, L: 7, len: 27, gr: 1, gc: 1, vk: 4, own: 1, cyl: ['..........', '..........', '.hhhhhhhhe', 'hggllllggm', 'hlllllllmd', 'eddddddddd', 'hgghhhhggh', 'ydddddddd.', 'eddddddddd', 'hggllllggm', '.mmmmmmmmd'], head: ['......hSSt', '.hhhhhhsst', '.hgggggsst', '.hllllmsst', '.hllllmsst', '.hlllmmsst', '.hggmmmsst', '.hlmmmdsst', '.hmmmddsst', '.mgggddsst', '.ddddddsst', '......ddtt'], car: 6, har: 6 };
+D.pboil = { piston: 1, pal: { h: [214, 210, 202], l: [160, 154, 148], m: [108, 102, 100], d: [66, 62, 62], e: [38, 34, 36], g: [255, 150, 60], G: [200, 90, 30] }, L: 6, len: 27, gr: 3, gc: 3, vk: 4, cyl: ['....hh....', '...hhhh...', '..hhhhhh..', '.hlllllllm', 'hlllgllllm', 'hllllllmmm', 'hlllllmmmm', 'hlllmmmmmd', 'hlgmmmmmdd', '.hmmmmmddd', '..dddddddd'], head: ['......hSSt', '.hhhhhhsst', '.hlllllsst', '.hllllmsst', '.hllllmsst', '.hlllmmsst', '.hllmmmsst', '.hlmmmdsst', '.hmmmddsst', '.mdddddsst', '.ddddddsst', '......ddtt'], car: 6, har: 6 };
+const DESIGN_OF = { stone_hammer: 'stone', rock_hammer: 'rock', bronze_hammer: 'bronzeH', quarry_hammer: 'quarry', iron_hammer: 'ironH', star_hammer: 'star', moonsilver_hammer: 'moon',
+  copper_mace: 'cmace', bronze_mace: 'bmace', iron_mace: 'imace', toll_mace: 'toll', mammoth_bone_mace: 'bone',
+  glimmer_piston_hammer: 'pgl', ancient_piston_hammer: 'panc', boiler_room_hammer: 'pboil', weight_maul: 'pgl' };
+HX.designs = D; HX.of = DESIGN_OF;
+const FALL = { hammer: t => t <= 0 ? 'stone' : t <= 2 ? 'bronzeH' : 'ironH', mace: t => t <= 1 ? 'cmace' : t <= 2 ? 'bmace' : 'imace', piston_hammer: () => 'pgl' };
+function designKey(d) { return DESIGN_OF[d.id] || FALL[d.kind](d.tier | 0); }
+
+function headGrid(V) {
+  if (V.ball) { const B = V.ball, g = mk(B.w, B.h); disc(g, B.cx, B.cy, B.r); const angs = B.ang || Array.from({ length: B.sp }, (_, i) => i * Math.PI * 2 / B.sp + .39);
+    for (const an of angs) for (let t = B.r - .6; t <= B.r + B.spl; t += .4) { const x = Math.round(B.cx + Math.cos(an) * t), y = Math.round(B.cy + Math.sin(an) * t); if (x >= 0 && y >= 0 && x < B.w && y < B.h) g[y][x] = t > B.r + B.spl - 1.2 ? 'h' : t > B.r + .8 ? 'l' : g[y][x]; }
+    return out(g); }
+  if (V.bell) { const g = mk(12, 11); for (let c = 0; c < 12; c++) { const hh = [1.5, 2.4, 3, 3.3, 3.3, 3.6, 4.2, 4.8, 5.2, 5.5, 5.5, 5.5][c];
+      for (let r = 0; r < 11; r++) { const d = Math.abs(r - 5); if (d > hh) continue; const top = r - 5 < 0;
+        g[r][c] = c >= 10 ? (top ? 'g' : 'G') : d > hh - 1 ? (top ? 'h' : 'd') : (r - 5) < -hh * .4 ? 'h' : (r - 5) > hh * .4 ? 'm' : 'l'; } }
+    g[5][10] = 'G'; g[4][10] = 'G'; g[5][11] = 'G'; g[6][8] = 'g'; g[5][7] = 'd'; g[6][7] = 'd'; g[5][8] = 'g'; return out(g); }
+  return V.head; }
+const palC = {}, gC = {};
+function palOf(d, V, glow) { const key = d.id + '|' + (d.tier | 0) + '|' + (glow | 0); if (palC[key]) return palC[key];
+  const step = d.plan == null ? (d.tier | 0) : d.plan, R = (step >= 8 || V.own) && !V.pal ? rampColor(d.color || '#9aa4b0') : rampMetal(d.tier | 0), P = Object.assign({}, R, WOOD);
+  Object.assign(P, { c: hex('#d8c8a0'), k: hex('#a8946a'), g: [255, 226, 120], G: [196, 142, 40], S: [204, 212, 224], s: [150, 160, 180], t: [88, 96, 116], o: [255, 150, 60] });
+  if (V.pal) for (const k in V.pal) P[k] = V.pal[k];
+  if (glow) for (const k of ['h', 'l', 'm', 'd']) P[k] = mixc(P[k], [255, 240, 190], glow * .22);
+  return palC[key] = P; }
+const built = {};
+function gridOf(dk) { if (gC[dk]) return gC[dk]; const V = D[dk];
+  if (V.piston) { const cyl = V.cyl, W = 3 + V.L + cyl[0].length, g = compose(3, V.L, cyl, V.car, {}); const hd = V.head, hg = mk(hd[0].length, hd.length); hd.forEach((s, r) => { for (let i = 0; i < s.length; i++) if (s[i] !== '.') hg[r][i] = s[i]; });
+    return gC[dk] = { piston: 1, base: g, k0b: V.car, O: 3 + V.L + cyl[0].length, headG: out(hg), k0h: V.har, s0base: -3, V }; }
+  const g = compose(3, V.L, headGrid(V), V.ar, { cord: V.cord }); return gC[dk] = { g, k0: V.ar, s0: -3, V }; }
+function blt(d, G0, suffix, grid, P, k) { const key = 'hm|' + d.id + '|' + suffix + '|' + k; return built[key] || (built[key] = build(G(grid), P, key, 1)); }
+
+// ---------- the moves of the body (WM_MOVES rows; w = the wind-up pose, s = the strike pose) ----------
+const MOVES = {
+  sweep: { n: 'slam', T: 1, step: 34, drive: 2.6,
+    w: { x: -2, lean: -.3, chest: -.15, twist: -.6, head: -.06, hN: .5, kN: 1.0, hF: -.55, kF: .9, y: -2.4, sq: .93 },
+    s: { x: 1.4, lean: .34, chest: .08, twist: .55, head: .08, hN: .65, kN: .8, hF: -.5, kF: .45, y: -2.3, sq: 1 } },
+  smash: { n: 'slam', T: 1, step: 40, drive: 3, big: 1,
+    w: { x: -2.2, lean: -.35, chest: -.25, twist: -.5, head: -.12, hN: .15, kN: .2, hF: -.25, kF: .2, y: .9, sq: 1.04 },
+    s: { x: 1.2, lean: .34, chest: .08, twist: .35, head: .2, hN: .7, kN: 1.25, hF: -.4, kF: .75, y: -3, sq: .9 } },
+  maul: { n: 'slam', T: 1, step: 56, drive: 3.6, big: 1,
+    w: { x: -3, lean: -.5, chest: -.3, twist: -.65, head: -.18, hN: .1, kN: .1, hF: -.15, kF: .1, y: 1.4, sq: 1.07 },
+    s: { x: 1.4, lean: .4, chest: .1, twist: .4, head: .22, hN: .75, kN: 1.45, hF: -.45, kF: .9, y: -3.6, sq: .85 } },
+  club: { n: 'slam', T: 1, step: 30, drive: 2.8, big: 1,
+    w: { x: -1.8, lean: -.3, chest: -.2, twist: -.45, head: -.1, hN: .3, kN: .35, hF: -.3, kF: .3, y: .5, sq: 1.03 },
+    s: { x: 1.1, lean: .32, chest: .08, twist: .35, head: .16, hN: .65, kN: 1.1, hF: -.4, kF: .65, y: -2.8, sq: .92 } },
+  press: { n: 'slam', T: 1, step: 36, drive: 3, big: 1,
+    w: { x: -1.5, lean: -.2, chest: -.1, twist: -.3, head: -.05, hN: .7, kN: 1.3, hF: -.5, kF: 1.1, y: -3.2, sq: .88 },
+    s: { x: 1.6, lean: .36, chest: .1, twist: .4, head: .12, hN: .6, kN: .55, hF: -.45, kF: .25, y: -1.6, sq: 1.06 } },
+};
+const IMPACT = { sweep: .3, smash: .65, maul: 1, club: .6, press: .9 };
+cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { hxBegin(); } catch (e) { HX.stat.err++; globalThis.softFail?.(e); } return r; });
+function hxBegin() { const a = cur(); if (!a || !a.ak || a.hxk || !isMine(a.it)) return;
+  const id = Items.def(a.it).kind, i = a.cc ? a.cc.i : 0, mv = id === 'hammer' ? (i === 0 ? 'sweep' : i === 1 ? 'smash' : 'maul') : id === 'mace' ? 'club' : 'press';
+  a.hxk = mv; a.hxFire = 0; HX.stat.smashes += mv === 'sweep' ? 0 : 1;
+  if (typeof WM !== 'undefined' && WM.on) { a.wm = Object.assign({}, MOVES[mv], { wind: a.ak.w, strike: a.ak.sw, hold: 0, keys: null }); a.wmS = false; } }
+const phase = a => { try { return typeof wmPhase === 'function' && a ? wmPhase(a) : null; } catch (e) { return null; } };
+
+// ---------- the head in the hand ----------
+const rotv = (dx, dy, r) => { const s = dx < 0 ? -1 : 1, c = Math.cos(r * s), q = Math.sin(r * s); return [dx * c + dy * q, dy * c - dx * q]; };
+// how far the head lags the haft (rad): in the wind-up it tips back past the vertical, in the swing it trails then whips through and overshoots, in the recovery it drags
+function lag(a, ph) { if (!mine(a) || !ph) return 0; const mv = a.hxk, big = mv === 'maul' || mv === 'smash' ? 1 : .6;
+  if (ph.p === 0) return L(EO(ph.k), 0, .32 * big); if (ph.p === 1) { const k = ph.k; return k < .7 ? L(EI(k / .7), .32 * big, -.16 * big) : L(EO((k - .7) / .3), -.16 * big, 0); }
+  if (ph.p === 2) return -.05; return L(EI(ph.k), .12 * big, 0); }
+const at = (hx, hy, dx, dy, s, k) => { const px = dx < 0 ? -dy : dy, py = dx < 0 ? dx : -dx; return [hx + dx * s + px * k, hy + dy * s + py * k]; };
+Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst, o) {
+  const d = inst && Items.def(inst); if (!d || !KINDS[d.kind] || HX.off || !HL || HL.off) return base.apply(this, arguments);
+  const A = typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors, own = !!(A && R3D.hand && Math.abs(R3D.hand.x - hx) < .01 && Math.abs(R3D.hand.y - hy) < .01);
+  const a = own ? cur() : null, at0 = mine(a), ph = at0 ? phase(a) : null, dk = designKey(d), V = D[dk], Gd = gridOf(dk); HX.frames++;
+  const glow = at0 && a.cc && a.cc.glow > .02 ? Math.min(4, Math.ceil(a.cc.glow * 4)) : 0, P = palOf(d, V, glow);
+  // ready the head rests up over the shoulder; the swing lags the haft
+  let tilt = own && !at0 ? (V.piston ? .45 : .6) : lag(a, ph), ext = o && o.ext || 0;
+  if (at0 && ph && a.hxk !== 'sweep' && ph.p === 0) tilt = L(EO(ph.k), own ? .6 : 0, .32);
+  const n = tilt ? rotv(dx, dy, tilt) : [dx, dy], ndx = n[0], ndy = n[1];
+  if (Gd.piston) { const base0 = blt(d, Gd, 'b', out(Gd.base), P, glow), pe = pistonExt(a, ph), rl = 2 + Math.max(0, pe) + 2, rod = blt(d, Gd, 'rod' + rl, [Array(rl).fill('h').join(''), Array(rl).fill('l').join('')], P, 0);
+    stamp(put, hx, hy, ndx, ndy, base0, Gd.V.car, Gd.s0base, ext);
+    stamp(put, hx, hy, ndx, ndy, rod, 0, Gd.O - 3, ext);
+    const hd = blt(d, Gd, 'h', Gd.headG, P, glow); stamp(put, hx, hy, ndx, ndy, hd, Gd.V.har, Gd.O - 3 + 2 + Math.max(-1, pe), ext);
+    const pr = pressure(a, ph), cx = Gd.O - 3 - Gd.V.cyl[0].length;
+    for (let i = 0; i < 3; i++) { const lit = pr > (i + .5) / 3.2, col = !lit ? [58, 58, 70] : i === 0 ? [106, 216, 122] : i === 1 ? [240, 208, 72] : [255, 90, 58], q = at(hx, hy, ndx, ndy, cx + Gd.V.gc + i + ext, Gd.V.car - Gd.V.gr);
+      put(Math.floor(q[0] + .5), Math.floor(q[1] + .5), col); }
+    if (own) { const v = at(hx, hy, ndx, ndy, cx + Gd.V.vk + ext, Gd.V.car + 1); HX.vent = { lx: v[0], ly: v[1] }; const hh = at(hx, hy, ndx, ndy, Gd.O - 3 + 6, 0); HX.pz = { lx: hh[0], ly: hh[1] }; } }
+  else { const Bq = blt(d, Gd, 'g', Gd.g.map(r => r.join('')), P, glow); stamp(put, hx, hy, ndx, ndy, Bq, Gd.k0, Gd.s0, ext);
+    if (own) { const hh = at(hx, hy, ndx, ndy, V.len - 8 + 3, 0); HX.pz = { lx: hh[0], ly: hh[1] }; } }
+  return true; });
+// the piston: pulled in while winding up, snaps out at the strike, eases back in the recovery
+function pistonExt(a, ph) { if (!a || !mine(a) || a.hxk !== 'press' || !ph) return 0; if (ph.p === 0) return -Math.round(EO(ph.k) * 1.4); if (ph.p === 1) return ph.k < .7 ? -1 : 4; if (ph.p === 2) return 4; return Math.round(4 * (1 - EI(ph.k))); }
+function pressure(a, ph) { if (!a || !mine(a) || !ph) return 0; return ph.p === 0 ? EO(ph.k) : ph.p < 3 ? 1 : 1 - ph.k * .9; }
+
+// ---------- the body: two hands on the haft, a heavy recovery, a tremble in the charge ----------
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const fa = () => (typeof rig !== 'undefined' && isFinite(rig.a) ? rig.a : 1.4);
+function hxPose(s) { if (!held() || busy()) return null; const a = cur(); if (!mine(a)) return null; const ph = phase(a); if (!ph) return null;
+  const P = Object.assign({}, s), aim = clamp(fa(), -.4, 2.9), c = a.cc;
+  P.aF = clamp(aim - .12, -.5, 2.9); P.eF = .3;
+  if (ph.p === 3) { const M = a.wm, k = ph.k, w = Math.pow(1 - k, 1.6) * .75;      // heavy recovery: the blow's crouch is let go slowly, the body heaves
+    for (const n of ['lean', 'chest', 'y', 'hN', 'kN', 'hF', 'kF', 'sq', 'twist', 'head', 'x']) if (M && M.s && M.s[n] != null && P[n] != null) P[n] = L(w, P[n], M.s[n]);
+    P.y = (P.y || 0) - 1.1 * Math.sin(k * Math.PI) * (a.hxk === 'sweep' ? .4 : 1); P.lean = (P.lean || 0) + .12 * Math.sin(k * Math.PI); }
+  if (c && c.glow > .02) { const g = c.glow, j = Math.floor(time * 30) % 2 ? .5 : -.5; P.x = (P.x || 0) + j * (.4 + g); P.y = (P.y || 0) - .8 * g; P.kN = (P.kN || 0) + .25 * g; P.kF = (P.kF || 0) + .25 * g; P.sq = (P.sq || 1) - .05 * g; }
+  for (const n of ['aF', 'eF', 'lean', 'chest', 'y', 'hN', 'kN', 'hF', 'kF', 'sq', 'twist', 'head', 'x']) if (P[n] != null && P[n] !== s[n]) P[n] = Q(P[n]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = hxPose(r || pose); return q || r; } catch (e) { HX.stat.err++; globalThis.softFail?.(e); return r; } });
+// the ready stance (feet apart, leaning in) while a foe is near
+if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () { const r = o.apply(this, arguments); return r || (held() ? 'sword' : null); });
+
+// ---------- the ground: a crack, dust, rock chips and a flash where the head lands; the piston's steam ----------
+const sound = (n, v, x, y, p) => { try { snd(n, v, x, y, { pitch: p }); } catch (e) { globalThis.softFail?.(e); } };
+function ground(x, y0) { let y = clamp(y0 - 24, 0, H - 2), n = 0; while (n++ < 70 && y < H - 2 && !solid(x | 0, y | 0)) y += 1; return solid(x | 0, y | 0) ? y : y0 + 4; }
+function landing(a) { const sh = rig.sh; if (!sh) return null; const f = a.face, R = a.akR || 14, ang = a.a1; const x = sh.x + f * Math.sin(ang) * R, y = sh.y + Math.cos(ang) * R; return { x, y: ground(x, y), f }; }
+function burst(x, gy, f, sc, kind, second) { if (HX.fx.length > 12) HX.fx.shift(); const mat = '#a89878'; HX.fx.push({ x, gy, f, sc, t0: time, kind, second: !!second, tone: mat }); }
+Mobs.hooks.tick.push(dt => { try { const a = cur(); if (!mine(a) || !held() || HX.off) { return; }
+  const A = a.ak, k = a.t / a.T, end = A.w + A.sw, ph = phase(a), c = a.cc;
+  // the charge: a tick at half, a ding when full
+  if (c && c.maxHold != null && !c.released) { const fr = c.hold / c.maxHold; if (fr >= .5 && !a.hxT1) { a.hxT1 = 1; sound('thud', .16, player.x + 3, player.y + 6, 1.1); HX.stat.ticks++; } if (fr >= .98 && !a.hxT2) { a.hxT2 = 1; sound('ff_crit', .22, player.x + 3, player.y + 6, 1.7); HX.stat.ticks++; } }
+  if (a.hxk === 'press' && ph && !a.hxFire && (ph.p >= 2 || (ph.p === 1 && ph.k >= .7))) { a.hxFire = 1; HX.stat.fires++; sound('whoosh', .3, player.x + 6, player.y + 6, 2.3); if (HX.vent && typeof L2W === 'function') emitSteam(HX.vent, a.face, 7); }
+  if (k >= end && !a.hxLand && a.prev != null) { a.hxLand = 1; const q = landing(a), mv = a.hxk, sc0 = IMPACT[mv] || .5; if (!q) return;
+    let sc = sc0; if (mv === 'maul' && c && c.maxHold) { const fr = c.hold / c.maxHold; sc *= 1 + .7 * fr; if (fr > .5) HX.stat.charged++; }
+    burst(q.x, q.y, q.f, sc, mv);
+    if (!A.imp && mv !== 'sweep') { sound('thud', .45 * Math.min(1, sc + .2), q.x, q.y, .62); sound('dig_stone', .25, q.x, q.y, .9); }
+    if (mv === 'press') { burst(q.x + q.f * 18, ground(q.x + q.f * 18, q.y), q.f, 1.1, mv, true); if (typeof L2W === 'function' && HX.vent) emitSteam(HX.vent, q.f, 5); sound('whoosh', .25, q.x, q.y, 1.9); } } } catch (e) { HX.stat.err++; globalThis.softFail?.(e); } });
+function emitSteam(v, f, n) { const w = L2W(v.lx, v.ly); for (let i = 0; i < n; i++) HX.steam.push({ x: w.x, y: w.y, t0: time, vx: (i % 2 ? 1 : -1) * (4 + (i * 7 % 5) * 3) + f * 6, vy: -(14 + (i * 11 % 4) * 6), dl: i * .012 }); if (HX.steam.length > 40) HX.steam.splice(0, HX.steam.length - 40); }
+
+// world overlay: the ground fx and the charge ring (world px; `put(x,y,c,alpha)`)
+function overlay(Sd, C0) { if (HX.off) return; const C = C0 || ctx, now = time; C.save(); C.imageSmoothingEnabled = false;
+  const put = (x, y, c, al) => { C.globalAlpha = al == null ? 1 : al; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
+  HX.fx = HX.fx.filter(f => now - f.t0 < 1.6);
+  for (const f of HX.fx) { const t = now - f.t0, sc = f.sc, n = Math.round(4 + 7 * sc);
+    // the crack: jagged lines into the ground both ways, held, then fading
+    const ca = Math.max(0, 1 - Math.max(0, t - .5) / 1.1), len = Math.round(5 + 9 * sc);
+    for (const dir of [-1, 1]) for (let i = 1; i <= len * Math.min(1, t / .06 + .2); i++) { const yy = f.gy + Math.floor(i * .16) + [0, 1, 0, 0, 1, 1, 0, 2, 1][(i + (dir > 0 ? 3 : 0)) % 9], xx = f.x + dir * i; put(xx, yy, '#241c14', ca); if (i % 3 === 0) put(xx, yy - 1, '#6e5e44', ca * .7); if (i === 4 || i === 8) { put(xx, yy + 1, '#241c14', ca); put(xx + dir, yy + 2, '#241c14', ca * .9); } }
+    // the flash on the ground for two frames
+    if (t < .05) for (let i = -3; i <= 3; i++) put(f.x + i, f.gy - 1, '#fff4d0', 1 - t / .05);
+    // dust: a fan low and out, rising and fading
+    for (let i = 0; i < n; i++) { const dir = i % 2 ? 1 : -1, sp = 12 + (i * 13 % 6) * 6 * (.6 + sc * .5), x = f.x + dir * (1 + i * .4) + dir * sp * t, y = f.gy - 1 - (i * 7 % 4) * .5 - 7 * t * (1 - t * .4) - sc * 2 * t, al = Math.max(0, .85 - t * 1.1), s2 = t > .18 && sc > .5 ? 2 : 1;
+      for (let a1 = 0; a1 < s2; a1++) for (let b1 = 0; b1 < s2; b1++) put(x + a1, y - b1, i % 3 ? '#cdbf9c' : '#a89878', al); }
+    // rock chips: thrown up and out, falling back to the ground
+    const nc = Math.round(3 + 6 * sc); for (let i = 0; i < nc; i++) { const dir = (i % 2 ? 1 : -1) * (i % 5 === 0 ? 0.4 : 1), vx = dir * (18 + (i * 17 % 7) * 8), vy = -(50 + (i * 29 % 6) * 14) * (.7 + sc * .4), x = f.x + vx * t, y = f.gy - 2 + vy * t + 230 * t * t; if (y > f.gy + 1 || t > .75) continue; put(x, y, i % 3 === 0 ? '#e0d4b4' : i % 3 === 1 ? '#8a7a5a' : '#5a4e3a', 1 - t / .75); }
+    // the second blow of the piston: a ring of steam jets
+    if (f.second) for (let i = -2; i <= 2; i++) { const y = f.gy - 2 - Math.abs(i) * .5 - t * 22 * (1 - Math.abs(i) * .15); put(f.x + i * 1.5, y, i % 2 ? '#ffffff' : '#dfe8f0', Math.max(0, .9 - t * 1.6)); } }
+  HX.steam = HX.steam.filter(s => now - s.t0 < .7);
+  for (const s of HX.steam) { const t = now - s.t0 - s.dl; if (t < 0) continue; const x = s.x + s.vx * t, y = s.y + s.vy * t, al = Math.max(0, .95 - t * 1.5), big = t > .15; put(x, y, '#ffffff', al); if (big) { put(x + 1, y, '#dfe8f0', al * .8); put(x, y - 1, '#dfe8f0', al * .8); } if (t > .3) put(x - 1, y - 1, '#b0bcc8', al * .6); }
+  // the charge ring: fills clockwise from the top around the head; at full it blinks bright
+  const a = cur(), c = mine(a) && a.cc, z = HX.pz;
+  if (c && c.glow > .02 && !c.released && z && typeof L2W === 'function') { const w = L2W(z.lx, z.ly), fr = Math.min(1, c.hold / c.maxHold), full = fr >= .98, R = 9, N = 56;
+    for (let i = 0; i < N; i++) { const an = i / N * Math.PI * 2, on = i / N <= fr, x = w.x + Math.sin(an) * R, y = w.y - Math.cos(an) * R;
+      if (on) put(x, y, full ? (Math.floor(now * 14) % 2 ? '#ffffff' : '#ffd23a') : fr > .6 ? '#ffd23a' : '#ffb04a', 1); else if (i % 2) put(x, y, '#2a2018', .55); }
+    if (full) for (let i = 0; i < 8; i++) { const an = i / 8 * Math.PI * 2 + now * 3; put(w.x + Math.cos(an) * (R + 3), w.y + Math.sin(an) * (R + 3), '#fff3c0', .8); } }
+  C.restore(); }
+HX.overlay = overlay;
+
+// ---------- the words: what each really does (the mace and piston hammer are one smash per click, not a combo) ----------
+const HEADS = { toll_mace: 'A bell on a long handle.', mammoth_bone_mace: 'A knob of mammoth bone with tusk tips on a long handle.' };
+const SAYS = { hammer: 'Click for a side blow, an overhead, then a ground smash with a wave. Hold the click on the smash to charge it.',
+  mace: 'Click to smash overhead. The blow also hits Enemies around where it lands.',
+  piston_hammer: 'Click to smash overhead. The piston then drives a second, wider blow ahead.' };
+function words() { let n = 0; for (const id of Object.keys(DESIGN_OF)) { const d = Items.def(id); if (!d || !SAYS[d.kind] || !d.desc) continue;
+    const head = HEADS[id] || d.desc.split('. ')[0].replace(/\.$/, '').replace('on a short haft', 'on a long haft') + '.'; if (id === 'weight_maul') continue; d.desc = head + ' ' + SAYS[d.kind]; n++; } HX.words = n; return n; }
+words(); { let t = 0; Mobs.hooks.tick.push(dt => { if ((HX.words | 0) < 15 && (t += dt) > 1) { t = -9; words(); } }); }
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { overlay(Sd); } catch (e) { HX.stat.err++; globalThis.softFail?.(e); } });
+})();
 // Ranged balance: the ONE table of numbers (docs/ranged-balance.md has the reason for every row). Plain data, no game calls: tools/qa/ammo.js loads this file
 // and src/game/ammo_game.js in a bare Node vm.
 // A weapon's profile = DATA.kinds[kind] merged with DATA.items[id] (a named weapon has its own row).
@@ -81094,7 +81468,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="683ce11c26ad";
+<script>window.GD_BUILD="4a248c304d30";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

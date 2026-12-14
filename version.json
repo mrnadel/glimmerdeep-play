@@ -1,1 +1,1 @@
-{"build": "683ce11c26ad", "commit": "45bf0db625b10a47471f5f45e63f4f6626921321", "changes": ["Mob and fight analytics: MobStats collector (mob_stuck, maneuver, encounter_summary, death_ctx, feel_comfort; ", "Explored minimap: neighbour places band by depth exactly like the live place (one shared mfDepthBand, 150 cell"]}
+{"build": "4a248c304d30", "commit": "fa9b3c60ea33c0cd11598e809e0190e89bd11799", "changes": ["Hammers, maces and piston hammers: a head for every type, heavy body moves, ground impact, charge ring, piston"]}
