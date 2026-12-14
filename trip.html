@@ -24362,7 +24362,7 @@ function ffPre(dt,ax){ const p=player, R=FF.req;
 function ffAtkRecovering(a){ const k=a.t/a.T; if(a.kind==='sword') return k>Combat.TIMING.sword.wind+Combat.TIMING.sword.sweep; if(a.kind==='spear'){ const P=Combat.TIMING.spear; return k>P.wind+P.thrust; } return k>.6; }
 
 // ---- roll: i-frames, through enemies, a short cooldown, jump keeps the speed ----------------------------------------------
-function ffRollOk(){ const p=player; return !mvfMode()&&!mvfSwim()&&(p.onGround||p.coyote>0||FF.airRoll>0); }   // crouched too: a ball fits where he does
+function ffRollOk(){ const p=player; return !mvfMode()&&!mvfSwim()&&!p.crouch&&!((p.hfCrA||0)>.05)&&(p.onGround||p.coyote>0||FF.airRoll>0); }   // never while lower than standing (low gap / crawl): the ball spin looks wrong there (user 2026-12-14)
 function ffRollStart(ax){ const p=player, air=!p.onGround&&p.coyote<=0, d=ax||p.face||1;
   FF.req.roll=0; FF.rollAt=time; FF.roll={t:0,dir:d,air}; FF.rollCdT=FF.rollCd; if(air){ FF.airRoll--; FF.stats.airRolls++; } FF.stats.rolls++;
   if(typeof CB!=='undefined'&&CB.atk){ CB.atk=null; FF.stats.cancels++; }
@@ -76930,7 +76930,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="970777bfb525";
+<script>window.GD_BUILD="fe8927ffd9b9";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
