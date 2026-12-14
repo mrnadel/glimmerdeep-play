@@ -1,1 +1,1 @@
-{"build": "4b7dbc8bb691", "commit": "3fd89a8d87596ca52926c5de8c042b3342d196ce", "changes": ["Candles: each placed candle has its own look (28 wax/flame/dish/cluster looks by id), own light strength and s"]}
+{"build": "a93f7275f947", "commit": "189f8bc05d56588cda4bd727a6bf7a5d22060f7b", "changes": ["Mangrove pool back wall is clay, not teal: a drained pool no longer leaves a slab that reads as frozen water (", "Dead Cells feel: thrown damage numbers, trauma shake, kill fling and sound, HP always visible with ghost bar a"]}
