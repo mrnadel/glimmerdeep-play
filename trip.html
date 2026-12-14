@@ -21071,12 +21071,12 @@ function mnSweep(R,hit){ MN.sw=null; const ux=Math.cos(R.aim), uy=Math.sin(R.aim
 // bite (5+ of its 8 neighbours are open after the swing) goes with it, twice, so edges round off. Same rule as the sweep: only with a
 // swing that breaks rock at least as hard, no extra swing cost. Never the floor you stand on (sideways) and never built walls.
 function mnSmooth(R,hit){ const aimDown=my>Math.round(player.y+player.h)+1, feet=Math.round(player.y+player.h), out=MN.sw||new Set();
-  const x0=Math.max(2,Math.floor(R.cx-R.rx)-3), x1=Math.min(W-3,Math.ceil(R.cx+R.rx)+3), y0=Math.max(2,Math.floor(R.cy-R.ry)-3), y1=Math.min(H-3,Math.ceil(R.cy+R.ry)+3);
-  const op=j=>!mask[j]||hit.has(j), nbH=j=>hit.has(j);
-  for(let pass=0;pass<2;pass++){ const add=[];
+  const x0=Math.max(3,Math.floor(R.cx-R.rx)-4), x1=Math.min(W-4,Math.ceil(R.cx+R.rx)+4), y0=Math.max(3,Math.floor(R.cy-R.ry)-4), y1=Math.min(H-4,Math.ceil(R.cy+R.ry)+4);
+  // majority filter: a cell goes when 14+ of the 24 cells round it (5x5) are open. A straight or 45 degree wall sees about 10-12, a nub, tooth or stair tip more
+  for(let pass=0;pass<3;pass++){ const add=[];
     for(let y=y0;y<=y1;y++){ if(!aimDown&&y>=feet) continue; for(let x=x0;x<=x1;x++){ const i=y*W+x; if(!mask[i]||hit.has(i)) continue;
-      let o=0,h=0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ if(!dx&&!dy) continue; const j=i+dy*W+dx; if(op(j)) o++; if(nbH(j)) h++; }
-      if(o>=5&&h>0&&!mnOcc(i)) add.push(i); } }
+      let o=0,h=0; for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ if(!dx&&!dy) continue; const j=i+dy*W+dx; const hh_=hit.has(j); if(!mask[j]||hh_){ o++; if(hh_&&dx>=-1&&dx<=1&&dy>=-1&&dy<=1) h++; } }
+      if(o>=14&&h>0&&!mnOcc(i)) add.push(i); } }
     if(!add.length) break; for(const i of add){ hit.add(i); out.add(i); } }
   if(out.size) MN.sw=out; }
 // carveArc hook: 0 = old behaviour (no pickaxe / swipe off), -1 = not this frame, 1 = `hit` holds the swipe region
@@ -78068,7 +78068,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="50cad6cd8508";
+<script>window.GD_BUILD="62b5038bdead";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

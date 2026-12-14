@@ -1,1 +1,1 @@
-{"build": "50cad6cd8508", "commit": "c9f58acc3760178613b57653461385a3215e46cd", "changes": []}
+{"build": "62b5038bdead", "commit": "ff43035d2025ead2796d191817f5c2448bef0a6e", "changes": ["Digging: 5x5 majority smoothing, walls beside a down-left dig no longer jagged; tunnel.js gets dl cases"]}
