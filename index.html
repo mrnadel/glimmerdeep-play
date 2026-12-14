@@ -75332,9 +75332,10 @@ cbVolley = extendFn(cbVolley, o => function (so, x, y, vx, vy, g, s, it) { const
 // the kind's shot through fireShots: spec.k look, v speed, g share of gravity, life, pc pierce, spread (rad, from a counter), w width; the tier's own powers (more
 // shots, boom, chain, split) stay; homing and bounce stay only where the kind says so
 function shoot(a, S, so, x, y, s, it, ov) { S = Object.assign({}, S, ov || {}); so = so || {}; const ang0 = Math.atan2(my - y, mx - x) + (S.spread ? (rnd() * 2 - 1) * S.spread : 0) + (S.off || 0);
-  const oo = { ak: S.id || a.ak.id, aw: S.w || 0 }; for (const q of ['boom', 'chain', 'split', 'star']) if (so[q]) oo[q] = so[q]; if (!S.flat && so.home) oo.home = so.home; if (S.bounce && so.bounce) oo.bounce = so.bounce; if (S.o) Object.assign(oo, S.o);
-  const n0 = CB.proj.length, d = (so.d || 1) * (S.d || 1);
-  fireShots(player, { k: S.k || 'stone', o: oo, tx: x + Math.cos(ang0) * 200, ty: y + Math.sin(ang0) * 200, n: Math.max(S.n || 1, so.n | 0), fan: so.fan || S.fan || 0, v: S.v, g: (S.g || 0) * G0(), life: S.life, s, it, d, pc: (S.pc || 0) + (so.pierce | 0) });
+  // the kind's shot is its own: the sling's tier powers (a fan of stones, meteors, homing) belong to the stone throw and are not inherited, so a hit is the plan's damage
+  const oo = { ak: S.id || a.ak.id, aw: S.w || 0 }; if (S.o) Object.assign(oo, S.o);
+  const n0 = CB.proj.length, d = S.d || 1;
+  fireShots(player, { k: S.k || 'stone', o: oo, tx: x + Math.cos(ang0) * 200, ty: y + Math.sin(ang0) * 200, n: S.n || 1, fan: S.fan || 0, v: S.v, g: (S.g || 0) * G0(), life: S.life, s, it, d, pc: S.pc || 0 });
   AKS.stat.shots++; for (let i = n0; i < CB.proj.length; i++) { const p = CB.proj[i]; p.akN = i - n0; p.akH = { x: hand().x, y: hand().y }; } return CB.proj.length - n0; }
 AKS.shoot = shoot;
 // a cone or a beam: a sweep from the shoulder at the aim, once at the launch (and over `dur` of the cooldown when it keeps burning)
@@ -75430,6 +75431,44 @@ if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (po
 // the off-hand slot is the second blade's: no shield while twin blades are held (the Gear slot itself is not touched: it is read-only here)
 if (typeof shClaims === 'function') shClaims = extendFn(shClaims, o => function () { try { const st = typeof itSel === 'function' ? itSel() : null; if (st && isTwin(st)) return false; } catch (e) { globalThis.softFail?.(e); } return o.apply(this, arguments); });
 TW.offhandTaken = () => { try { return isTwin(itSel()); } catch (e) { return false; } };
+})();
+// Attack kinds, part 2: bows, guns and the thrown kinds (docs/weapon-attacks.md). Same engine as attackkinds_game.js: a row per kind with `cls: 'shot'`, the shot as data
+// (speed px/s, gravity as a share of the world's, life s, pierce, spread rad, width px for a fat shot), `fire` = the share of the plan's cooldown spent winding up before
+// the shot leaves. The plan's damage and cooldown are untouched; every shot goes through `fireShots`, so +1 projectile, Echo, Pierce and Seeking keep working.
+//   bow          a drawn arrow: a long draw (0.62 of the cooldown), a slow arc, drops with gravity
+//   crossbow     a flat fast bolt (no drop to speak of), pierces one, short wind-up (the reload is the cooldown)
+//   flintlock / flint pistol / long rifle / rail rifle   near hitscan straight shots, no gravity: spread by type (pistol loose, rifle tight), the long rifle far, the rail rifle a piercing line
+//   bola         two weights on a cord that spin as they fly, arc, and wrap the foe (the existing bola trip)
+//   return_disc  a flat spinning disc, no drop, that turns and comes back (the existing disc state)
+//   prism        one ray: flat, very fast, that splits where it lands (refracts)
+//   sentry_orb   a slow orb that is thrown out, hovers and fires on its own at the nearest foe
+// The sling (a whirled stone), the staff (a bolt) and the old kinds keep what they had.
+(function () {
+'use strict';
+const AKS = window.AttackKinds; if (!AKS || typeof fireShots !== 'function') return;
+const S = (k, A) => AKS.def(k, Object.assign({ cls: 'shot', id: k }, A));
+const live = m => m && !m.dead && !m.hidden && !m.under;
+S('bow', { pose: 'draw', snd: 'draw', fire: .62, shot: { k: 'arrow', v: 430, g: 1.1, life: 1.6, pc: 0 } });
+S('crossbow', { pose: 'draw', snd: 'draw', fire: .14, shot: { k: 'arrow', v: 640, g: .04, life: .9, pc: 1, spread: .012, flat: 1 } });
+S('flintlock', { pose: 'draw', fire: .12, shot: { k: 'stone', v: 820, g: 0, life: .34, pc: 0, spread: .05, flat: 1 } });          // pistol: fast, loose
+AKS.defItem('flint_pistol', Object.assign({}, AKS.AK.flintlock, { id: 'flint_pistol' }));
+AKS.defItem('long_rifle', Object.assign({}, AKS.AK.flintlock, { id: 'long_rifle', fire: .18, shot: { k: 'stone', v: 1150, g: 0, life: .75, pc: 1, spread: .004, flat: 1 } }));   // far, accurate
+AKS.defItem('rail_rifle', Object.assign({}, AKS.AK.flintlock, { id: 'rail_rifle', fire: .08, shot: { k: 'lance', v: 1500, g: 0, life: .5, pc: 7, spread: 0, flat: 1, w: 2 } }));   // a piercing line
+AKS.defItem('black_iron_flintlock', Object.assign({}, AKS.AK.flintlock, { id: 'black_iron_flintlock' }));
+S('bola', { pose: 'whirl', snd: 'whirl', fire: .5, shot: { k: 'stone', v: 330, g: .5, life: 1.1, o: { bola: 1.4 }, w: 3 } });
+S('return_disc', { pose: 'whirl', snd: 'whirl', fire: .4, launch(a, so, x, y, s, it) { const n = AKS.shoot(a, { k: 'disc', v: 400, g: 0, life: 1.3, o: { disc: 1 }, w: 2, flat: 1 }, so, x, y, s, it);
+    for (let i = CB.proj.length - n; i < CB.proj.length; i++) { const p = CB.proj[i]; p.b = 2; p.pc = (p.pc | 0) + 2; p.o = Object.assign({}, p.o, { disc: i + 1 }); } return n; } });
+S('prism', { pose: 'draw', fire: .2, shot: { k: 'shard', v: 700, g: 0, life: .5, pc: 0, flat: 1, o: { ray: 1, split: 2 } } });
+// the orb: thrown out slowly, then hovers where it stops and shoots the nearest foe on its own
+S('sentry_orb', { pose: 'whirl', snd: 'whirl', fire: .5, launch(a, so, x, y, s, it) { const n = AKS.shoot(a, { k: 'stone', v: 150, g: .25, life: 4.5, d: .5, o: { orb: 1 } }, so, x, y, s, it); return n; } });
+// every orb in the air fires a small shot at the nearest foe every .55 s (its own count: the +1 projectile does not multiply the orb)
+const orbTick = dt => { for (const p of CB.proj) { if (!(p.o && p.o.orb) || p.life <= 0) continue; p.orbT = (p.orbT == null ? .35 : p.orbT) - dt; p.vx *= Math.pow(.2, dt); p.vy *= Math.pow(.2, dt); p.g = 0;
+    if (p.orbT > 0) continue; p.orbT = .55; let best = null, bd = 160 * 160; for (const m of Mobs.list()) { if (!live(m)) continue; const c = [m.x + m.w / 2, m.y + m.h / 2], d = (c[0] - p.x) ** 2 + (c[1] - p.y) ** 2; if (d < bd) { bd = d; best = c; } }
+    if (!best) continue; const an = Math.atan2(best[1] - p.y, best[0] - p.x); cbShot({ k: 'shard', o: { ak: 'orbshot' }, x: p.x, y: p.y, vx: Math.cos(an) * 360, vy: Math.sin(an) * 360, g: 0, life: .5, s: p.s, it: p.it, d: p.d, pc: 0 }); cbSnd('cb_twang', .3, p.x, p.y, { pitch: 1.7 }); AKS.stat.orbShots = (AKS.stat.orbShots | 0) + 1; } };
+Mobs.hooks.tick.push(orbTick);
+AKS.P.orbshot = {};
+// the orb in the air: a bright core in a ring of the metal, a dark eye
+AKS.P.sentry_orb = { draw(p, put) { const C = Items.TIERS[Math.max(0, Math.min(4, p.s.tier | 0))].metal, x = p.x, y = p.y; put(x - 2, y - 2, C[1], 5); put(x - 1, y - 3, C[2], 3); put(x - 1, y - 1, '#7ee0ff', 3); put(x, y, '#ffffff'); } };
 })();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
@@ -78094,7 +78133,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="108fd764c4e6";
+<script>window.GD_BUILD="80281d741001";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
