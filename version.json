@@ -1,1 +1,1 @@
-{"build": "c94e606dbcf2", "commit": "a6dc29f903d8247c2e410756dde7aa86a836c026", "changes": ["Antler: item-meta rules (forage + drop from deer, antler no longer a quest item)", "Antler: files of the previous commit (sheds, first stag, drop rate, story grant removed)", "Antler: found in the world (sheds, first stag, drop rate), story grant removed"]}
+{"build": "15d8c18c2a03", "commit": "762a0019b56a86432193870496f43b4a9260191d", "changes": ["Ore: flint is mined (audit of pickable materials)"]}
