@@ -1,1 +1,1 @@
-{"build": "815653dda8bd", "commit": "5dc26661af57ceb9b7968aba7db4ce0d6f8e9507", "changes": []}
+{"build": "e3b6f988f796", "commit": "4ccf06078cc42100680fd109daac050f36e38dec", "changes": ["Hover outline and plant cut-out skip a beast that was not drawn this frame (no outline round an empty stag)", "Digging: smooth bite edges (nubs, teeth, stair tips break with the swipe)"]}

@@ -21067,6 +21067,18 @@ function mnSweep(R,hit){ MN.sw=null; const ux=Math.cos(R.aim), uy=Math.sin(R.aim
       for(let s=1;ok&&s<ns;s++){ const q=Math.floor(R.cy+gy*s/ns)*W+Math.floor(R.cx+gx*s/ns); if(q===i) break; if(mnOcc(q)) ok=false; }
       if(ok) out.add(i); break; } } }
   if(out.size){ MN.sw=out; for(const i of out) hit.add(i); } }   // after the swipe's own cells: a Set keeps its order
+// smoothing (user 2026-12-14: "digging terrain needs to feel smoother, less jagged"): rock left as a nub, tooth or stair tip beside the
+// bite (5+ of its 8 neighbours are open after the swing) goes with it, twice, so edges round off. Same rule as the sweep: only with a
+// swing that breaks rock at least as hard, no extra swing cost. Never the floor you stand on (sideways) and never built walls.
+function mnSmooth(R,hit){ const aimDown=my>Math.round(player.y+player.h)+1, feet=Math.round(player.y+player.h), out=MN.sw||new Set();
+  const x0=Math.max(2,Math.floor(R.cx-R.rx)-3), x1=Math.min(W-3,Math.ceil(R.cx+R.rx)+3), y0=Math.max(2,Math.floor(R.cy-R.ry)-3), y1=Math.min(H-3,Math.ceil(R.cy+R.ry)+3);
+  const op=j=>!mask[j]||hit.has(j), nbH=j=>hit.has(j);
+  for(let pass=0;pass<2;pass++){ const add=[];
+    for(let y=y0;y<=y1;y++){ if(!aimDown&&y>=feet) continue; for(let x=x0;x<=x1;x++){ const i=y*W+x; if(!mask[i]||hit.has(i)) continue;
+      let o=0,h=0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ if(!dx&&!dy) continue; const j=i+dy*W+dx; if(op(j)) o++; if(nbH(j)) h++; }
+      if(o>=5&&h>0&&!mnOcc(i)) add.push(i); } }
+    if(!add.length) break; for(const i of add){ hit.add(i); out.add(i); } }
+  if(out.size) MN.sw=out; }
 // carveArc hook: 0 = old behaviour (no pickaxe / swipe off), -1 = not this frame, 1 = `hit` holds the swipe region
 function mnSwipe(hit,a0,a1){ if(!MN.on||!MN.swipe||wand!==0) return 0; const st=mnPick(); if(!st) return 0; const S=rig.sw; if(!S) return 0;
   if(a0===S.raise) S.mnDone=0; if(S.mnDone) return -1;
@@ -21077,7 +21089,7 @@ function mnSwipe(hit,a0,a1){ if(!MN.on||!MN.swipe||wand!==0) return 0; const st=
   // cyArc later; run it here too so the red flash shows only what this swing can really strike
   { try{ hdOcclude(hit); }catch(_){ globalThis.softFail?.(_); } if(hit.size<R.cells.length){ const keep=new Set(R.mat.filter(i=>hit.has(i)));
     R.mat=[...keep]; R.edge=R.mat.filter(i=>!keep.has(i-1)||!keep.has(i+1)||!keep.has(i-W)||!keep.has(i+W)); } }
-  MN.brk=0; MN.at=R; mnSweep(R,hit);
+  MN.brk=0; MN.at=R; mnSweep(R,hit); try{ mnSmooth(R,hit); }catch(_){ globalThis.softFail?.(_); }
   if(MN.sw){ try{ hdOcclude(hit); }catch(_){ globalThis.softFail?.(_); } }
   MN.pw=MN.base*MN.tierK[R.t]*Math.max(.2,(ITS.dig||1)*(gearMod('dig'))); MN.dn=0; MN.dmM=0; MN.flS=null; MN.gate=R.gate;
   MN.wk=[]; MN.wb=[]; MN.debP=Math.min(.35,MN.debMax/Math.max(1,R.mat.length)); MN.stat.swipes++; MN.stat.cells+=R.cells.length; return 1; }
@@ -77764,7 +77776,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="815653dda8bd";
+<script>window.GD_BUILD="e3b6f988f796";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
