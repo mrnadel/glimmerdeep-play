@@ -77858,16 +77858,64 @@ function specOf(p, thrown) {
   else if (key === 'lance' || key === 'spear' || key === 'axe' || key === 'knife' || key === 'disc') { S.core = mix(metal[2], '#ffffff', .2); S.fringe = metal[1]; }
   else if (key === 'bolt') { S.fringe = mix(metal[1], '#9aa8ba', .5); }
   return S; }
+// ---------- what leaves the weapon WITH the shot (owner 2026-12-14: "weapons should have relevant fx shooting out with the projectile"): a burst at the muzzle the tick a shot is first seen ----------
+// Each row is a list of parts, data: cone (a flash along the shot: len, w), puff (soft squares that drag, drift and fade), spark (short bright lines), ring (an arc of air or light thrown off
+// across the shot), star (a glint), fleck (feather specks tumbling back). Angles are relative to the shot; `back` sends a part against it. Colours: hex, or 'core' / 'fringe' (the row's own).
+const BURSTS = {
+  arrow: [{ t: 'ring', r: 8, life: .16, c: '#f4f0e0', a: .9 }, { t: 'fleck', n: 5, v: [18, 56], spread: .7, back: 1, life: .32, grav: 60, c: ['core', 'fringe'] }, { t: 'spark', n: 2, v: [90, 150], spread: .16, len: 3, life: .1, c: ['#ffffff'] }],
+  bolt: [{ t: 'star', r: 2, life: .08, c: '#fff6c8' }, { t: 'spark', n: 6, v: [60, 150], spread: .9, len: 3, life: .14, grav: 90, c: ['#ffffff', '#ffd27a'] }, { t: 'ring', r: 4, life: .1, c: '#e8eef8', a: .6 }],
+  stone: [{ t: 'puff', n: 5, v: [12, 40], spread: 1, back: 1, life: .34, grav: 40, size: 2, c: ['#c4b49a', '#8a7a68'] }, { t: 'ring', r: 5, life: .1, c: '#e8dcc0', a: .5 }],
+  bola: [{ t: 'ring', r: 7, life: .18, c: '#d8c8a0', a: .65 }, { t: 'puff', n: 3, v: [10, 26], spread: 1.4, back: 1, life: .3, grav: 30, size: 1, c: ['#c8b890'] }],
+  bullet: [{ t: 'cone', len: 12, w: 6, life: .08 }, { t: 'star', r: 4, life: .05, c: '#fff6c8' }, { t: 'spark', n: 5, v: [70, 190], spread: .5, len: 3, life: .12, c: ['#ffffff', '#ffc850'] }, { t: 'puff', n: 6, v: [8, 34], spread: .8, life: .7, grav: -16, size: 2, c: ['#d8d2c8', '#9a948c'] }],
+  rifle: [{ t: 'cone', len: 17, w: 8, life: .09 }, { t: 'star', r: 5, life: .06, c: '#ffffff' }, { t: 'spark', n: 8, v: [110, 260], spread: .4, len: 4, life: .14, c: ['#ffffff', '#ffd27a', '#ff9a3a'] }, { t: 'ring', r: 8, life: .12, c: '#fff1c0', a: .7 }, { t: 'puff', n: 9, v: [12, 48], spread: .6, life: .9, grav: -18, size: 2, c: ['#d8d2c8', '#8a847c'] }],
+  rail: [{ t: 'ring', r: 12, life: .2, c: '#8ff4ff', a: .9 }, { t: 'ring', r: 6, life: .14, c: '#ffffff', a: .9 }, { t: 'cone', len: 22, w: 6, life: .1, c: ['#ffffff', '#8ff4ff', '#2babd3'] }, { t: 'spark', n: 10, v: [90, 240], spread: 2.6, len: 4, life: .18, c: ['#ffffff', '#8ff4ff'] }],
+  lance: [{ t: 'ring', r: 9, life: .15, c: 'core', a: .75 }, { t: 'spark', n: 4, v: [60, 140], spread: .5, len: 4, life: .14, c: ['core', '#ffffff'] }],
+  spear: [{ t: 'ring', r: 7, life: .13, c: '#e8dcc0', a: .55 }, { t: 'puff', n: 3, v: [14, 30], spread: .9, back: 1, life: .28, grav: 30, size: 1, c: ['#c8b890'] }],
+  axe: [{ t: 'ring', r: 8, life: .15, c: '#e8dcc0', a: .6 }],
+  knife: [{ t: 'star', r: 2, life: .09, c: '#ffffff' }, { t: 'spark', n: 3, v: [60, 130], spread: .7, len: 3, life: .11, c: ['core', '#ffffff'] }],
+  disc: [{ t: 'ring', r: 7, life: .18, c: 'core', a: .8 }, { t: 'spark', n: 4, v: [40, 90], spread: 3.1, len: 2, life: .16, c: ['core'] }],
+  shard: [{ t: 'star', r: 3, life: .1, c: '#ffffff' }, { t: 'fleck', n: 6, v: [30, 100], spread: 1.1, life: .3, c: ['#e8fcff', '#ff9ad0', '#9adcff'] }, { t: 'ring', r: 6, life: .12, c: '#c8f8ff', a: .7 }],
+  meteor: [{ t: 'cone', len: 10, w: 6, life: .1, c: ['#fff3c0', '#ffc850', '#e0503e'] }, { t: 'fleck', n: 10, v: [30, 120], spread: 1.6, life: .45, grav: 50, c: ['#ffc850', '#ffa04a', '#e0503e'] }, { t: 'puff', n: 4, v: [6, 20], spread: 1.6, life: .6, grav: -20, size: 2, c: ['#6a5a54'] }],
+  star: [{ t: 'star', r: 4, life: .1, c: '#fff3c0' }, { t: 'fleck', n: 7, v: [20, 80], spread: 3.1, life: .35, c: ['#fff3c0', '#ffa04a'] }],
+  default: [{ t: 'ring', r: 4, life: .1, c: 'core', a: .6 }]
+};
+PT.bursts = BURSTS;
+const FX = PT.fx = []; let seq = 0;
+// the burst lights the cave for a moment (guns, the rail shot, fire): [r, g, b, radius, seconds]; a real light in the game's light list (camp_glue campLights)
+const LIGHT = { bullet: [1.6, 1.05, .45, 70, .09], rifle: [1.9, 1.3, .55, 96, .11], rail: [.55, 1.5, 1.9, 110, .14], meteor: [1.8, .9, .3, 84, .14], star: [1.5, 1.3, .7, 70, .12], shard: [.7, 1.3, 1.5, 54, .1], bolt: [1.1, .95, .6, 40, .07] };
+const LIGHTS = PT.lights = [];
+const rnd = () => { const x = Math.sin(++seq * 12.9898) * 43758.5453; return x - Math.floor(x); };
+function burst(S, p) { const list = BURSTS[S.key] || BURSTS.default, v = Math.hypot(p.vx || 0, p.vy || 0); if (!v) return; const now = time, ang = Math.atan2(p.vy, p.vx), x = p.x - (p.vx || 0) / 60, y = p.y - (p.vy || 0) / 60;
+  const col = c => c === 'core' ? S.core : c === 'fringe' ? S.fringe : c;
+  const lt = LIGHT[S.key]; if (lt && LIGHTS.length < 6) LIGHTS.push({ x, y, c: lt, t0: now, life: lt[4] });
+  for (const b of list) { if (FX.length > 180) break;
+    if (b.t === 'cone') { FX.push({ t: 'cone', x, y, ang, len: b.len, w: b.w, c: b.c || ['#fff6c8', '#ffc850', '#e0703a'], t0: now, life: b.life }); continue; }
+    if (b.t === 'ring' || b.t === 'star') { FX.push({ t: b.t, x, y, ang, r: b.r, c: col(b.c), a: b.a || .9, t0: now, life: b.life }); continue; }
+    for (let i = 0; i < b.n; i++) { const d = ang + (b.back ? Math.PI : 0) + (rnd() - .5) * b.spread * 2, sp = b.v[0] + rnd() * (b.v[1] - b.v[0]);
+      FX.push({ t: b.t, x, y, vx: Math.cos(d) * sp, vy: Math.sin(d) * sp, len: b.len || 1, size: b.size || 1, grav: b.grav || 0, c: col(b.c[(i + (rnd() * b.c.length | 0)) % b.c.length]), t0: now, life: b.life * (.75 + rnd() * .5) }); } } }
+function drawFx(Sd, C, now) {
+  const px = (x, y, c, a, w) => { C.globalAlpha = a; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
+  for (const f of FX) { const age = now - f.t0, u = age / f.life; if (u < 0 || u >= 1) continue; const fade = 1 - u * u;
+    if (f.t === 'cone') { const ux = Math.cos(f.ang), uy = Math.sin(f.ang), L = f.len * (.6 + .4 * u);
+      for (let d = 0; d <= L; d++) { const half = Math.round((f.w / 2) * Math.sin(Math.PI * Math.min(1, (d + 1) / (L + 1))) * (1 - u * .6)); for (let k = -half; k <= half; k++) px(f.x + ux * d - uy * k, f.y + uy * d + ux * k, f.c[Math.abs(k) > half * .5 || d > L * .65 ? (d > L * .8 ? 2 : 1) : 0], fade); } }
+    else if (f.t === 'ring') { const r = 1 + f.r * (1 - (1 - u) * (1 - u)), n = Math.ceil(r * 3); for (let i = 0; i <= n; i++) { const g = -1.25 + 2.5 * i / n, a = f.ang + g; px(f.x + Math.cos(a) * r * .55, f.y + Math.sin(a) * r, f.c, f.a * (1 - u)); } }
+    else if (f.t === 'star') { const r = Math.max(1, Math.round(f.r * (1 - u))); px(f.x, f.y, '#ffffff', fade); for (let i = 1; i <= r; i++) for (const q of [[1, 0], [-1, 0], [0, 1], [0, -1]]) px(f.x + q[0] * i, f.y + q[1] * i, f.c, fade * (1 - i / (r + 1))); }
+    else { const drag = 6, k = (1 - Math.exp(-drag * age)) / drag, x = f.x + f.vx * k, y = f.y + f.vy * k + .5 * f.grav * age * age;
+      if (f.t === 'spark') { const v = Math.hypot(f.vx, f.vy) || 1; for (let i = 0; i < f.len; i++) px(x - f.vx / v * i * (1 - u), y - f.vy / v * i * (1 - u), f.c, fade * (1 - i / f.len)); }
+      else if (f.t === 'puff') px(x - (u < .5 ? 0 : .5), y - (u < .5 ? 0 : .5), f.c, (1 - u) * .65, u < .25 || u > .8 ? Math.max(1, f.size - 1) : f.size);
+      else { px(x, y, f.c, fade); if (((age * 18) | 0) % 2) px(x + 1, y, f.c, fade * .6); else px(x, y + 1, f.c, fade * .6); } } } }
 // ---- the flight history: sampled every tick, kept for the row's life; a dead shot's trail finishes fading on its own
 function track(p, thrown, now) { let r = PT.hist.get(p);
-  if (!r) { if (PT.hist.size >= PT.MAX) return; r = { spec: specOf(p, thrown), pts: [], dead: 0, thrown, p }; PT.hist.set(p, r); PT.stat.shots++; }
+  if (!r) { if (PT.hist.size >= PT.MAX) return; r = { spec: specOf(p, thrown), pts: [], dead: 0, thrown, p }; PT.hist.set(p, r); PT.stat.shots++; try { burst(r.spec, p); } catch (e) { PT.stat.err++; } }
   r.seen = now; const L = r.pts[r.pts.length - 1]; if (!L || Math.abs(L.x - p.x) + Math.abs(L.y - p.y) >= .7) { r.pts.push({ x: p.x, y: p.y, t: now }); PT.stat.pts++; if (r.pts.length > 14) r.pts.shift(); } }
 Mobs.hooks.tick.push(() => { if (!PT.on) return; try { const now = time; let live = 0;
   for (const p of CB.proj) { if (!(p.life > 0) || !isFinite(p.x)) continue; if (p.o && p.o.ak && window.AttackKinds && AttackKinds.P[p.o.ak] && AttackKinds.P[p.o.ak].noTrail) continue; track(p, false, now); live++; }
   if (typeof THR !== 'undefined' && THR && THR.list) for (const o of THR.list) if (o.st === 'fly' && isFinite(o.x)) { track(o, true, now); live++; }
+  for (let i = FX.length - 1; i >= 0; i--) if (now - FX[i].t0 >= FX[i].life) FX.splice(i, 1);
+  for (let i = LIGHTS.length - 1; i >= 0; i--) if (now - LIGHTS[i].t0 >= LIGHTS[i].life) LIGHTS.splice(i, 1);
   if (PT.hist.size) for (const [p, r] of PT.hist) { if (r.seen !== now) { if (!r.dead) r.dead = now; } while (r.pts.length && now - r.pts[0].t > r.spec.life) r.pts.shift(); if (!r.pts.length || (r.dead && now - r.dead > r.spec.life)) PT.hist.delete(p); } } catch (e) { PT.stat.err++; globalThis.softFail?.(e); } });
 // ---- drawing (world pixels in the glow pass; C = any 2d context for tests)
-function draw(Sd, C) { C = C || ctx; if (!PT.on || !PT.hist.size) return; const now = time; C.save(); C.imageSmoothingEnabled = false;
+function draw(Sd, C) { C = C || ctx; if (!PT.on || (!PT.hist.size && !FX.length)) return; const now = time; C.save(); C.imageSmoothingEnabled = false;
   const px = (x, y, c, a) => { C.globalAlpha = a; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
   for (const r of PT.hist.values()) { const S = r.spec; let P = r.pts; if (!r.dead && r.p && P.length && isFinite(r.p.x)) P = P.concat([{ x: r.p.x, y: r.p.y, t: now }]); const n = P.length; if (n < 2) continue; PT.stat.drawn++;   // a live shot's streak runs right up to the shot itself
     for (let i = 1; i < n; i++) { const A = P[i - 1], B = P[i], age = now - B.t, u = clamp(age / S.life, 0, 1); if (u >= 1) continue; const a = Math.pow(1 - u, 1.6) * S.a, d = Math.hypot(B.x - A.x, B.y - A.y), m = Math.max(1, Math.ceil(d)), col = u < .45 ? S.core : S.fringe, fall = S.fall * age;
@@ -77875,11 +77923,13 @@ function draw(Sd, C) { C = C || ctx; if (!PT.on || !PT.hist.size) return; const 
         if (S.w > 1 && u < .55) { const nx = d ? -(B.y - A.y) / d : 0, ny = d ? (B.x - A.x) / d : 1; px(x + nx, y + ny, S.fringe, a * .55); px(x - nx, y - ny, S.fringe, a * .55); } }
       if (S.sp > 0 && d > 0) { const sparks = S.sp * d / 10, h = Math.sin(i * 12.9898 + B.x * .37 + B.y * .73) * 43758.5453, f = h - Math.floor(h); if (f < sparks) { const g = Math.sin(i * 78.233 + B.y * .91) * 24634.6345, q = g - Math.floor(g); px(B.x + (q - .5) * 4, B.y + (f / Math.max(.01, sparks) - .5) * 4 + fall, S.hot ? S.core : S.fringe, a * .9); } } }
     if (S.hot) { const L = P[n - 1], age = now - L.t; if (age < S.life * .6) px(L.x, L.y, S.core, S.a); } }
+  drawFx(Sd, C, now);
   C.restore(); }
 PT.drawTo = draw;
 mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { draw(Sd); } catch (e) { PT.stat.err++; globalThis.softFail?.(e); } });
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (L) { o.apply(this, arguments); for (const l of LIGHTS) { const k = Math.max(0, 1 - (time - l.t0) / l.life); if (k > 0) L.push({ x: Math.round(l.x), y: Math.round(l.y), r: l.c[0] * k, g: l.c[1] * k, b: l.c[2] * k, radius: l.c[3] }); } });
 // a new map: nothing of the old one trails
-if (typeof Mobs.hooks.reset === 'object' && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => PT.hist.clear());
+if (typeof Mobs.hooks.reset === 'object' && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { PT.hist.clear(); FX.length = 0; LIGHTS.length = 0; });
 })();
 // One rule for everything thrown or shot that ends in the world (user 2026-12-14: arrows must not turn into pickups on the ground; they look like a thrown spear
 // after the throw: stuck in what they hit, angled the way they flew, the tail sticking out).
@@ -80794,7 +80844,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="2d16d4205c2a";
+<script>window.GD_BUILD="8fc7a52e990a";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
