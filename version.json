@@ -1,1 +1,1 @@
-{"build": "a2fd5468dbed", "commit": "bd701018e86373e4ac14cfefdb45572a1bd55870", "changes": ["Ranged balance: clearer ammo bar pips and a bigger crossbow crank pose"]}
+{"build": "9de97e62bd13", "commit": "1d2a72a3ded090ab79332ed44eb78bec046bbed4", "changes": ["Proving Grounds: MobNav (terrain probes, arc/leap solver) + MobAI hook, include line (was dropped by the sync ", "Ammo chip: pick and see loaded ammo (key Z), share Z with night stone and build kit, ammo pick tests, doc"]}
