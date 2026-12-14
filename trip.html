@@ -27467,6 +27467,8 @@ function shrRedTick(dt){ const R=SHR.red, red=typeof weather!=='undefined'&&weat
 // the Antlered Wild's third phase calls a pack (night_game.js spawns it)
 if(typeof Mobs!=='undefined') Mobs.callPack=b=>{ try{ const n=ntSpawnPack(b.x|0); return n.length; }catch(e){ globalThis.softFail?.(e); return 0; } };
 function shrNearUnlit(){ const px=player.x+player.w/2; for(const D of SHRINES){ const m=SHR.m[D.id]; if(m&&!m.dead&&!m.lit&&Math.abs(px-(m.x+m.w/2))<30) return m; } const r=SHR.red.m; if(r&&!r.dead&&!r.lit&&Math.abs(px-(r.x+r.w/2))<30) return r; return null; }
+// E by an unlit shrine is only the hold: the press and its key repeats must not fall through to other E uses (the map toggled every repeat, fb after 20261214-130658)
+interact=extendFn(interact,base=>function(){ if(shrNearUnlit()) return; return base.apply(this,arguments); });
 evPrompt=extendFn(evPrompt,p0=>function(){ const m=shrNearUnlit(); if(m) return (typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E')+' Hold to light'; return p0(); });
 if(typeof SaveSys!=='undefined') SaveSys.register('shrine',{order:61,save:()=>SHR.rec.local?JSON.parse(JSON.stringify(SHR.rec.local)):null,load(d){ SHR.rec.local=d&&typeof d==='object'?JSON.parse(JSON.stringify(d)):null; },reset(){ SHR.rec.local=null; }});
 cbUpdate=extendFn(cbUpdate,base=>function(dt){ base(dt); try{ SHR.T-=dt; SHR.tt=(SHR.tt||0)+dt; if(typeof Bestiary!=='undefined'&&Bestiary.DEFS.antlershrine){ for(const D of SHRINES) shrTickOne(D,dt); if(SHR.T<=0) SHR.T=1; shrRedTick(dt); SHR.prev=shrHolding(); } }catch(e){ globalThis.softFail?.(e); } });
@@ -29497,7 +29499,7 @@ function rdAct(){ if(!RDG.ready||RDG.busy) return null; const h=RDG.hearth, J=RD
     const k=RD.me.holding[0]; if(k) return ['Lay the '+RD.KEEP[k].name+' by the fire',async()=>{ RD.wakeKeepsake(k); rdSnd('crystal',{vol:.8,pitch:1.1}); VFX.emit('sparkle',h.x,h.y-12,{power:5}); const m=RD.KEEP[k].memory; if(RD.KEEP[k].gift){ const i=hpNext('relic',3); if(i) hpGain('relic'+i,2); }   /* only the first three relics give health (docs/enemy-plan.md 4.4) */ rdSay(m[0],h); await rdWait(7000); if(rdHome()) rdSay(m[1],h); }]; }
   if(L&&!RD.litHere()&&rdNear(L.x,L.y,18)) return ['Light the great lamp',async()=>{ RD.lightLamp(); RoadMap.reset&&RoadMap.reset(); rdSnd('crystal',{vol:1,pitch:.6}); VFX.emit('sparkle',L.x,L.top-8,{power:8}); rdSay('Far above, a star comes back. And far to the east, the world remembers a road it had forgotten.'); }];   /* the map unrolls: a new region beyond */
   const pa=rdPortalAct(); if(pa) return pa;
-  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return [rdBeyond(s).length?'Read the sign':'Read the stone',auto=>{ rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]}); if(auto!=='auto') rdSignMap(s,a); }]; }
+  for(const s of ['left','right']){ const a=rdOn(s); if(a.length&&Math.abs(rdSign(s)-rdCx())<12&&Math.abs(surf[rdSign(s)]-rdFeet())<26) return [rdBeyond(s).length?'Read the sign':'Read the stone',auto=>{ rdSay(rdStone(a),{x:rdSign(s),y:surf[rdSign(s)]}); if(auto!=='auto'&&!interactRep) rdSignMap(s,a); }]   /* a held E (key repeat) must not flip the map open and shut each frame */; }
   return null; }
 
 // one road: keep walking. Several: the paper map opens and you choose
@@ -78225,7 +78227,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="e6878a86a3cd";
+<script>window.GD_BUILD="0f7d979aaa55";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

@@ -1,1 +1,1 @@
-{"build": "e6878a86a3cd", "commit": "352490ff3dcf59a2684cd642b8f07f3439249ffe", "changes": []}
+{"build": "0f7d979aaa55", "commit": "be7657a365a584c9c58b4adc73de60a07452b884", "changes": ["Holding E at a shrine no longer flips the map: shrine swallows the E press, road sign map ignores key repeat"]}
