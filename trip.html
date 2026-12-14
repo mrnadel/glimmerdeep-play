@@ -75787,7 +75787,7 @@ const PILOT = {
   drone_rack: { g: G([".....hhhh.....", "....hlaah.....", "...hhhllhhhh..", "hhhh.hllh.hhhh", "hlaah.mmm.hlaah", "hlllh.mmm.hllmh", ".mmm..mmm..mmm.", "wwwwwwwwwwwwww", "wmmmmmmmmmmmmw", "wmmmmaaaammmmw", "wmmddacccaddmw", "wmmddacccaddmw", ".mddddddddddm.", ".yydddddddddyy.", ".yy..........yy."]), k0: 0, s0: 0 },
 };
 // a slim dagger (twin blades): blade, guard, grip; hand on the grip (column 2)
-const DAGGER = { g: G(["................", ".....w..........", ".....whhhhhhhl..", "wyuywwllllllllmd", ".....wmmmmmmmd..", ".....w..........", "................"]), k0: 3, s0: -2 };   // Dead Cells line: slim blade, bright top edge, darker lower bevel, pointed tip, brass guard, wrapped grip, pommel
+const DAGGER = { g: G([".....w............", ".....whhhhhhh.....", "wyuywwllllllllllhh", ".....wmmmmmmd.....", ".....w............"]), k0: 2, s0: -2 };   // Dead Cells line: a thin faceted blade (bright top edge, lit mid, dark lower bevel) running out to a one-pixel needle point; small brass guard, wrapped grip, pommel
 
 // ---- builds: grid + palette -> rows of colours with the dark own-hue edge added around the shape
 const cache = {};
@@ -80057,7 +80057,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="3e313d5a590a";
+<script>window.GD_BUILD="409e1816e357";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
