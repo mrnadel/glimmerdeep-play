@@ -64347,8 +64347,9 @@ function smFrame(dt){ if(!smOn()||!window.RD||!RDG.ready||RDG.busy) return;
     if(e&&!e.stale){ const ka=e.key.split('|'), kb=key.split('|'); e.stale=ka.map((v,i)=>v!==kb[i]?i+':'+v+'>'+kb[i]:'').filter(Boolean).join(' ')+(jb?'journey '+jb:''); smWhy('stale '+sd+' '+to+': '+e.stale+' (kept until the new one is ready)'); }   // its picture stays on the apron meanwhile; the new build replaces it
     if(!e&&Object.keys(SMLS.snaps).length>=2) return; const lb=(SMLS.lastB||(SMLS.lastB={}))[sd+to]||0; if(e&&performance.now()-lb<SMLS_REBUILD) continue;
     SMLS.lastB[sd+to]=performance.now(); smBuild(sd,to,key); return; } }
-// all of a place's edges kept ready (8 GB or more of device memory), else the faced one
-const smKeepAll=()=>smMem()>=8;
+// all of a place's edges kept ready (switch gd_seam_keepall=1), else the faced one and any within SMLS_NEAR screens
+// (memory, docs/loader.md "Memory": a held snapshot is 75-230 MB of arrays on the page, so by default only the faced edge and a near one are held; gd_seam_keepall=1 holds both, whatever the memory)
+const smKeepAll=()=>smFlag('gd_seam_keepall');
 // a build under way is waited for only when it is due within SMLS_SOON ms (by how long the last one took); else the normal build starts at once and the worker's result is dropped
 const SMLS_QUIET=1200, SMLS_SOON=400, smJobLeft=j=>(SMLS.avgMs||3000)-(performance.now()-j.t0);
 // ---- at the edge: rdGo calls this after the journey write, in place of the build. null (sync): nothing to adopt, the old
@@ -64589,7 +64590,8 @@ function smBdPic(raw){ const B=Backdrop2, T=B._st, fh=(u8,h)=>{ for(let i=0;i<u8
   for(let i=0;i<40;i++){ const v=bd2View(); v.time=0; v.camX=300; v.camY=v.ref; g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cv.width,cv.height); g.setTransform(Sd,0,0,Sd,0,0); g.imageSmoothingEnabled=false; B.render(g,v); }
   let hc=2166136261, n=0; if(raw){ const u8=new Uint8Array(g.getImageData(0,0,cv.width,cv.height).data.buffer); let b=''; for(let i=0;i<u8.length;i+=30000) b+=String.fromCharCode.apply(null,u8.subarray(i,i+30000)); info.raw=btoa(b); } B._chunks().forEach((m,d)=>{ for(const key of [...m.keys()].sort((a,b)=>a-b)){ hc=fh(m.get(key).code,hc^(d*131+key)); n++; } });
   return Object.assign(info,{chunksHash:hc,n,picHash:fh(new Uint8Array(g.getImageData(0,0,cv.width,cv.height).data.buffer),2166136261),bands:Array.from({length:10},(_,i)=>fh(new Uint8Array(g.getImageData(0,Math.floor(cv.height*i/10),cv.width,Math.floor(cv.height/10)).data.buffer),1)),size:cv.width+'x'+cv.height}); }
-window.__seam={bdPic:smBdPic,snapOf:sd=>SMLS.snaps[sd]&&SMLS.snaps[sd].S||null,on:smOn,held:()=>!!(SMLS.hold||SMLS.solo),stage:smStage,whyAll:()=>SMLS.why.slice(),life:smLife,exact:()=>smExact(),capture:smCapture,noAdopt:v=>{ SMLS.noAdopt=!!v; }, ringCheck:v=>{ SMLS.ringCheck=!!v; }, dbgList:v=>{ SMLS.dbgList=!!v; },cap:()=>{ const c=SMLS.cap; SMLS.cap=null; return c; },capReady:()=>!SMLS.cap||!SMLS.cap.post||!!SMLS.cap.post.partsAt,state:()=>({on:smOn(),t:Object.assign({},SMLS.t),bootInfo:SMLS.bootInfo||null,booted:SMLS.booted,dead:SMLS.dead,job:SMLS.job&&{to:SMLS.job.to,from:SMLS.job.from},snaps:Object.fromEntries(Object.entries(SMLS.snaps).map(([k,e])=>[k,{to:e.to,from:e.from,ms:e.ms,mb:e.mb}])),n:Object.assign({},SMLS.n),why:SMLS.why.slice(-12),last:SMLS.last}),
+window.__seam={bdPic:smBdPic,entries:()=>({snaps:Object.fromEntries(Object.entries(SMLS.snaps).map(([k,e])=>[k,{to:e.to,kept:e.kept,S:e.S}])),stash:(SMLS.stash||[]).map(e=>({to:e.to,S:e.S}))}),   /* tests (tools/qa/loader_mem.js): the held snapshots */
+  snapOf:sd=>SMLS.snaps[sd]&&SMLS.snaps[sd].S||null,on:smOn,held:()=>!!(SMLS.hold||SMLS.solo),stage:smStage,whyAll:()=>SMLS.why.slice(),life:smLife,exact:()=>smExact(),capture:smCapture,noAdopt:v=>{ SMLS.noAdopt=!!v; }, ringCheck:v=>{ SMLS.ringCheck=!!v; }, dbgList:v=>{ SMLS.dbgList=!!v; },cap:()=>{ const c=SMLS.cap; SMLS.cap=null; return c; },capReady:()=>!SMLS.cap||!SMLS.cap.post||!!SMLS.cap.post.partsAt,state:()=>({on:smOn(),t:Object.assign({},SMLS.t),bootInfo:SMLS.bootInfo||null,booted:SMLS.booted,dead:SMLS.dead,job:SMLS.job&&{to:SMLS.job.to,from:SMLS.job.from},snaps:Object.fromEntries(Object.entries(SMLS.snaps).map(([k,e])=>[k,{to:e.to,from:e.from,ms:e.ms,mb:e.mb}])),n:Object.assign({},SMLS.n),why:SMLS.why.slice(-12),last:SMLS.last}),
   build:(sd)=>{ const to=smRoad(sd); return to?smBuild(sd,to,smKey(to,RD.place)).p.then(e=>!!e):Promise.resolve(false); }, boot:()=>{ smBoot(); return SMLS.boot; }, key:smKey,
   ev:c=>eval(c)};   // tests: read the game's own values (tools/qa probes)
 // the worker boots at page load, not when the world is ready (a real player stood at the first edge before it had booted: 5-15 s)
@@ -77719,7 +77721,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="6dfdc6513e4f";
+<script>window.GD_BUILD="ffaed890d3a1";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

@@ -1,1 +1,1 @@
-{"build": "6dfdc6513e4f", "commit": "bc8c94f9219bc2cbbeb8ef1a83097c53758f227b", "changes": ["Weapon feel: ranged others"]}
+{"build": "ffaed890d3a1", "commit": "4f91e89813771a262dc18df6670bde8914904e14", "changes": ["Loader memory: measure the split (loader_mem.js), hold one edge's snapshot by default, docs"]}
