@@ -1,1 +1,1 @@
-{"build": "4009d203d4f8", "commit": "2be8f2ec9c6d3e670c5de5d2010f49bc8f4693ea", "changes": ["Halberds and chain flails: a head for every type, real chain physics, whole-body swings, ground bite, honest d"]}
+{"build": "26b785a3fb1b", "commit": "e7f5d1701c4c3f0fb7e9107d4e6e9bbe4e7bb61c", "changes": ["Mob terrain traversal: locomotion profile per kind from its own body, bounded A* planner (walk, step, ramp, ju", "Dedupe: roads helpers (rdGround, rdPixelSet, rdSeaOn, rdVlSay, rdPreyNear, SubBG.hash, sfxBand, AFF.byNear, .."]}
