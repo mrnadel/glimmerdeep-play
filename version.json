@@ -1,1 +1,1 @@
-{"build": "46723d9e501a", "commit": "ab7e774b434b901fed687e1ee4260140038cf4ae", "changes": ["Flask frost: a pixel with no frost class is skipped (null read in flaskFrostDraw found by the play bot; code f"]}
+{"build": "52de616e2f29", "commit": "7ad0bb827a387391d6094b34d02ea384cf9d4b11", "changes": ["Bows: archer anchor (far arm reaches to the string, then hauls it back with the elbow flared; the drawn string"]}
