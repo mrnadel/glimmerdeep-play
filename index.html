@@ -57071,6 +57071,7 @@ const LOOTFX={on:true,maxFx:24,maxLight:3,n:0,m:0,V:[],L:[],Q:[],spr:new Map(),p
   T:[[.3,[1,1],1,null],[.42,[1,1,1],2,null],[.56,[1,1,1],3,[.2,.8,1.9,30]],[.62,[1,2,1],5,[1.4,.4,2.3,44]],[.72,[2,2,1],18,[3.4,1.2,.15,84]]],
   C:[[null,'150,215,255','205,240,255'],['164,190,138','120,150,100','214,226,196'],['40,205,255','0,140,255','190,240,255'],['225,80,255','170,30,255','250,190,255'],['255,150,10','255,80,0','255,225,70']],
   STD:['#e4dccc','#8fdc6a','#6ab4ff','#c690ff','#ffc850']};
+LOOTFX.T[5]=LOOTFX.T[5]||LOOTFX.T[4]; LOOTFX.C[5]=LOOTFX.C[5]||LOOTFX.C[4];   // a quest item (rarity 5) glows as a legendary one: it had no row and the loot draw threw every frame
 function lootRamp(r){ const col=jcRarCol(r); if(!r||col===LOOTFX.STD[r]) return LOOTFX.C[r];   // a colour-blind palette: its own colour
   const c=[1,3,5].map(i=>parseInt(col.substr(i,2),16)); return [c.join(','),c.join(','),c.map(v=>Math.round(v+(255-v)*.6)).join(',')]; }
 function lootCv(w,h){ const c=document.createElement('canvas'); c.width=w; c.height=h; return c; }
@@ -57082,8 +57083,8 @@ function lootIcon(id){ const B=LOOTFX.B, c=lootCv(B,B), g=c.getContext('2d',{wil
   const d=q.getImageData(0,0,B,B).data; let x0=B, x1=-1, y1=-1; for(let i=0;i<B*B;i++) if(d[i*4+3]>100){ const x=i%B; if(x<x0) x0=x; if(x>x1) x1=x; y1=i/B|0; }
   g.drawImage(t,x1<0?0:Math.round((B-1-x0-x1)/2),x1<0?0:B-1-y1); if(im&&!ok) c.im=im; return c; }
 // item: icon + neon outline (B+4 square, also a hot one for hover and pulses); bloom: flat steps of colour around the shape, on the game's pixel grid (k = game pixels per thumbnail pixel)
-function lootSpr(id,r,k){ const key=id+'|'+r, col=jcRarCol(r); let S=LOOTFX.spr.get(key); if(S&&S.col===col&&S.k===k&&!(S.im&&S.im.complete&&S.im.naturalWidth)) return S;
-  const B=LOOTFX.B, ic=lootIcon(id), a=ic.getContext('2d').getImageData(0,0,B,B).data, on=(x,y)=>x>=0&&y>=0&&x<B&&y<B&&a[(y*B+x)*4+3]>100, C=lootRamp(r), T=LOOTFX.T[r], M=LOOTFX.M, N=Math.ceil(B*k)+M*2;
+function lootSpr(id,r,k){ if(r>4) r=4; const key=id+'|'+r, col=jcRarCol(r); let S=LOOTFX.spr.get(key); if(S&&S.col===col&&S.k===k&&!(S.im&&S.im.complete&&S.im.naturalWidth)) return S;
+  const B=LOOTFX.B, ic=lootIcon(id), a=ic.getContext('2d').getImageData(0,0,B,B).data, on=(x,y)=>x>=0&&y>=0&&x<B&&y<B&&a[(y*B+x)*4+3]>100, C=lootRamp(r), T=LOOTFX.T[r]||LOOTFX.T[4], M=LOOTFX.M, N=Math.ceil(B*k)+M*2;
   const ring=(c)=>{ const e=lootCv(B+4,B+4), g=e.getContext('2d'); if(c){ g.fillStyle='rgb('+c+')'; for(let y=-1;y<=B;y++) for(let x=-1;x<=B;x++) if(!on(x,y)&&(on(x-1,y)||on(x+1,y)||on(x,y-1)||on(x,y+1))) g.fillRect(x+2,y+2,1,1); } g.drawImage(ic,2,2); return e; };
   S={col,k,N,im:ic.im,it:ring(C[0]),hot:ring(C[2]),bloom:lootCv(N,N)};
   const E=[]; for(let y=0;y<B;y++) for(let x=0;x<B;x++) if(on(x,y)&&!(on(x-1,y)&&on(x+1,y)&&on(x,y-1)&&on(x,y+1))) E.push(x+.5,y+.5);
@@ -69474,10 +69475,18 @@ const ThemedEvents = (() => {
     boar_charge: { scale: 1, omen: 'rooting', goal: 'home', waves: [[['old_boar', 1]], [['old_boar', 2], ['shard_boar', 1]]], leader: { kind: 'shard_boar', how: 'row' }, siege: { u: 'mammoth', drop: { item: 'mammoth_trophy', tier: 'sure' } } },
     hornet_summer: { scale: 1, omen: 'drone', goal: 'home', waves: [[['hornet_swarm', 13]], [['hornet_swarm', 18], ['raven_flock', 7]]], leader: null },
     raven_flock_night: { scale: 1, omen: 'caw', goal: 'home', waves: [[['raven_flock', 10]], [['raven_flock', 15], ['hawk', 5]]], leader: null },
-    wild_beast_night: { scale: 1, omen: 'growl', goal: 'home', waves: [[['bear', 2], ['rock_crawler', 7]], [['bear', 3], ['poison_shaman', 2]]], leader: { kind: 'bear', how: 'row' } } };
-    // tunnel_night (age 1) is NOT in the engine yet: its Tin mole leader is removed from play the moment it is dug in (evscene --event tunnel_night: 'leader gone'); the pocket digger (TE.digLeader) and the omen are kept for it
+    wild_beast_night: { scale: 1, omen: 'growl', goal: 'home', waves: [[['bear', 2], ['rock_crawler', 7]], [['bear', 3], ['poison_shaman', 2]]], leader: { kind: 'bear', how: 'row' } },
+    tunnel_night: { scale: 1, omen: 'rumble', goal: 'home', waves: [[['tin_mole', 1]], [['clan_sappers', 1]]], leader: { kind: 'tin_mole', how: 'dig' } },
+    // age 2 and 3 (S4): the plan's own waves, each unit its own row (STAND below for the ones the game has under another id); the leader comes after the last wave, on top of the budget like the age 1 leaders
+    winter_owl_storm: { scale: 1, omen: 'owl', goal: 'home', waves: [[['winter_owl', 1]], [['winter_owl', 2], ['carrion_eagles', 1]]], leader: { kind: 'winter_owl', how: 'row' } },
+    dark_wolf_hunt: { scale: 1, omen: 'lonehowl', goal: 'home', waves: [[['black_wolf', 5]], [['black_wolf', 8], ['wraith', 2]]], leader: null },
+    stone_march: { scale: 1, omen: 'beat', goal: 'home', waves: [[['stone_hulk', 4], ['rock_crawler', 22]], [['stone_hulk', 7]]], leader: { kind: 'stone_hulk', how: 'row' } },
+    storm_tempest: { scale: 1, omen: 'hum', goal: 'home', waves: [[['storm_hawks', 2]], [['storm_hawks', 3], ['sky_wolf', 2]]], leader: { kind: 'storm_giant', how: 'row' } },
+    crystal_tide: { scale: 1, omen: 'sing', goal: 'home', waves: [[['crystal_crawlers', 13]], [['crystal_crawlers', 16], ['glass_burrower', 3]]], leader: { kind: 'glass_burrower', how: 'row' } },
+    lair_spill: { scale: 1, omen: 'vent', goal: 'home', waves: [[['crystal_golem', 3], ['deep_worm', 3]], [['geodeback', 3], ['old_kiln', 3]]], leader: { kind: 'lair', how: 'lair' } },
+    night_of_shades: { scale: 1, omen: 'shades', goal: 'home', waves: [[['fading', 40], ['wraith', 25]], [['wraith', 40], ['bat_queen_s_brood', 12]]], leader: null } };
   // plan units the game has no row of yet stand in as the nearest row it has (health still comes from the plan unit): rock_crawler -> crawler, clan_sappers -> sapper (clan units wait for S6), mammoth -> woolly_rhino (a 1,098 health big beast; the Mammoth is a herd animal, not a raider row)
-  const STAND = { rock_crawler: 'crawler', clan_sappers: 'sapper', mammoth: 'woolly_rhino' }, gameKind = u => STAND[u] || u;
+  const STAND = { rock_crawler: 'crawler', clan_sappers: 'sapper', mammoth: 'woolly_rhino', stone_hulk: 'hulk', crystal_golem: 'golem', geodeback: 'molebrute', old_kiln: 'beetle' }, gameKind = u => STAND[u] || u;
   TE.STAND = STAND;
   TE.K = { MULT, HPQ, ELITE_EVERY, OMEN, PACE, GROUP, STALL, FIRST_WOLVES, LEADER_SHARE };
   TE.ENGINE = ENGINE; TE.owns = id => !!ENGINE[id];
@@ -69485,6 +69494,10 @@ const ThemedEvents = (() => {
   TE.hpOf = unit => { const P = LIVING.creatures[unit]; return P && P.raiderRow ? P.raiderRow.hp : P && P.foeRow ? P.foeRow.hp : 0; };
   TE.drawDps = age => { const L = LIVING.events.filter(e => e.age === age && e.budget).map(e => e.budget.target / HPQ).sort((a, b) => a - b); return L.length ? L[L.length >> 1] : 0; };   // draw x dps of an age, read from the plan's own event budgets (19.5 at age 0)
   TE.eliteAt = (seed, idx) => idx % ELITE_EVERY === hash(seed + '|elite|' + Math.floor(idx / ELITE_EVERY)) % ELITE_EVERY;   // exactly one in every 20 spawns
+  // Lair spill: the leader is the creature of the lair nearest the home, picked by distance over the lairs of the current map ({id, x, y}: a lair id, never a cell index; a tie goes to the lower id);
+  // its sure drop is its trophy row, else its first drop
+  TE.nearestLair = (lairs, from) => { let best = null, bd = Infinity; const L = (lairs || []).filter(q => q && q.id != null).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0); for (const q of L) { const d = Math.hypot(q.x - (from ? from.x : 0), (q.y || 0) - (from && from.y || 0)); if (d < bd) { bd = d; best = q; } } return best; };
+  TE.lairDrop = id => { const P = LIVING.creatures[id], dr = P && P.drops || [], r = dr.find(q => q[1] === 'trophy') || dr[0]; return r ? { item: r[0], tier: 'sure' } : null; };
   TE.leaderDrop = id => { const E = LIVING.events.find(e => e.id === id); return E ? E.leaderDrop : null; };
   const split = (n, w) => { const t = w.reduce((a, b) => a + b, 0), q = w.map(x => n * x / t), out = q.map(Math.floor); let r = n - out.reduce((a, b) => a + b, 0);
     q.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (r > 0) { out[i]++; r--; } }); return out; };
@@ -69508,7 +69521,8 @@ const ThemedEvents = (() => {
       const f = budget / raw.reduce((a, b) => a + b, 0); let q = 0; for (const w of waves) for (const x of w.list) x.hp = Math.round(raw[q++] * f);
       hpTotal = waves.reduce((a, w) => a + w.list.reduce((b, x) => b + x.hp, 0), 0); hp = mean; unit = mix[0][0][0]; }
     const drop = TE.leaderDrop(id), leaders = [];
-    if (D.leader && sz !== 'Prowl') leaders.push({ kind: D.leader.kind, how: D.leader.how, drop: drop || null });
+    if (D.leader && D.leader.how === 'lair') { const L = sz !== 'Prowl' ? TE.nearestLair(o.lairs, o.from) : null; if (L) leaders.push({ kind: gameKind(L.id), lair: L.id, how: 'row', drop: TE.lairDrop(L.id) }); }
+    else if (D.leader && sz !== 'Prowl') leaders.push({ kind: gameKind(D.leader.kind), how: D.leader.how, drop: drop || null });
     if (D.siege && sz === 'Siege') leaders.push({ kind: gameKind(D.siege.u), how: 'row', drop: D.siege.drop });
     return { id, size: sz, asked: size, night, seed, side, unit, hp, budget, n, hpTotal, waves, leader: leaders[0] || null, leaders, goal: D.goal, omen: D.omen, pre: D.pre | 0, spawns: idx - base, first: !!o.first, lighter: !!o.lighter, scale: !!D.scale, share, combined: share < 1 }; };
   // a combined attack (S4): two themes, one omen (the first's), both ends of the map, one theme each; each holds half the budget, so the two together are the size's budget
@@ -69588,19 +69602,25 @@ if (typeof Bestiary !== 'undefined' && typeof cbUpdate === 'function' && typeof 
     state(id) { const m = mobs.get(id); if (!m) return 'gone'; if (typeof id === 'string') { if (m.st === 'dying' || m.hp <= 0) return 'dead'; return LGD.live === m ? 'alive' : 'gone'; }
       if (m.dead || m.hp <= 0) return 'dead'; return Mobs.list().includes(m) ? 'alive' : 'gone'; },
     dawn: () => !ntNight(),
-    omen(ev, name) { if (name === 'howl') snd('an_howl', .7, edgeX(ev.plan.side, 0), player.y, { pitch: .9 }); } };
+    omen(ev, name) { if (name === 'howl') snd('an_howl', .7, edgeX(ev.plan.side, 0), player.y, { pitch: .9 }); if (name === 'lonehowl') snd('an_howl', .8, edgeX(ev.plan.side, 0), player.y, { pitch: .62 }); } };      // the Dark wolf hunt: one long low howl, then silence
   TE.W = W;
   // Tunnel night: a pocket and a passage dug through the shared ground path (DigMachines.carve: guarded, marks the changed box dirty), the tin mole put in the pocket; `ev.dug` is the count of cells it changed
-  TE.digLeader = (P, sp, h) => { const DM = window.DigMachines; if (!h || !DM || !DM.carve) return null; const ev = S.cur || S.ev, d = Bestiary.DEFS[sp.kind], cx = Math.round(h.x + P.side * 34), cy = Math.round(h.y + 24), cells = [];
+  TE.digLeader = (P, sp, h) => { const DM = window.DigMachines; if (!h || !DM || !DM.carve) return null; const ev = S.cur || S.ev, d = Bestiary.DEFS[sp.kind], cy = Math.round(h.y + 24), cells = [];
+    // the ship's sealed inside (RDG.shipG, shipSeal in roads/ship.js) removes any mob standing in it every half second: that is how the Tin mole 'vanished' right after the dig. The pocket goes the first distance out whose whole box lies outside it.
+    const inShip = (x, y) => { const G = typeof RDG !== "undefined" && RDG ? RDG.shipG : null; if (!G) return false; const gx = Math.round(x) - G.X0, gy = Math.round(y) - G.Y0; return gx >= 0 && gy >= 0 && gx < G.gw && gy < G.gh && G.G[gy * G.gw + gx] === 2 && gx > 32; };
+    let off = 34; for (; off < 260; off += 12) { let hit = false; for (let yy = cy - 120; yy <= cy + 8 && !hit; yy += 4) for (let xx = h.x + P.side * off - 14; xx <= h.x + P.side * off + 14; xx += 4) if (inShip(xx, yy)) { hit = true; break; } if (!hit) break; }
+    const cx = Math.round(h.x + P.side * off); if (ev) ev.pocket = { cx, cy, off };
     for (let y = cy - 5; y <= cy + 5; y++) for (let x = cx - 8; x <= cx + 8; x++) if (((x - cx) / 8) ** 2 + ((y - cy) / 5.5) ** 2 <= 1) cells.push([x, y]);
-    for (let t = 0; t <= 12; t++) { const px = Math.round(cx + (h.x - P.side * 5 - cx) * t / 12), py = Math.round(cy - 4 + (h.y + 6 - (cy - 4)) * t / 12); for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + dy * dy <= 9) cells.push([px + dx, py + dy]); }
+    // the passage climbs outward to the open ground beside the ship (a slope the mole can walk), so it surfaces and walks in over the ground like the rest, never through the sealed inside
+    const ex = cx + P.side * 70, ey = topAt(ex), L = Math.max(70, Math.round((cy - 4 - ey) * 1.5)), tx = cx + P.side * L;
+    for (let t = 0; t <= L; t++) { const px = Math.round(cx + (tx - cx) * t / L), py = Math.round(cy - 4 + (topAt(tx) - 3 - (cy - 4)) * t / L); for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (dx * dx + dy * dy <= 9) cells.push([px + dx, py + dy]); }
     const r = DM.carve(cells, 500, cx, cy); if (ev) ev.dug = (ev.dug | 0) + r.n; const m = d && Bestiary.spawn(sp.kind, cx, cy + 3 - d.h, { at: 'floor', L: d.L[0] }); if (!m) return null;
-    NR.wrapId(sp.kind); m.bst = 1; m.pack = NT.packId++; m.night = d.night; m.ring = 1; m.ringGroup = 1; m.ringHp = m.hp; m.teHome = 1; m.tev = P.id; return m; };
+    NR.wrapId(sp.kind); m.bst = 1; m.pack = NT.packId++; m.night = d.night; m.ring = 1; m.ringGroup = 1; m.ringHp = m.hp; m.teHome = 1; m.tev = P.id; if (m.state === 'dormant') m.state = 'walk'; m.homeX = -99999; return m; };      // not an ambusher tonight: it does not lie in wait or go back to sleep at its pocket
   // a leader mark: the wolf leader's sign over its head (a small crown in the elite sign's own way); new art for approval
   if (typeof EL !== 'undefined') EL.T.leader = { col: '#f0c24a', rows: ['#.#.#', '#####', '.###.', '.....', '.....'] };
   TE.omenFx = (ev, dt) => {            // sounds and the cloud, from the entry side
     const P = ev.plan; if (!P.omen) return; const x = edgeX(P.side, 0); ev.fxT = (ev.fxT || 0) - dt;
-    if (ev.phase !== 'omen' || ev.fxT > 0) return; ev.fxT = P.omen === 'cloud' ? .25 : P.omen === 'drone' || P.omen === 'caw' ? 1.2 : P.omen === 'rumble' ? 1.6 : 2.8; const gy = topAt(x);
+    if (ev.phase !== 'omen' || ev.fxT > 0) return; ev.fxT = P.omen === 'cloud' ? .25 : P.omen === 'drone' || P.omen === 'caw' || P.omen === 'owl' || P.omen === 'hum' ? 1.2 : P.omen === 'rumble' || P.omen === 'beat' ? 1.6 : P.omen === 'sing' || P.omen === 'shades' ? 1.4 : P.omen === 'vent' ? .6 : 2.8; const gy = topAt(x);
     if (P.omen === 'howl') snd('an_howl', .55, x, gy, { pitch: .85 + Math.random() * .3 });
     else if (P.omen === 'rats') snd('bst_skitter', .5, x, gy, { pitch: .9 + Math.random() * .4 });
     else if (P.omen === 'cloud') Mobs.puff(x + (Math.random() - .5) * 18, gy - 6, 26, ['#9a82c8', '#7a62a8', '#54407a'], { sp: 22, g: -30, drag: 1, life: 2.4 });
@@ -69608,16 +69628,24 @@ if (typeof Bestiary !== 'undefined' && typeof cbUpdate === 'function' && typeof 
     else if (P.omen === 'drone') { snd('bst_sizzle', .4, x, gy - 20, { pitch: .55 + Math.random() * .1 }); Mobs.puff(x + (Math.random() - .5) * 24, gy - 20 - Math.random() * 14, 8, ['#e8c030', '#3a2c10', '#f0d870'], { sp: 14, g: -6, drag: 2, life: 2.2 }); }      // amber and black flecks lifting out of the trees
     else if (P.omen === 'caw') { snd('an_yip', .5, x, gy - 30, { pitch: .5 + Math.random() * .15 }); Mobs.puff(x + (Math.random() - .5) * 20, gy - 40, 5, ['#15151c', '#2a2a36'], { sp: 8, g: 26, drag: 2, life: 2.6 }); }      // black feathers coming down
     else if (P.omen === 'growl') snd('bst_growl', .55, x, gy, { pitch: .55 + Math.random() * .1 });      // the tracks are drawn (TE.omenDraw)
+    else if (P.omen === 'owl') { if (ev.t > 3 && (ev.owlCall = (ev.owlCall | 0) + 1) % 4 === 1) snd('gl_hoot', .5, x, gy - 30, { pitch: .5 }); Mobs.puff(x + (Math.random() - .5) * 30, gy - 10 - Math.random() * 36, 10, ['#f4f8ff', '#d8e4f0', '#b4c4d8'], { sp: 60, vy: 4, g: 0, drag: .4, life: 1.6 }); }      // snow blown sideways, and a long low call now and then
+    else if (P.omen === 'beat') { snd('bst_stomp', .5, x, gy, { pitch: .45 }); shake = Math.max(shake, .9); Mobs.puff(x + (Math.random() - .5) * 20, gy - 1, 8, ['#8a7a64', '#6a5a48', '#a89878'], { sp: 18, vy: -14, g: 60, drag: 1.5, life: 1 }); }      // a slow beat in the ground, dust jumping at the edge
+    else if (P.omen === 'hum') { snd('cr_hum', .4, x, gy - 40, { pitch: .6 }); Mobs.puff(x + (Math.random() - .5) * 34, gy - 50 - Math.random() * 20, 9, ['#3c6a4a', '#5a8a58', '#a8f0a0'], { sp: 6, g: -4, drag: 1.6, life: 2.4 }); }      // green cloud wisps and a metal hum
+    else if (P.omen === 'sing') { snd('crystal', .35, x, gy, { pitch: .7 + Math.random() * .3 }); Mobs.puff(x + (Math.random() - .5) * 24, gy - 3, 8, ['#cfe9f5', '#9ad0e8', '#ffffff'], { sp: 12, vy: -16, g: 30, drag: 1.2, life: 1.4 }); }      // singing stone and fine glass dust on the floor
+    else if (P.omen === 'vent') { const lr = TE.lairs(), h = home(), L = lr.length && h ? TE.nearestLair(lr, h) : null, vx = L ? L.x : x, vy = L ? L.y : gy; if (Math.abs(vx - (player.x + player.w / 2)) < VW) { Mobs.puff(vx + (Math.random() - .5) * 8, vy, 6, ['#ff9a3c', '#ffd27a', '#c8e4f4', '#ffffff'], { sp: 10, vy: -34, g: -20, drag: 1, life: 1.6 }); } }      // heat or cold rolling up from the nearest shaft
+    else if (P.omen === 'shades') { const h = home(); if (h) Mobs.puff(h.x + (Math.random() - .5) * 60, h.y - 4, 6, ['#6a8cff', '#9ab4ff', '#2a3a8a'], { sp: 6, vy: -10, g: -8, drag: 1.4, life: 2.2, glow: true }); }      // blue flame flecks at the lamps
     else if (P.omen === 'rumble') { const h = home(); if (h) { snd('bst_rattle', .45, h.x, h.y, { pitch: .5 }); shake = Math.max(shake, 1.2); Mobs.puff(h.x + (Math.random() - .5) * 30, h.y - 18, 8, ['#8a7a64', '#6a5a48', '#a89878'], { sp: 10, g: 40, drag: 1.5, life: 1.8 }); } } };      // dust shaken down over the hearth
   // ---- starting: the schedule's plan takes the theme (plan.group emptied), or a test starts one on purpose. o.theme2: a combined attack (two themes, one omen, the two ends of the map)
   const launchedNow = () => !!(window.RD && RD.launched && RD.launched());
   TE.begin = (id, size, o) => {
     o = o || {}; const night = o.night || (window.__nightring.night() > 0 ? window.__nightring.night() : Math.floor(bstDays()) + 1);
-    const first = o.first != null ? !!o.first : id === 'wolf_moon' && !S.firstDone && !o.theme2, po = { seed: o.seed || seedNow(), night, base: S.spawned, first, defences5a: S.flags.defences5a, lighter: light(), peaceful: peace(), launched: o.launched != null ? !!o.launched : launchedNow() };
+    const first = o.first != null ? !!o.first : id === 'wolf_moon' && !S.firstDone && !o.theme2, po = { seed: o.seed || seedNow(), night, base: S.spawned, first, defences5a: S.flags.defences5a, lighter: light(), peaceful: peace(), launched: o.launched != null ? !!o.launched : launchedNow(), lairs: o.lairs || TE.lairs(), from: home() };
     const ids = o.theme2 && TE.owns(o.theme2) ? [id, o.theme2] : [id], plans = TE.planBoth(ids, size, po); if (!plans) return null; mobs.clear(); S.ev2 = null; S.cur = null;
     S.ev = TE.start(plans[0]); S.ev.dn = 0; S.ev.home = o.home || (window.RD && RD.place) || ''; 
     if (plans[1]) { S.ev2 = TE.start(plans[1]); S.ev2.dn = 0; S.ev2.home = S.ev.home; }
     for (const p of plans) { S.log.push(p.id + ':' + p.size + ':' + night + (p.second ? ':2' : '')); if (S.log.length > 40) S.log.shift(); } if (first && id === 'wolf_moon') S.firstDone = true; return S.ev; };
+  // the great lairs of the current map as plain data ({id, x, y}, keyed by lair id): the map's own list (GreatOnes.list), or a list a test puts in (TE.lairsFixed)
+  TE.lairs = () => { if (TE.lairsFixed) return TE.lairsFixed; try { const G = window.GreatOnes, place = window.RD && RD.place; if (G && G.list) return G.list(place).map(q => ({ id: q.id, x: q.x, y: q.y })); } catch (e) { globalThis.softFail?.(e); } return []; };
   const done = ev => !ev || ev.phase === 'over' || ev.phase === 'done';
   TE.tick = dt => {
     const ev = S.ev, P = window.__nightring.plan();
@@ -69646,6 +69674,13 @@ if (typeof Bestiary !== 'undefined' && typeof cbUpdate === 'function' && typeof 
     hornet_summer: ['.##...##.', '#..#.#..#', '#..###..#', '.#######.', '..#####..', '...###...', '....#....'],
     raven_flock_night: ['#.......#', '##.....##', '.##.#.##.', '..#####..', '...###...', '....#....', '.........'],
     wild_beast_night: ['.#..#..#.', '##.##.###', '.#..#..#.', '..#####..', '.#######.', '.#######.', '..#####..'],
+    winter_owl_storm: ['.#.....#.', '.##...##.', '.#######.', '.#.###.#.', '.#######.', '..#####..', '..#...#..'],
+    dark_wolf_hunt: ['.....#.#.', '....###..', '...###...', '.#####...', '#####....', '#####.#..', '.###.....'],
+    stone_march: ['..#####..', '.#######.', '.#######.', '..#####..', '.##...##.', '.##...##.', '###...###'],
+    storm_tempest: ['...####..', '..###....', '.####....', '..#####..', '....###..', '...##....', '..#......'],
+    crystal_tide: ['....#....', '...###...', '.#.###.#.', '.#######.', '.#######.', '#########', '#########'],
+    lair_spill: ['.#..#..#.', '..#..#...', '.#..#..#.', '#########', '##.....##', '##.....##', '#########'],
+    night_of_shades: ['..#####..', '.#######.', '.##.#.##.', '.#######.', '.#######.', '.#######.', '.#.#.#.#.'],
     tunnel_night: ['...###...', '..#####..', '.#######.', '#.#.#.#.#', '.........', '.#######.', '#########'] };
   TE.GLYPH = GLYPH;      // the events of later boxes (spaceevents_game.js) add the sign of their own
   const BW = 52, BH = 7;
@@ -69689,7 +69724,7 @@ if (typeof Bestiary !== 'undefined' && typeof cbUpdate === 'function' && typeof 
   if (typeof SaveSys !== 'undefined') SaveSys.register('tevents', { order: 64, save: () => ({ spawned: S.spawned, firstDone: S.firstDone, flags: Object.assign({}, S.flags), log: S.log.slice(-40) }),
     reset() { S.spawned = 0; S.firstDone = false; S.flags = { defences5a: false }; S.log = []; S.ev = null; S.ev2 = null; S.hornNight = -1; S.seen = -1; },
     load(d) { S.ev = null; S.ev2 = null; S.hornNight = -1; S.seen = -1; d = d || {}; S.spawned = Number.isFinite(d.spawned) ? d.spawned | 0 : 0; S.firstDone = !!d.firstDone; S.flags = { defences5a: !!(d.flags && d.flags.defences5a) }; S.log = Array.isArray(d.log) ? d.log.slice(-40) : []; } });
-  window.__tevents = { horn: TE.horn, eyes: TE.eyes, report: () => { const ev = S.ev; return ev ? (ev.report || TE.report(ev)) : null; }, noteWall: id => TE.noteWall(S.ev, id), begin: TE.begin, state2: () => S.ev2 && { id: S.ev2.plan.id, size: S.ev2.plan.size, phase: S.ev2.phase, fill: +S.ev2.fill.toFixed(1), side: S.ev2.plan.side, n: S.ev2.plan.n, ents: S.ev2.ents.length, leaderDead: !!S.ev2.leaderDead }, state: () => S.ev && { id: S.ev.plan.id, home: S.ev.home, dug: S.ev.dug | 0, hornCalled: !!S.ev.horn, size: S.ev.plan.size, phase: S.ev.phase, t: +S.ev.t.toFixed(1), fill: +S.ev.fill.toFixed(1), wi: S.ev.wi, killed: S.ev.killed, ents: S.ev.ents.length, alive: S.ev.ents.filter(e => !e.s).length, leaderIn: !!S.ev.leaderIn, leaderDead: !!S.ev.leaderDead, result: S.ev.result, dropped: S.ev.dropped || null, side: S.ev.plan.side, n: S.ev.plan.n, spawns: S.ev.plan.spawns }, plan: () => S.ev && S.ev.plan, S, mobs, step: dt => { TE.tick(dt); TE.leaderTick(); }, flags: S.flags, W, topAt, reset: () => { S.ev = null; S.ev2 = null; S.hornNight = -1; S.seen = -1; S.spawned = 0; S.firstDone = false; S.lootLog.length = 0; mobs.clear(); }, setFirst: v => { S.firstDone = !!v; } };
+  window.__tevents = { setLairs: l => { TE.lairsFixed = l; }, horn: TE.horn, eyes: TE.eyes, report: () => { const ev = S.ev; return ev ? (ev.report || TE.report(ev)) : null; }, noteWall: id => TE.noteWall(S.ev, id), begin: TE.begin, state2: () => S.ev2 && { id: S.ev2.plan.id, size: S.ev2.plan.size, phase: S.ev2.phase, fill: +S.ev2.fill.toFixed(1), side: S.ev2.plan.side, n: S.ev2.plan.n, ents: S.ev2.ents.length, leaderDead: !!S.ev2.leaderDead }, state: () => S.ev && { id: S.ev.plan.id, home: S.ev.home, dug: S.ev.dug | 0, hornCalled: !!S.ev.horn, size: S.ev.plan.size, phase: S.ev.phase, t: +S.ev.t.toFixed(1), fill: +S.ev.fill.toFixed(1), wi: S.ev.wi, killed: S.ev.killed, ents: S.ev.ents.length, alive: S.ev.ents.filter(e => !e.s).length, leaderIn: !!S.ev.leaderIn, leaderDead: !!S.ev.leaderDead, result: S.ev.result, dropped: S.ev.dropped || null, side: S.ev.plan.side, n: S.ev.plan.n, spawns: S.ev.plan.spawns }, plan: () => S.ev && S.ev.plan, S, mobs, step: dt => { TE.tick(dt); TE.leaderTick(); }, flags: S.flags, W, topAt, reset: () => { S.ev = null; S.ev2 = null; S.hornNight = -1; S.seen = -1; S.spawned = 0; S.firstDone = false; S.lootLog.length = 0; mobs.clear(); }, setFirst: v => { S.firstDone = !!v; } };
 }
 // ---------- the Wolf horn (S4 standard, living-world plan: docs/gear-tree.json tech 'Wolf horn') ----------
 // A `tech` item that calls a Wolf moon on purpose: blown at night at home it starts the themed event through the engine (ThemedEvents.horn in themedevents_game.js).
@@ -76578,7 +76613,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="907f7cbd500b";
+<script>window.GD_BUILD="d6aa530b08fa";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
