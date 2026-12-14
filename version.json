@@ -1,1 +1,1 @@
-{"build": "9ae0ace37473", "commit": "ca1228a640753bccd9f05a104b52641a5c6bc60e", "changes": ["worldsnap names regenerated (Hull, Hazard from main)"]}
+{"build": "5e0642d4a334", "commit": "3d6ec4507ac1befb3165e4a4fff25a9ffca0bc0b", "changes": ["S8: balance assertions for ages 0-3 (raidsim.js --balance --bases)", "S5c: age 3 defences", "S5b: age 2 defences (and the S5c ones in the same file)"]}
