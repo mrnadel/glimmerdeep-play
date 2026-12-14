@@ -75657,6 +75657,88 @@ AKS.P.orbshot = {};
 // the orb in the air: a bright core in a ring of the metal, a dark eye
 AKS.P.sentry_orb = { draw(p, put) { const C = Items.TIERS[Math.max(0, Math.min(4, p.s.tier | 0))].metal, x = p.x, y = p.y; put(x - 2, y - 2, C[1], 5); put(x - 1, y - 3, C[2], 3); put(x - 1, y - 1, '#7ee0ff', 3); put(x, y, '#ffffff'); } };
 })();
+// Attack kinds, part 3: the space kinds (docs/weapon-attacks.md). Rows of attackkinds_game.js' engine, each with its own basic attack; the plan's damage and cooldown are untouched.
+//   mine_layer       the basic attack lays one mine at the cursor (lobbed, sticks, arms after 0.6 s, goes off on a foe); 6 mines at most (the oldest is taken up for the new one)
+//   sonic_emitter    a pulse: arcs of sound run out in a 60 px fan and hit everything in it at once
+//   thermal_lance    a short flame cone (38 px) that keeps burning for 0.3 of the cooldown: a foe that walks into it is hit once
+//   cryo_thrower     a longer, wider frost cone (72 px), held 0.4 of the cooldown
+//   flare_caster     a flare lobbed on an arc that bursts in an area (30 px) where it lands
+//   nanite_sprayer   a slow wide cloud that drifts forward and hits every foe it passes through
+//   drone_rack       a drone launched up that picks the nearest foe and dives on it; 3 drones out at most (with the Dive strike's)
+//   grav_tether      a thin long beam (125 px) that pulls what it touches toward you (not a boss, not a heavy foe)
+//   beam_cutter      a narrow beam of a very short reach, one hit per use along its line; its move (R) is Overcut, a long cut through every foe on a line
+// Plain data, no Math.random (counter-based). Every shot goes through fireShots (AttackKinds.shoot), so +1 projectile, Echo and Pierce keep working.
+(function () {
+'use strict';
+const AKS = window.AttackKinds; if (!AKS || typeof fireShots !== 'function') return;
+const live = m => m && !m.dead && !m.hidden && !m.under;
+const ramp = t => Items.TIERS[Math.max(0, Math.min(4, t | 0))].metal;
+const C = (k, A) => AKS.def(k, Object.assign({ cls: 'shot', id: k, pose: 'draw' }, A));   // rch: the reach of a cone kind, for the tests that put a foe in reach
+const shoulder = () => rig.sh || { x: player.x + 3, y: player.y + 8 };
+const K3 = () => window.KindMoves3;
+// a cone of hits from the shoulder along the aim; the hits and the drawing both live as long as `dur` (a share of the cooldown)
+const cone = (cfg) => function (a) { const sh = shoulder(); AKS.cone(a, { hw: cfg.hw, R: cfg.R, r0: 6, dur: cfg.dur || 0 });
+  AKS.fxAdd({ k: 'cone', sx: sh.x, sy: sh.y, ang: a.aim, f: a.face, hw: cfg.hw, R: cfg.R, ttl: .14 + (cfg.dur || 0) * a.T, c1: cfg.c1, c2: cfg.c2, c: a.s.tier, follow: 1, pulse: cfg.pulse ? 1 : 0, bar: cfg.bar ? 1 : 0 });
+  cbSnd(cfg.snd || 'whoosh', .5, sh.x, sh.y, { pitch: cfg.pitch || 1 }); AKS.stat.shots++; return 1; };
+C('sonic_emitter', { rch: 60, fire: .2, launch: (a, so, x, y, s, it) => cone({ hw: .36, R: 60, c1: '#58e4f1', c2: '#ffffff', snd: 'cb_twang', pitch: .6, pulse: 1 })(a) });
+C('thermal_lance', { rch: 38, fire: .12, launch: (a, so, x, y, s, it) => cone({ hw: .13, R: 38, dur: .3, c1: '#ff9438', c2: '#ffdc7a', snd: 'whoosh', pitch: .7 })(a) });
+C('cryo_thrower', { rch: 72, fire: .14, launch: (a, so, x, y, s, it) => cone({ hw: .24, R: 72, dur: .4, c1: '#8ad8e8', c2: '#f0fcff', snd: 'whoosh', pitch: 1.7 })(a) });
+C('beam_cutter', { rch: 50, fire: .12, launch: (a, so, x, y, s, it) => cone({ hw: .035, R: 50, dur: .3, c1: '#5af9fe', c2: '#ffffff', snd: 'cr_hum', pitch: 1.4, bar: 1 })(a) });
+C('grav_tether', { rch: 125, fire: .12, launch: (a, so, x, y, s, it) => { const r = cone({ hw: .05, R: 125, dur: .45, c1: '#cc84d4', c2: '#f0c0f4', snd: 'cr_hum', pitch: .6, bar: 1 })(a); a.akPull = 1; return r; },
+  // the beam drags what it touched toward the hero for half the cooldown, never a boss or a heavy foe (they are only hit)
+  step(a, dt) { if (!a.akPull || !a.hit || a.t / a.T >= a.akFire + .5) return; const ok = new Set(); for (const m of Mobs.list()) if (live(m) && a.hit.has(m.id) && !(m.boss || (m.def && m.def.boss)) && (m.mass || 1) <= 6) ok.add(m.id);
+    if (!ok.size) return; const o = a.akPullO || (a.akPullO = { face: a.face, akStun: 0 }); o.hit = ok; AKS.pull(o, { v: 170, stop: 14, stun: .1 }, dt); } });
+C('flare_caster', { fire: .45, shot: { k: 'meteor', v: 300, g: .55, life: 1.4, pc: 0, o: { boom: 30 } } });
+C('nanite_sprayer', { fire: .15, shot: { k: 'shard', v: 85, g: -.02, life: 1.9, pc: 99, w: 9, o: { cloud: 1 } } });
+// the drone: launched up and out (to the aimed side), so the dive comes down on a foe; 3 out at most
+C('drone_rack', { fire: .3, launch(a, so, x, y, s, it) { const K = K3(), out = () => CB.proj.filter(p => p.o && p.o.drone && p.life > 0).length + (K && K.drones ? K.drones.length : 0);
+    if (out() >= 3) { AKS.last = { drone: 0, capped: out() }; return 0; }
+    const n = AKS.shoot(a, { k: 'knife', v: 190, g: 0, life: 2.2, pc: 0, o: { drone: 1 } }, so, x, y, s, it, { off: mx < x ? .55 : -.55 });
+    const mine = CB.proj.filter(p => p.o && p.o.drone && p.life > 0); while (mine.length > 3) mine.shift().life = 0;   // +1 projectile never lifts the cap
+    AKS.last = { drone: n, out: out() }; return n; } });
+// the mine: lobbed to the cursor, the damage of one blast is the plan's (the Detonate-all blast is 1.3x of its own stats; the stats here are scaled to the plan)
+C('mine_layer', { fire: .35, launch(a, so, x, y, s, it) { const K = K3(); if (!K || !K.lay) return 0; const M = K.NUM.mine, tf = M.tf, g = M.g, tx = mx, ty = my;
+    if (K.mines.length >= M.n) K.mines.shift();   // the cap holds: the oldest mine makes room
+    const s1 = Object.assign({}, s, { dmg: s.dmg / M.k }), ok = K.lay(x, y, (tx - x) / tf, (ty - y - .5 * g * tf * tf) / tf, s1, s.tier | 0);
+    AKS.stat.shots += ok ? 1 : 0; AKS.last = { mine: ok, count: K.mines.length }; cbSnd('cb_twang', .5, x, y, { pitch: .8 }); return ok ? 1 : 0; } });
+// the drone dives: it rises and slows for 0.3 s, then picks the nearest foe (within 260 px) and flies straight at it
+const dive = (p, dt) => { if (!(p.o && p.o.drone) || p.life <= 0) return; p.dT = (p.dT || 0) + dt;
+  if (p.dT < .3) { p.vy -= 220 * dt; p.vx *= Math.pow(.5, dt); return; }
+  if (!p.dLock) { let best = null, bd = 260 * 260; for (const m of Mobs.list()) { if (!live(m)) continue; const c = [m.x + m.w / 2, m.y + m.h / 2], d = (c[0] - p.x) ** 2 + (c[1] - p.y) ** 2; if (d < bd) { bd = d; best = c; } } p.dLock = best || [p.x + 80 * Math.sign(p.vx || 1), p.y + 90]; }
+  const an = Math.atan2(p.dLock[1] - p.y, p.dLock[0] - p.x); p.vx = Math.cos(an) * 430; p.vy = Math.sin(an) * 430; p.g = 0; p.pc = 0; };
+Mobs.hooks.tick.push(dt => { for (const p of CB.proj) dive(p, dt); });
+AKS.P.drone_rack = { draw(p, put) { const C2 = ramp(p.s.tier), x = p.x, y = p.y, f = ((p.akT * 40) | 0) % 2; put(x - 3, y - 1, '#2a2e34', 7); put(x - 2, y - 2, C2[1], 5); put(x - 1, y - 2, C2[2], 3); put(x - 1, y + 1, p.dLock ? '#ff7a2a' : '#ffd060', 3); put(x - 6, y - 3, f ? '#cfd8e0' : '#6a7480', 4); put(x + 3, y - 3, f ? '#6a7480' : '#cfd8e0', 4); } };
+// the flare: a hot core with a glow, a spark trail behind it
+AKS.P.flare_caster = { draw(p, put) { const v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v, x = p.x, y = p.y, bl = ((p.akT * 24) | 0) % 2;
+    for (let i = 1; i <= 5; i++) if ((i + ((p.akT * 30) | 0)) % 2) put(x - ux * i * 2.5, y - uy * i * 2.5, i < 3 ? '#ffb040' : '#c8482e', 2);
+    put(x - 3, y - 3, '#c8482e', 6); put(x - 2, y - 2, '#ffc850', 4); put(x - 1, y - 1, bl ? '#ffffff' : '#fff3c0', 2); } };
+// the cloud: loose motes of two golds in a ring that swirls, thinning with age
+AKS.P.nanite_sprayer = { draw(p, put) { const u = Math.min(1, p.akT / 1.9), n = 26; for (let i = 0; i < n; i++) { const a = i * 2.4 + p.akT * 3, r = 2 + (i % 6) * 1.7 + u * 3; if (u > .6 && i % 3 === 0) continue; put(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r * .8, i % 3 ? '#fbd434' : i % 2 ? '#e8a020' : '#8a6a18', 2); } put(p.x - 1, p.y - 1, '#fff3b0', 2); } };
+// the cone: sprays of the kind's colours along the aim, fading; a pulse (sonic) draws arcs running out instead; a bar (beam, tether) one thin line with a bright tip
+AKS.P.fx_cone = (f, u, put) => { const sh = (f.follow && rig.sh) || { x: f.sx, y: f.sy }, a0 = f.ang, d = f.f;
+  if (f.pulse) { for (let k = 0; k < 3; k++) { const r = 8 + (f.R - 8) * Math.min(1, u * 1.6 - k * .22); if (r < 8 || u * 1.6 - k * .22 < 0) continue; for (let j = -6; j <= 6; j++) { const a = a0 + j / 6 * f.hw; put(sh.x + d * Math.sin(a) * r, sh.y + Math.cos(a) * r, k ? f.c1 : f.c2); } } return; }
+  if (f.bar) { const R = f.R * Math.min(1, u * 5 + .4); for (let r = 6; r <= R; r += 1.5) put(sh.x + d * Math.sin(a0) * r, sh.y + Math.cos(a0) * r, ((r / 1.5 | 0) + ((u * 30) | 0)) % 4 ? f.c1 : f.c2); put(sh.x + d * Math.sin(a0) * R, sh.y + Math.cos(a0) * R, '#ffffff', 2); return; }
+  const N = Math.ceil(f.R / 2);
+  for (let i = 1; i <= N; i++) { const r = 5 + (f.R - 5) * (i / N) * Math.min(1, u * 4 + .3); for (let j = -2; j <= 2; j++) { const a = a0 + j / 2 * f.hw * (.35 + .65 * i / N); const jit = ((i * 7 + j * 13) % 5) / 5; if (jit > .6 && u > .1) continue;
+      put(sh.x + d * Math.sin(a) * r, sh.y + Math.cos(a) * r, (i + j + ((u * 20) | 0)) % 3 ? f.c1 : f.c2); } } };
+
+// ---------- the beam cutter's move: Overcut. A long cut through every foe on a line: 1.4x each (the top of the card's ramp) and stunned a moment; rock stops the beam ----------
+// the line is 110 px from the hand along the aim, 2 px each side; one hit per foe; 9 s cooldown (tooltip: the kind's `say`). Cutting terrain stays the item's own mining use (digmachines_game.js).
+const OC = { R: 110, half: 3, k: 1.4, stun: .25 };
+if (typeof WMV !== 'undefined' && typeof WM_DO !== 'undefined' && typeof wmAct === 'function') {
+  WMV.K.beam_cutter = { name: 'Overcut', t: 9, say: 'A long beam hits every foe on a line and stuns them' };
+  WM_DO.beam_cutter = function () { const st = itSel(), s = Items.stats(st), h = rig.hand || { x: player.x + 3, y: player.y + 6 }; player.face = mx < player.x + 3 ? -1 : 1;
+    const dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d; let n = 0, R = OC.R;
+    for (let r = 4; r <= OC.R; r += 2) if (solid((h.x + ux * r) | 0, (h.y + uy * r) | 0)) { R = r; break; }   // rock stops the beam
+    for (const m of Mobs.list().slice()) { if (!live(m)) continue; const B = Mobs.box ? Mobs.box(m) : [m.x, m.y, m.x + m.w, m.y + m.h], cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, t = (cx - h.x) * ux + (cy - h.y) * uy;
+      if (t < 0 || t > R + (B[2] - B[0]) / 2) continue; const off = Math.abs((cx - h.x) * uy - (cy - h.y) * ux); if (off > OC.half + Math.max(B[2] - B[0], B[3] - B[1]) / 2 * .8) continue;
+      m.iframe = 0; if (cbStrike(m, hpR(s.dmg * OC.k), 0, 0, 'sword')) { n++; if (!m.dead && typeof ffStun === 'function') ffStun(m, OC.stun); } }
+    wmAct(.3, { kind: 'bow' }, a => { a.ang = a.aim; });
+    AKS.fxAdd({ k: 'cut', sx: h.x, sy: h.y, ux, uy, R, ttl: .28, c: s.tier | 0 }); cbSnd('cr_hum', .7, h.x, h.y, { pitch: 1.1 }); cbSnd('whoosh', .5, h.x, h.y, { pitch: 1.9 }); shake = Math.max(shake, 1.2);
+    AKS.last = { overcut: n, R }; AKS.stat.overcut = (AKS.stat.overcut | 0) + 1; return 1; };
+  AKS.P.fx_cut = (f, u, put) => { const w = u < .25 ? 2 : 1; for (let r = 3; r <= f.R; r += 1) { const x = f.sx + f.ux * r, y = f.sy + f.uy * r; put(x, y - (w > 1 ? 1 : 0), (r + ((u * 24) | 0)) % 5 ? '#5af9fe' : '#ffffff', 1 + (w > 1 ? 1 : 0)); } const e = Math.min(f.R, f.R * (u * 4)); put(f.sx + f.ux * e - 1, f.sy + f.uy * e - 1, '#ffffff', 3); };
+}
+})();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
 // icons from previews/gpt_icons/plan/ packed into src/modules/item_art.js (tools/build_item_art.py, folder previews/gpt_icons/icons2/plan9).
@@ -78320,7 +78402,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="3599caab4394";
+<script>window.GD_BUILD="8c01894fdf51";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
