@@ -49392,7 +49392,7 @@ say('snow_gate', 'Becomes a ruined arch');
 // whole families
 const DECOR = /^((table|shelf|bookshelf|barrel|crate)(_desert|_snow|_swamp)?|shelf_bottles|anvil|cauldron|pot|plant|plant_flower|rug|painting|banner(_desert|_snow|_swamp|_pole_snow)?|railing|plate_\w+|minecart|city_(planter|planter_sakura|bin|sofa|locker|fern|banner)|pillar_ruin_snow|arch_ruin_snow|snow_boulders|trophy_\w+)$/;
 const SHIELD = ['Parries strike back at the Attacker', 'Reduced Movement Speed while raised'];
-const WEAPON = { sword: ['Can Parry', 'Third Slash is a Critical Strike', '50% more Damage from behind'], dagger: ['Can Parry', 'Third Slash is a Critical Strike', '50% more Damage from behind'],
+const WEAPON = { sword: ['Can Parry', 'Third Slash is a Critical Strike', '50% more Damage from behind'], dagger: ['Can Parry', 'Third Stab Lunges', '50% more Damage from behind'],
   spear: ['Tip Hits are Critical Strikes', '50% more Damage from behind'], axe: ['Throwable'] };
 Tip.effectLines((inst, d) => {
   const out = (LINES[d.id] || []).slice(), g = window.Gear && Gear.def(d.id);
@@ -60348,17 +60348,39 @@ window.__wm=o=>{ if(o) Object.assign(WM,o); const a=typeof CB!=='undefined'?CB.a
 // Offset in whole game pixels = trauma^2 * MAX (8 px at 1) along smooth noise, plus the kick. Decays 1.6/s.
 // The old global `shake` still works: every site that raises it (max) feeds trauma by sqrt(v/8), so old v=1.1/3/7 give ~1/3/7 px.
 // The tick only moves numbers (no camera, screen or DOM); render() reads Shake.ox/oy and multiplies by the Settings slider
-// (reduced motion makes stgShake() 0). A melee/shot hit is scaled by the held weapon's kind (Shake.K, default 1).
+// (reduced motion makes stgShake() 0). A melee hit is scaled by the held weapon's kind (Shake.K, default 1); a shot (arrow, stone, bolt) by Shake.RDEF .35 unless K has a row.
+// Stream rules (docs/combat.md "Screen shake"): adds are scaled by headroom (1-trauma); light hits (raw < 1.2, no kill) add .3; lighter adds cap at trauma .5 (2 px); heavy blows from hits (add >= .6) fade with `heat`;
+// the attacker's own motion (swing, slam, bow release) gives .4 or nothing; one heavy blow (boss kill, hammer kill, hero hurt) still reaches 6-8 px.
 const Shake={MAX:8,DECAY:1.6,KICK:.35,trauma:0,kx:0,ky:0,t:0,seen:0,ox:0,oy:0,
   K:{sword:1,spear:.8,twin_blades:.7,hook_sword:1,halberd:1.2,mace:1.5,chain_flail:1.3,hammer:1.8,piston_hammer:2,
      sling:.6,bola:.6,crossbow:.6,flintlock:.8,return_disc:.6,beam_cutter:.5},
-  mult(src){ if(src==='sling') return .5; let k=null; try{ const s=itSel(), d=s&&Items.def(s); k=d&&d.kind; }catch(_){ globalThis.softFail?.(_); } const m=k&&Shake.K[k]; return m>0?m:1; },
-  add(t,dx,dy){ if(!(t>0)) return; Shake.trauma=Math.min(1,Shake.trauma+t); if(dx||dy){ const n=Math.hypot(dx,dy)||1, q=t*Shake.MAX*Shake.KICK/n; Shake.kx+=dx*q; Shake.ky+=dy*q; } },
-  fromOld(v){ const t=Math.sqrt(v/Shake.MAX); if(t>Shake.trauma) Shake.trauma=Math.min(1,t); },
-  reset(){ Shake.trauma=Shake.kx=Shake.ky=Shake.ox=Shake.oy=0; Shake.seen=0; },
+  // ---- the model's own numbers (not per-weapon rows; the K rows above are the only per-weapon part) ----
+  // Dead Cells rule: shake is for big blows. A stream of attacks saturates well below the max; single heavy blows still reach it.
+  RANGED:{bow:1,sling:1,crossbow:1,flintlock:1,long_rifle:1,rail_rifle:1,bola:1,return_disc:1,beam_cutter:1},   // a held kind of this class takes RDEF unless K has a row for it
+  RDEF:.35,        // a ranged hit (arrow, stone, bolt, shot) shakes this much of a melee blow of the same raw size, no direction kick
+  LIGHT:1.2,LIGHTF:.3,   // a hit whose raw `shake` is under LIGHT (and does not kill) adds only LIGHTF of its value
+  HEAVY:.6,SOFT:.5,      // an add of HEAVY or more is a heavy blow (reaches 1); lighter adds stack only up to SOFT (2 px)
+  HK:.6,heat:0,          // heavy blows from the hit stream: each raises `heat`, the next one adds 1/(1+HK*heat) of its value (heat leaks 0.8/s)
+  OWN:.4,atkT:-9,relSeen:0,hit:0,   // `shake` raised while the hero attacks (swing, slam, release) and under 3 is the attacker's own motion: OWN of its value
+  held(){ try{ const s=itSel(), d=s&&Items.def(s); return d&&d.kind; }catch(_){ globalThis.softFail?.(_); return null; } },
+  ranged(src){ return src==='sling'||Shake.RANGED[Shake.held()]===1; },
+  mult(src){ const k=Shake.held(), m=k&&Shake.K[k]; if(Shake.ranged(src)) return m>0&&Shake.RANGED[k]===1?m:Shake.RDEF; return m>0?m:1; },
+  attacking(){ try{ return !!(CB.atk||(typeof THR!=='undefined'&&(THR.fol||THR.aim))); }catch(_){ return false; } },
+  own(){ return Shake.t-Shake.atkT<.35; },
+  // the bow's own release kick (bowlooks_game.js: a fresh AmmoDraw.rel, opposite to facing, no hit): the shooter's release gives no screen shake
+  release(t,dx,dy){ try{ const r=window.AmmoDraw&&window.AmmoDraw.rel; if(!r||r.t===Shake.relSeen||dy!==0||t>.8001||!(dx*(player.face||1)<0)) return false; Shake.relSeen=r.t; return true; }catch(_){ return false; } },
+  add(t,dx,dy,fromHit){ if(!(t>0)) return; if(!fromHit&&Shake.release(t,dx,dy)) return;
+    const tr=Shake.trauma; let g;
+    if(t>=Shake.HEAVY){ g=t; if(fromHit){ g/=1+Shake.HK*Shake.heat; Shake.heat+=t; } g*=1-tr; }
+    else g=t*Math.max(0,1-tr/Shake.SOFT)*(1-tr);
+    Shake.trauma=Math.min(1,tr+g);
+    if(dx||dy){ const ks=Math.min(1,Math.max(0,(t-.2)/.4)); if(ks>0){ const n=Math.hypot(dx,dy)||1, q=g*Shake.MAX*Shake.KICK*ks/n; Shake.kx+=dx*q; Shake.ky+=dy*q; } } },
+  fromOld(v){ let t=Math.sqrt(v/Shake.MAX); if(v<3&&Shake.own()){ t*=Shake.OWN; if(v<Shake.LIGHT) t*=Shake.LIGHTF; } if(t>Shake.trauma) Shake.trauma=Math.min(1,t); },
+  reset(){ Shake.trauma=Shake.kx=Shake.ky=Shake.ox=Shake.oy=Shake.heat=0; Shake.seen=0; Shake.atkT=-9; },
   tick(dt){   // before the old decay line in update(): a raised `shake` becomes trauma once
+    if(Shake.attacking()) Shake.atkT=Shake.t;
     if(shake>Shake.seen+1e-6) Shake.fromOld(shake);
-    Shake.seen=Math.max(0,shake-dt*25);
+    Shake.seen=Math.max(0,shake-dt*25); Shake.heat=Math.max(0,Shake.heat-dt*.8);
     Shake.t+=dt; const T=Shake.t, tr=Shake.trauma;
     if(tr>0||Shake.kx||Shake.ky){ const a=tr*tr*Shake.MAX;
       let x=(Math.sin(T*43)+.6*Math.sin(T*71+1.3))/1.6*a+Shake.kx, y=(Math.sin(T*37+2.1)+.6*Math.sin(T*59+.4))/1.6*a+Shake.ky;
@@ -60367,10 +60389,13 @@ const Shake={MAX:8,DECAY:1.6,KICK:.35,trauma:0,kx:0,ky:0,t:0,seen:0,ox:0,oy:0,
     else Shake.ox=Shake.oy=0; },
   px(){ const k=Math.min(1,Math.max(0,stgShake())); return k?Math.round(Shake.ox*k):0; },   // render: whole game px
   py(){ const k=Math.min(1,Math.max(0,stgShake())); return k?Math.round(Shake.oy*k):0; } };
-// a blow dealt: whatever the hit raised on the old `shake` becomes trauma scaled by the weapon; the blow's side is the kick
+// a blow dealt: whatever the hit raised on the old `shake` becomes trauma scaled by the weapon class; the blow's side is the kick (none for a shot)
 { cbOnHit=extendFn(cbOnHit,_oh=>function(m,dmg,killed,x,y,o){
     const s0=shake; shake=0; let r; try{ r=_oh.apply(this,arguments); } finally{ const v=shake; shake=s0;
-      if(v>0){ const dir=Math.sign((m.x+m.w/2)-(player.x+player.w/2))||player.face||1; Shake.add(Math.min(1,Math.sqrt(v/Shake.MAX)*Shake.mult(o&&o.src)*(o&&o.crit?1.3:1)),dir,0); } }
+      if(v>0){ const src=o&&o.src, rg=Shake.ranged(src), dir=Math.sign((m.x+m.w/2)-(player.x+player.w/2))||player.face||1;
+        let t=Math.sqrt(v/Shake.MAX)*Shake.mult(src)*(o&&o.crit?1.3:1);
+        if(killed){ if(rg) t*=2.5; } else if(v<Shake.LIGHT) t*=Shake.LIGHTF;
+        Shake.add(Math.min(1,t),rg?0:dir,0,true); } }
     return r; }); }
 window.__shake=()=>({trauma:Shake.trauma,ox:Shake.ox,oy:Shake.oy,px:Shake.px(),py:Shake.py()});
 // @@AIMFACE begin
@@ -75940,7 +75965,7 @@ LOOK.drone_rack = function (c) { const { put, hx, hy, dx, P } = c, a = curAtk(),
   const B = build(g.map(x => x.join('')).map(s => s), P, c.key + (a ? 'l' : 'i')), bx = hx - dx * 13, by = hy - 3, h = B.length, w = B[0].length, fl = dx < 0 ? -1 : 1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const cc = fl < 0 ? w - 1 - x : x; if (B[y][cc]) put(Math.floor(bx) - (w >> 1) + x, Math.floor(by) - (h >> 1) + y, B[y][cc]); } };
 
-const HeldLooks = window.HeldLooks = { off: false, kinds: Object.keys(LOOK), look: LOOK, SAMPLED };
+const HeldLooks = window.HeldLooks = { off: false, kinds: Object.keys(LOOK), look: LOOK, SAMPLED, util: { G, build, stamp, rampMetal, rampColor, WOOD, hex } };
 Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst, o) {
   const d = inst && Items.def(inst), f = d && LOOK[d.kind]; if (HeldLooks.off || !f || !d.body) return base.apply(this, arguments);
   o = o || {}; const step = d.plan == null ? d.tier : d.plan, key = d.id + '|' + (d.tier | 0) + '|' + step;
@@ -76436,6 +76461,162 @@ if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gea
 // the off-hand slot is the second blade's: no shield while twin blades are held (the Gear slot itself is not touched: it is read-only here)
 if (typeof shClaims === 'function') shClaims = extendFn(shClaims, o => function () { try { if (held()) return false; } catch (e) { globalThis.softFail?.(e); } return o.apply(this, arguments); });
 TW.offhandTaken = () => !!held();
+})();
+// Daggers: a single sharp assassin's knife (owner 2026-12-14: "make weapons feel like Dead Cells", after the twin blades and the bows).
+// Dead Cells analogue: the Assassin's Dagger (quick jabs, the back is the target: a hit from behind is a critical strike) and the Rapier's precision (a lunge). The twin blades are the
+// two-handed sibling; the dagger is ONE blade in the near hand and the far hand free, so it plays and looks different.
+//  - LOOKS: nine blades, one silhouette per type (stone flake, copper leaf, iron guard-blade, glimmer stiletto, ancient kris, tooth claw (curves up), bleeding claw (curves down, hooked),
+//    silent needle (blackened), widow fang (spurred)). Drawn with 1 px strokes and no outline ring (their own dark underside), like the twin blades.
+//  - THE CHAIN (visual, the numbers are the plan's): jab, jab from below, then a LUNGE: a deep crouch, a long step in, the blade out at full reach, the far arm thrown back. Each stab is its own
+//    whole-body move (shoulder drives in, the legs step), the far hand is a free guard that swings back as a counterweight. The copper dagger's "Third Stab throws a Knife" fires on the lunge.
+//  - THE BACK IS THE TARGET: a foe that faces away from you shows a small glint on its back when you are close (a world effect, no text). A hit from behind (the crit the fast-feel layer already
+//    gives) now twists the whole body through the blow, leaves a bright slash across the foe, a white flash and sparks, holds the hit longer and shakes the screen.
+//  - FEEL: a thin needle trail behind each stab, the dagger's own hit sound layer (it used the club's), a low hiss under the lunge.
+// Plain data, no randomness in what happens; the pose weights are stepped so the rig frame cache holds.
+(function () {
+'use strict';
+const HL = window.HeldLooks, U = HL && HL.util;
+if (!HL || !U || typeof Combat === 'undefined' || typeof Items === 'undefined' || !Combat.drawHeld || typeof cbStart === 'undefined') return;
+const { G, build, stamp, rampMetal, rampColor, WOOD, hex } = U;
+const DG = window.DaggerLooks = { i: -1, end: -9, bs: null, pz: null, last2: null, frames: 0, glints: 0, off: false, stat: { stabs: [0, 0, 0], backstabs: 0, lunges: 0, knives: 0, trails: 0, snd: 0, err: 0 } };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EO = t => 1 - (1 - t) * (1 - t), EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const isDag = inst => { const d = inst && Items.def(inst); return !!d && d.kind === 'dagger'; };
+const held = () => { try { const st = typeof itSel === 'function' ? itSel() : null; return st && isDag(st) ? st : null; } catch (e) { return null; } };
+const cur = () => { try { return CB.atk; } catch (e) { return null; } };
+const dagAtk = a => !!(a && a.ak && a.ak.id === 'dagger' && a.dgi != null);
+const fast = () => { try { return typeof ffFast === 'function' && ffFast(); } catch (e) { return false; } };
+
+// ---------- the blades: one design per item. grid letters: h l m d = the metal ramp (bright top edge, dark underside), w u y = the grip; hand on the grip (column 2), row k0 ----------
+// pal: the type's own colours (stone, bone, bronze, blackened steel, violet fang) over the tier's metal; len: hand to point in px (the trails)
+const DV = {
+  worn: { g: G(['......hhhhhh....', 'wyuywwlllllllllm', '......m.dm.d....']), k0: 1, s0: -2, len: 14, pal: { h: [226, 224, 212], l: [178, 174, 162], m: [134, 130, 122], d: [86, 82, 82] } },
+  copper: { g: G(['.........hhh.....', '.....whhhhhhhh...', 'wyuywwlllllllllmd', '.....wmmmmmmmd...', '.........dd......']), k0: 1, s0: -2, len: 14 },
+  iron: { g: G(['....u............', '....uwhhhhhhhh...', 'wyuyuwllllllllllh', '....uwmmmmmmd....', '....u............']), k0: 2, s0: -2, len: 15 },
+  glimmer: { g: G(['.....w.hhhhhhhhhhhhhh...', 'wyuywwmmmmmmmmmmmmmmmhhd']), k0: 1, s0: -2, len: 22 },
+  ancient: { g: G(['........hh......hh....', '.....whhhhhh..hhhhh...', 'wyuywwlllllllllllllllmd', '.....w.mmmm..mmmm.dd...']), k0: 2, s0: -2, len: 18 },
+  tooth: { g: G(['..............hh.', '..........hhhhl..', 'wyuywwhhhhllmm...', '......mmmmmd.....']), k0: 2, s0: -2, len: 14, pal: { h: [255, 247, 228], l: [238, 220, 190], m: [202, 174, 140], d: [128, 98, 74] } },
+  bleeding: { g: G(['wyuywwhhhhhhhhhh..', '......lllllmmmmm..', '......mmmmdddd.mm.', '..............dm..', '..............d...']), k0: 0, s0: -2, len: 16, pal: { h: [255, 214, 160], l: [222, 150, 90], m: [176, 96, 60], d: [112, 52, 44] } },
+  silent: { g: G(['....wwhhhhhhhhhhhhhhhhh', 'wyuywwdddddddddddddd...']), k0: 1, s0: -2, len: 18, pal: { h: [158, 164, 190], l: [100, 106, 130], m: [66, 70, 92], d: [38, 40, 58] } },
+  widow: { g: G(['........h..h.....', '.....whhhhhhhhl...', 'wyuywwllllllmm....', '.....wmmmmmdd.m...', '..............d...']), k0: 2, s0: -2, len: 15, pal: { h: [232, 220, 255], l: [180, 160, 232], m: [130, 106, 192], d: [84, 64, 134] } },
+};
+const DV_OF = { dagger_worn: 'worn', dagger_copper: 'copper', dagger_iron: 'iron', dagger_glimmer: 'glimmer', dagger_ancient: 'ancient', tooth_knife: 'tooth', bleeding_knife: 'bleeding', silent_knife: 'silent', widow_knife: 'widow' };
+DG.designs = DV; DG.of = DV_OF; DG.bladeOf = d => bladeOf(d);
+const palC = {};
+function palOf(d, V) { const key = d.id + '|' + (d.tier | 0); if (palC[key]) return palC[key];
+  const R = rampMetal(d.tier | 0), P = Object.assign({}, R, WOOD); if (V.pal) for (const k in V.pal) P[k] = V.pal[k]; return palC[key] = P; }
+const built = {};
+function bladeOf(d) { const vk = DV_OF[d.id] || { 0: 'worn', 1: 'copper', 2: 'iron', 3: 'glimmer', 4: 'ancient' }[d.tier | 0] || 'iron', V = DV[vk], key = 'dg|' + d.id;
+  return built[key] || (built[key] = { V, B: build(V.g, palOf(d, V), key, 1) }); }
+
+// ---------- the moves of the body (WM_MOVES rows; w = wind-up pose, s = strike pose) ----------
+const STEP = [
+  { n: 'jab', T: 1, step: 26, drive: 2.2, hop: 0,
+    w: { x: -1, lean: -.1, twist: -.35, head: -.03, hN: .3, kN: .9, hF: -.55, kF: .8, y: -2.2, sq: .93 },
+    s: { x: 2.4, lean: .5, twist: .45, head: .1, hN: 1.05, kN: .3, hF: -.85, kF: .1, y: -2.1, sq: 1.05 } },
+  { n: 'jab2', T: 1, step: 26, drive: 2.2, hop: 0,
+    w: { x: -.6, lean: .06, twist: .4, head: .02, hN: .6, kN: .7, hF: -.35, kF: .6, y: -2.7, sq: .91 },
+    s: { x: 2.2, lean: .42, twist: -.4, head: .1, hN: .95, kN: .35, hF: -.8, kF: .15, y: -1.7, sq: 1.05 } },
+  { n: 'lunge', T: 1, step: 62, drive: 3.4, hop: 0, big: 1,
+    w: { x: -2.4, lean: -.32, chest: -.12, twist: -.55, head: -.1, hN: .1, kN: 1.2, hF: -.4, kF: 1.15, y: -3.4, sq: .87 },
+    s: { x: 3.8, lean: .72, chest: .1, head: .2, twist: .6, hN: 1.3, kN: .15, hF: -1.2, kF: 0, y: -3, sq: 1.08 } }];
+const REACH = [3, 3, 4.5];   // how far the blade is out at the full stab (px along the aim; the hit shape is the plan's)
+
+// ---------- a dagger attack starts: its step of the chain, the body move ----------
+cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { dgBegin(); } catch (e) { DG.stat.err++; globalThis.softFail?.(e); } return r; });
+function dgBegin() { const a = cur(); if (!a || !a.ak || a.ak.id !== 'dagger' || a.dgi != null || !isDag(a.it)) return;
+  const cont = DG.i >= 0 && DG.i < 2 && time - DG.end <= .5, i = cont ? DG.i + 1 : 0;
+  a.dgi = i; DG.i = i === 2 ? -1 : i; DG.end = time + a.T; DG.stat.stabs[i]++; if (i === 2) DG.stat.lunges++;
+  if (typeof WM !== 'undefined' && WM.on) { a.wm = Object.assign({}, STEP[i], { wind: a.ak.w, strike: a.ak.sw, hold: 0, keys: null }); a.wmS = false; } }
+
+// where the attack is: -.45 (the wind-up, blade drawn back) .. 1 (the blade fully out) .. back to 0
+function reach(a) { if (!dagAtk(a) || typeof wmPhase !== 'function') return 0; const ph = wmPhase(a);
+  return ph.p === 0 ? -EO(ph.k) * .45 : ph.p === 1 ? -.45 + 1.45 * EO(ph.k) : ph.p === 2 ? 1 : 1 - EI(ph.k); }
+
+// ---------- the blade in the hand ----------
+const rotv = (dx, dy, r) => { const s = dx < 0 ? -1 : 1, c = Math.cos(r * s), q = Math.sin(r * s); return [dx * c + dy * q, dy * c - dx * q]; };
+Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst, o) {
+  const d = inst && Items.def(inst); if (!d || d.kind !== 'dagger' || DG.off || !HL || HL.off) return base.apply(this, arguments);
+  const A = typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors, own = !!(A && R3D.hand && Math.abs(R3D.hand.x - hx) < .01 && Math.abs(R3D.hand.y - hy) < .01);
+  const a = own ? cur() : null, u = reach(a), i = dagAtk(a) ? a.dgi : 0, { V, B } = bladeOf(d); DG.frames++;
+  // ready the blade rides low (an assassin's guard); the wind-up cocks it (the second stab comes from below); the strike levels it along the aim
+  let ext = 0, tilt = own ? -.3 : 0;
+  if (dagAtk(a)) { if (u < 0) { const c = EO(-u / .45); ext = -2.2 * c; tilt = L(c, -.3, i === 1 ? -.75 : .85); } else { ext = REACH[i] * EO(Math.min(1, u)); tilt = L(Math.min(1, u), i === 1 ? -.75 : .85, 0); if (u < 1 && a.t / a.T > .6) tilt = L(1 - u, 0, -.3); } }
+  const n = tilt ? rotv(dx, dy, tilt) : [dx, dy]; DG.pz = own ? { hx, hy, dx: n[0], dy: n[1], ext, len: V.len } : DG.pz;
+  stamp(put, hx, hy, n[0], n[1], B, V.k0, V.s0, ext); return true; });
+
+// ---------- the body: the far hand is a free guard that swings back as a counterweight; a backstab twists everything ----------
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const fa = () => (typeof rig !== 'undefined' && isFinite(rig.a) ? rig.a : 1.4);
+function dgPose(s) { if (!held() || busy()) return null;
+  const a = cur(), at = dagAtk(a), u = at ? reach(a) : 0, i = at ? a.dgi : 0, aim = clamp(fa(), -.4, 2.9), P = Object.assign({}, s);
+  const bt = DG.bs ? (time - DG.bs.t0) / .34 : 2, back = bt >= 0 && bt < 1;
+  if (!at && !back) { if (time - DG.end < .7 && DG.end > 0) { P.aF = aim - .5; P.eF = .9; } else return null; }
+  else if (at) { const k = clamp(u, 0, 1), cock = u < 0 ? -u / .45 : 0;
+    P.aF = L(k, aim - .45 + .5 * cock, i === 2 ? -1.25 : -.75); P.eF = L(k, .85 - .3 * cock, i === 2 ? 1.3 : 1.1); }
+  if (back) { const k = 1 - EO(bt), face = 1;     // the twist through the blow: shoulders wound round, the weight dropped, the far arm flung back
+    P.twist = L(k, P.twist || 0, 1) * face; P.lean = Math.max(P.lean || 0, .75 * k + (P.lean || 0) * (1 - k)); P.y = (P.y || 0) - 1.6 * Math.sin(Math.min(1, bt * 1.4) * Math.PI); P.aF = L(k, P.aF == null ? aim : P.aF, -1.5); P.eF = L(k, P.eF == null ? .5 : P.eF, .4); P.head = (P.head || 0) + .15 * k; }
+  for (const k of ['aF', 'eF', 'twist', 'lean', 'head', 'y']) if (P[k] != null && P[k] !== s[k]) P[k] = Q(P[k]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = dgPose(r || pose); return q || r; } catch (e) { DG.stat.err++; globalThis.softFail?.(e); return r; } });
+// the ready stance (feet apart, leaning in) while a foe is near, like the spear, the club and the twin blades
+if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () { const r = o.apply(this, arguments); return r || (held() ? 'sword' : null); });
+
+// ---------- the knife of the copper dagger flies on the lunge (the third stab); the dagger's own hit sounds ----------
+if (typeof cbWave === 'function') cbWave = extendFn(cbWave, o => function (a) { if (a && a.ak && a.ak.id === 'dagger' && a.dgi === 2 && a.idx !== 2) { const i0 = a.idx; a.idx = 2; try { return o.apply(this, arguments); } finally { a.idx = i0; } } return o.apply(this, arguments); });
+if (typeof wmHitSnd === 'function') wmHitSnd = extendFn(wmHitSnd, o => function (a, kind, x, y) { if (a && a.ak && a.ak.id === 'dagger' && a.wm && !DG.off) { DG.stat.snd++; return o.call(this, { wm: a.wm, kind: 'dagger' }, kind, x, y); } return o.apply(this, arguments); });
+const sound = (n, v, x, y, p) => { try { snd(n, v, x, y, { pitch: p }); } catch (e) { globalThis.softFail?.(e); } };
+
+// ---------- the backstab: a world effect, never a caption ----------
+const mcx = m => m.x + m.w / 2;
+const isBoss = m => !!((m.def && m.def.boss) || m.boss);
+cbStrike = extendFn(cbStrike, o => function (m, dmg, kb, ang, src) {
+  const a = cur(); let back = false, dir = 1;
+  try { if (fast() && dagAtk(a) && !m.dead) { dir = Math.sign(mcx(m) - (player.x + player.w / 2)) || player.face || 1; back = !isBoss(m) && m.face === dir; } } catch (e) { DG.stat.err++; }
+  const r = o.apply(this, arguments);
+  try { if (r && dagAtk(a)) { const x = mcx(m) - dir * m.w * .5, y = m.y + m.h * .45;
+    if (a.dgi === 2) { hitstop = Math.max(hitstop, .06); if (typeof Shake !== 'undefined') Shake.add(.3, dir, 0); }
+    if (back) { DG.stat.backstabs++; DG.bs = { t0: time, x, y, dir, w: m.w, h: m.h, cx: mcx(m) };
+      hitstop = Math.max(hitstop, .15); if (typeof Shake !== 'undefined') Shake.add(.8, dir, -.2);
+      sound('cb_hit', .5, x, y, .72); sound('bst_crack', .35, x, y, 1.5); sound('cb_slash', .3, x, y, 2.1);
+      if (typeof VFX !== 'undefined') VFX.emit('hit_spark', x, y, { dir: dir > 0 ? Math.PI : 0, power: 1.8, color: '#fff3c0' }); } } } catch (e) { DG.stat.err++; globalThis.softFail?.(e); }
+  return r; });
+
+// the glint on the back of a foe that faces away while the dagger is in reach of it (the cue: you are behind it); the slash and flash of a backstab
+function overlay(Sd, C0) { if (DG.off || !held() || !fast()) { return; } const C = C0 || ctx, now = time, p = player, pcx = p.x + p.w / 2;
+  C.save(); C.imageSmoothingEnabled = false;
+  const put = (x, y, c, al) => { C.globalAlpha = al == null ? 1 : al; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
+  let n = 0; const list = Mobs.list();
+  for (let q = 0; q < list.length && n < 3; q++) { const m = list[q]; if (!m || m.dead || m.hidden || m.under || isBoss(m)) continue;
+    const dxm = mcx(m) - pcx, dir = Math.sign(dxm) || 1; if (Math.abs(dxm) > 46 || Math.abs(m.y + m.h / 2 - (p.y + p.h / 2)) > 22 || m.face !== dir || (m.hp != null && m.hp <= 0)) continue;
+    n++; DG.glints++; const x = mcx(m) - dir * m.w * .5 - dir * 2, y = m.y + m.h * .26, ph = Math.sin(now * 6.5 + q * 2), a = .55 + .45 * ph;   // a small four-point glint on its back, breathing
+    put(x, y, '#ffffff', a); if (ph > -.3) { put(x - 1, y, '#fff3c0', a * .8); put(x + 1, y, '#fff3c0', a * .8); put(x, y - 1, '#fff3c0', a * .8); put(x, y + 1, '#fff3c0', a * .8); }
+    if (ph > .55) { put(x - 2, y, '#ffe9a0', .6); put(x + 2, y, '#ffe9a0', .6); put(x, y - 2, '#ffe9a0', .6); put(x, y + 2, '#ffe9a0', .6); } }
+  const b = DG.bs; if (b) { const t = now - b.t0; if (t > .5 || t < 0) DG.bs = null; else {
+    const u = t / .3, fl = t < .09;
+    // the slash: a bright line through the foe, drawn on in a few frames, then fading
+    const reveal = Math.min(1, t / .06), len = 11;
+    for (let k = 0; k < len * reveal; k++) { const yy = b.y - 5 + k, xx = b.cx + b.dir * (k - 5) * .55, al = Math.max(0, 1 - u * u); put(xx, yy, k % 4 === 0 ? '#ffffff' : '#fff0b8', al); if (t < .14) put(xx + b.dir, yy, '#ffffff', al * .8); if (k % 3 === 1) put(xx - b.dir, yy, '#ffb04a', al * .7); }
+    if (fl) { for (const [ox, oy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1]]) put(b.x + ox, b.y + oy, '#ffffff', 1 - t / .09 * .4); }
+    // shards fly out of the wound toward the hero and up, falling
+    for (let k = 0; k < 7; k++) { const ang = (k / 7) * 1.6 - .9, sp = 24 + (k * 37 % 5) * 7, tx = b.x - b.dir * Math.cos(ang) * sp * t, ty = b.y - Math.sin(ang) * sp * t + 90 * t * t; put(tx, ty, k % 2 ? '#fff3c0' : '#ffd23a', Math.max(0, 1 - t / .45)); } } }
+  C.restore(); }
+DG.overlay = overlay;
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { overlay(Sd); } catch (e) { DG.stat.err++; globalThis.softFail?.(e); } });
+
+// ---------- the trail: a thin bright needle behind the tip in each stab (the lunge a little longer and brighter); a low hiss under the lunge ----------
+Mobs.hooks.tick.push(dt => { try { const a = cur(); if (!held() || !dagAtk(a) || !rig || !rig.trail || busy() || typeof L2W !== 'function') { DG.last2 = null; return; }
+  const ph = typeof wmPhase === 'function' ? wmPhase(a) : null; if (!ph) return;
+  if (ph.p === 1 && !a.dgSnd) { a.dgSnd = 1; if (a.dgi === 2) { sound('cb_slash', .3, player.x + 3, player.y + 8, .8); DG.stat.snd++; } }
+  const z = DG.pz; if (!z || ph.p !== 1 || reach(a) < .15) { DG.last2 = null; return; }
+  const w = L2W(z.hx + z.dx * (z.len - 1 + z.ext), z.hy + z.dy * (z.len - 1 + z.ext)), q = DG.last2, dd = q ? Math.hypot(w.x - q.x, w.y - q.y) : 0, n = q ? Math.min(12, Math.max(1, Math.ceil(dd))) : 1;
+  for (let j = 1; j <= n; j++) { const k = j / n; rig.trail.push({ x: q ? q.x + (w.x - q.x) * k : w.x, y: q ? q.y + (w.y - q.y) * k : w.y, t: a.dgi === 2 ? .17 : .1, wd: 1 }); DG.stat.trails++; }
+  DG.last2 = w; } catch (e) { DG.stat.err++; } });
+
+// ---------- the words: what the dagger really does ----------
+const DESC = 'Click to stab fast: two jabs, then a lunging stab. A hit from behind is a Critical Strike (50% more Damage). A foe facing away glints on its back.';
+function words() { let n = 0; for (const id of Object.keys(DV_OF)) { const d = Items.def(id); if (d && d.kind === 'dagger' && /^dagger_/.test(id)) { d.desc = DESC; n++; } } DG.words = n; return n; }
+words(); { let t = 0; Mobs.hooks.tick.push(dt => { if (DG.words < 5 && (t += dt) > 1) { t = -9; words(); } }); }
 })();
 // Attack kinds, part 2: bows, guns and the thrown kinds (docs/weapon-attacks.md). Same engine as attackkinds_game.js: a row per kind with `cls: 'shot'`, the shot as data
 // (speed px/s, gravity as a share of the world's, life s, pierce, spread rad, width px for a fat shot), `fire` = the share of the plan's cooldown spent winding up before
@@ -80306,7 +80487,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="a8b8a2996637";
+<script>window.GD_BUILD="6e6ba3e7c347";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
