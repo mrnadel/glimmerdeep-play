@@ -76385,7 +76385,7 @@ cbSpent = extendFn(cbSpent, o => function (p, m) { const q = p && p.cc; if (!CC.
   const had = p.hit && p.hit.has(m.id); p.d = d0 * mult; CC.crit = crit; let r; try { r = o.apply(this, arguments); } finally { p.d = d0; CC.crit = false; }
   if (had || !(p.hit && p.hit.has(m.id))) return r;   // no new hit (the foe was still in its i-frames): nothing to feel
   if (crit) sparkCrit(m);
-  feel(q.c.cls, m, crit); logHit(CC.last = { kind: 'sling', mult: +mult.toFixed(2), crit, d: Math.round(d), perfect: q.perfect, hs: hitstop, shake, cls: q.c.cls }); return r; });
+  feel(q.c.cls, m, crit); logHit(CC.last = { kind: 'sling', step: 0, mode: q.c.mode, mult: +mult.toFixed(2), crit, d: Math.round(d), perfect: q.perfect, hs: hitstop, shake, cls: q.c.cls }); return r; });
 
 // ---------- a hit ----------
 // the class of the hit: hit-stop and shake are set to the card's numbers (a kill adds 2 f); the foe's own poise keeps its rule in the mob code
@@ -79131,7 +79131,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="f1027e56c03b";
+<script>window.GD_BUILD="50436fba1de2";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

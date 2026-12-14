@@ -1,1 +1,1 @@
-{"build": "f1027e56c03b", "commit": "ee5cc7daa6f62dcb5e64be50e9701fe05469e6e8", "changes": ["Tab map: explored places drawn beside the place at every zoom, zoom floor fits them all, debug click-teleport "]}
+{"build": "50436fba1de2", "commit": "348abedc5fd90a0120243841f87218ea045be1d0", "changes": ["Combo chains: sword, hammer, twin blades and sling pass tools/qa/combochain.js"]}
