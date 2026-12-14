@@ -1,1 +1,1 @@
-{"build": "15d8c18c2a03", "commit": "762a0019b56a86432193870496f43b4a9260191d", "changes": ["Ore: flint is mined (audit of pickable materials)"]}
+{"build": "f867562f6248", "commit": "2b5b4eac3ac6aecc9f1621218ec5c7f0690f71a6", "changes": ["Inventory recipe dock: show two rows when they fit (percent max-height resolved too small; measure the area, t"]}
