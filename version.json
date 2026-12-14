@@ -1,1 +1,1 @@
-{"build": "a793d8fefe4f", "commit": "99fb96f4d71e0b56e74053a3d657514ea0aa3bb1", "changes": ["Dedupe: sea rig helpers (s, L, lerp, rng, hsl, mat, drift, spans, fpoly, ftube, ...) live once in SeaRig.helpe", "Candles v2: 5x9 boxes with 40 looks (tapers, drip pillars, votive jars, candelabra, trios), flame sway wave al"]}
+{"build": "7cdd9c1a6f17", "commit": "606d3b4a9f213e552685657ba37fbd03740c2ff7", "changes": ["Antler: lure, hafts, trade", "WeaponPlay: per-weapon quirks", "Candles: placing a candle onto a candle cycles that candle to its next look (saved), nothing used up"]}

@@ -15323,6 +15323,7 @@ function fuPlace(p,free){ const K=fuK(p.kind); FU.auto=0; const rr=stampProp(p.k
   if(typeof VFX!=='undefined'&&K.place!=='wall'&&K.place!=='ceiling') try{ VFX.emit('land_dust',o.x+o.w/2,fuYb(o),{power:.5}); }catch(_){ globalThis.softFail?.(_); }
   return o; }
 function fuUseItem(G,it,inp,kind){ if(!inp.pressed) return; const t=target(), p=fuPlan(kind,t.x,t.y);
+  if(!p.ok&&kind==='candle'&&p.why==='occupied'&&fuCandleCycle(p,t)) return;   // a candle placed onto a candle turns it into the next look
   if(!p.ok){ if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel(Items.name(it),p.why,'#ff7a62'); } fuSnd('tick',.4,t.x,t.y,{pitch:.7}); return; }
   if(fuPlace(p)) G.consume(it,1); }
 function fuGhostKind(){ if(typeof itSel!=='function'||typeof Items==='undefined') return null; const st=itSel(), d=st&&Items.def(st); return d&&d.fuKind||null; }
@@ -15359,9 +15360,9 @@ function fuQA(bb,g,add){ if(FU.mask!==mask) return; fuSettleGen();
 function fuReset(){ for(const o of FU.list) o.dead=true; FU.list=[]; FU.mask=mask; FPL=mask?new Uint8Array(W*H):null; FPM=mask; FU.sorted=null;
   try{ if(typeof CAMP!=='undefined'&&CAMP.seats) CAMP.seats=CAMP.seats.filter(s=>!s.fu); }catch(_){ globalThis.softFail?.(_); } }
 if(typeof SaveSys!=='undefined') SaveSys.register('furniture',{order:112,
-  save:()=>({v:1,uid:FU.uid,list:FU.mask===mask?FU.list.filter(o=>!o.dead).map(o=>({id:o.id,k:o.k,x:o.x,y:Math.round(o.y),hp:+(+o.hp).toFixed(2),open:o.open?1:0,burn:o.burn>0?+o.burn.toFixed(2):0,gen:o.gen?1:0,anchor:o.anchor?1:0,cid:o.cid||null,said:o.said,spr:fuK(o.k).dyn?fuP(o.k):undefined})):[]}),
+  save:()=>({v:1,uid:FU.uid,list:FU.mask===mask?FU.list.filter(o=>!o.dead).map(o=>({id:o.id,k:o.k,x:o.x,y:Math.round(o.y),hp:+(+o.hp).toFixed(2),open:o.open?1:0,burn:o.burn>0?+o.burn.toFixed(2):0,gen:o.gen?1:0,anchor:o.anchor?1:0,cid:o.cid||null,said:o.said,lk:o.lk,spr:fuK(o.k).dyn?fuP(o.k):undefined})):[]}),
   load(d){ fuReset(); FU.uid=Math.max(FU.uid,d.uid||1);
-    for(const r of d.list||[]){ if(r.spr&&!fuK(r.k)) fuDynKind(r.k,r.spr); if(!fuK(r.k)||!fuP(r.k)) continue; const o=fuNew(r.k,r.x,r.y+fuP(r.k).h,{id:r.id,hp:r.hp,open:!!r.open,burn:r.burn||0,gen:r.gen?1:0,chk:1,anchor:r.anchor?1:0,cid:r.cid||undefined,said:r.said}); }
+    for(const r of d.list||[]){ if(r.spr&&!fuK(r.k)) fuDynKind(r.k,r.spr); if(!fuK(r.k)||!fuP(r.k)) continue; const o=fuNew(r.k,r.x,r.y+fuP(r.k).h,{id:r.id,hp:r.hp,open:!!r.open,burn:r.burn||0,gen:r.gen?1:0,chk:1,anchor:r.anchor?1:0,cid:r.cid||undefined,said:r.said,lk:r.lk}); }
     FU.sorted=null; },
   reset(){ fuReset(); } });
 // ---- probes
@@ -15416,7 +15417,8 @@ const CND_JAR=[['#4a6a86','#8fc0e0'],['#8a5a2a','#e0a860'],['#5a7a4a','#a8d08a']
       light:{x:top.c,y:top.r,r:255,g:190,b:110,rad:30,k:s,cand:1,base:B,glow:[fl[3]*s,fl[4]*s,fl[5]*s,rad]}}; }
   FU.candleN=CND.N; }
 // the look of one placed candle, by its own id (a ghost being placed uses the id it will get)
-function fuCandleName(o){ if(o.k!=='candle'||!FU.candleN) return o.k; return o.cn||(o.cn='candle~'+(Math.imul(o.id|0,2654435761)>>>8)%FU.candleN); }   // cached on the piece: no string built per frame
+function fuCandleIdx(o){ return o.lk!=null?o.lk%FU.candleN:(Math.imul(o.id|0,2654435761)>>>8)%FU.candleN; }   // own id unless it was cycled
+function fuCandleName(o){ if(o.k!=='candle'||!FU.candleN) return o.k; return o.cn||(o.cn='candle~'+fuCandleIdx(o)); }   // cached on the piece: no string built per frame
 function fuCandleFake(name,x,y,P){ return name==='candle'?{k:'candle',x,y,w:P.w,h:P.h,id:FU.uid}:null; }
 // two candles may share a box as long as their pixels do not touch
 function fuCandlesApart(o,fk){ if(o.k!=='candle'||fk.k!=='candle') return false; const A=fuSpr(o), B=fuSpr(fk); if(!A||!B) return false;
@@ -15441,6 +15443,12 @@ function fuCandleGlow(o,P,Sd){ const k=P.light.k, x=o.x+P.light.x+.5, y=o.y+P.li
   const R2=6+7*k, by=o.y+o.h-.5; ctx.save(); ctx.translate(x*Sd,by*Sd); ctx.scale(1,.3); ctx.globalAlpha=Math.min(1,.55*k*night*fl);
   ctx.drawImage(bidGlowSpr('255,170,80',Math.max(2,Math.round(R2*2*Sd))),-R2*Sd,-R2*Sd); ctx.restore();
   ctx.globalAlpha=1; ctx.globalCompositeOperation=op; }
+// placing a candle onto a candle (their pixels touch) does not place: it turns the one underneath into its next look, nothing is used up
+function fuCandleCycle(p,t){ const fk=fuCandleFake('candle',p.x,p.y,p); let best=null, bd=1e9;
+  for(const o of FU.list){ if(o.k!=='candle'||!(o.x<p.x+p.w&&o.x+o.w>p.x&&o.y<p.y+p.h&&o.y+o.h>p.y)||fuCandlesApart(o,fk)) continue; const d=Math.abs(o.x+o.w/2-t.x); if(d<bd){ bd=d; best=o; } }
+  if(!best) return false; best.lk=(fuCandleIdx(best)+1)%FU.candleN; best.cn=null; FU.sorted=null;
+  fuSnd('place',.35,best.x+best.w/2,fuYb(best),{pitch:1.3}); if(typeof VFX!=='undefined') try{ VFX.emit('land_dust',best.x+best.w/2,fuYb(best),{power:.25}); }catch(_){ globalThis.softFail?.(_); }
+  return true; }
 // @@SLOPES begin
 // Slopes (docs/furniture.md "Uneven ground", critic C8): props place on uneven ground.
 // Embedded in the game IIFE right after `// ---------- furniture: end ----------` by tools/patch_slopes*.py.
@@ -35055,6 +35063,36 @@ function shadePart(R, on, b, mat, o, kinds) {
 Rig.prototype.paint = function (mask, pts, col, a = 1) { const m = new Mask(this.w, this.h); m.poly(pts); const b = m.box, c = hex(col); for (let y = b[1]; y <= b[3]; y++) for (let x = b[0]; x <= b[2]; x++) { const k = y * this.w + x; if (m.on[k] && mask.on[k]) this.set(x, y, c, a); } };
 
 Object.assign(SeaRig, { shadePart, rampOf, mixc, Rig, Mask, curve, chain, hex, clamp, ease, TAU });
+
+// ---- helpers every creature and flora file needs: one copy here, files destructure what they use (SeaRig.helpers.common) ----
+{
+const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
+const L = (a, n, loop, when) => ({ a, n, loop, when });
+const lerp = (a, b, k) => a + (b - a) * k;
+const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+const hslP = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
+const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
+const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
+const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
+const matOf = (h, s = 78, l = 0) => ({ tones: [hslP(drift(h, 55, .2), s, 76 + l), hslP(drift(h, 40, .08), s, 62 + l), hslP(drift(h, 285, .18), s - 8, 46 + l), hslP(drift(h, 285, .38), s - 16, 31 + l)],
+  edge: [hslP(drift(h, 290, .5), 40, 19), hslP(drift(h, 290, .42), 42, 27)], spec: hslP(drift(h, 55, .3), s - 18, 88), core: hslP(drift(h, 290, .6), 44, 16) });
+const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, Math.max(.2, l - .15)), hsl(toward(h, 288, 28), Math.max(.4, s * .9), Math.max(.15, l - .29))],
+  edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
+function spans(P, y, cb) { const xs = []; for (let k = 0, j = P.length - 1; k < P.length; j = k++) { const a = P[k], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } xs.sort((p, q) => p - q); for (let i = 0; i + 1 < xs.length; i += 2) cb(xs[i], xs[i + 1]); }
+const yRange = (P, H) => { let a = 1e9, b = -1e9; for (const p of P) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } return [Math.max(0, Math.floor(a)), Math.min(H - 1, Math.ceil(b))]; };
+let CNT = null;
+function fpoly(m, P) { const W = m.w; if (!CNT || CNT.length !== W) CNT = new Uint8Array(W); const [y0, y1] = yRange(P, m.h);
+  for (let y = y0; y <= y1; y++) { let lo = W, hi = -1; for (let j = 0; j < 4; j++) spans(P, y + (j + .5) / 4, (a, b) => { const i0 = Math.max(0, Math.ceil(a * 4 - .5)), i1 = Math.min(W * 4 - 1, Math.floor(b * 4 - .5)); for (let i = i0; i <= i1; i++) CNT[i >> 2]++; if (i1 >= i0) { lo = Math.min(lo, i0 >> 2); hi = Math.max(hi, i1 >> 2); } });
+    for (let x = lo; x <= hi; x++) { if (CNT[x] >= 8) { m.on[y * W + x] = 1; const bx = m.box; if (x < bx[0]) bx[0] = x; if (y < bx[1]) bx[1] = y; if (x > bx[2]) bx[2] = x; if (y > bx[3]) bx[3] = y; } CNT[x] = 0; } } }
+function ftube(m, P) { for (let k = 0; k < P.length; k++) { const [x, y, r] = P[k]; fpoly(m, polyDisc(x, y, r)); if (k + 1 < P.length) { const [bx, by, br] = P[k + 1], d = Math.hypot(bx - x, by - y) || 1, nx = -(by - y) / d, ny = (bx - x) / d; fpoly(m, [[x + nx * r, y + ny * r], [bx + nx * br, by + ny * br], [bx - nx * br, by - ny * br], [x - nx * r, y - ny * r]]); } } }
+const polyDisc = (x, y, r) => { const P = [], n = Math.max(10, Math.ceil(r * 2)); for (let i = 0; i < n; i++) P.push([x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]); return P; };
+function fpaint(R, mask, P, col, a = 1) { const c = hex(col), W = R.w, [y0, y1] = yRange(P, R.h); for (let y = y0; y <= y1; y++) spans(P, y + .5, (p, q) => { for (let x = Math.max(0, Math.ceil(p - .5)); x <= Math.min(W - 1, Math.floor(q - .5)); x++) if (mask.on[y * W + x]) R.set(x, y, c, a); }); }
+SeaRig.helpers.common = { s, L, lerp, env, bump, rng, rngOf, hslP, hsl, toward, drift, matOf, mat, spans, yRange, fpoly, ftube, polyDisc, fpaint };
+}
 {
 // helpers for the giants: the same lump shading as Rig.part, with one reused mask and scanline shapes (Rig.part at giant
 // size costs ~800 ms a frame; this keeps a frame under 200), plus pixel-exact dabs.
@@ -35118,10 +35156,7 @@ SeaRig.helpers._mot = { mottle, dabs, hash, vn };
 }
 {
 const { Mask, curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 // closed smooth outline
 const smooth = (P, n = 6) => { const N = P.length, out = []; for (let k = 0; k < N; k++) { const a = P[(k + N - 1) % N], b = P[k], c = P[(k + 1) % N], d = P[(k + 2) % N];
   for (let j = 0; j < n; j++) { const t = j / n; out.push([0, 1].map(q => .5 * (2 * b[q] + (c[q] - a[q]) * t + (2 * a[q] - 5 * b[q] + 4 * c[q] - d[q]) * t * t + (3 * b[q] - a[q] - 3 * c[q] + d[q]) * t * t * t))); } } return out; };
@@ -35229,10 +35264,7 @@ SeaRig.add(1, { name: 'Fan-tail goggler', w: 100, h: 76, zoom: 4, zone: 0, draw,
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 2: the carpet glider
 const SKIN = { tones: ['#ffa088', '#f4686c', '#c4446a', '#7c2c5c'], edge: ['#7c2450', '#3c1038'], spec: '#ffe0b8', core: '#2c0c34' };
@@ -35332,10 +35364,7 @@ SeaRig.add(2, { name: 'Carpet glider', w: 116, h: 96, zoom: 4, zone: 0, draw, cl
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 const FLOOR = 74;
 
 // ---------------------------------------------------------------- 3: the garden turtle
@@ -35477,10 +35506,7 @@ SeaRig.add(3, { name: 'Garden turtle', w: 104, h: 86, floor: FLOOR + 1, zoom: 4,
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 const FLOOR = 76;
 
 // ---------------------------------------------------------------- 4: the glass snail-horse
@@ -35623,10 +35649,7 @@ SeaRig.add(4, { name: 'Glass snail-horse', w: 100, h: 90, floor: FLOOR, zoom: 4,
 }
 {
 const { chain, curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 5: the candy ribbon
 const SKIN = { tones: ['#ffb49c', '#f0505c', '#a02458', '#3c0c4c'], edge: ['#34103c', '#0c0428'], spec: '#fff0c8', core: '#14062c' };
@@ -35739,8 +35762,7 @@ SeaRig.add(5, { name: 'Candy ribbon', w: 112, h: 80, zoom: 4, zone: 0, draw, cli
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // clip: state, frames at 16/s, loops?, what sets it off
+const { s, L } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 6: the bubble puffer
 const SKIN = { tones: ['#ffdc70', '#ecac44', '#b8742c', '#7c3c34'], edge: ['#6a2c38', '#2c0c34'], spec: '#fff4b8', core: '#401c3c' };
@@ -35828,10 +35850,7 @@ SeaRig.add(6, { name: 'Bubble puffer', w: 100, h: 96, zoom: 4, zone: 0, draw: pu
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const env = (p, i, o) => ease(p / i) * (1 - ease((p - o) / (1 - o)));
+const { s, L, lerp, env } = SeaRig.helpers.common;
 const bump = (p, c, w) => ease(1 - Math.abs(p - c) / w);
 
 // ---------------------------------------------------------------- 7: the loop ray
@@ -35933,8 +35952,7 @@ SeaRig.add(7, { name: 'Loop ray', w: 128, h: 108, zoom: 4, zone: 1, draw, clips:
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // clip: state, frames at 16/s, loops?, what sets it off
+const { s, L } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 8: the braid bell
 const BELL = { tones: ['#d070e8', '#8c24b4', '#5a0c84', '#2c0450'], edge: ['#2c0440', '#18022c'], spec: '#ffd8fa' };
@@ -36004,9 +36022,7 @@ SeaRig.add(8, { name: 'Braid bell', w: 128, h: 88, zoom: 4, zone: 1, draw: braid
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));   // up a..b, hold, down c..d
+const { s, L, bump } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 9: the petal jaw
 const SKIN = { tones: ['#9a88d0', '#5c4a90', '#3c2c68', '#240c3c'], edge: ['#2c0c3c', '#1c0424'], spec: '#c4b8f0' };
@@ -36126,9 +36142,7 @@ SeaRig.add(9, { name: 'Petal jaw', w: 124, h: 84, zoom: 4, zone: 1, draw: petalj
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, bump } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 
 // ---------------------------------------------------------------- 10: the lantern crab
@@ -36273,9 +36287,7 @@ SeaRig.add(10, { name: 'Lantern crab', w: 126, h: 80, zoom: 4, zone: 1, floor: F
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, bump } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 11: the glow-fin calf
 const SKIN = { tones: ['#88a0e8', '#4458a8', '#2e3a7c', '#1c1e52'], edge: ['#1c1244', '#0e0828'], spec: '#c4d4ff' };
@@ -36387,9 +36399,7 @@ SeaRig.add(11, { name: 'Glow-fin calf', w: 112, h: 92, zoom: 4, zone: 1, draw: c
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, bump } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 12: the crystal back
 const SKIN = { tones: ['#8c84cc', '#50448c', '#34285c', '#1e1038'], edge: ['#240c40', '#10041c'], spec: '#c0b8f0' };
@@ -36515,9 +36525,7 @@ SeaRig.add(12, { name: 'Crystal back', w: 118, h: 100, zoom: 4, zone: 1, draw: c
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, bump } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 
 // ---------------------------------------------------------------- 13: the three-lure angler
@@ -36641,9 +36649,7 @@ SeaRig.add(13, { name: 'Three-lure angler', w: 108, h: 88, zoom: 4, zone: 2, dra
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, bump } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 
 // ---------------------------------------------------------------- 14: the wisp
@@ -36753,10 +36759,7 @@ SeaRig.add(14, { name: 'Wisp', w: 140, h: 88, zoom: 4, zone: 2, draw, clips: [L(
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 15: the glass-head squid
 const GLASS = { tones: ['#d4f4e8', '#5cbcb0', '#3c8c9c', '#2c5c7c'], edge: ['#7cd0c8', '#24365a'], spec: '#f0fff8' };
@@ -36857,10 +36860,7 @@ SeaRig.add(15, { name: 'Glass-head squid', w: 128, h: 96, zoom: 4, zone: 2, draw
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const FLOOR = 100, ground = x => FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2;
 
 // ---------------------------------------------------------------- 16: the stilt colony
@@ -36994,10 +36994,7 @@ SeaRig.add(16, { name: 'Stilt colony', w: 112, h: 112, zoom: 4, zone: 2, floor: 
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const FLOOR = 70, ground = x => FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2;
 
 // ---------------------------------------------------------------- 17: the bait-mouth rock
@@ -37125,10 +37122,7 @@ SeaRig.add(17, { name: 'Bait-mouth rock', w: 128, h: 84, zoom: 4, zone: 2, floor
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 
 // ---------------------------------------------------------------- 18: the lamp nautilus
 const SHELL = { tones: ['#a4a0d4', '#5c5694', '#413a74', '#2a2450'], edge: ['#34204c', '#1c0c30'], spec: '#d4d0f0' };
@@ -37248,10 +37242,7 @@ SeaRig.add(18, { name: 'Lamp nautilus', w: 150, h: 96, zoom: 4, zone: 2, draw, c
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const FLOOR = 80, ground = x => FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2;
 
 // ---------------------------------------------------------------- 19: the chimney crab
@@ -37389,10 +37380,7 @@ SeaRig.add(19, { name: 'Chimney crab', w: 132, h: 96, zoom: 4, zone: 3, floor: F
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const FLOOR = 62, ground = x => FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2;
 
 // ---------------------------------------------------------------- 20: the pale roller
@@ -37537,10 +37525,8 @@ SeaRig.add(20, { name: 'Pale roller', w: 128, h: 80, zoom: 4, zone: 3, floor: FL
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
+const { s, L, lerp } = SeaRig.helpers.common;
 const { mottle, dabs } = SeaRig.helpers._mot;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
 // keyframes [t, v] with eased steps
 const kf = (p, K) => { if (p <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (p <= K[i][0]) return lerp(K[i - 1][1], K[i][1], ease((p - K[i - 1][0]) / (K[i][0] - K[i - 1][0]))); return K[K.length - 1][1]; };
 const FLOOR = 88, floorAt = x => Math.round(FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2);
@@ -37667,10 +37653,8 @@ SeaRig.add(21, { name: 'Stilt fish', w: 120, h: 100, zoom: 4, zone: 3, floor: FL
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
+const { s, L, lerp } = SeaRig.helpers.common;
 const { mottle, dabs } = SeaRig.helpers._mot;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
 const FLOOR = 82, floorAt = x => Math.round(FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2);
 
 // ---------------------------------------------------------------- 22: the lava eel
@@ -37809,10 +37793,8 @@ SeaRig.add(22, { name: 'Lava eel', w: 120, h: 92, zoom: 4, zone: 3, floor: FLOOR
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
+const { s, L, lerp } = SeaRig.helpers.common;
 const { mottle, dabs } = SeaRig.helpers._mot;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
 const kf = (p, K) => { if (p <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (p <= K[i][0]) return lerp(K[i - 1][1], K[i][1], ease((p - K[i - 1][0]) / (K[i][0] - K[i - 1][0]))); return K[K.length - 1][1]; };
 const FLOOR = 82, floorAt = x => Math.round(FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2);
 
@@ -37970,11 +37952,9 @@ SeaRig.add(23, { name: 'Biting bouquet', w: 120, h: 92, zoom: 4, zone: 3, floor:
 }
 {
 const { curve, ease, clamp, TAU } = SeaRig;
+const { s, L, lerp } = SeaRig.helpers.common;
 const { mottle, dabs } = SeaRig.helpers._mot;
 const CREAM = (sd, big = 3.4) => [{ col: '#fff6ea', th: .66, sc: big, a: 1, seed: sd, sx: 1.5 }, { col: '#e4ccc4', band: [.38, .5], sc: big, a: 1, seed: sd + 1, sx: 1.5 }, { col: '#b494bc', th: .7, sc: big * .9, a: 1, seed: sd + 2 }, { col: '#8c5c8c', band: [.18, .27], sc: big * .9, a: 1, seed: sd + 3 }, { col: '#a47c9c', band: [.58, .63], sc: big, a: 1, seed: sd + 4 }];
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
 const FLOOR = 96, floorAt = x => Math.round(FLOOR + Math.sin(x * .11) * 1.5 + Math.sin(x * .037 + 2) * 2);
 const fl = x => floorAt(clamp(x, 0, 131));
 
@@ -38134,9 +38114,8 @@ SeaRig.add(24, { name: 'White wyrm', w: 132, h: 108, zoom: 4, zone: 3, floor: FL
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { s, L } = SeaRig.helpers.common;
 const { mottle, hash } = SeaRig.helpers._mot;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // clip: state, frames at 16/s, loops?, what sets it off
 const fr = v => v - Math.floor(v);
 const rnd = (i, k = 0) => fr(Math.sin(i * 127.1 + k * 311.7) * 43758.5453);
 const ramp = (p, a, b) => ease((p - a) / (b - a));
@@ -38659,18 +38638,8 @@ SeaRig.add(25, { name: 'Anvil-jaw', w: 540, h: 292, zoom: 2, zone: 4, draw: anvi
 }
 {
 const { Rig, curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L, spans, yRange, fpoly, polyDisc: disc, ftube, fpaint } = SeaRig.helpers.common;
 // ---- fast scanline helpers (giant shapes): same half-covered-pixel rule as the rig ----
-function spans(P, y, cb) { const xs = []; for (let k = 0, j = P.length - 1; k < P.length; j = k++) { const a = P[k], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } xs.sort((p, q) => p - q); for (let i = 0; i + 1 < xs.length; i += 2) cb(xs[i], xs[i + 1]); }
-const yRange = (P, H) => { let a = 1e9, b = -1e9; for (const p of P) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } return [Math.max(0, Math.floor(a)), Math.min(H - 1, Math.ceil(b))]; };
-let CNT = null;
-function fpoly(m, P) { const W = m.w; if (!CNT || CNT.length !== W) CNT = new Uint8Array(W); const [y0, y1] = yRange(P, m.h);
-  for (let y = y0; y <= y1; y++) { let lo = W, hi = -1; for (let j = 0; j < 4; j++) spans(P, y + (j + .5) / 4, (a, b) => { const i0 = Math.max(0, Math.ceil(a * 4 - .5)), i1 = Math.min(W * 4 - 1, Math.floor(b * 4 - .5)); for (let i = i0; i <= i1; i++) CNT[i >> 2]++; if (i1 >= i0) { lo = Math.min(lo, i0 >> 2); hi = Math.max(hi, i1 >> 2); } });
-    for (let x = lo; x <= hi; x++) { if (CNT[x] >= 8) { m.on[y * W + x] = 1; const bx = m.box; if (x < bx[0]) bx[0] = x; if (y < bx[1]) bx[1] = y; if (x > bx[2]) bx[2] = x; if (y > bx[3]) bx[3] = y; } CNT[x] = 0; } } }
-const disc = (x, y, r) => { const P = [], n = Math.max(10, Math.ceil(r * 2)); for (let i = 0; i < n; i++) P.push([x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]); return P; };
-function ftube(m, P) { for (let k = 0; k < P.length; k++) { const [x, y, r] = P[k]; fpoly(m, disc(x, y, r)); if (k + 1 < P.length) { const [bx, by, br] = P[k + 1], d = Math.hypot(bx - x, by - y) || 1, nx = -(by - y) / d, ny = (bx - x) / d; fpoly(m, [[x + nx * r, y + ny * r], [bx + nx * br, by + ny * br], [bx - nx * br, by - ny * br], [x - nx * r, y - ny * r]]); } } }
-function fpaint(R, mask, P, col, a = 1) { const c = hex(col), W = R.w, [y0, y1] = yRange(P, R.h); for (let y = y0; y <= y1; y++) spans(P, y + .5, (p, q) => { for (let x = Math.max(0, Math.ceil(p - .5)); x <= Math.min(W - 1, Math.floor(q - .5)); x++) if (mask.on[y * W + x]) R.set(x, y, c, a); }); }
 
 // ---------------------------------------------------------------- 26: the sky in the sea
 const SKIN = { spec: '#b4a4f4', tones: ['#8c7ae0', '#544096', '#463482', '#37286c'], edge: ['#4c2a6e', '#25103e'] };
@@ -38806,18 +38775,8 @@ SeaRig.add(26, { name: 'Sky-in-the-sea', w: 540, h: 240, zoom: 2, zone: 4, draw,
 }
 {
 const { Rig, curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L, spans, yRange, fpoly, polyDisc: disc, ftube, fpaint } = SeaRig.helpers.common;
 // ---- fast scanline helpers (giant shapes): same half-covered-pixel rule as the rig ----
-function spans(P, y, cb) { const xs = []; for (let k = 0, j = P.length - 1; k < P.length; j = k++) { const a = P[k], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } xs.sort((p, q) => p - q); for (let i = 0; i + 1 < xs.length; i += 2) cb(xs[i], xs[i + 1]); }
-const yRange = (P, H) => { let a = 1e9, b = -1e9; for (const p of P) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } return [Math.max(0, Math.floor(a)), Math.min(H - 1, Math.ceil(b))]; };
-let CNT = null;
-function fpoly(m, P) { const W = m.w; if (!CNT || CNT.length !== W) CNT = new Uint8Array(W); const [y0, y1] = yRange(P, m.h);
-  for (let y = y0; y <= y1; y++) { let lo = W, hi = -1; for (let j = 0; j < 4; j++) spans(P, y + (j + .5) / 4, (a, b) => { const i0 = Math.max(0, Math.ceil(a * 4 - .5)), i1 = Math.min(W * 4 - 1, Math.floor(b * 4 - .5)); for (let i = i0; i <= i1; i++) CNT[i >> 2]++; if (i1 >= i0) { lo = Math.min(lo, i0 >> 2); hi = Math.max(hi, i1 >> 2); } });
-    for (let x = lo; x <= hi; x++) { if (CNT[x] >= 8) { m.on[y * W + x] = 1; const bx = m.box; if (x < bx[0]) bx[0] = x; if (y < bx[1]) bx[1] = y; if (x > bx[2]) bx[2] = x; if (y > bx[3]) bx[3] = y; } CNT[x] = 0; } } }
-const disc = (x, y, r) => { const P = [], n = Math.max(10, Math.ceil(r * 2)); for (let i = 0; i < n; i++) P.push([x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]); return P; };
-function ftube(m, P) { for (let k = 0; k < P.length; k++) { const [x, y, r] = P[k]; fpoly(m, disc(x, y, r)); if (k + 1 < P.length) { const [bx, by, br] = P[k + 1], d = Math.hypot(bx - x, by - y) || 1, nx = -(by - y) / d, ny = (bx - x) / d; fpoly(m, [[x + nx * r, y + ny * r], [bx + nx * br, by + ny * br], [bx - nx * br, by - ny * br], [x - nx * r, y - ny * r]]); } } }
-function fpaint(R, mask, P, col, a = 1) { const c = hex(col), W = R.w, [y0, y1] = yRange(P, R.h); for (let y = y0; y <= y1; y++) spans(P, y + .5, (p, q) => { for (let x = Math.max(0, Math.ceil(p - .5)); x <= Math.min(W - 1, Math.floor(q - .5)); x++) if (mask.on[y * W + x]) R.set(x, y, c, a); }); }
 
 // ---------------------------------------------------------------- 27: the Pearl Mother
 const PINK = { tones: ['#ffe4d0', '#f2aaa8', '#b8648c', '#6c3466'], edge: ['#7c3860', '#2c0c28'] };
@@ -39039,18 +38998,8 @@ SeaRig.add(27, { name: 'Pearl Mother', w: 524, h: 300, zoom: 2, zone: 4, draw, c
 }
 {
 const { Rig, curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L, spans, yRange, fpoly, polyDisc: disc, ftube, fpaint } = SeaRig.helpers.common;
 // ---- fast scanline helpers (giant shapes): same half-covered-pixel rule as the rig ----
-function spans(P, y, cb) { const xs = []; for (let k = 0, j = P.length - 1; k < P.length; j = k++) { const a = P[k], b = P[j]; if ((a[1] > y) !== (b[1] > y)) xs.push((b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]); } xs.sort((p, q) => p - q); for (let i = 0; i + 1 < xs.length; i += 2) cb(xs[i], xs[i + 1]); }
-const yRange = (P, H) => { let a = 1e9, b = -1e9; for (const p of P) { a = Math.min(a, p[1]); b = Math.max(b, p[1]); } return [Math.max(0, Math.floor(a)), Math.min(H - 1, Math.ceil(b))]; };
-let CNT = null;
-function fpoly(m, P) { const W = m.w; if (!CNT || CNT.length !== W) CNT = new Uint8Array(W); const [y0, y1] = yRange(P, m.h);
-  for (let y = y0; y <= y1; y++) { let lo = W, hi = -1; for (let j = 0; j < 4; j++) spans(P, y + (j + .5) / 4, (a, b) => { const i0 = Math.max(0, Math.ceil(a * 4 - .5)), i1 = Math.min(W * 4 - 1, Math.floor(b * 4 - .5)); for (let i = i0; i <= i1; i++) CNT[i >> 2]++; if (i1 >= i0) { lo = Math.min(lo, i0 >> 2); hi = Math.max(hi, i1 >> 2); } });
-    for (let x = lo; x <= hi; x++) { if (CNT[x] >= 8) { m.on[y * W + x] = 1; const bx = m.box; if (x < bx[0]) bx[0] = x; if (y < bx[1]) bx[1] = y; if (x > bx[2]) bx[2] = x; if (y > bx[3]) bx[3] = y; } CNT[x] = 0; } } }
-const disc = (x, y, r) => { const P = [], n = Math.max(10, Math.ceil(r * 2)); for (let i = 0; i < n; i++) P.push([x + Math.cos(i / n * TAU) * r, y + Math.sin(i / n * TAU) * r]); return P; };
-function ftube(m, P) { for (let k = 0; k < P.length; k++) { const [x, y, r] = P[k]; fpoly(m, disc(x, y, r)); if (k + 1 < P.length) { const [bx, by, br] = P[k + 1], d = Math.hypot(bx - x, by - y) || 1, nx = -(by - y) / d, ny = (bx - x) / d; fpoly(m, [[x + nx * r, y + ny * r], [bx + nx * br, by + ny * br], [bx - nx * br, by - ny * br], [x - nx * r, y - ny * r]]); } } }
-function fpaint(R, mask, P, col, a = 1) { const c = hex(col), W = R.w, [y0, y1] = yRange(P, R.h); for (let y = y0; y <= y1; y++) spans(P, y + .5, (p, q) => { for (let x = Math.max(0, Math.ceil(p - .5)); x <= Math.min(W - 1, Math.floor(q - .5)); x++) if (mask.on[y * W + x]) R.set(x, y, c, a); }); }
 
 // ---------------------------------------------------------------- 28: the Standing Stones
 const SHELL = { tones: ['#b4a8b4', '#80748c', '#665a76', '#4c4060'], edge: ['#46365a', '#1e1230'] };
@@ -39312,11 +39261,8 @@ SeaRig.add(28, { name: 'Standing Stones', w: 524, h: 240, zoom: 2, zone: 4, floo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const { part, dab, mix, hx } = SeaRig.helpers.giant_tools;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));   // up a..b, held, down c..d
 const PI = Math.PI;
 
 // ---------------------------------------------------------------- 29: the many-eyed kraken
@@ -39679,11 +39625,8 @@ SeaRig.add(29, { name: 'Many-eyed kraken', w: 580, h: 300, zoom: 2, zone: 2, dra
 }
 {
 const { curve, chain, ease, clamp, TAU } = SeaRig;
+const { s, L, lerp, bump } = SeaRig.helpers.common;
 const { part, dab, mix, hx } = SeaRig.helpers.giant_tools;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const lerp = (a, b, k) => a + (b - a) * k;
-const bump = (p, a, b, c, d) => ease((p - a) / (b - a)) * (1 - ease((p - c) / (d - c)));
 const PI = Math.PI;
 
 // ---------------------------------------------------------------- 30: the void maw
@@ -40026,9 +39969,8 @@ SeaRig.helpers.kelpkit = { rng, tintMat, sh, mixHex, sm, toHsl, fromHsl };
 {
 // shared rock craft for the sea-floor stones (vents, boulders, spires, sand): faceted shading from a normal per pixel, rims by colour, cracks, barnacles
 const { Mask, hex, clamp, TAU } = SeaRig;
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+const { rngOf, drift } = SeaRig.helpers.common;
 const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 100) / 100; l = clamp(l, 0, 100) / 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { const d = ((to - h + 540) % 360) - 180; return h + d * k; };
 const mixc = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 // six tones: lights drift warm, shadows drift purple (never white, never black)
 const ramp = (h, s, l = 0, warm = 42) => [hsl(drift(h, warm, .3), s - 4, 74 + l), hsl(drift(h, warm, .16), s, 62 + l), hsl(h, s, 49 + l), hsl(drift(h, 285, .35), s - 6, 37 + l), hsl(drift(h, 285, .6), s - 10, 27 + l), hsl(drift(h, 288, .7), s - 14, 18 + l)].map(hex);
@@ -40131,8 +40073,8 @@ SeaRig.helpers.rock = { rock, KINDS, GREEN, GREEN2,  rngOf, hsl, drift, mixc, ra
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const { rng, tintMat, sh, mixHex, sm } = SeaRig.helpers.kelpkit;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 
 const heights = [44, 58, 70, 82, 94, 104, 112, 122, 130, 52, 88, 100];
 const FRONT = { tones: ['#f2ea7c', '#c4c040', '#86a238', '#3c7258'], edge: ['#7c8c30', '#234a44'], spec: '#fff6b4', core: '#26405a' };
@@ -40210,8 +40152,8 @@ SeaRig.addFlora("kelp_ribbon", { name: 'Ribbon kelp', w: 96, h: 150, zoom: 4, zo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const { rng, tintMat, sh, mixHex, sm } = SeaRig.helpers.kelpkit;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 
 const heights = [40, 52, 64, 76, 88, 98, 108, 46, 70, 84, 94, 104];
 const LEAF = { tones: ['#eee878', '#bcc040', '#80a038', '#3c7058'], edge: ['#7a8c30', '#24483f'], spec: '#fff4a8', core: '#26405a' };
@@ -40285,8 +40227,8 @@ SeaRig.addFlora("kelp_bladder", { name: 'Bladder kelp', w: 80, h: 128, zoom: 4, 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const { rng, tintMat, sh, mixHex, sm } = SeaRig.helpers.kelpkit;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 
 const heights = [26, 30, 34, 38, 42, 46, 50, 28, 36, 44, 32, 40];
 const FROND = { tones: ['#f0e87c', '#c0c040', '#86a238', '#3c7058'], edge: ['#7c8c30', '#244a42'], spec: '#fff6b0', core: '#26405a' };
@@ -40343,8 +40285,8 @@ SeaRig.addFlora("sea_palm", { name: 'Sea palm', w: 72, h: 76, zoom: 5, zone: 0, 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const { rng, tintMat, sh, mixHex, sm } = SeaRig.helpers.kelpkit;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 
 const heights = [8, 9, 10, 11, 12, 13, 14, 16, 15, 10, 12, 14];
 const BLADE = { tones: ['#f2ec84', '#c6c846', '#88a838', '#3c7458'], edge: ['#8a9a34', '#244c46'], spec: '#fff8b8', core: '#27405a' };
@@ -40387,13 +40329,8 @@ SeaRig.addFlora("seagrass", { name: 'Seagrass', w: 32, h: 34, zoom: 8, zone: 0, 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+const { L, rngOf, hslP: hsl, drift, matOf } = SeaRig.helpers.common;
 // colour ramps from one hue: lights drift warm, shadows drift to purple, never white or black
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
-const matOf = (h, s = 78, l = 0) => ({ tones: [hsl(drift(h, 55, .2), s, 76 + l), hsl(drift(h, 40, .08), s, 62 + l), hsl(drift(h, 285, .18), s - 8, 46 + l), hsl(drift(h, 285, .38), s - 16, 31 + l)],
-  edge: [hsl(drift(h, 290, .5), 40, 19), hsl(drift(h, 290, .42), 42, 27)], spec: hsl(drift(h, 55, .3), s - 18, 88), core: hsl(drift(h, 290, .6), 44, 16) });
 const HUES = [338, 6, 26, 272, 78, 350, 18, 300, 52, 322, 12, 285];
 
 function draw(R, state, p, v) {
@@ -40460,12 +40397,7 @@ SeaRig.addFlora("staghorn", { name: 'Staghorn coral', w: 64, h: 64, zoom: 6, zon
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
-const matOf = (h, s = 78, l = 0) => ({ tones: [hsl(drift(h, 55, .2), s, 76 + l), hsl(drift(h, 40, .08), s, 62 + l), hsl(drift(h, 285, .18), s - 8, 46 + l), hsl(drift(h, 285, .38), s - 16, 31 + l)],
-  edge: [hsl(drift(h, 290, .5), 40, 19), hsl(drift(h, 290, .42), 42, 27)], spec: hsl(drift(h, 55, .3), s - 18, 88), core: hsl(drift(h, 290, .6), 44, 16) });
+const { L, rngOf, hslP: hsl, drift, matOf } = SeaRig.helpers.common;
 // [top hue, sat, margin hue, margin light]: ochre, green, lilac, cream, rust, teal-blue, olive, rose-tan
 const SCHEME = [[38, 62, 52, 10], [128, 44, 88, 8], [275, 42, 330, 8], [48, 26, 50, 14], [14, 66, 32, 8], [190, 50, 150, 8], [78, 52, 56, 6], [350, 40, 28, 10], [30, 50, 270, 4], [160, 38, 60, 10], [300, 36, 40, 8], [52, 58, 28, 4]];
 const TIERS = [3, 1, 2, 3, 2, 1, 2, 3, 1, 2, 3, 2];
@@ -40532,13 +40464,8 @@ SeaRig.addFlora("table", { name: 'Table coral', w: 64, h: 46, zoom: 6, zone: 0, 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
+const { L, rngOf, hslP: hsl, drift, matOf } = SeaRig.helpers.common;
 const { rampOf } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
-const matOf = (h, s = 78, l = 0) => ({ tones: [hsl(drift(h, 55, .2), s, 76 + l), hsl(drift(h, 40, .08), s, 62 + l), hsl(drift(h, 285, .18), s - 8, 46 + l), hsl(drift(h, 285, .38), s - 16, 31 + l)],
-  edge: [hsl(drift(h, 290, .5), 40, 19), hsl(drift(h, 290, .42), 42, 27)], spec: hsl(drift(h, 55, .3), s - 18, 88), core: hsl(drift(h, 290, .6), 44, 16) });
 // ridge colour, valley colour, valley saturation: real brain corals are two-toned (yellow-brown ridges, green valleys) or bleached
 const SCHEME = [[44, 275], [30, 140], [18, 300], [340, 160], [52, 215], [95, 28], [300, 52], [200, 340], [38, 95], [8, 190], [60, 310], [25, 220]];
 
@@ -40609,12 +40536,7 @@ SeaRig.addFlora("brain", { name: 'Brain coral', w: 64, h: 52, zoom: 6, zone: 0, 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
-const matOf = (h, s = 78, l = 0) => ({ tones: [hsl(drift(h, 55, .2), s, 76 + l), hsl(drift(h, 40, .08), s, 62 + l), hsl(drift(h, 285, .18), s - 8, 46 + l), hsl(drift(h, 285, .38), s - 16, 31 + l)],
-  edge: [hsl(drift(h, 290, .5), 40, 19), hsl(drift(h, 290, .42), 42, 27)], spec: hsl(drift(h, 55, .3), s - 18, 88), core: hsl(drift(h, 290, .6), 44, 16) });
+const { L, rngOf, hslP: hsl, drift, matOf } = SeaRig.helpers.common;
 // [hue, sat]: rust, ochre, lilac, cream-tan, olive, umber, dusty rose, sage, brick, mustard, mauve, slate-teal
 const FAM = [[14, 58], [40, 62], [272, 36], [46, 30], [78, 46], [24, 40], [340, 34], [120, 30], [6, 54], [50, 66], [300, 30], [185, 34]];
 
@@ -40675,12 +40597,7 @@ SeaRig.addFlora("pillar", { name: 'Pillar coral', w: 60, h: 60, zoom: 6, zone: 0
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
-const rngOf = s => { let a = (s * 2654435761 + 977) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join(''); };
-const drift = (h, to, k) => { let d = ((to - h + 540) % 360) - 180; return h + d * k; };
-const matOf = (h, s = 78, l = 0) => ({ tones: [hsl(drift(h, 55, .2), s, 76 + l), hsl(drift(h, 40, .08), s, 62 + l), hsl(drift(h, 285, .18), s - 8, 46 + l), hsl(drift(h, 285, .38), s - 16, 31 + l)],
-  edge: [hsl(drift(h, 290, .5), 40, 19), hsl(drift(h, 290, .42), 42, 27)], spec: hsl(drift(h, 55, .3), s - 18, 88), core: hsl(drift(h, 290, .6), 44, 16) });
+const { L, rngOf, hslP: hsl, drift, matOf } = SeaRig.helpers.common;
 const HUES = [282, 24, 352, 52, 300, 12, 270, 40, 330, 18, 290, 60];
 
 function draw(R, state, p, v) {
@@ -40734,15 +40651,10 @@ SeaRig.addFlora("seafan", { name: 'Sea fan', w: 64, h: 60, zoom: 6, zone: 0, flo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // frames at 16/s
+const { L, rng, toward, hsl, lerp } = SeaRig.helpers.common;
 // ---- helpers: seeded rng, HSL ramps with warm lights and violet shadows ----
-const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
 const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, l - .15), hsl(toward(h, 288, 28), s * .9, l - .29)],
   edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
-const lerp = (a, b, k) => a + (b - a) * k;
 
 // per variant: [column hsl, tentacle hsl, tip hsl, disc hsl]
 const PAL = [
@@ -40834,15 +40746,8 @@ SeaRig.addFlora("anemone", { name: 'Sea anemone', w: 56, h: 46, zoom: 5, zone: 0
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // frames at 16/s
+const { L, rng, toward, hsl, mat, lerp } = SeaRig.helpers.common;
 // ---- helpers: seeded rng, HSL ramps with warm lights and violet shadows ----
-const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
-const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, Math.max(.2, l - .15)), hsl(toward(h, 288, 28), Math.max(.4, s * .9), Math.max(.15, l - .29))],
-  edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
-const lerp = (a, b, k) => a + (b - a) * k;
 
 
 // [main hsl, second-hue patch hsl]
@@ -40909,15 +40814,8 @@ SeaRig.addFlora("sponge", { name: 'Sponge', w: 56, h: 50, zoom: 5, zone: 0, floo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // frames at 16/s
+const { L, rng, toward, hsl, mat, lerp } = SeaRig.helpers.common;
 // ---- helpers: seeded rng, HSL ramps with warm lights and violet shadows ----
-const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
-const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, Math.max(.2, l - .15)), hsl(toward(h, 288, 28), Math.max(.4, s * .9), Math.max(.15, l - .29))],
-  edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
-const lerp = (a, b, k) => a + (b - a) * k;
 
 
 // [leaf, rachis, polyp bead, stalk]
@@ -40976,15 +40874,8 @@ SeaRig.addFlora("seapen", { name: 'Sea pen', w: 40, h: 46, zoom: 6, zone: 0, flo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // frames at 16/s
+const { L, rng, toward, hsl, mat, lerp } = SeaRig.helpers.common;
 // ---- helpers: seeded rng, HSL ramps with warm lights and violet shadows ----
-const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
-const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, Math.max(.2, l - .15)), hsl(toward(h, 288, 28), Math.max(.4, s * .9), Math.max(.15, l - .29))],
-  edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
-const lerp = (a, b, k) => a + (b - a) * k;
 
 
 // [arm, band (null = none), body, pebble]
@@ -41037,15 +40928,8 @@ SeaRig.addFlora("featherstar", { name: 'Feather star', w: 44, h: 40, zoom: 6, zo
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const L = (a, n, loop, when) => ({ a, n, loop, when });   // frames at 16/s
+const { L, rng, toward, hsl, mat, lerp } = SeaRig.helpers.common;
 // ---- helpers: seeded rng, HSL ramps with warm lights and violet shadows ----
-const rng = seed => { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-const toward = (h, t, k) => { const d = ((t - h + 540) % 360) - 180; return h + clamp(d, -k, k); };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
-  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
-const mat = (h, s, l) => ({ tones: [hsl(toward(h, 52, 14), s * .92, l + .17), hsl(toward(h, 40, 4), s, l), hsl(toward(h, 278, 16), s, Math.max(.2, l - .15)), hsl(toward(h, 288, 28), Math.max(.4, s * .9), Math.max(.15, l - .29))],
-  edge: [hsl(toward(h, 285, 22), s * .85, Math.max(.2, l - .2)), hsl(toward(h, 292, 34), Math.max(.45, s * .8), Math.max(.17, l - .34))], spec: hsl(toward(h, 55, 30), .8, .9), core: hsl(toward(h, 295, 40), .5, Math.max(.1, l - .4)) });
-const lerp = (a, b, k) => a + (b - a) * k;
 
 
 // starfish: [skin, ossicle dots, underside/feet]; urchin: [body, spine, spine tip]
@@ -41118,8 +41002,7 @@ SeaRig.addFlora("starfish", { name: 'Starfish and urchin', w: 24, h: 22, zoom: 1
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 const rng = seed => { let x = (Math.imul(seed + 7, 2654435761) ^ 0x9e3779b9) >>> 0; return () => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 374761393) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }; };
 
@@ -41210,8 +41093,7 @@ SeaRig.addFlora("lantern", { name: 'Lantern stalk', w: 96, h: 88, zoom: 4, zone:
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L } = SeaRig.helpers.common;
 const rng = seed => { let x = (Math.imul(seed + 11, 2654435761) ^ 0x85ebca6b) >>> 0; return () => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 374761393) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }; };
 
 // ---------------------------------------------------------------- f16: glow pen (a sea pen: a fleshy stalk in the sand, a feather of polyps that light in a ripple)
@@ -41294,8 +41176,7 @@ SeaRig.addFlora("glowpen", { name: 'Glow pen', w: 64, h: 56, zoom: 4, zone: 3, f
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L } = SeaRig.helpers.common;
 const rng = seed => { let x = (Math.imul(seed + 3, 2654435761) ^ 0xc2b2ae35) >>> 0; return () => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 374761393) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }; };
 
 // ---------------------------------------------------------------- f17: tube worms (white chitin tubes, crimson gill plumes that snap shut)
@@ -41372,8 +41253,7 @@ SeaRig.addFlora("tubeworms", { name: 'Tube worms', w: 56, h: 62, zoom: 4, zone: 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 const rng = seed => { let x = (Math.imul(seed + 5, 2654435761) ^ 0x27d4eb2f) >>> 0; return () => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 374761393) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }; };
 
@@ -41490,8 +41370,7 @@ SeaRig.addFlora("giantclam", { name: 'Giant clam', w: 48, h: 48, zoom: 4, zone: 
 }
 {
 const { curve, chain, ease, clamp, hex, TAU } = SeaRig;
-const s = (t, n = 1, ph = 0) => Math.sin((t * n + ph) * TAU);
-const L = (a, n, loop, when) => ({ a, n, loop, when });
+const { s, L } = SeaRig.helpers.common;
 const mix = (a, b, k) => a + (b - a) * k;
 const rng = seed => { let x = (Math.imul(seed + 13, 2654435761) ^ 0x165667b1) >>> 0; return () => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 374761393) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; }; };
 
@@ -41566,9 +41445,9 @@ SeaRig.addFlora("glowanemone", { name: 'Glow anemone', w: 52, h: 44, zoom: 4, zo
 }
 {
 const { clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const K = SeaRig.helpers.rock;
 const { rngOf, ramp, mixc, mask, facets, shade, rim, under, crack, speck, vnoise, hash } = K;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 const HOT = ['#ffd77a', '#f4a548', '#d07a3c', '#a04e3c', '#70323e', '#4a2646'].map(hex);
 const WORM = { tones: ['#fff6ec', '#f4dfd0', '#cba4ac', '#8e6a7e'], edge: ['#8a6478', '#44284c'] };
 const PLUME = { tones: ['#ff9c90', '#ec444e', '#b4285a', '#6e2260'], edge: ['#b4285a', '#4a1c58'], spec: '#ffd2c8' };
@@ -41667,9 +41546,9 @@ SeaRig.addFlora("vent", { name: 'Black smoker', w: 84, h: 88, zoom: 5, zone: 3, 
 }
 {
 const { clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const K = SeaRig.helpers.rock;
 const { rngOf, ramp, mixc, mask, facets, shade, rim, under, crack, speck, barnacle, vnoise, hash } = K;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 const { rock, KINDS } = K;
 const GENES = [0, 1, 2, 0, 1, 2, 0, 2, 1, 0, 1, 2];
 
@@ -41703,9 +41582,9 @@ SeaRig.addFlora("boulder", { name: 'Boulder', w: 60, h: 50, zoom: 6, zone: 3, fl
 }
 {
 const { clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const K = SeaRig.helpers.rock;
 const { rngOf, ramp, mixc, mask, facets, shade, rim, under, crack, speck, vnoise, hash, rock, GREEN, GREEN2, KINDS } = K;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 const SAND = ramp(42, 40, 8, 48);
 const HUES = [248, 30, 236, 262, 24, 244, 40, 256];
 
@@ -41763,9 +41642,9 @@ SeaRig.addFlora("rockspire", { name: 'Rock spires', w: 64, h: 70, zoom: 5, zone:
 }
 {
 const { clamp, hex, TAU } = SeaRig;
+const { L } = SeaRig.helpers.common;
 const K = SeaRig.helpers.rock;
 const { rngOf, ramp, mixc, mask, facets, shade, rim, under, speck, vnoise, hash, rock } = K;
-const L = (a, n, loop, when) => ({ a, n, loop, when });
 const SHELLM = { tones: ['#f6e6c8', '#e2c498', '#b8926e', '#82607a'], edge: ['#8a6470', '#463048'], spec: '#fff0d4', core: '#4a3048' };
 const SCAL = { tones: ['#fbe2c4', '#f0b894', '#c8826c', '#8c566c'], edge: ['#a06670', '#4c2c4c'], spec: '#fff0dc' };
 const TEST = { tones: ['#ecf2d4', '#c8dcaa', '#98b48c', '#66808a'], edge: ['#6c8486', '#38405a'], spec: '#f8fce6' };
@@ -79175,7 +79054,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="a793d8fefe4f";
+<script>window.GD_BUILD="7cdd9c1a6f17";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
