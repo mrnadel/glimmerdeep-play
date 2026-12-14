@@ -48161,7 +48161,8 @@ function sdlFinish(){ const p = SDL.plan; if(!p || !rdSub() || rdSub().id !== p.
   sdlBridge();
 }
 // the basins as shaped, whatever was dug since: open to the bed, solid under and beside it (nothing drains into a cave), then filled
-const SD_BACK = { hot_spring_terraces: ['#e4f8f0', '#9cdcd4', '#5cb4bc'], mangrove_coast: ['#8cecdc', '#4cc4c8', '#2c8ca8'], savanna: ['#ffe4b8', '#c0a8c0', '#60689c'] };
+// (fb 20261214-164405: the mangrove back wall was teal, so a pool drained by a dug bed left a dry slab that read as frozen water; clay reads as a pit wall dry and the water tints it wet)
+const SD_BACK = { hot_spring_terraces: ['#e4f8f0', '#9cdcd4', '#5cb4bc'], mangrove_coast: ['#cfc7a2', '#aaa98a', '#7d8672'], savanna: ['#ffe4b8', '#c0a8c0', '#60689c'] };
 function sdlFill(p){ const back = SD_BACK[p.id]; for(const q of p.pools){ const side = q.terrace ? 0 : 6;   // (a terrace's lips are its own: nothing is built up beside it)
     for(let x = q.x0 - side; x <= q.x1 + side; x++){ const inside = x >= q.x0 && x <= q.x1, bed = inside ? q.bed[x - q.x0] : q.lvl - 1;
       // the far side of the basin, seen through the water: milky stone at the springs, pale sand on the shore
@@ -79118,7 +79119,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="a93f7275f947";
+<script>window.GD_BUILD="73248cdaa3a3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
