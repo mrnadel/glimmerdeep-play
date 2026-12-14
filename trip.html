@@ -78775,6 +78775,216 @@ if (typeof Tip !== 'undefined' && Tip.effectLines) Tip.effectLines((inst, d) => 
   ? [{ t: 'Thrusts that reach two foes are crits', p: 3 }, { t: 'Throw held longer hits harder, hardest on the glint', p: 3 }] : null);
 const SpearLooks = window.SpearLooks = { off: false, draw, variantOf, VARIANT, HEADS };
 })();
+// Halberds and chain flails (weapon pass: the polearm / flail family), Dead Cells in this game's terms.
+// Dead Cells analogues (deadcells.wiki.gg): the Symmetrical Lance (a long pole, the second swing reaches behind you, three hits with weight on the last) for the halberd's
+// long arc, the Giantkiller / Ferryman's Lantern idea (slow wind-up, the whole body behind one big blow) for its weight; no flail exists there, so the ball's own physics is the idea.
+// Concept sheets (previews, not in git): shots/pp/concept/halberd_types.png, halberd_body.png, flail_types.png, flail_body.png of the weapon pass.
+// - HALBERD HELD: one designed head per item (iron axe + spike + hook, black iron bardiche crescent, glimmer spike with twin crystal wings, watchman's axe with a lantern crook and bell);
+//   a 1 px pole as long as the swing really reaches (the sweep is 1.25x the plan's reach: the drawn head is where the hit lands), no outline ring, light from the top left.
+//   Ready: the pole is raised in a guard (planted two-hand stance, the free arm up the shaft). The click: the pole is drawn back overhead, the hips turn away, the weight goes onto the back
+//   foot; the strike turns the hips through, the front knee drops and the head sweeps a wide arc down to the ground; where it lands it kicks up dust and grit.
+//   UNSEAT (the special): the pole is thrust out, a beat of the hook, then yanked back with the body leaning away.
+// - FLAIL HELD: a short 1 px haft with a ring cap and a chain of real links (a rope of five joints stepped every frame): it hangs and swings as you walk, rises in the wind-up, whips round in
+//   the ring (the chain stretches out taut behind the ball, which trails an arc) and bounces back; a hit jolts the ball. Iron: spiked ball. Black iron: a big dark ball with long spikes.
+//   Rattling: three small spiked weights on three chains of different lengths that clatter against each other.
+// - BODY: halberd: wind-up lean back, hip twist, wide planted legs, strike lunge. Flail: the body leads the ball, shoulders wound back then thrown round through the ring.
+// - TRAILS: thin tier-tinted streaks (two parallel on the halberd head, one behind the ball), not the shared white crescent.
+// - SOUND: layered from existing sounds only (pole creak, whoosh, scrape, chain rattle, a ring on the hit).
+// - TOOLTIP: the descriptions said "thrust" and "three-hit combo": neither is true. They now say what the swing does.
+// Gameplay numbers are unchanged (arc, reach, timing, damage are the plan's rows in attackkinds_game.js and combochain_game.js).
+(function () {
+'use strict';
+const HL = window.HeldLooks, U = HL && HL.util;
+if (!HL || !U || typeof Combat === 'undefined' || typeof Items === 'undefined' || !Combat.drawHeld || typeof cbStart === 'undefined') return;
+const { G, build, stamp, rampMetal, rampColor, WOOD, hex } = U;
+const PL = window.PolearmLooks = { headOf: d => headOf(d), ballOf: d => ballOf(d), off: false, tr: [], pz: null, fl: null, jolt: -9, stat: { swings: 0, trails: 0, dust: 0, hits: 0, err: 0 } };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EO = t => 1 - (1 - t) * (1 - t), EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const kindOf = inst => { const d = inst && Items.def(inst); return d ? d.kind : null; };
+const held = () => { try { const st = typeof itSel === 'function' ? itSel() : null; const k = kindOf(st); return k === 'halberd' || k === 'chain_flail' ? st : null; } catch (e) { return null; } };
+const cur = () => { try { return CB.atk; } catch (e) { return null; } };
+const akAtk = (a, id) => !!(a && a.ak && a.ak.id === id);
+const frameNo = () => { try { return Math.floor((typeof time === 'number' ? time : 0) * 60); } catch (e) { return 0; } };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const sound = (n, v, x, y, p) => { try { snd(n, v, x, y, { pitch: p }); } catch (e) { globalThis.softFail?.(e); } };
+const EXTRA = { E: hex('#fbe373'), F: hex('#c98a26'), f: hex('#c8f6ff'), a: hex('#6fe0f2'), b: hex('#3fc2de'), t: hex('#f4ecd6'), v: hex('#c0ae8a'), W: [255, 250, 232], k: hex('#e4d2a2'), j: hex('#9a8460') };
+
+// ---------- the halberd heads: columns run along the pole (tip right), rows across (top = the up side when aimed right); k0 = the pole's row ----------
+// h l m d = the metal ramp (bright top edge, dark underside), E F = gold, f a b = crystal; the pole itself is drawn separately
+const HH = {
+  iron: { k0: 6, g: G(['....................', '....................', '....................', '....hh..............', '....lmh.............', '.....mdh.hhhh.......', 'wwwwwddlhhhhhhhhhhhh', '...hhhhhm...........', '..hllllllm..........', '..hlllllmmm.........', '..hllllmmmd.........', '...hllmmmd..........', '....hmmmd...........', '.....hmdd...........', '......dd............']) },
+  black: { k0: 3, pal: { h: [176, 168, 208], l: [128, 120, 166], m: [86, 80, 118], d: [52, 48, 78], e: [30, 28, 48] },
+    g: G(['....................', '.................h..', '................hl..', 'wwwwwdlhhhhhhhhhhlm.', '....dml......hhlmm..', '....dmll....hlmmm...', '.....dmllllllmmmd...', '......dmmmmmmmdd....', '........dddddd......']) },
+  gli: { k0: 5, g: G(['...hh....hh.........', '...hlh...hlh........', '....lmh.hlmh........', '.....mlhhlm...h.....', '.....mflflm..hl.....', 'wwwwwddlffllhhhhhhhh', '.....mdfldm...dl....', '.....mdhhdm....d....', '....lmdhhdml........', '...hlh.dd.hlh.......', '...hh......hh.......']) },
+  watch: { k0: 8, g: G(['.....EEEEEEE........', '....EF......E.......', '....E.......F.......', '....F......EFE......', '....E.....EFFFE.....', '....F.....EFFFFE....', '.....E....FEEEEF....', '.....E..............', 'wwwwwdlhhhhhhhhhhhhh', '....mllhhm..........', '....mmllmmd.........', '....dmmllmmd........', '.....dmmmmdd........', '......dddd..........']) },
+};
+const HOF = { iron_halberd: 'iron', black_iron_halberd: 'black', glimmer_halberd: 'gli', watchman_s_halberd: 'watch' };
+const hdOf = d => HOF[d.id] || ['iron', 'iron', 'iron', 'gli', 'gli'][d.tier | 0] || 'iron';
+const palC = {};
+function palOf(d, V) { const key = d.id + '|' + (d.tier | 0); if (palC[key]) return palC[key];
+  const R = d.kind === 'halberd' && hdOf(d) === 'gli' ? rampColor(d.color || '#3fc2de') : rampMetal(d.tier | 0), P = Object.assign({}, R, WOOD, EXTRA); if (V && V.pal) for (const k in V.pal) P[k] = V.pal[k]; return palC[key] = P; }
+const built = {};
+function headOf(d) { const k = hdOf(d), V = HH[k], key = 'pl|' + d.id; return built[key] || (built[key] = { V, k, B: build(V.g, palOf(d, V), key, 1), tip: V.g[0].length - 1, P: palOf(d, V) }); }
+function shaftCol(i, ebony, P) { return ebony ? (i % 7 === 0 ? P.y : i % 3 === 0 ? hex('#4a3636') : hex('#352828')) : (i % 5 === 0 ? P.y : i % 2 === 0 ? P.w : P.u); }
+
+// ---------- the swing: what the pole does ----------
+const WIND = { x: -2.4, lean: -.34, chest: -.14, head: -.1, twist: -.6, hN: .15, kN: 1.1, hF: -.5, kF: 1.0, y: -2.6, aF: 2.4, eF: .35, sq: .92 };
+const STRK = { x: 4, lean: .75, chest: .12, head: .2, twist: .65, hN: 1.3, kN: .2, hF: -1.25, kF: .05, y: -3.4, aF: .7, eF: .4, sq: 1.07 };
+const FWIND = { x: -2, lean: -.4, chest: -.2, head: -.12, twist: -.85, hN: .25, kN: .9, hF: -.55, kF: .8, y: -2.2, aF: 1.4, eF: .3, sq: .93 };
+const FSTRK = { x: 2.6, lean: .6, chest: .14, head: .14, twist: .85, hN: 1.15, kN: .3, hF: -1, kF: .1, y: -2.6, aF: -.9, eF: .5, sq: 1.06 };
+cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { plBegin(); } catch (e) { PL.stat.err++; globalThis.softFail?.(e); } return r; });
+function plBegin() { const a = cur(); if (!a || !a.ak || a.plb || PL.off) return; const id = a.ak.id, d = a.it && Items.def(a.it); if (!d || (d.kind !== 'halberd' && d.kind !== 'chain_flail') || (id !== 'halberd' && id !== 'chain_flail')) return;
+  a.plb = 1; PL.stat.swings++;
+  // facing left the idle arm angle is stored negated: without this the wind-up swings the long way round, under the feet (looks only: the hit sweep runs a0..a1)
+  if (a.from < 0) a.from = -a.from; PL.sw = { t0: time, id };
+  if (typeof WM !== 'undefined' && WM.on) { a.wm = Object.assign({}, a.wm || {}, { n: id === 'halberd' ? 'slam' : 'whirl', wind: a.ak.w, strike: a.ak.sw, hold: 0, step: 0, hop: 0, drive: 0, big: id === 'halberd' ? 1 : 0, keys: null, w: id === 'halberd' ? WIND : FWIND, s: id === 'halberd' ? STRK : FSTRK }); a.wmS = false; } }
+const unseat = a => !!(a && !a.ak && a.kind === 'spear' && kindOf(a.it) === 'halberd');
+const spinning = a => !!(a && !a.ak && a.kind === 'sword' && kindOf(a.it) === 'chain_flail');
+// the share of the swing (-1 wind .. 0 strike start .. 1 end of strike .. 2 recovery end) for an ak attack
+function prog(a) { if (!a || !a.ak || typeof wmPhase !== 'function') return null; const ph = wmPhase(a); return ph.p === 0 ? -1 + EO(ph.k) : ph.p === 1 ? ph.k : 1 + (ph.p === 2 ? 0 : ph.k); }
+
+// ---------- the head's reach and where it is drawn ----------
+const reachOf = (inst, a) => { const R = a && a.akR ? a.akR : Items.stats(inst).radius * 1.25; return clamp(R, 30, 90); };
+const rotv = (dx, dy, r) => { const s = dx < 0 ? -1 : 1, c = Math.cos(r * s), q = Math.sin(r * s); return [dx * c + dy * q, dy * c - dx * q]; };
+const ownHand = (hx, hy) => !!(typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors && R3D.hand && Math.abs(R3D.hand.x - hx) < .01 && Math.abs(R3D.hand.y - hy) < .01);
+
+// the rig canvas is 128x64 (rig L-space: x forward, y down, about x -64..64, y -46..18): a pole pointing up or down is slid back through the hands so the head stays on the canvas
+function slideOf(hx, hy, n, T) { let m = T; if (n[1] < -.02) m = Math.min(m, (hy + 39) / -n[1]); else if (n[1] > .02) m = Math.min(m, (12 - hy) / n[1]); if (n[0] > .02) m = Math.min(m, (55 - hx) / n[0]); else if (n[0] < -.02) m = Math.min(m, (hx + 55) / -n[0]); return Math.max(0, T - Math.max(14, m)); }
+function drawHalberd(put, hx, hy, dx, dy, inst, o) { const d = Items.def(inst), H = headOf(d), P = H.P, own = ownHand(hx, hy), a = own ? cur() : null, ebony = H.k === 'black';
+  const hal = akAtk(a, 'halberd'), uns = own && unseat(a), pr = hal ? prog(a) : null; let tilt = 0, ext = 0;
+  if (own && !a) tilt = .5 + .04 * Math.sin(frameNo() / 24);
+  else if (hal) { tilt = pr < 0 ? L(EO(-pr), 0, 0) : 0; if (pr > 1) tilt = L(clamp(pr - 1, 0, 1), 0, .5); }
+  if (uns) { const u = clamp(a.t / a.T, 0, 1); ext = u < .38 ? 11 * EO(u / .38) : u < .7 ? L(EI((u - .38) / .32), 11, -4) : L(EI((u - .7) / .3), -4, 0); tilt = .5 * (1 - Math.min(1, u * 4)) * 0 + (u > .38 ? .1 * Math.sin((u - .38) / .62 * Math.PI) : 0); }
+  else if (!hal && o && o.ext) ext = o.ext;
+  let n = tilt ? rotv(dx, dy, tilt) : [dx, dy];
+  // a sweep that ends below the aim stops where the head meets the ground instead of sliding the whole pole back
+  if (n[1] > .34) n = [(n[0] < 0 ? -1 : 1) * Math.sqrt(1 - .34 * .34), .34];
+  const T = reachOf(inst, hal ? a : null), s0 = T - H.tip, px = n[1], py = -n[0];
+  ext -= slideOf(hx, hy, n, T + ext);
+  const Pp = (s, k, c) => put(Math.floor(hx + n[0] * (s + ext) + px * k + .5), Math.floor(hy + n[1] * (s + ext) + py * k + .5), c);
+  // standing, the butt of an upright pole rests on the ground instead of running through it
+  const gnd = own && typeof player !== 'undefined' && player.onGround ? 1 : 99, above = s => hy + n[1] * (s + ext) <= gnd;
+  for (let s = -9; s <= s0 + 5; s += .4) if (above(s)) Pp(s, 0, shaftCol(Math.floor(s + 40), ebony, P));
+  for (let s = 9; s <= 11.6; s += .4) if (above(s)) Pp(s, 0, EXTRA.k);   // the free hand's grip: a cord wrap a third of the way up
+  if (above(-9)) { Pp(-9, 0, P.e || P.d); Pp(-8.5, 0, P.e || P.d); Pp(-8, 1, P.d); }
+  stamp(put, hx, hy, n[0], n[1], H.B, H.V.k0, s0, ext);
+  if (own) { PL.pz = { hx, hy, dx: n[0], dy: n[1], ext, len: T, s0, k0: H.V.k0 };
+    if (hal && pr != null && pr > 0 && pr < 1) for (let i = 0; i < 4; i++) { const s = s0 + 2 - i * 3.5 - pr * 3; Pp(s, 3 + i, P.h); Pp(s - 1, 3 + i, P.l); Pp(s, -3 - i, P.l); } }   // wind lines behind the head on the strike
+  return true; }
+
+// ---------- the flail ----------
+// the three heads: a sampled ball for the iron flail, a bigger darker one, three small weights
+const BALL = {
+  iron: G(['...h...', '.h.hl.h', '..hlmh.', 'hlmmmdl', '.hmmdd.', 'h.dddd.h', '...d...']),
+  black: G(['..h...h..', '.hh.hl.hh', '..hlmmh..', 'h.lmmmdl.', '.hmmmmdd.', 'h.mmmddd.', '.hdddddd.', '..d.dd.d.', '.d..d..d.']),
+  rat: G(['.hh.', 'hlmd', 'hmdd', '.dd.']),
+};
+const FV = { iron_chain_flail: 'iron', black_iron_chain_flail: 'black', rattling_flail: 'rat' };
+const flBuilt = {};
+function ballOf(d) { const k = FV[d.id] || 'iron', key = 'fb|' + d.id; if (flBuilt[key]) return flBuilt[key]; const P = Object.assign({}, rampMetal(d.tier | 0), WOOD, EXTRA);
+  if (k === 'black') Object.assign(P, { h: [168, 160, 202], l: [118, 110, 156], m: [78, 72, 110], d: [46, 42, 70] });
+  return flBuilt[key] = { k, B: build(BALL[k], P, key, 1), P, r: k === 'black' ? 4.5 : k === 'rat' ? 2 : 3.5 }; }
+// one chain: joints from the anchor to the ball, stepped like a rope (verlet): free to slacken, never longer than its length
+function mkChain(n, x, y, len) { const p = []; for (let i = 0; i < n; i++) p.push({ x, y: y + len * i / (n - 1), px: x, py: y + len * i / (n - 1) }); return { p, len }; }
+function stepChain(c, ax, ay, len, dtF, grav, damp, off) { const p = c.p, n = p.length, seg = len / (n - 1); p[0].x = ax; p[0].y = ay; p[0].px = ax; p[0].py = ay;
+  for (let i = 1; i < n; i++) { const q = p[i], vx = (q.x - q.px) * damp, vy = (q.y - q.py) * damp; q.px = q.x; q.py = q.y; q.x += vx; q.y += vy + grav * dtF; }
+  for (let it = 0; it < 5; it++) for (let i = 1; i < n; i++) { const a = p[i - 1], q = p[i], ex = q.x - a.x, ey = q.y - a.y, d = Math.hypot(ex, ey) || .001; if (d > seg) { const k = (d - seg) / d; if (i === 1) { q.x -= ex * k; q.y -= ey * k; } else { a.x += ex * k * .5; a.y += ey * k * .5; q.x -= ex * k * .5; q.y -= ey * k * .5; } } }
+  p[0].x = ax; p[0].y = ay; c.len = len; }
+function drawFlail(put, hx, hy, dx, dy, inst, o) { const d = Items.def(inst), Bl = ballOf(d), P = Bl.P, own = ownHand(hx, hy), a = own ? cur() : null, fa = akAtk(a, 'chain_flail'), sp = own && spinning(a), fr = frameNo(), rat = Bl.k === 'rat';
+  const pr = fa ? prog(a) : null;
+  // the haft: 1 px, a grip wrap, an iron ring cap that the chain hangs from
+  const n = [dx, dy], px = n[1], py = -n[0], HS = 11, ext = (o && o.ext) || 0;
+  const Pp = (s, k, c) => put(Math.floor(hx + n[0] * (s + ext) + px * k + .5), Math.floor(hy + n[1] * (s + ext) + py * k + .5), c);
+  for (let s = -4; s <= HS; s += .4) Pp(s, 0, s > 1 && s < 4 || s > 6 && s < 8 ? WOOD.y : Math.floor(s + 20) % 2 ? WOOD.w : WOOD.u);
+  Pp(HS + .5, 0, P.l); Pp(HS + 1, 0, P.m); Pp(HS + 1, 1, P.h); Pp(HS + 1.5, -1, P.d); Pp(-4, 0, P.e || P.d);
+  const Tx = hx + n[0] * (HS + 1.5 + ext) + .5, Ty = hy + n[1] * (HS + 1.5 + ext) + .5;
+  if (sp) return true;   // the tether spin draws its own whirling ball
+  // how far out the chain is let: short while ready, longer in the wind-up, fully out in the ring, back in the recovery
+  const out = !fa ? 0 : pr < 0 ? .45 * EO(1 + pr) : pr <= 1 ? .45 + .55 * EI(clamp(pr * 3, 0, 1)) : 1 - EO(clamp(pr - 1, 0, 1)), base = rat ? 7 : 9, reach = Math.max(base, (a && a.akR ? a.akR : Items.stats(inst).radius * 2.3) - HS - Bl.r - 1), Lc = base + (reach - base) * out;
+  let F = PL.fl; const key = d.id;
+  if (!F || F.key !== key || fr - F.fr > 30 || fr < F.fr || Math.hypot(F.ax - Tx, F.ay - Ty) > 40) { F = PL.fl = { key, fr, ax: Tx, ay: Ty, ch: rat ? [mkChain(4, Tx, Ty, 7), mkChain(4, Tx, Ty, 9), mkChain(4, Tx, Ty, 11)] : [mkChain(6, Tx, Ty, Lc)] }; }
+  if (F.fr !== fr || F.ax !== Tx || F.ay !== Ty) { const k = clamp(fr - F.fr, 1, 3);
+    // the hero's own run drags the weight behind him (the rig frame moves with him)
+    const drag = own && typeof player !== 'undefined' ? -player.vx * (player.face || 1) / 60 * .6 : 0;
+    for (let s = 0; s < k; s++) { F.ch.forEach((c, i) => { for (const q of c.p) { q.x += drag; q.px += drag; } stepChain(c, rat ? Tx + (i - 1) * 1.7 : Tx, Ty, rat ? [7, 9, 11][i] * (1 + (Lc - base) / 22) : Lc, 1, .5, .965); }); }
+    F.fr = fr; F.ax = Tx; F.ay = Ty; }
+  const jolt = PL.jolt > 0 && time - PL.jolt < .14 ? (time - PL.jolt) / .14 : 1, jx = jolt < 1 ? Math.round(Math.sin(fr * 5) * 2 * (1 - jolt)) : 0, jy = jolt < 1 ? Math.round(Math.cos(fr * 7) * 1.5 * (1 - jolt)) : 0;
+  const bw = Bl.B[0].length, bh = Bl.B.length; let tips = [];
+  F.ch.forEach(c => { const p = c.p, m = p.length;
+    for (let i = 0; i < m - 1; i++) { const A = p[i], Bq = p[i + 1], dd = Math.hypot(Bq.x - A.x, Bq.y - A.y), nn = Math.max(1, Math.round(dd / 1.3)); for (let j = 0; j < nn; j++) { const t = j / nn; put(Math.floor(A.x + (Bq.x - A.x) * t), Math.floor(A.y + (Bq.y - A.y) * t), (i + j) % 2 ? P.l : P.m); } }
+    const e = p[m - 1], bx = Math.floor(e.x) + jx, by = Math.floor(e.y) + jy;
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const c0 = Bl.B[y][x]; if (c0) put(bx + x - (bw >> 1) - 1, by + y - (bh >> 1) - 1, c0); }
+    tips.push(e); });
+  if (own) PL.pz = { fl: tips.map(e => ({ x: e.x, y: e.y })), r: Bl.r };
+  return true; }
+
+Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst, o) {
+  const d = inst && Items.def(inst); if (!d || PL.off || HL.off || (d.kind !== 'halberd' && d.kind !== 'chain_flail') || !d.body || (typeof GearSets !== 'undefined' && GearSets.GEAR && GearSets.GEAR[d.id])) return base.apply(this, arguments);
+  return d.kind === 'halberd' ? drawHalberd(put, hx, hy, dx, dy, inst, o) : drawFlail(put, hx, hy, dx, dy, inst, o); });
+
+// ---------- the body ----------
+const fa = () => (typeof rig !== 'undefined' && isFinite(rig.a) ? rig.a : 1.4);
+function plPose(s) { const st = held(); if (!st || busy()) return null; const k = kindOf(st), a = cur(), P = Object.assign({}, s), aim = clamp(fa(), -.4, 2.9);
+  if (k === 'halberd') {
+    if (unseat(a)) { const u = clamp(a.t / a.T, 0, 1), out = u < .38 ? EO(u / .38) : u < .7 ? 1 - 2 * EI((u - .38) / .32) : -1 + EI((u - .7) / .3);
+      P.lean = (P.lean || 0) + .5 * out; P.x = (P.x || 0) + 2.6 * out; P.twist = (P.twist || 0) + .35 * out; P.head = (P.head || 0) + .15 * out; P.y = (P.y || 0) - 1.2 * Math.abs(out);
+      P.hN = Math.max(P.hN || 0, .8 + .3 * Math.max(0, out)); P.kN = Math.max(P.kN || 0, .6); P.hF = Math.min(P.hF || 0, -.9); P.kF = Math.max(P.kF || 0, .5); P.aF = aim + .2; P.eF = .5; }
+    else if (akAtk(a, 'halberd')) { const pr = prog(a); if (pr != null && pr > 1) { const k2 = clamp(pr - 1, 0, 1); P.sq = (P.sq || 1) * (1 - .04 * Math.sin(k2 * Math.PI)); P.head = (P.head || 0) + .12 * Math.sin(k2 * Math.PI); P.y = (P.y || 0) + .8 * Math.sin(k2 * Math.PI); } }
+    else if (!a) { P.aF = aim + .45; P.eF = .7; P.hN = Math.max(P.hN || 0, .45); P.hF = Math.min(P.hF || 0, -.4); P.kN = Math.max(P.kN || 0, .7); P.kF = Math.max(P.kF || 0, .6); P.lean = (P.lean || 0) + .06; }
+    else return null; }
+  else { if (akAtk(a, 'chain_flail')) { const pr = prog(a); if (pr != null && pr >= 0 && pr <= 1) P.y = (P.y || 0) - 1.4 * Math.sin(pr * Math.PI); else if (pr != null && pr > 1) P.lean = (P.lean || 0) + .1 * Math.sin(clamp(pr - 1, 0, 1) * Math.PI); else return null; }
+    else return null; }
+  for (const key of ['aF', 'eF', 'twist', 'lean', 'head', 'y', 'x', 'sq', 'hN', 'kN', 'hF', 'kF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused || PL.off) return r;
+  try { const q = plPose(r || pose); return q || r; } catch (e) { PL.stat.err++; globalThis.softFail?.(e); return r; } });
+if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () { const r = o.apply(this, arguments); return r || (held() ? 'sword' : null); });
+
+// ---------- trails (thin, tier-tinted) and the ground kick ----------
+const mixh = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+let last = null, grit = [];
+Mobs.hooks.tick.push(dt => { try { const now = time; while (PL.tr.length && now - PL.tr[0].t > .3) PL.tr.shift(); grit = grit.filter(g => now - g.t0 < g.ttl);
+  const st = held(), a = cur(); if (!st || busy() || !a || !a.ak || !PL.pz) { last = null; return; }
+  const id = a.ak.id, pr = prog(a); if (pr == null || typeof L2W !== 'function') { last = null; return; }
+  const z = PL.pz, hal = id === 'halberd'; let pts = null;
+  if (hal && z.len) { pts = [.78, 1].map(f => { const s = z.s0 - 1 + (z.len - z.s0 + 1) * f; return L2W(z.hx + z.dx * (s + z.ext), z.hy + z.dy * (s + z.ext)); }); }
+  else if (!hal && z.fl) pts = z.fl.map(e => L2W(e.x, e.y));
+  if (!pts) { last = null; return; }
+  if (pr > 0 && pr < 1.12) { if (last && last.length === pts.length) pts.forEach((w, i) => { const q = last[i], j = Math.hypot(w.x - q.x, w.y - q.y) > 40; PL.tr.push({ x: w.x, y: w.y, px: j ? w.x : q.x, py: j ? w.y : q.y, t: now, i, hal }); PL.stat.trails++; }); last = pts; } else last = null;
+  // the strike ends: the head bites the ground (dust, grit, a scrape); the flail's ball snaps back (a ring of the chain)
+  if (pr >= 1 && !a.plEnd) { a.plEnd = 1; const w = pts[pts.length - 1], f = a.face || 1;
+    if (hal) { let hit = false; for (let k = 0; k < 6 && !hit; k++) if (typeof solid === 'function' && solid(w.x | 0, (w.y + k) | 0)) hit = true;
+      if (hit) { PL.stat.dust++; for (let i = 0; i < 7; i++) grit.push({ x: w.x, y: w.y, vx: (i - 3) * 9 * (i % 2 ? 1 : .7) - f * 4, vy: -12 - (i * 7 % 5) * 6, t0: now, ttl: .38 + (i % 3) * .06 });
+        sound('thud', .45, w.x, w.y, .62); sound('dig_stone', .35, w.x, w.y, .8); if (typeof Shake !== 'undefined') Shake.add(.9, f, .5); } else sound('whoosh', .25, w.x, w.y, .5); }
+    else { sound('cb_twang', .3, w.x, w.y, 1.9); sound('cb_twang', .18, w.x, w.y, 2.6); } }
+  if (pr > -.95 && pr < -.9 && !a.plWind) { a.plWind = 1; const w = player.x + player.w / 2, y = player.y + 6; if (hal) sound('cb_twang', .16, w, y, .45); else { sound('cb_twang', .22, w, y, 1.6); sound('cb_twang', .14, w, y, 2.1); } }
+  if (pr > 0 && pr < .08 && !a.plStr) { a.plStr = 1; const w = player.x + player.w / 2, y = player.y + 6; sound(hal ? 'gust' : 'whoosh', hal ? .4 : .4, w, y, hal ? .6 : .55); if (hal) sound('whoosh', .25, w, y, .85); } } catch (e) { PL.stat.err++; } });
+function overlay(Sd) { if (PL.off || !(PL.tr.length || grit.length) || typeof Items === 'undefined') return; const st = held(), d = st && Items.def(st), M = d && Items.TIERS[clamp(d.tier | 0, 0, 4)].metal; if (!M) return;
+  const now = time, core = mixh(M[2], '#ffffff', .25), fringe = M[1]; ctx.save(); ctx.imageSmoothingEnabled = false;
+  for (const q of PL.tr) { const u = (now - q.t) / (q.hal ? .2 : .16); if (u < 0 || u > 1) continue; const al = Math.pow(1 - u, 1.6) * (q.i === 0 && q.hal ? .35 : .55), dx = q.x - q.px, dy = q.y - q.py, n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+    for (let k = 0; k <= n; k++) { ctx.globalAlpha = al; ctx.fillStyle = u < .4 ? core : fringe; ctx.fillRect(Math.floor(q.px + dx * k / n) * Sd, Math.floor(q.py + dy * k / n) * Sd, Sd, Sd); } }
+  for (const g of grit) { const t = now - g.t0, u = t / g.ttl; ctx.globalAlpha = 1 - u * u; ctx.fillStyle = u < .5 ? '#b8a888' : '#8a7a5a'; ctx.fillRect(Math.floor(g.x + g.vx * t) * Sd, Math.floor(g.y + g.vy * t + 80 * t * t) * Sd, Sd, Sd); }
+  ctx.restore(); }
+PL.overlay = overlay;
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { overlay(Sd); } catch (e) { PL.stat.err++; globalThis.softFail?.(e); } });
+
+// ---------- the hit: layered sound, the ball is jolted ----------
+if (typeof wmHitSnd === 'function') wmHitSnd = extendFn(wmHitSnd, o => function (a, kind, x, y) { const r = o.apply(this, arguments);
+  try { if (a && a.ak && !PL.off) { if (a.ak.id === 'halberd') { PL.stat.hits++; sound('thud', .3, x, y, .7); sound('cb_slash', .18, x, y, .6); }
+      else if (a.ak.id === 'chain_flail') { PL.stat.hits++; PL.jolt = time; sound('cb_twang', .25, x, y, 1.3); sound('cb_hit', .2, x, y, 1.1); } } } catch (e) { PL.stat.err++; } return r; });
+
+// ---------- the words ----------
+const DESC = {
+  iron_halberd: 'An axe blade, a spike and a hook of iron on a long pole. Click to sweep it from overhead down to the ground in a wide arc: everything in the arc is hit.',
+  black_iron_halberd: 'A crescent blade of black iron on a long pole. Click to sweep it from overhead down to the ground in a wide arc: everything in the arc is hit.',
+  glimmer_halberd: 'A spike and twin crystal wings of glimmer on a long pole. Click to sweep it from overhead down to the ground in a wide arc: everything in the arc is hit.',
+  watchman_s_halberd: 'A narrow axe and a lantern crook of iron on a long pole. Click to sweep it from overhead down to the ground in a wide arc: everything in the arc is hit.',
+  iron_chain_flail: 'A spiked ball of iron on a chain. Click to swing the ball right round in a ring: it hits everything on the ring, but not the foe standing close to you.',
+  black_iron_chain_flail: 'A heavy spiked ball of black iron on a chain. Click to swing the ball right round in a ring: it hits everything on the ring, but not the foe standing close to you.',
+  rattling_flail: 'Three spiked weights of iron on three chains. Click to swing them right round in a ring: they hit everything on the ring, but not the foe standing close to you.',
+};
+function words() { let n = 0; for (const id in DESC) { const d = Items.def(id); if (d) { d.desc = DESC[id]; n++; } } PL.words = n; return n; }
+words(); { let t = 0; Mobs.hooks.tick.push(dt => { if (PL.words < 7 && (t += dt) > 1) { t = -9; words(); } }); }
+})();
 // Muzzle, part 2 (muzzle_game.js): the launchers that wrap late, so they sit OUTSIDE the feel layer (weaponfeel_game.js flash, smoke and shell run inside them and read rig.hand = the muzzle).
 //   cbThrow    every basic attack of a sling, bow, gun, disc, bola, orb, rack, mine layer ... (the shot, the cone, the mine, the flash)
 //   wmUse      every Z move that launches (the beam, the flare, the disc, the mines, the drones, the tether, the frost)
@@ -81468,7 +81678,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="4a248c304d30";
+<script>window.GD_BUILD="4009d203d4f8";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
