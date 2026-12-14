@@ -1,1 +1,1 @@
-{"build": "f8687646ece2", "commit": "37d56c9f5fb237eea2ee6866852e88609ad2148b", "changes": ["Weapon feel: space kinds"]}
+{"build": "d855923907e1", "commit": "72ca72ee56d039f8ccb8736a2c5d3f68afa3a95f", "changes": ["bootcheck: retry the page load once with 60 s when the 15 s limit is hit (slow PC)", "Weapon design: how Dead Cells would play each of the 31 kinds (docs only)", "Lifted rock: throw from mouse drag speed, charge budget, brighter ghost and impact ring", "Weapon feel: one signature source (WeaponSig), merged debug group, sound audit"]}

@@ -42682,7 +42682,10 @@ function ptSwap(from, to){ const held = Inventory.get(hsel)?.id === from; if(Inv
 const ptFloor = (x, from) => { x = clamp(Math.round(x), 2, W - 3); let y = clamp(Math.round(from), 4, H - 4); while(y < H - 3 && (!mask[y * W + x] || PASS[mask[y * W + x]])) y++; while(y > 4 && mask[(y - 1) * W + x] && !PASS[mask[(y - 1) * W + x]]) y--; return y; };
 
 // ---- the rock: torn out of the land, carried, thrown, and part of the land again where it lands
-const LF = { held: null, fly: [], aim: null, drop: 0 };
+const LF = { held: null, fly: [], aim: null, drop: 0, ch: 1 };
+// charge (user, 2026-12-14: "powers too crazy... not infinity without having to do something; upgrade it later"): a grab costs PT_COST, holding drains, it refills slowly
+// only while the hand is empty. Upgrades can raise PT_COST down / refill up later.
+const PT_COST = .34, PT_REFILL = .07, PT_HOLD = .05;
 const ptRock = (x, y) => x > 3 && x < W - 4 && y > 3 && y < H - 4 && (mask[y * W + x] === STONE || mask[y * W + x] === DIRT) && !(window.homeShellAt && homeShellAt(x, y));
 const PT_TONES = { [STONE]: ['#4c465a', '#7c768a', '#a8a2b6', '#cac4d8'], [DIRT]: ['#43291c', '#6e4a32', '#946444', '#bc8a5e'] };
 function ptBake(cells, r){ const c = document.createElement('canvas'), n = r * 2 + 3; c.width = c.height = n; const g = c.getContext('2d'), has = new Set(cells.map(q => q[0] + ',' + q[1])), at = (x, y) => has.has(x + ',' + y);
@@ -42700,16 +42703,17 @@ function ptCells(q){ const cells = []; for(let dy = -PT_R; dy <= PT_R; dy++) for
 const ptMass = c => clamp(c.cells.length / 250, .3, 1.3);
 // how hard a rock hits: speed and weight, never more than a strong spear (user, 2026-12-14: "hurt them depending on hit strength... not too strong")
 const ptDmg = (sp, c) => clamp(.5 + (sp - 80) / 130, .5, 2.6) * (.75 + .5 * ptMass(c));
-// the speed it leaves the hand with: a flick throws it that way; held still, it goes on away from you
-function ptThrowV(c, me){ const fast = Math.hypot(c.vx, c.vy);
-  if(fast > 90){ const k = Math.min(1.6, 520 / fast); return [c.vx * k, c.vy * k]; }
-  const dx = c.x - me.x, dy = c.y - me.y, d = Math.hypot(dx, dy) || 1, s = 90 + 190 * ptPower(); return [dx / d * s, dy / d * s - 40]; }
-function ptGrab(wx, wy){ if(LF.held || !ptHeld() || !RDG.ready || RDG.busy) return false; const q = ptFind(wx, wy), me = ptCentre(); if(!q || Math.hypot(q.x - me.x, q.y - me.y) > PT_REACH * (.55 + .45 * ptPower())) return false;
+// the speed it leaves the hand with: the mouse's own direction and speed over the last moments (user, 2026-12-14: "physics should come from
+// dragging my mouse direction and speed"). Mouse still = it just falls. Heavy rocks leave a little slower.
+function ptThrowV(c){ if(c.force) return c.force; const H = c.hist || [], t1 = H.length ? H[H.length - 1][0] : 0; let a = null; for(const h of H) if(h[0] > t1 - .1){ a = h; break; }
+  if(!a || H.length < 2 || time - t1 > .06) return [0, 0]; const b = H[H.length - 1], dt = Math.max(.03, b[0] - a[0]); let vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt, sp = Math.hypot(vx, vy);
+  if(sp < 45) return [0, 0]; const k = Math.min(1, 560 / sp) * (1.1 - .25 * ptMass(c)); return [vx * k, vy * k]; }
+function ptGrab(wx, wy){ if(LF.held || !ptHeld() || LF.ch < PT_COST || !RDG.ready || RDG.busy) return false; const q = ptFind(wx, wy), me = ptCentre(); if(!q || Math.hypot(q.x - me.x, q.y - me.y) > PT_REACH * (.55 + .45 * ptPower())) return false;
   const cells = ptCells(q); if(cells.length < 24) return false;
   for(const [dx, dy] of cells){ const i = (q.y + dy) * W + q.x + dx; mask[i] = 0; treeCol[i] = 0; } markDirty(q.x - PT_R - 2, q.y - PT_R - 2, q.x + PT_R + 2, q.y + PT_R + 2);
-  LF.held = ptChunk(cells, q.x, q.y); RD.J.home.torn = 1; rdSnd('dig_stone', { vol: .8, pitch: .55 }); rdSnd('crystal', { vol: .35, pitch: .6 }); try{ VFX.emit('land_dust', q.x, q.y + 4, { power: 2 }); }catch(e){ globalThis.softFail?.(e); } return true; }
-function ptRelease(){ const c = LF.held; if(!c) return; LF.held = null; const me = ptCentre(); [c.vx, c.vy] = ptThrowV(c, me);
-  c.t = 0; c.b = 0; c.spin = clamp(c.vx * .018, -6, 6); const sp = Math.hypot(c.vx, c.vy); ptBurst(c.x, c.y, 6 + (sp / 60 | 0), c, -c.vx * .15, -c.vy * .15, 40); if(sp > 200) shake = Math.max(shake, .6); LF.fly.push(c); if(LF.fly.length > 8) ptStamp(LF.fly.shift()); RD.J.home.threw = 1; rdSnd('whoosh', { vol: .45, pitch: .6 }); }
+  LF.ch -= PT_COST; LF.held = ptChunk(cells, q.x, q.y); RD.J.home.torn = 1; rdSnd('dig_stone', { vol: .8, pitch: .55 }); rdSnd('crystal', { vol: .35, pitch: .6 }); try{ VFX.emit('land_dust', q.x, q.y + 4, { power: 2 }); }catch(e){ globalThis.softFail?.(e); } return true; }
+function ptRelease(){ const c = LF.held; if(!c) return; LF.held = null; const me = ptCentre(); [c.vx, c.vy] = ptThrowV(c);
+  c.t = 0; c.b = 0; c.hist = null; c.spin = clamp(c.vx * .018, -6, 6); const sp = Math.hypot(c.vx, c.vy); ptBurst(c.x, c.y, 6 + (sp / 60 | 0), c, -c.vx * .15, -c.vy * .15, 40); if(sp > 200) shake = Math.max(shake, .6); LF.fly.push(c); if(LF.fly.length > 8) ptStamp(LF.fly.shift()); RD.J.home.threw = 1; rdSnd('whoosh', { vol: .45, pitch: .6 }); }
 const ptBodies = () => { const out = [[player.x - 1, player.y - 1, player.x + player.w + 1, player.y + player.h]]; if(typeof VL !== 'undefined') for(const v of VL.list) if(!v.leaving) out.push([v.x - 1, v.y - 1, v.x + 8, v.y + VL_H]); return out; };
 function ptStamp(c){ const cx = Math.round(c.x), cy = Math.round(c.y), B = ptBodies(); let n = 0;
   for(const [dx, dy, m] of c.cells){ const x = cx + dx, y = cy + dy; if(x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue; const i = y * W + x; if(mask[i] && !PASS[mask[i]]) continue; if(window.homeShellAt && homeShellAt(x, y)) continue; if(B.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) continue; mask[i] = m; treeCol[i] = 0; n++; }
@@ -42721,7 +42725,8 @@ function ptBurst(x, y, n, c, ax, ay, sp){ if(typeof parts === 'undefined') retur
 function ptImpact(c, nx, ny, sp){ const m = ptMass(c), pw = clamp((sp - 60) / 300, 0, 1);
   ptBurst(c.x + nx * c.r * .6, c.y + ny * c.r * .6, 4 + (pw * 12 | 0), c, nx * sp * .25, ny * sp * .25, 60 + 120 * pw);
   try{ VFX.emit(pw > .4 ? 'hit_spark' : 'land_dust', c.x + nx * c.r * .6, c.y + ny * c.r * .6, { power: 1 + pw * 3 }); }catch(e){ globalThis.softFail?.(e); }
-  shake = Math.max(shake, pw * 2.4 * m); rdSnd('dig_stone', { vol: .3 + .6 * pw, pitch: .6 - .25 * m + .2 * (1 - pw) }); }
+  if(pw > .15 && typeof parts !== 'undefined') for(let i = 0; i < 16; i++){ const a = i / 16 * 6.283; parts.push({ x: c.x + nx * c.r * .6, y: c.y + ny * c.r * .6, vx: Math.cos(a) * (50 + 110 * pw), vy: Math.sin(a) * (50 + 110 * pw) * .6, life: .25, max: .25, c: '#fff0b0', glow: true }); }   // a ring of light from the hit
+  shake = Math.max(shake, pw * 3.2 * m); rdSnd('dig_stone', { vol: .3 + .6 * pw, pitch: .6 - .25 * m + .2 * (1 - pw) }); }
 function ptStrike(c){ if(typeof Mobs === 'undefined' && typeof BS === 'undefined') return; const sp = Math.hypot(c.vx, c.vy); if(sp < 80) return; c.hitAt = c.hitAt || new Map();
   const fresh = o => !(c.hitAt.get(o) > c.t - .5), dmg = ptDmg(sp, c), hurt = (o, x, y, w, h, fn) => { if(Math.abs(x - c.x) > w / 2 + c.r - 2 || Math.abs(y - c.y) > h / 2 + c.r - 2 || !fresh(o)) return false; c.hitAt.set(o, c.t); fn(Math.sign(c.vx) || 1); return true; }, rebound = (x, y) => { ptImpact(c, Math.sign(c.x - x) * .7, -.3, sp); c.vx *= -.3; c.vy = -Math.abs(c.vy) * .25 - 20; c.spin = -c.spin * .5; };
   if(typeof BS !== 'undefined' && typeof bsHit === 'function') for(const b of BS.list){ if(b.dead || b.dying > 0 || b.corpse > 0 || b.story || b.mine) continue; if(hurt(b, b.x, b.y - b.h / 2, b.w, b.h, d => bsHit(b, dmg, d))){ rebound(b.x, b.y - b.h / 2); return; } }
@@ -42738,6 +42743,8 @@ function ptFlyStep(c, dt){ c.t += dt; c.vy = Math.min(460, c.vy + 520 * dt); c.r
 function ptCarry(dt){ const c = LF.held; if(!c) return; if(!ptHeld() || player.hp <= 0){ ptRelease(); return; }
   const me = ptCentre(), p = ptPower(), reach = PT_REACH * (.55 + .45 * p); let tx = mx, ty = my; const dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy); if(d > reach){ tx = me.x + dx / d * reach; ty = me.y + dy / d * reach; }
   if(p < .4){ ty += (.4 - p) * 80; tx += Math.sin(time * 23) * (.4 - p) * 6; }   // it can hardly hold it
+  if((LF.ch -= PT_HOLD * dt) <= 0){ LF.ch = 0; ptRelease(); return; }   // spent: it slips from the hold
+  (c.hist = c.hist || []).push([time, mx, my]); while(c.hist.length > 12) c.hist.shift();
   const k = Math.min(1, dt * (5 + 9 * p)), ox = c.x, oy = c.y, nx = c.x + (tx - c.x) * k, ny = c.y + (ty - c.y) * k;
   if(!ptBlocked(c, nx, ny)){ c.x = nx; c.y = ny; } else if(!ptBlocked(c, nx, c.y)) c.x = nx; else if(!ptBlocked(c, c.x, ny)) c.y = ny; else c.y -= 40 * dt;
   c.vx += ((c.x - ox) / Math.max(dt, .001) - c.vx) * Math.min(1, dt * 14); c.vy += ((c.y - oy) / Math.max(dt, .001) - c.vy) * Math.min(1, dt * 14);
@@ -42821,24 +42828,25 @@ function ptDrawRocks(){ const p = ptPower(), me = ptCentre(), c = LF.held;
   if(c) ptDrawAim(c, me, p);
   // the shard in the hand shows what it can take hold of, and how strong it still is
   if(!c && ptHeld() && p > 0){ ptDrawCursor(me, p);
-    const n = Math.ceil(p * 10); nctx.fillStyle = '#ffe08a'; for(let i = 0; i < n; i++){ const an = i / 10 * 6.283 + time * (.6 + p); nctx.globalAlpha = .35 + .4 * p; nctx.fillRect(Math.round(me.x + Math.cos(an) * 11), Math.round(me.y + 2 + Math.sin(an) * 4), 1, 1); } nctx.globalAlpha = 1; } }
+    const n = Math.ceil(Math.min(p, LF.ch) * 10); nctx.fillStyle = LF.ch < PT_COST ? '#b890d8' : '#ffe08a'; for(let i = 0; i < n; i++){ const an = i / 10 * 6.283 + time * (.6 + p); nctx.globalAlpha = .35 + .4 * p; nctx.fillRect(Math.round(me.x + Math.cos(an) * 11), Math.round(me.y + 2 + Math.sin(an) * 4), 1, 1); } nctx.globalAlpha = 1; } }
 // the cursor with the shard in hand: the size of what you would tear out (a ghost of the very ground), gold when in reach, dim when too far
 let ptGhost = null;
-function ptDrawCursor(me, p){ const reach = PT_REACH * (.55 + .45 * p), q = ptFind(mx, my), g = nctx, ok = !!q && Math.hypot(q.x - me.x, q.y - me.y) <= reach, ax = q ? q.x : Math.round(mx), ay = q ? q.y : Math.round(my), pulse = .5 + .5 * Math.sin(time * 5);
+function ptDrawCursor(me, p){ const reach = PT_REACH * (.55 + .45 * p), q = ptFind(mx, my), g = nctx, ok = !!q && LF.ch >= PT_COST && Math.hypot(q.x - me.x, q.y - me.y) <= reach, ax = q ? q.x : Math.round(mx), ay = q ? q.y : Math.round(my), pulse = .5 + .5 * Math.sin(time * 5);
   if(q && (!ptGhost || ptGhost.x !== q.x || ptGhost.y !== q.y || time - ptGhost.at > .25)) ptGhost = { x: q.x, y: q.y, at: time, cells: ptCells(q) }; else if(!q) ptGhost = null;
   const col = ok ? '#ffe9a0' : '#b890d8';
   if(ptGhost && q){ const has = new Set(ptGhost.cells.map(k => k[0] + ',' + k[1]));
-    for(const [dx, dy] of ptGhost.cells){ const edge = !has.has(dx + ',' + (dy - 1)) || !has.has(dx + ',' + (dy + 1)) || !has.has((dx - 1) + ',' + dy) || !has.has((dx + 1) + ',' + dy); g.fillStyle = col; g.globalAlpha = (edge ? 1 : .24 + .12 * pulse) * (ok ? 1 : .55); g.fillRect(q.x + dx, q.y + dy, 1, 1); } g.globalAlpha = 1; }
+    for(const [dx, dy] of ptGhost.cells){ const edge = !has.has(dx + ',' + (dy - 1)) || !has.has(dx + ',' + (dy + 1)) || !has.has((dx - 1) + ',' + dy) || !has.has((dx + 1) + ',' + dy); if(edge){ g.fillStyle = '#1a1020'; g.globalAlpha = .7; g.fillRect(q.x + dx + 1, q.y + dy + 1, 1, 1); } g.fillStyle = col; g.globalAlpha = (edge ? 1 : .24 + .12 * pulse) * (ok ? 1 : .55); g.fillRect(q.x + dx, q.y + dy, 1, 1); } g.globalAlpha = 1; }
   // ring at the cursor: its radius is the size of the grab; ticks at the four sides
   g.fillStyle = col; for(let a = 0; a < 28; a++){ if(a % 2) continue; const an = a / 28 * 6.283 + time * (ok ? 1.2 : .3), rr = PT_R + 3 + (ok ? pulse : 0); g.globalAlpha = ok ? .8 : .4; g.fillRect(Math.round(ax + Math.cos(an) * rr), Math.round(ay + Math.sin(an) * rr * .92), 1, 1); }
   for(const [tx, ty] of [[1, 0], [-1, 0], [0, 1], [0, -1]]){ g.globalAlpha = ok ? .9 : .45; g.fillRect(Math.round(ax + tx * (PT_R + 6)), Math.round(ay + ty * (PT_R + 6)), 1, 1); g.fillRect(Math.round(ax + tx * (PT_R + 7)), Math.round(ay + ty * (PT_R + 7)), 1, 1); }
   g.globalAlpha = 1;
   if(!ok){ const dx = ax - me.x, dy = ay - me.y, d = Math.hypot(dx, dy) || 1; for(let u = 10; u < Math.min(d, reach); u += 5){ g.globalAlpha = .35; g.fillRect(Math.round(me.x + dx / d * u), Math.round(me.y + dy / d * u), 1, 1); } g.globalAlpha = 1; } }
 // the rock in the hand: where a throw would go (dots to the first thing it hits) and how hard it would hit there (colour of the end ring)
-function ptDrawAim(c, me, p){ const g = nctx, [vx0, vy0] = ptThrowV(c, me), sp = Math.hypot(vx0, vy0), d = ptDmg(sp, c), hot = clamp((d - .5) / 2.1, 0, 1), col = hot > .66 ? '#ff9a6a' : hot > .33 ? '#fff0b0' : '#ffe08a';
+function ptDrawAim(c, me, p){ const g = nctx, [vx0, vy0] = ptThrowV(c), sp = Math.hypot(vx0, vy0), d = ptDmg(sp, c), hot = clamp((d - .5) / 2.1, 0, 1), col = hot > .66 ? '#ff9a6a' : hot > .33 ? '#fff0b0' : '#ffe08a';
   const s = { x: c.x, y: c.y, r: c.r, vx: vx0, vy: vy0 }; let ex = s.x, ey = s.y, hit = false;
   for(let i = 1; i <= 36; i++){ s.vy = Math.min(460, s.vy + 520 * .03); const nx = s.x + s.vx * .03, ny = s.y + s.vy * .03; if(ptBlocked(s, nx, ny)){ hit = true; break; } s.x = nx; s.y = ny; ex = nx; ey = ny; if(i % 2 === 0){ g.fillStyle = col; g.globalAlpha = Math.max(.12, .75 - i / 48); g.fillRect(Math.round(ex), Math.round(ey), 1, 1); } }
   if(hit || sp > 60){ g.fillStyle = col; for(let a = 0; a < 12; a++){ const an = a / 12 * 6.283 + time * 3; g.globalAlpha = hit ? .8 : .35; g.fillRect(Math.round(ex + Math.cos(an) * (3 + hot * 3)), Math.round(ey + Math.sin(an) * (3 + hot * 3)), 1, 1); } }
+  g.globalAlpha = .9; g.fillStyle = LF.ch < .15 ? '#ff7a6a' : '#9ad0ff'; g.fillRect(Math.round(c.x - 7), Math.round(c.y - c.r - 3), Math.round(14 * LF.ch), 1); g.globalAlpha = 1;   // charge left
   // strength bar over the rock: grows with the speed of the flick
   const w = Math.round(2 + hot * 12); g.globalAlpha = .6; g.fillStyle = '#2a2038'; g.fillRect(Math.round(c.x - 7), Math.round(c.y - c.r - 6), 14, 2); g.globalAlpha = .95; g.fillStyle = col; g.fillRect(Math.round(c.x - 7), Math.round(c.y - c.r - 6), Math.min(14, w), 2); g.globalAlpha = 1; }
 let PT_UP = null;   // the patch while it is on the wall (the front plants are cut away over it)
@@ -42862,18 +42870,18 @@ if(typeof campLights === 'function') campLights = extendFn(campLights, base => f
 RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, arguments); if(!RDG.ready || RDG.busy || !dt) return;
   try{ for(let i = LF.fly.length - 1; i >= 0; i--){ const q = LF.fly[i]; if(q.hov || q.go != null){ ptHover(q, dt); continue; } if(ptFlyStep(q, dt)){ ptStamp(LF.fly.splice(i, 1)[0]); continue; } if(q.rel && Math.random() < dt * 40) ptMote(q.x + (Math.random() - .5) * q.r, q.y - q.r * .5, 0); }
     if(!ptOn()) return; const H0 = RD.J.home;
-    ptTake(dt); ptCarry(dt);
+    ptTake(dt); ptCarry(dt); if(!LF.held) LF.ch = Math.min(1, LF.ch + PT_REFILL * dt);
     if(!H0.painted && H0.liftT != null && H0.liftT < PT_LIFE){ H0.liftT = Math.min(PT_LIFE, H0.liftT + dt); if(H0.liftT >= PT_LIFE) ptFinish(); }
     if(LF.drawing != null){ LF.drawing += dt; if(Math.random() < dt * 7) rdSnd('dig_stone', { vol: .12, pitch: 1.9 }); if(LF.drawing >= PT_SECS) ptFinish(); }
     if(LF.answer > 0) LF.answer -= dt;
     if((LF.keep = (LF.keep || 0) - dt) <= 0){ LF.keep = 1; ptKeepIt(); }
   }catch(e){ globalThis.softFail?.(e); } });
 // leaving a land: what is in the hand or the air stays in this one
-RDX.rdPlaceAll = extendFn(RDX.rdPlaceAll, base => function(){ LF.held = null; LF.fly.length = 0; LF.up = null; LF.drawing = null; return base.apply(this, arguments); });
+RDX.rdPlaceAll = extendFn(RDX.rdPlaceAll, base => function(){ LF.held = null; LF.ch = 1; LF.fly.length = 0; LF.up = null; LF.drawing = null; return base.apply(this, arguments); });
 // probes for the checks and the play bot: rock within reach, where a world point is on the screen, how much rock the land holds
 function ptNearRock(){ const me = ptCentre(); for(let d = 18; d < PT_REACH * .9; d += 4) for(let a = 0; a < 48; a++){ const x = Math.round(me.x + Math.cos(a / 48 * 6.283) * d), y = Math.round(me.y + Math.sin(a / 48 * 6.283) * d); if(ptRock(x, y) && ptRock(x, y + 3) && !ptBlocked({ r: 4 }, me.x + (x - me.x) * .5, me.y + (y - me.y) * .5)) return { x, y, cx: me.x, cy: me.y }; }
   for(let d = 18; d < PT_REACH * .9; d += 4) for(let a = 0; a < 48; a++){ const x = Math.round(me.x + Math.cos(a / 48 * 6.283) * d), y = Math.round(me.y + Math.sin(a / 48 * 6.283) * d); if(ptRock(x, y)) return { x, y, cx: me.x, cy: me.y }; } return null; }
-window.PaintIt = { fly: () => LF.fly.map(q => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.b]), fling: (vx, vy) => { if(!LF.held) return false; LF.held.vx = vx; LF.held.vy = vy; LF.held.x = player.x + 6; LF.held.y = player.y + 2; ptRelease(); return true; }, ghost: () => ptGhost ? { x: ptGhost.x, y: ptGhost.y, n: ptGhost.cells.length } : null, rock: ptNearRock, screen: (x, y) => [(x - camX - csMX()) * S, (y - camY - csMY()) * S], count: () => { let n = 0; for(let i = 0; i < mask.length; i++) if(mask[i] === STONE || mask[i] === DIRT) n++; return n; }, give: ptGive, finish: ptFinish, power: ptPower, grab: ptGrab, release: ptRelease, drain: () => { const H0 = RD.J.home; if(H0.liftT != null && !H0.painted) H0.liftT = PT_LIFE - .5; },
+window.PaintIt = { fly: () => LF.fly.map(q => [Math.round(q.x), Math.round(q.y), Math.round(q.vx), Math.round(q.vy), q.b]), fling: (vx, vy) => { if(!LF.held) return false; LF.held.force = [vx, vy]; LF.held.x = player.x + 6; LF.held.y = player.y + 2; ptRelease(); return true; }, ghost: () => ptGhost ? { x: ptGhost.x, y: ptGhost.y, n: ptGhost.cells.length } : null, rock: ptNearRock, screen: (x, y) => [(x - camX - csMX()) * S, (y - camY - csMY()) * S], count: () => { let n = 0; for(let i = 0; i < mask.length; i++) if(mask[i] === STONE || mask[i] === DIRT) n++; return n; }, give: ptGive, finish: ptFinish, power: ptPower, grab: ptGrab, release: ptRelease, drain: () => { const H0 = RD.J.home; if(H0.liftT != null && !H0.painted) H0.liftT = PT_LIFE - .5; },
   state: () => { const H0 = RD.J.home; return { seen: H0.shipSeen || 0, shardAt: H0.shardAt || null, liftT: H0.liftT == null ? null : +H0.liftT.toFixed(1), painted: H0.painted || 0, torn: H0.torn || 0, threw: H0.threw || 0, held: !!LF.held, fly: LF.fly.length, drawing: LF.drawing, hand: ptHeld(), wall: ptWall() }; } };
 }
 // The story's world (the steps, the goal card's words and E live in prog/story.js). There are no pieces of anything: the night stone went
@@ -73765,7 +73773,7 @@ Mobs.hooks.tick.push(dt => { wire(); ripTick(); burnTick(); iceTick(); flareTick
 // The per-weapon signature layer: `WeaponSig.get(item)` gives ANY weapon (an item id, a definition or an instance) a deterministic bundle of
 // feel data (sound, swing weight, impact, flash and trail tint, rarity layers, recoil) so no two weapons share one feel, even on one kind.
 // PURE DATA from the item's own fields (kind, tier, rarity, damage, speed, name words) plus a hash of its id: no per-weapon list to rot, the same
-// on every run and in every save, cached. The per-KIND feel (weaponfeel_game.js) consumes it; docs/testing/weaponfeel.md "WeaponSig" has the shape.
+// on every run and in every save, cached. The per-KIND feel and playback (weaponfeel_game.js: the ONLY consumer, it plays wf_* sounds) read it, so this is the one source of truth; docs/testing/weaponfeel.md "WeaponSig" has the shape.
 // Only the named overrides at the bottom (Toll Mace, twin blades, the four guns) are hand-set, as a table over kinds and a few ids.
 (() => {
   // ---------------- hashing: every seeded number is a pure function of the id and a label ----------------
@@ -73856,11 +73864,11 @@ Mobs.hooks.tick.push(dt => { wire(); ripTick(); burnTick(); iceTick(); flareTick
     const mix = F.amps.map((a, i) => i === 0 ? 1 : rd(clamp(a * span(id, 'amp' + i, .55, 1.45), .02, 1), 3));
     const ratios = (N.ratios || F.ratios).map((r, i) => i === 0 ? 1 : rd(r * span(id, 'rat' + i, .985, 1.015), 4));
     const decay = rd(F.decay * (.6 + .5 * w01) * span(id, 'dec', .8, 1.25) * (N.decay ? N.decay / F.decay : 1), 3);
-    const sound = { f0, fBase, wave: N.wave || F.wave, ratios, amps: N.amps ? N.amps.slice() : mix, detune: rd(span(id, 'det', -9, 9), 1), att: rd(.002 + .006 * w01 + .004 * rnd(id, 'att'), 4), decay,
+    const sound = { f0, fBase, kindF: K.f, wave: N.wave || F.wave, ratios, amps: N.amps ? N.amps.slice() : mix, detune: rd(span(id, 'det', -9, 9), 1), att: rd(.002 + .006 * w01 + .004 * rnd(id, 'att'), 4), decay,
       noise: rd(clamp(F.noise * span(id, 'noi', .7, 1.3), 0, 1), 3), bright: rd(clamp(F.bright + .04 * tier + span(id, 'br', -.04, .04), 0, 1), 3), family: fam, timbre: N.timbre || (F.synth ? 'synthetic' : F.bright > .6 ? 'chime' : F.decay > .5 ? 'bell' : F.bright < .2 ? 'dull' : 'metal') };
     // ---- swing weight (frames at 60 fps)
     const windup = clamp(Math.round(1.5 + cd * 60 * .22 + K.handle * 1.8 + w01 * 3 + span(id, 'wu', -.7, .7)), 2, 16), swing = clamp(Math.round(2 + cd * 60 * .2 + K.handle * 1.2 + w01 * 2 + span(id, 'sw', -.7, .7)), 2, 14);
-    const swingO = { windup, swing, whoosh: rd((windup + swing) / 60 * span(id, 'wl', .8, 1.1), 3), whooshF: rd(1700 / (.6 + .45 * K.handle + .5 * mass) * span(id, 'wf', .85, 1.15), 0), weight: rd(w01, 3) };
+    const swingO = { cd: rd(cd, 3), windup, swing, whoosh: rd((windup + swing) / 60 * span(id, 'wl', .8, 1.1), 3), whooshF: rd(1700 / (.6 + .45 * K.handle + .5 * mass) * span(id, 'wf', .85, 1.15), 0), weight: rd(w01, 3) };
     // ---- impact
     const hitstop = rd(clamp(.03 + .05 * w01 + span(id, 'hs', -.004, .004), .03, .08), 4);
     const sparkC = tone(F.ramp[3], id, 'sc', 14), n = Math.round(clamp(2 + F.hard * 6 + tier + span(id, 'sn', -1, 1.5), 1, 12));
@@ -73888,47 +73896,11 @@ Mobs.hooks.tick.push(dt => { wire(); ripTick(); burnTick(); iceTick(); flareTick
     list() { return Items.list().filter(isWeapon).map(d => d.id); },
     kinds() { const o = {}; for (const id of WeaponSig.list()) { const d = Items.def(id), k = d.kind; (o[k] = o[k] || []).push(id); } return o; },
     FAMILIES: Object.keys(FAM), family: item => { const d = defOf(item); return d ? familyOf(d) : null; }, ramp: fam => FAM[fam] ? FAM[fam].ramp.slice() : null,
+    // the weapons that fight (the sound and feel of the swing and the shot): every weapon but the digging tools, which have no swing at a foe (axe, pickaxe)
+    TOOL_KINDS: ['axe', 'pickaxe'], combat() { return WeaponSig.list().filter(id => WeaponSig.TOOL_KINDS.indexOf(Items.def(id).kind) < 0); },
     _reset() { CACHE.clear(); }, _force(id, s) { CACHE.set(id, s); },
-    // ---- audition: play a weapon's sound from its signature on the game's audio kit (Audio2.tap: the sfx bus); returns the params
-    audition(item, what) {
-      const s = WeaponSig.get(item); if (!s) return null; what = what || 'hit';
-      const T = window.Audio2 && Audio2.tap && Audio2.tap(); if (!T) return s;
-      const c = T.ctx, t0 = c.currentTime + .02, out = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : null; out.gain.value = .5; out.connect(T.dry); if (T.wet) { const wg = c.createGain(); wg.gain.value = .25; out.connect(wg); wg.connect(T.wet); }
-      const stop = (n, t) => { try { n.stop(t); } catch (e) { WeaponSig._err = e; } };
-      const noiseBuf = len => { const n = Math.max(1, c.sampleRate * len | 0), b = c.createBuffer(1, n, c.sampleRate), a = b.getChannelData(0); let z = hash(s.id) | 1; for (let i = 0; i < n; i++) { z = Math.imul(z ^ z >>> 15, 2246822507) + 374761393 | 0; a[i] = (z / 2147483648); } return b; };
-      const ring = (t, f, amp, dec, wave, det) => { const o = c.createOscillator(), g = c.createGain(); o.type = wave; o.frequency.value = f; o.detune.value = det || 0; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + s.sound.att); g.gain.exponentialRampToValueAtTime(.0008, t + s.sound.att + dec); o.connect(g); g.connect(out); o.start(t); stop(o, t + dec + .1); };
-      const hnoise = (t, len, f, q, amp, type) => { const b = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); b.buffer = noiseBuf(len); fl.type = type || 'bandpass'; fl.frequency.value = f; fl.Q.value = q; g.gain.setValueAtTime(amp, t); g.gain.exponentialRampToValueAtTime(.0008, t + len); b.connect(fl); fl.connect(g); g.connect(out); b.start(t); stop(b, t + len + .05); };
-      if (what === 'swing') {
-        const len = s.swing.whoosh, fl = c.createBiquadFilter(), g = c.createGain(), b = c.createBufferSource(); b.buffer = noiseBuf(len + .05); fl.type = 'bandpass'; fl.Q.value = 1.2 + 2 * s.sound.bright; fl.frequency.setValueAtTime(s.swing.whooshF * .5, t0); fl.frequency.exponentialRampToValueAtTime(s.swing.whooshF * 1.6, t0 + len * .6); fl.frequency.exponentialRampToValueAtTime(s.swing.whooshF * .7, t0 + len);
-        g.gain.setValueAtTime(.0008, t0); g.gain.linearRampToValueAtTime(.18 + .25 * s.swing.weight, t0 + len * .55); g.gain.exponentialRampToValueAtTime(.0008, t0 + len); b.connect(fl); fl.connect(g); g.connect(out); b.start(t0); stop(b, t0 + len + .05);
-        if (s.tick) ring(t0 + s.tick.gap, s.sound.f0 * 1.5, .1, .03, 'square');
-        return s;
-      }
-      // hit: the ringing body (partials), the thud under it, the spark hiss, the rarity tail; a gun adds its report
-      const Z = s.sound; Z.ratios.forEach((r, i) => ring(t0, Z.f0 * r, .22 * Z.amps[i] / (1 + i * .3), Z.decay * (1 - i * .18), i ? (Z.wave === 'square' ? 'sine' : Z.wave) : Z.wave, Z.detune * (i ? -1 : 1)));
-      const th = c.createOscillator(), tg = c.createGain(); th.type = 'sine'; th.frequency.setValueAtTime(s.impact.thudF * 1.8, t0); th.frequency.exponentialRampToValueAtTime(s.impact.thudF * .5, t0 + .12); tg.gain.setValueAtTime(.35 * s.impact.thud, t0); tg.gain.exponentialRampToValueAtTime(.0008, t0 + .06 + .12 * s.impact.thud); th.connect(tg); tg.connect(out); th.start(t0); stop(th, t0 + .3);
-      hnoise(t0, .03 + .05 * Z.noise, 1500 + 4000 * Z.bright, .8, .25 * Z.noise + .05, 'bandpass');
-      if (s.report) { hnoise(t0, s.report.len, s.report.f * 3, .6, .45 * s.report.crack, 'lowpass'); ring(t0, s.report.f, .3, s.report.len * .8, 'sine'); }
-      if (s.rarity.tail) ring(t0 + .05, s.rarity.tail.f, s.rarity.tail.amp, s.rarity.tail.len, 'sine');
-      if (s.tick) ring(t0 + s.tick.gap, Z.f0 * 1.02, .12 * s.tick.second, .05, Z.wave);
-      return s;
-    },
   };
   window.WeaponSig = WeaponSig;
-
-  // ---------------- debug: pick a kind, then a weapon, then Hit or Swing (docs/debug-ui.md) ----------------
-  const dbg = () => {
-    if (!window.Debug || !Debug.add || WeaponSig._dbg) return; WeaponSig._dbg = 1;
-    const K = WeaponSig.kinds(), kinds = Object.keys(K).sort(), pick = { kind: kinds[0], id: K[kinds[0]][0] };
-    const label = id => { const d = Items.def(id); return d.name + ' (' + d.kind + ')'; };
-    const all = []; for (const k of kinds) for (const id of K[k]) all.push([id, label(id)]);
-    const note = () => { const s = WeaponSig.get(pick.id); return s ? s.family + ' ' + s.sound.f0 + ' Hz, ' + s.sound.timbre + ', weight ' + s.swing.weight + ', hit-stop ' + s.impact.hitstop + ' s, rarity ' + s.rarity.rarity : ''; };
-    Debug.add('Items', { group: 'Weapon signatures', id: 'wsKind', type: 'select', label: 'Kind', options: kinds.map(k => [k, k]), get: () => pick.kind, set: v => { pick.kind = v; pick.id = K[v][0]; } });
-    Debug.add('Items', { group: 'Weapon signatures', id: 'wsWeapon', type: 'select', label: 'Weapon', options: all, get: () => pick.id, set: v => { pick.id = v; pick.kind = Items.def(v).kind; } });
-    Debug.add('Items', { group: 'Weapon signatures', id: 'wsPlay', type: 'row', label: 'Audition', buttons: [{ label: 'Hit', title: 'Plays this weapon\'s hit sound from its signature (WeaponSig.audition)', onClick: () => WeaponSig.audition(pick.id, 'hit') }, { label: 'Swing', title: 'Plays its swing whoosh', onClick: () => WeaponSig.audition(pick.id, 'swing') }] });
-    Debug.add('Items', { group: 'Weapon signatures', id: 'wsInfo', type: 'info', label: 'Signature', text: note });
-  };
-  dbg(); if (!WeaponSig._dbg) { document.addEventListener('DOMContentLoaded', dbg); setTimeout(dbg, 0); }
 })();
 // ---------- the effects library, part 1: the pool, the drawing helpers, the creature effects and the night omen (registry type `effect`, docs/testing/effects.md) ----------
 // One pool of FXL.CAP (40) slots, no allocation per frame (typed arrays in each slot). An effect is FXL.fx.<id>(x, y, dir, opts): x, y the origin in world px, dir 1 or -1 (the way it faces),
@@ -74881,33 +74853,27 @@ if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o();
 const palC = {}; function pal(d, key) { return palC[key] || (palC[key] = paletteOf(d, d.kind)); }
 })();
 // ---------- Weapon feel (docs/combat.md "Weapon feel"; owner: "many weapons don't feel unique; guns are not gun feeling") ----------
-// Every weapon item feels like its own kind AND like itself. Two layers, both pure data read from the item (nothing to keep in step):
-//   1 the KIND profile (`PROFILE`): what its swing or shot sounds like, how it flashes, how hard it stops the hit, how it kicks, what it reloads with.
-//   2 the WEAPON signature (`WeaponFeel.sig(id)`): the profile bent by the item's own data: metal (pitch and material class of the sound: soft copper, ringing iron,
-//     chiming glimmer, deep ancient, synthetic star and space metals), weight (damage per hit: lower pitch, longer hit-stop, bigger flash), rarity (a layered tail sound
-//     from uncommon up, the trail takes the rarity colour), a NAMED touch by id (rifle, rail, toll) and a small deterministic seed from the item id (pitch, colours,
-//     sizes) so no two weapons of a kind share a sound or a colour. The test (tools/qa/weaponfeel.js) proves every signature unique.
+// Every weapon item feels like its own kind AND like itself. Two layers:
+//   1 the KIND profile (`PROFILE`, here): what its swing or shot sounds like, how it flashes, how hard it stops the hit, how it kicks, what it reloads with, and its PLAYBACK.
+//   2 the WEAPON signature (`WeaponSig.get(item)`, game/weaponsig_game.js: the ONE source of truth, pure data from the item): `makeSig` bends the profile with it: the metal family
+//     picks the material class of the sound (soft, ringing, chiming, deep, synthetic), its pitch and weight set the playback pitch, hit-stop, flash size, recoil, the
+//     tints become the flash, trail and sparks, the rarity gives the tail. A NAMED touch by id (rifle, rail, toll) picks its own sound. Nothing is kept here per weapon.
+//     The tests: tools/qa/weaponfeel.js (unique across ALL weapons) and tools/qa/weaponfeel_audit.js (the rendered sounds differ, kind by kind and weapon by weapon).
 // What it touches: sounds (game/weaponfeel_sound.js), a muzzle flash and smoke, a spent shell, a reload you can see, recoil (a small nudge of speed), hit-stop (capped at
 // 0.08 s), screen kick (capped, scaled by the Screen shake setting), impact sparks by what was hit, the slash trail tint. What it never touches: damage, cooldown, range,
 // health, the game's random numbers (it has its own), or the ordinary attack's timing. `WeaponFeel.on = false` plays the game as it was.
 // Hooks (extendFn): cbThrow (every shot of bows and slings and guns), cbAttack (the swing of blades and spears), cbOnHit (every hit), wmUse (the Z move), mvfGlow (drawing),
-// jcTrailCol (the trail colour), snd (silences the one old sound a new one replaces), itemsSelect (taking it in hand). Debug > Features > Weapon feel plays any weapon.
+// jcTrailCol (the trail colour), snd (silences the one old sound a new one replaces), itemsSelect (taking it in hand). Debug > Features > Weapon feel plays any weapon (swing, hit, shot, reload).
 (function () {
 'use strict';
-if (typeof Items === 'undefined' || typeof Combat === 'undefined' || typeof extendFn === 'undefined' || typeof cbThrow === 'undefined' || typeof cbOnHit === 'undefined') return;
+if (typeof Items === 'undefined' || typeof WeaponSig === 'undefined' || typeof Combat === 'undefined' || typeof extendFn === 'undefined' || typeof cbThrow === 'undefined' || typeof cbOnHit === 'undefined') return;
 const WF = window.WeaponFeel = { on: true, HS_CAP: .08, SHAKE_CAP: 3.2, MAXFL: 10, log: [], sigs: {}, st: { fire: 0, flash: 0, swing: 0, hit: 0, special: 0, maxHs: 0, maxShake: 0, ms: 0, frames: 0, snd: 0 }, mute: null, rl: null, shot: null, cur: '', warm: [], hsT: -9 };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r5 = v => Math.round(v * 1e5) / 1e5, r3 = v => Math.round(v * 1e3) / 1e3;
-const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
-const seeded = id => { let s = hash(id) || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };   // the id's own sequence
 let vs = 987654321; const vrnd = () => { vs ^= vs << 13; vs ^= vs >>> 17; vs ^= vs << 5; vs >>>= 0; return vs / 4294967296; };   // the look's own random: the game's stays untouched
-// ---- colour helpers (hue shifts of a metal's colour: never black, never near white)
+// ---- colours: a mix of two hex colours (never black: both ends are lifted)
 const toRgb = h => { h = String(h || '#cfd8ee'); const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
 const hex = (r, g, b) => '#' + [r, g, b].map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
-const toHsl = h => { const [R, G, B] = toRgb(h).map(v => v / 255), M = Math.max(R, G, B), m = Math.min(R, G, B), l = (M + m) / 2, d = M - m; if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1)), hh = M === R ? ((G - B) / d) % 6 : M === G ? (B - R) / d + 2 : (R - G) / d + 4; return [((hh * 60) + 360) % 360, s, l]; };
-const hsl = (h, s, l) => { h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); l = clamp(l, 0, 1); const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return hex(f(0), f(8), f(4)); };
 const mix = (a, b, t) => { const A = toRgb(a), B = toRgb(b); return hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); };
-const jit = (c, r1, r2, dh, dl) => { const [h, s, l] = toHsl(c); return hsl(h + (r1 - .5) * dh, s, clamp(l + (r2 - .5) * dl, .3, .8)); };
 // ---- the kind profiles. cls gun|heavy|blade|spear|ranged|tech. rg: launches through cbThrow. mute: the old sound this one replaces. pb: base pitch. vol. hs0 + hsR x weight: hit-stop s.
 // sh: screen kick. rec: recoil speed nudge. fl: flash size px, fc its colour, fmix how much the weapon's own metal tints it, fk flash look. sm: muzzle smoke. shell: what falls out.
 // rl: the reload tick sound, rk its look. dip: body dip on a heavy swing. eq: the sound of taking it in hand.
@@ -74952,30 +74918,43 @@ const PROFILE = {
   // @@WF-P5 (space kinds)
 };
 // named touches of an item (by its id, no list to rot): the variant picks its own sound id and bends the profile
-const VARIANT = [[/rifle/, 'rifle', 'flintlock', { pb: .8, vol: 1, hs0: .055, hsR: .025, sh: 2.6, rec: 70, fl: 17, shell: 'case', rk: 'ram' }],
+const VARIANT = [[/^(?!.*rail).*rifle/, 'rifle', 'flintlock', { pb: .8, vol: 1, hs0: .055, hsR: .025, sh: 2.6, rec: 70, fl: 17, shell: 'case', rk: 'ram' }],
   [/rail/, 'rail', 'flintlock', { pb: 1.1, vol: .8, fc: '#9ae8ff', fmix: .5, fl: 14, rec: 30, sh: 1.6, sm: 0, shell: 'cell', rl: 'rl_rail', rk: 'cell' }]
   ,[/toll/, 'toll', 'mace', { pb: .7, vol: 1, sh: 2.4, hs0: .06, fc: '#f0c648', fmix: .5, fl: 9, fk: 'ring' }]
   // @@WF-V
 ];
-const MP = { s: .92, r: 1, c: 1.1, d: .84, x: 1.04 };   // the pitch of a metal class
-const mcOf = d => { if (d.plan != null) { const p = d.plan; return p <= 3 ? 's' : p <= 5 ? 'r' : p === 6 ? 'c' : p === 7 ? 'd' : 'x'; } const t = d.tier | 0; return t <= 1 ? 's' : t === 2 ? 'r' : t === 3 ? 'c' : 'd'; };
-const baseCol = d => d.color || (Items.TIERS && Items.TIERS[d.tier | 0] ? Items.TIERS[d.tier | 0].metal[1] : '#cfd8ee');
-// ---- the signature of a weapon: everything the feel needs, from its item data
+// the material class of the sound (the `_m` of a wf_ id) from the signature's metal family: s soft (dull), r ring (iron), c chime, d deep, x synthetic
+const MCLASS = { stone: 's', bone: 's', wood: 's', copper: 's', bronze: 's', ember: 's', iron: 'r', black_iron: 'r', crystal: 'c', honey_gold: 'c', glimmer: 'c', ancient: 'd', gravite: 'd', nightsteel: 'd', star: 'x', moonsilver: 'x', rimesteel: 'x', emberite: 'x' };
+// a pitch ratio from a log, squeezed softly into .55-1.8 (never flat, so two extreme weapons still differ)
+const soft = l => Math.exp(.6 * Math.tanh(l / .6));
+// ---- the feel of a weapon: its WeaponSig bent by the kind profile (and by a named variant's own sound)
 function makeSig(id) {
   const d = Items.def(id); if (!d || !PROFILE[d.kind]) return null; const P0 = PROFILE[d.kind]; let v = d.kind, P = P0;
   for (const [re, name, kind, o] of VARIANT) if (kind === d.kind && re.test(id)) { v = name; P = Object.assign({}, P0, o); break; }
-  const inst = Items.make(id), s = Items.stats(inst), d10 = (s.dmg || 1) * 10, wt = clamp(Math.log2(1 + d10 / 20) / 4.2, 0, 1), m = mcOf(d), rar = Math.min(4, d.rarity | 0), rnd = seeded(id);
-  const q = [rnd(), rnd(), rnd(), rnd(), rnd(), rnd()], base = baseCol(d), [h0, s0] = toHsl(base), light = hsl(h0 - 8, Math.max(.35, s0), .74), mid = hsl(h0, Math.max(.35, s0), .54);
-  const pitch = r5(P.pb * MP[m] * (1.14 - .26 * wt) * (1 + (q[0] - .5) * .12)), fl = jit(mix(P.fc, light, P.fmix), q[1], q[2], 26, .08);
+  const S = WeaponSig.get(id); if (!S) return null; const wt = S.swing.weight, m = MCLASS[S.family] || 'r', rar = Math.min(4, d.rarity | 0);
+  const pitch = r5(P.pb * soft(.8 * Math.log(S.sound.f0 / S.sound.kindF))), fl = mix(P.fc, S.muzzle ? S.muzzle.c : S.flash.tint, P.fmix);
   const rc = Items.RARITY && Items.RARITY[d.rarity | 0] && rar ? Items.RARITY[d.rarity | 0].col : null;
-  return { id, kind: d.kind, v, P, m, wt: r3(wt), rar, snd: 'wf_' + v + '_' + m, pitch, vol: P.vol, tail: rar ? 'wf_tail_' + rar : null, tailPitch: r5(.9 + q[3] * .25),
-    flash: fl, flashSize: r3(P.fl * (.75 + wt * .6) * (1 + (q[4] - .5) * .12)), hs: r3(clamp(P.hs0 + wt * P.hsR + rar * .002, 0, WF.HS_CAP)),
-    shake: r3(Math.min(WF.SHAKE_CAP, P.sh * (.8 + wt * .6))), rec: P.rec ? r3(P.rec * (.8 + wt * .5) * (1 + (q[5] - .5) * .1)) : 0,
-    trail: jit(rc ? mix(rc, light, .45) : light, q[2], q[4], 18, .08), spark: [light, mid, fl], dur: Math.max(.2, s.cooldown || .8) };
+  return { id, kind: d.kind, v, P, m, wt: r3(wt), rar, S, snd: 'wf_' + v + '_' + m, pitch, vol: P.vol, tail: rar ? 'wf_tail_' + rar : null, tailPitch: r5(Math.sqrt(pitch) * (.9 + (S.sound.detune + 9) / 18 * .2)),
+    flash: fl, flashSize: r3(P.fl * (.75 + wt * .6) * (.92 + .16 * S.flash.glow)), hs: r3(clamp(P.hs0 + wt * P.hsR + rar * .002 + (S.impact.hitstop - .055) * .15, 0, WF.HS_CAP)),
+    shake: r3(Math.min(WF.SHAKE_CAP, P.sh * (.8 + wt * .6))), rec: P.rec ? r3(P.rec * (.8 + wt * .5) * clamp(.9 + S.recoil.kick * .04, .9, 1.3)) : 0,
+    trail: rc ? mix(rc, S.flash.trail, .55) : S.flash.trail, spark: [S.impact.sparkColor, S.flash.trail, fl], dur: Math.max(.2, S.swing.cd || .8) };
 }
-const sigOf = x => { const id = typeof x === 'string' ? x : (Items.def(x) || {}).id; if (!id) return null; if (id in WF.sigs) return WF.sigs[id]; return WF.sigs[id] = makeSig(id); };
+// every weapon of one sound (kind and metal class) must be told apart by ear, and the engine can only change a sound's pitch: so the pitches inside a group are spread to at least
+// 7% apart (pushed up in order, then the group is centred where it was). Pure data, the same in every run; computed once for all weapons.
+const GAP = 1.07;
+function spread(all, key, f) { const grp = {}; for (const g of all) if (g[key]) (grp[g[key]] = grp[g[key]] || []).push(g);
+  for (const k in grp) { const L = grp[k].sort((a, b) => a[f] - b[f] || (a.id < b.id ? -1 : 1)); if (L.length < 2) continue; const raw = L.map(g => g[f]); let p = 0;
+    for (let i = 0; i < L.length; i++) { p = i ? Math.max(raw[i], p * GAP) : raw[i]; L[i][f] = p; }
+    const sh = Math.log(L[L.length - 1][f] / raw[L.length - 1]);   // how far the top weapon was pushed: the group is centred back
+    for (const g of L) g[f] = r5(g[f] * Math.exp(-sh * .5)); } }
+function buildAll() { const all = WF.weapons().map(id => makeSig(id)).filter(Boolean); spread(all, 'snd', 'pitch');
+  for (const g of all) g.tailPitch = r5(Math.sqrt(g.pitch) * (.9 + (g.S.sound.detune + 9) / 18 * .2)); spread(all, 'tail', 'tailPitch');   // the tail is spread on its own: it is half of what a rarer weapon sounds like
+  for (const g of all) WF.sigs[g.id] = g; WF.built = 1; }
+WF.reset = () => { WF.sigs = {}; WF.built = 0; };
+const sigOf = x => { const id = typeof x === 'string' ? x : (Items.def(x) || {}).id; if (!id) return null; if (!WF.built) buildAll(); if (id in WF.sigs) return WF.sigs[id]; return WF.sigs[id] = makeSig(id); };
 WF.sig = sigOf;
-WF.weapons = () => Items.list().filter(d => d && PROFILE[d.kind]).map(d => d.id);
+WF.weapons = () => WeaponSig.combat().filter(id => PROFILE[Items.def(id).kind]);   // the weapons that fight and have a kind profile
+WF.PROFILE = PROFILE;
 WF.comps = sg => [sg.snd, sg.pitch, sg.tail || '', sg.flash, sg.flashSize, sg.hs, sg.rec, sg.trail];   // the parts of the signature the test compares
 const held = () => { try { const st = itSel(); return st ? sigOf(st) : null; } catch (e) { return null; } };
 // ---- sound: every call is logged (the test reads it) and goes through snd (positional, ducked, muted with the game)
@@ -75056,15 +75035,32 @@ Mobs.hooks.tick.push(function wfTick(dt) { for (const f of FL) if (f.on && (f.t 
 // ---- the audition (Debug > Features > Weapon feel): any weapon, the way it feels, with the hero
 WF.hitDemo = function wfHitDemo(id) { const sg = sigOf(id); if (!sg) return false; const h = handPos(), f = player.face || 1; wfPlay('wf_hit_flesh', .3 + .3 * sg.wt, h.x + f * 14, h.y, sg.pitch);
   wfSparks(h.x + f * 14, h.y, f > 0 ? 0 : Math.PI, sg, 3 + Math.round(sg.wt * 4), 'flesh'); wfStop(sg.hs); wfKick(sg.shake * .7); return true; };
-WF.audition = function wfAudition(id) { const sg = sigOf(id); if (!sg) return false; const h = handPos(), f = player.face || 1, P = sg.P;
-  if (P.rg || P.cast) wfFire(sg, sg.dur, { h, dx: f * 60, dy: -4, aud: 1 });
-  else { wfSwing(sg, null); wfFlash(h.x + f * 8, h.y - 2, f, 0, sg.flash, 3, 'puff'); setTimeout(() => { try { WF.hitDemo(id); } catch (e) { globalThis.softFail?.(e); } }, 260); }
-  typeof Audio2 !== 'undefined' && Audio2.warm && [sg.snd, sg.tail, 'wf_hit_flesh'].forEach(n => { try { n && Audio2.warm(n); } catch (e) { globalThis.softFail?.(e); } }); return true; };
+const warmFor = sg => typeof Audio2 !== 'undefined' && Audio2.warm && [sg.snd, sg.tail, 'wf_hit_flesh', sg.P.rl].forEach(n => { try { n && Audio2.warm(n); } catch (e) { globalThis.softFail?.(e); } });
+// the four things a weapon does, one by one (the debug buttons and the test): swing, hit, shot (guns, bows, casters), reload (guns)
+WF.swingDemo = function wfSwingDemo(id) { const sg = sigOf(id); if (!sg) return false; const h = handPos(), f = player.face || 1; wfSwing(sg, null); wfFlash(h.x + f * 8, h.y - 2, f, 0, sg.flash, 3, 'puff'); warmFor(sg); return true; };
+WF.shotDemo = function wfShotDemo(id) { const sg = sigOf(id); if (!sg || !(sg.P.rg || sg.P.cast)) return false; wfFire(sg, sg.dur, { h: handPos(), dx: (player.face || 1) * 60, dy: -4, aud: 1 }); warmFor(sg); return true; };
+WF.reloadDemo = function wfReloadDemo(id) { const sg = sigOf(id); if (!sg || !sg.P.rl) return false; const f = player.face || 1; wfPlay(sg.P.rl, .3, player.x + 3, player.y + 6, sg.pitch); WF.rl = { id: sg.id, t0: time, dur: sg.dur, k: sg.P.rk, snd: sg.P.rl, pitch: sg.pitch, ux: f, uy: 0, done: 0, sg }; warmFor(sg); return true; };
+// the default audition (a pick in the debug picker, the test): a shot for what shoots, else a swing and the hit a moment later
+WF.audition = function wfAudition(id, what) { const sg = sigOf(id); if (!sg) return false; what = what || (sg.P.rg || sg.P.cast ? 'shot' : 'swing');
+  if (what === 'shot') WF.shotDemo(id); else if (what === 'hit') WF.hitDemo(id); else if (what === 'reload') WF.reloadDemo(id);
+  else { WF.swingDemo(id); setTimeout(() => { try { WF.hitDemo(id); } catch (e) { globalThis.softFail?.(e); } }, 260); }
+  warmFor(sg); return true; };
+// ---- Debug > Features > Weapon feel: ONE group: the switch, a kind, a weapon of it, then Swing / Hit / Shot / Reload (docs/debug-ui.md)
 if (typeof Debug !== 'undefined' && Debug.add) {
-  Debug.add('Features', { group: 'Weapon feel', id: 'wfOn', type: 'toggle', label: 'Weapon feel on', get: () => WF.on, set: v => { WF.on = !!v; } });
-  Debug.add('Features', { group: 'Weapon feel', id: 'wfPick', type: 'picker', hint: 'search weapons…', big: true,
-    items: () => WF.weapons().map(id => { const d = Items.def(id); return { id, name: Items.name(id) || d.name, g: ((PROFILE[d.kind] && d.kind) || '').replace(/_/g, ' '), rare: d.rarity ? Items.RARITY[d.rarity].col : '' }; }).sort((a, b) => a.g < b.g ? -1 : a.g > b.g ? 1 : a.name < b.name ? -1 : 1),
-    icon: (id, set) => set(Items.iconURL(id)), pick: id => WF.audition(id), tip: id => Tip.item(id) });
+  const ids = WF.weapons(), kinds = [...new Set(ids.map(id => Items.def(id).kind))].sort(), cur = { kind: kinds[0], id: ids.find(id => Items.def(id).kind === kinds[0]) };
+  const byKind = k => ids.filter(id => Items.def(id).kind === k), nm = id => Items.name(id) || Items.def(id).name;
+  const all = []; for (const k of kinds) for (const id of byKind(k)) all.push([id, nm(id) + ' (' + k.replace(/_/g, ' ') + ')']);
+  const G = { group: 'Weapon feel' };
+  Debug.add('Features', Object.assign({ id: 'wfPick', type: 'picker', hint: 'search weapons…', big: true,
+    items: () => ids.map(id => { const d = Items.def(id); return { id, name: nm(id), g: d.kind.replace(/_/g, ' '), rare: d.rarity ? Items.RARITY[d.rarity].col : '' }; }).sort((a, b) => a.g < b.g ? -1 : a.g > b.g ? 1 : a.name < b.name ? -1 : 1),
+    icon: (id, set) => set(Items.iconURL(id)), pick: id => { cur.id = id; cur.kind = Items.def(id).kind; return WF.audition(id); }, tip: id => Tip.item(id) }, G));
+  Debug.add('Features', Object.assign({ id: 'wfOn', type: 'toggle', label: 'On', get: () => WF.on, set: v => { WF.on = !!v; } }, G));
+  Debug.add('Features', Object.assign({ id: 'wfKind', type: 'select', label: 'Kind', options: kinds.map(k => [k, k.replace(/_/g, ' ')]), get: () => cur.kind, set: v => { cur.kind = v; cur.id = byKind(v)[0]; } }, G));
+  Debug.add('Features', Object.assign({ id: 'wfWeapon', type: 'select', label: 'Weapon', options: all, get: () => cur.id, set: v => { cur.id = v; cur.kind = Items.def(v).kind; } }, G));
+  Debug.add('Features', Object.assign({ id: 'wfPlay', type: 'row', label: 'Play', buttons: [
+    { label: 'Swing', title: 'The swing sound and flash of this weapon', onClick: () => WF.swingDemo(cur.id) }, { label: 'Hit', title: 'What it sounds like on a foe: sparks, hit-stop, kick', onClick: () => WF.hitDemo(cur.id) },
+    { label: 'Shot', title: 'A shot (guns, bows, slings, casters)', onClick: () => WF.shotDemo(cur.id) }, { label: 'Reload', title: 'The reload tick (guns); hold the weapon to see it', onClick: () => WF.reloadDemo(cur.id) }] }, G));
+  Debug.add('Features', Object.assign({ id: 'wfInfo', type: 'info', label: 'Signature', text: () => { const sg = cur.id && sigOf(cur.id); return sg ? sg.snd + ' x' + sg.pitch + ' (' + sg.S.family + ', ' + sg.S.sound.f0 + ' Hz), weight ' + sg.wt + ', hit-stop ' + sg.hs + ' s' + (sg.tail ? ', tail ' + sg.tail : '') : ''; } }, G));
 }
 })();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
@@ -77730,7 +77726,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="f8687646ece2";
+<script>window.GD_BUILD="d855923907e1";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
