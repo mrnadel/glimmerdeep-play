@@ -48699,7 +48699,7 @@ window.__gadgets = () => ({ worn: Gear.equipped(), day: D.classList.contains('gd
 // Owner: "integrate an item that lets you see hp bars over living things." Before this, ordinary creatures showed NO bar (only the boss bar, bossbar_game.js,
 // and a great beast's own when it is angry, greatbeast_game.js): a player learned a creature's health only by hitting it. That stays the rule without the charm
 // (game-design F6: no words, no readouts the player has not earned). The charm grants the sense: it is the readout.
-// WHAT IT DRAWS: a small bar above every living thing in view (mobs, beasts, a companion), nearest 40 first. Boss and angry great-beast bars are left to their big bar.
+// WHAT IT DRAWS: a small bar above EVERY living thing in view: mobs, beasts, mounts, companions, wildlife and other actors (wolves, recruits, bandits), villagers, critters; one registry (SRC), nearest 40 first. Boss and angry great-beast bars are left to their big bar.
 //   Width by size class (inner fill 8 / 16 / 24 art px by the body's width), length = health, so it reads without colour; colour band by health
 //   (green over 60 %, amber over 30 %, red below with a blink); a dark ring of its own hue, never black; a pale chip trail drains after a hit (Dead Cells); an elite
 //   (m.el) gets two gold notches. No numbers. Health is read as hp / hpMax from the real fields, never written (draw only): tenths are a ratio here, so no hpTxt needed.
@@ -48721,13 +48721,13 @@ if(window.Tip&&Tip.effectLines) Tip.effectLines((inst,def)=>def&&def.id===ID?[{ 
 const CAP=40, BAND=[   // [ring, light, mid]: green, amber, red
   ['#1e3a2a','#b4ec78','#5cb04c'], ['#4a3418','#ffd470','#e0902c'], ['#4e1a26','#ff8a70','#cc3450']];
 const TRACK='#3a2c3e', CHIP='#fff0d8', HIT='#fff8e6', GOLD='#ffe9a0';
-const HS=window.HPSight={ on:true, ms:0, drawn:0, seen:0, cap:CAP, last:Array.from({length:CAP},()=>({k:'',w:0,band:0,f:0,x:0,y:0,el:false})), has:()=>Gear.has(ID) };
+const HS=window.HPSight={ on:true, ms:0, drawn:0, seen:0, cap:CAP, last:Array.from({length:CAP},()=>({k:'',src:'',w:0,band:0,f:0,x:0,y:0,el:false})), has:()=>Gear.has(ID) };
 const st=new WeakMap(), cand=[], pool=[]; let t0=0, np=0;
-function add(e,cx,top,w,d,f,el){ const c=np<pool.length?pool[np]:(pool[np]={ e:null,cx:0,top:0,w:0,d:0,f:0,el:false }); np++; c.e=e; c.cx=cx; c.top=top; c.w=w; c.d=d; c.f=f; c.el=el; cand.push(c); }
+function add(e,src,kind,cx,top,w,d,f,el){ const c=np<pool.length?pool[np]:(pool[np]={ e:null,src:'',kind:'',cx:0,top:0,w:0,d:0,f:0,el:false }); np++; c.e=e; c.src=src; c.kind=kind; c.cx=cx; c.top=top; c.w=w; c.d=d; c.f=f; c.el=el; cand.push(c); }
 const sizeW=w=>w<12?8:w<36?16:24;
 const band=f=>f>.6?0:f>.3?1:2;
 function put(e,f,dt){
-  let s=st.get(e); if(!s){ s={ lag:f, f, hit:0 }; st.set(e,s); }
+  let s=st.get(e); if(!s){ s={ lag:f, f, hit:0, mx:0 }; st.set(e,s); }
   if(f<s.f-1e-4) s.hit=.12; s.f=f; s.hit=Math.max(0,s.hit-dt);
   s.lag=f>s.lag?f:Math.max(f,s.lag-dt*.7);
   return s;
@@ -48735,22 +48735,53 @@ function put(e,f,dt){
 const near=(a,b)=>a.d-b.d;
 // an animal has no hpMax field unless it is a great one: its full health is what bsMake gave it (same formula), read only
 function bsMax(b){ if(b.hpMax>0) return b.hpMax; const K=typeof BS_K!=='undefined'&&BS_K[b.k]; return K&&typeof bsDiffHp==='function'?(K.hp||5)*(b.s||1)**2*bsDiffHp(K):Math.max(b.hp,1); }
+// ---- THE REGISTRY: every kind of living thing is one source. A source says where its list is (list) and, per entity, fills R (get): kind, centre x (cx), top and
+// feet y, body width w, hp, the known full health (max; 0 = unknown: the largest hp ever seen is used), elite. get returns false to skip: dead, hidden, dying, not drawn.
+// Health stays in the game's own units (tenths for beasts and mobs): only the ratio hp/max is used, so no hpTxt.
+const R={ kind:'', cx:0, top:0, feet:0, w:0, hp:0, max:0, el:false };
+const fill=(kind,cx,top,feet,w,hp,max,el)=>{ R.kind=kind; R.cx=cx; R.top=top; R.feet=feet; R.w=w; R.hp=hp; R.max=max; R.el=!!el; return true; };
+// actor types: which are living. A def with hp or hittable, a human or critter rig, a wildlife/beast prefix, or a named creature; props and gifts are THING.
+const LIVE=new Set(['giant.owlet','biomes.camel','biomes.thieffrog','biomes.yeti','biomes.cub','biomes.dryad','biomes.hedgehog','biomes.crow','jungle.bird','jungle.monkey','mystery.starling','travelers.mule','underground.worm','underground.guardian','village.kid','village.pet','village.hen','emergencies.child','emergencies.cat','emergencies.dog']);
+const THING=/^(clan\.prop|giant\.(cache|rod)|bandits\.p\.|biomes\.(jar|temple|wisp|sunkchest|cauldron|mound|snowball|icehole|pole|tuft|shroom|pumpkin|giantpumpkin|scarecrow|hat|pouch|leafpile)|ex\.|jungle\.(orchid|shrine|glyph)|mystery\.|travelers\.(cart|tent|ball|cache|relic|pouch|note|smallfire)|underground\.|village\.|events?\.|nature\.|emergencies\.)/;
+const clsMemo=new Map();
+function classify(type){ let c=clsMemo.get(type); if(c) return c; const d=typeof Actors!=='undefined'&&Actors.typeDef?Actors.typeDef(type):null;
+  c=!d?'?':d.rig==='mob'?'mob':LIVE.has(type)||/^(wildlife|beast|recruit|bandits?|clan|caravan|prisoner|villager)\./.test(type)&&!/^clan\.prop/.test(type)&&!/^bandits\.p\./.test(type)?'living':d.rig==='human'||d.rig==='critter'||d.hittable||d.hostile||d.hp!=null?'living':THING.test(type)?'thing':'?';
+  if(d) clsMemo.set(type,c); return c; }
+const SRC=[
+ { id:'mob', list:()=>typeof Mobs!=='undefined'?Mobs.list():null, get(m,x){   // slimes, rats, hulks, golems, owls, creatures2, hostile rows (wolf, hawk, hounds, clan people), swarm bodies, great ones; the boss keeps its big bar
+    if(m.dead||m.hidden||m.under||m===x.boss||!(m.hp>0)) return false;
+    const feet=m.y+m.h, sp=m._sp, top=sp&&sp.h?Math.min(m.y,feet-sp.h):m.y; return fill(m.kind||'',m.x+m.w/2,top,feet,m.w,m.hp,m.hpMax,m.el); } },
+ { id:'beast', list:()=>typeof BS!=='undefined'?BS.list:null, get(b){   // wildlife beasts, mounts, tamed companions (beast_pal), great ones (not while their own big bar is up)
+    const mx=bsMax(b); if(b.dead||b.dying>0||b.corpse>0||!(mx>0)||!(b.hp>0)) return false;
+    if(typeof grtIs==='function'&&grtIs(b)&&(b.mad>0||b.prov>0)) return false;
+    return fill(b.k,b.x,b.y-b.h,b.y,b.w,b.hp,mx,false); } },
+ { id:'actor', list:()=>typeof Actors!=='undefined'?Actors.list():null, get(a){   // wildlife.* (wolf, fox, doe, bear ...), recruits, bandits, caravan, prisoners, kids, pets: every living Actor; mob-rig ones are in 'mob'
+    if(a.dead||a.gone||a.alpha<.1||a.rig==='mob'||classify(a.type)!=='living') return false;
+    const hp=a.hp==null||isNaN(a.hp)?(a.def.hp||3):a.hp; if(!(hp>0)) return false;
+    const bx=a.box(), h=a.hittable; return fill(a.type,a.x,bx.y0,bx.y1,bx.x1-bx.x0,hp,Math.max(a.def.hp||0,h&&h.hp||0),false); } },
+ { id:'villager', list:()=>typeof VL!=='undefined'?VL.list:null, get(v){   // villagers (villagers_glue.js): hp is set on the first hurt (deaths_game.js DTH.HP)
+    if(v.gone||v.dead||!v.placed||(typeof vlActive==='function'&&!vlActive(v))) return false;
+    const mx=typeof DTH!=='undefined'?DTH.HP:4, hp=v.hp==null?mx:v.hp; if(!(hp>0)) return false;
+    return fill('villager',v.x+3,v.y,v.y+21,6,hp,mx,false); } },
+ { id:'critter', list:()=>typeof Critters!=='undefined'?Critters.list:null, get(e){   // rabbit, hare, frog, bird, bat, a bird flock (one bar); one blow kills them, so the bar is always full. Insects and the far flock are skipped.
+    if(e.dead||e.ko!=null||e.vanish||HS.skipCritters.includes(e.type)||(e.type==='rabbit'&&(e.state==='hidden'||e.state==='dive'||e.state==='peek'))) return false;
+    const bx=Critters.box(e.type==='flock'?{type:'bird',x:e.x,y:e.y}:e); return fill(e.type==='flock'?'bird':e.skin||e.type,(bx[0]+bx[2])/2,bx[1],bx[3],bx[2]-bx[0],1,1,false); } },
+];
+HS.sources=SRC.map(s=>s.id); HS.skipCritters=['firefly','moth','butterfly','farflock','farbird','burrow']; HS.drop=id=>{ const i=SRC.findIndex(s=>s.id===id); if(i>=0) SRC.splice(i,1); return i>=0; };   // drop: a test hook (the --break run)
+HS.classify=classify; HS.THING=THING;
+const CTX={ boss:null };
+function visit(src,e,ox,oy,x0,y0,x1,y1){ if(!src.get(e,CTX)||R.cx<x0||R.cx>x1||R.feet<y0||R.top>y1) return false;
+  let s=st.get(e); if(!s){ s={ lag:1, f:1, hit:0, mx:0 }; st.set(e,s); } s.mx=Math.max(s.mx,R.hp,R.max); const f=R.hp/s.mx;
+  add(e,src.id,R.kind,R.cx,R.top,R.w,Math.abs(R.cx-ox)+Math.abs(R.feet-oy),f,R.el); return true; }
 function collect(ox,oy,x0,y0,x1,y1){
-  cand.length=0; np=0; HS.seen=0;
-  const boss=typeof Bestiary!=='undefined'&&Bestiary.boss?Bestiary.boss():null;
-  if(typeof Mobs!=='undefined'){ const L=Mobs.list(); for(let i=0;i<L.length;i++){ const m=L[i];
-    if(m.dead||m.hidden||m.under||m===boss||!(m.hpMax>0)||!(m.hp>0)) continue;
-    const cx=m.x+m.w/2, feet=m.y+m.h, sp=m._sp, top=sp&&sp.h?Math.min(m.y,feet-sp.h):m.y;
-    if(cx<x0||cx>x1||feet<y0||top>y1) continue;
-    add(m,cx,top,m.w,Math.abs(cx-ox)+Math.abs(feet-oy),m.hp/m.hpMax,!!m.el); } }
-  if(typeof BS!=='undefined'&&BS.list) for(let i=0;i<BS.list.length;i++){ const b=BS.list[i];
-    const mx=bsMax(b); if(b.dead||b.dying>0||b.corpse>0||!(mx>0)||!(b.hp>0)) continue;
-    if(typeof grtIs==='function'&&grtIs(b)&&(b.mad>0||b.prov>0)) continue;   // its own big bar is up
-    if(b.x<x0||b.x>x1||b.y<y0||b.y-b.h>y1) continue;
-    add(b,b.x,b.y-b.h,b.w,Math.abs(b.x-ox)+Math.abs(b.y-oy),b.hp/mx,false); }
+  cand.length=0; np=0; HS.seen=0; CTX.boss=typeof Bestiary!=='undefined'&&Bestiary.boss?Bestiary.boss():null;
+  for(let k=0;k<SRC.length;k++){ const S=SRC[k], L=S.list(); if(!L) continue; for(let i=0;i<L.length;i++) visit(S,L[i],ox,oy,x0,y0,x1,y1); }
   HS.seen=cand.length;
   if(cand.length>CAP){ cand.sort(near); cand.length=CAP; }
 }
+// would this entity get a bar if it were in view now? (tests): the source id, or '' when no source takes it
+HS.probe=function(e,src,anywhere){ CTX.boss=typeof Bestiary!=='undefined'&&Bestiary.boss?Bestiary.boss():null;
+  for(const S of SRC){ if(src&&S.id!==src) continue; if(S.get(e,CTX)&&(anywhere||(R.cx>=camX-12&&R.cx<=camX+VW+12&&R.feet>=camY-12&&R.top<=camY+VH+12))) return S.id; } return ''; };
 function drawBars(ctx,Sd){
   if(!HS.on||!Gear.has(ID)){ HS.drawn=0; HS.seen=0; return; }
   const now=performance.now(), dt=Math.min(.1,(now-t0)/1000||.016); t0=now; const p0=now;
@@ -48768,7 +48799,7 @@ function drawBars(ctx,Sd){
     else if(b===2&&blink){ R('#ffd0c0',x,y+1,fx,1); R(P[2],x,y+2,fx,1); }   // low: the bar blinks
     else { R(P[1],x,y+1,fx,1); R(P[2],x,y+2,fx,1); }              // light on the top row, mid below
     if(c.el){ R(GOLD,x-1,y-1,1,1); R(GOLD,x+wd,y-1,1,1); }        // elite notches
-    const q=HS.last[n++]; q.k=c.e.kind||c.e.k||''; q.w=wd; q.band=b; q.f=f; q.x=x; q.y=y; q.el=c.el; }
+    const q=HS.last[n++]; q.k=c.kind; q.src=c.src; q.w=wd; q.band=b; q.f=f; q.x=x; q.y=y; q.el=c.el; }
   ctx.restore(); HS.drawn=n; HS.ms+=((performance.now()-p0)-HS.ms)*.05;
 }
 HS.draw=drawBars;
@@ -78158,7 +78189,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="6e483af7bfb1";
+<script>window.GD_BUILD="6250ff35c992";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
