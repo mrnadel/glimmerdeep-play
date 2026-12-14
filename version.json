@@ -1,1 +1,1 @@
-{"build": "1039d4185f72", "commit": "e5520e94dd4cd8bd93933a8420e7208c05caef87", "changes": ["Terrain that is gone becomes loot: blasts and drills drop one converged pile per material; lootPack/lootScope ", "gitignore: stray patches, merge leftovers, temp dumps, node_modules, local marketing stills"]}
+{"build": "5bcc097ad75e", "commit": "035c1b44cb06e335362eddc9075fddbef08055cd", "changes": ["Debug Items picker: one Group by dropdown (Type default, Era, Rarity, How to get, Newest, A-Z)"]}
