@@ -1,1 +1,1 @@
-{"build": "026daf7a16e6", "commit": "49e13747a8d1cc8c43390e99a9c894aaeecbadf4", "changes": ["Item card lists every recipe (was cut at 3): torch card now shows the pinecone way, scrolls after 3, craftable"]}
+{"build": "108fd764c4e6", "commit": "36585254e7c33f22d6129de29182239685a08cf1", "changes": ["Attack kinds: bows, guns and thrown", "Erasers are debug-only: no longer in chests, deep loot or the workbench (feedback 20261214-125259)"]}
