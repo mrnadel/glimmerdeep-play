@@ -77513,7 +77513,7 @@ if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tic
 //  - BODY: while a bow is drawn the whole body draws it (concept: previews/gpt_icons/concept/bow_body.png): the bow arm out along the aim, the string hand brought back to the chin, the body turned
 //    side-on, knees bent and feet apart, the weight leaning back a little more as the draw grows; at full draw the arm trembles (a perfect hold trembles tighter); on release the string hand snaps
 //    back, the body rocks and settles. The amounts come from AmmoDraw (ammodraw_game.js: `AD.d` 0..1, `AD.rel`, `AD.perfect`), which also draws the string, the arrow and the hand on the bow.
-//  - FEEL: a release gives a kick (shake grows with the draw) and a pale ring of air at the string.
+//  - FEEL: a release gives a kick (shake grows with the draw). The arrow in the bow wears the look of the loaded ammo. (No quiver pips over the head: a bow has no clip, the ammo HUD already shows the reserve.)
 // Plain data; no randomness; the pose weights are stepped so the rig frame cache holds.
 (function () {
 'use strict';
@@ -77569,32 +77569,6 @@ function pose(s) { ammoNow(); if (!AD || !AD.on || !heldBow() || busy()) { if (A
   return P; }
 if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
   try { const q = pose(r || p); return q || r; } catch (e) { BL.stat.err++; globalThis.softFail?.(e); return r; } });
-
-// ---------- the quiver, above his head (Dead Cells shows a bow's arrows by the hero): one arrow per pip, drawn with the look of the loaded ammo, the real count from the pack (Ammo.view) ----------
-// the nocked arrow lifts out of the row as the string comes back and shines at full draw; a spent arrow flies off the way the shot goes; when the loaded ammo changes the whole row flashes and re-colours;
-// at 3 or fewer the row pulses red; an endless quiver keeps a full row. It shows while he draws, a beat after a shot, on a change of ammo and when the quiver runs low.
-const PIPS = BL.pips = { a: 0, n: -1, fly: [], seen: 0 };
-const mixc = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
-function pips(Sd, C) { C = C || ctx; const N = ammoNow(), d = heldBow(); if (!d || !N || !N.v || !AD) { PIPS.a = Math.max(0, PIPS.a - .1); if (PIPS.a <= 0) return; }
-  const v = N && N.v; if (!v) return; const now = time, free = v.free || v.reserve >= 999, n = free ? 8 : Math.max(0, Math.min(10, v.reserve | 0)), low = !free && v.reserve <= 3, L = N.L;
-  if (PIPS.n >= 0 && n < PIPS.n && !free) PIPS.fly.push({ t0: now, i: n }); PIPS.n = free ? -1 : n;
-  const sw = BL.changeT != null && now - BL.changeT < .45 ? 1 - (now - BL.changeT) / .45 : 0;
-  const active = (AD.d > .02) || (AD.rel && now - AD.rel.t < 1.4) || low || PIPS.fly.length > 0 || sw > 0; PIPS.a = clamp(PIPS.a + (active ? .14 : -.05), 0, 1); if (PIPS.a <= 0) { PIPS.fly.length = 0; return; }
-  PIPS.fly = PIPS.fly.filter(f => now - f.t0 < .4); BL.stat.pipDraw = (BL.stat.pipDraw || 0) + 1;
-  const cx = Math.round(player.x + player.w / 2), y0 = Math.round(player.y) - 8, pulse = low ? .5 + .5 * Math.sin(now * 14) : 0, put = (x, y, c, w, h) => { C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (h || 1) * Sd); };
-  C.save(); C.imageSmoothingEnabled = false;
-  const W = 4 * n + 2, x0 = cx - (W >> 1); C.globalAlpha = PIPS.a * .7; put(x0, y0 - 1, '#241628', W, 9); put(x0 + 1, y0 - 2, '#241628', W - 2, 1); put(x0 + 1, y0 + 8, '#241628', W - 2, 1);   // a small dark plate: reads on any backdrop
-  C.globalAlpha = PIPS.a; if (low) put(x0, y0 + 8, mixc('#ff6a4a', '#ffffff', pulse * .6), W, 1);
-  for (let i = 0; i < n; i++) { const x = x0 + 2 + 4 * i, nocked = i === n - 1 && AD.d > .02, k = nocked ? clamp(AD.d, 0, 1) : 0, lift = nocked ? -Math.round(1 + 4 * k) : 0, flash = sw > 0 ? Math.min(1, sw * 2) : 0, glow = nocked && AD.perfect ? 1 : nocked ? k * .6 : 0;
-    const head = mixc(low ? mixc(L.head, '#ff6a4a', pulse) : L.head, '#ffffff', Math.max(flash, glow * .5)), hi = mixc(L.hi, '#ffffff', Math.max(flash, glow));
-    put(x, y0 + 1 + lift, hi, 1); put(x - 1, y0 + 2 + lift, head, 1); put(x, y0 + 2 + lift, head, 1); put(x + 1, y0 + 2 + lift, head, 1);   // a pointed head, a shaft, two feathers: 1 px strokes
-    put(x, y0 + 3 + lift, L.shaft, 1); put(x, y0 + 4 + lift, L.shaft, 1); put(x, y0 + 5 + lift, L.shaft, 1); put(x, y0 + 6 + lift, L.shaftD, 1);
-    put(x - 1, y0 + 5 + lift, L.fletch, 1); put(x + 1, y0 + 5 + lift, L.fletch, 1); put(x - 1, y0 + 6 + lift, L.fletchD, 1); put(x + 1, y0 + 6 + lift, L.fletchD, 1);
-    if (nocked && AD.perfect) { put(x - 1, y0 + lift, '#fff6c8', 1); put(x + 1, y0 + lift, '#fff6c8', 1); } }
-  for (const f of PIPS.fly) { const u = (now - f.t0) / .4; C.globalAlpha = (1 - u) * PIPS.a; const fx = x0 + 2 + 4 * f.i + (player.face || 1) * u * 16, fy = y0 - u * 8; put(fx, fy, L.hi, 1); for (let k = 1; k < 5; k++) put(fx - (player.face || 1) * k, fy + 1, k < 4 ? L.shaft : L.fletch, 1); }
-  C.restore(); }
-BL.pipsTo = pips;
-if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { pips(Sd); } catch (e) { BL.stat.err++; globalThis.softFail?.(e); } });
 
 // ---------- the release: a kick that grows with the draw ----------
 let last = 0;
@@ -80290,7 +80264,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="52de616e2f29";
+<script>window.GD_BUILD="591f81362fe1";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

@@ -1,1 +1,1 @@
-{"build": "52de616e2f29", "commit": "7ad0bb827a387391d6094b34d02ea384cf9d4b11", "changes": ["Bows: archer anchor (far arm reaches to the string, then hauls it back with the elbow flared; the drawn string"]}
+{"build": "591f81362fe1", "commit": "f2a6b68529a531cb2d524097c97d5ff02074a796", "changes": ["Bows: remove the quiver pips over the head (a bow has no clip); the arrow still takes the loaded ammo's look"]}
