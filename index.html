@@ -55552,8 +55552,11 @@ setInterval(thrHandUI,100);
 //   elite                                      36 blows (a kind share of 1.16 and its own armour bring it to about 40)
 // Wild animals (stag, wolf, bear: Actors, BS) are not tiered: their health is the species row times Difficulty (bstDiff().ahp), already
 // 10-15 blows for a stag or wolf and 25-35 for a bear with the stone kit; small prey (rabbits, birds) dies in one or two.
+// `wild` (docs/testing/stag-ttk.md, owner 2026-12-14 "I can kill a stag in 2 hits"): a stag-size wild animal (4+ hp before Difficulty: stag, doe, wolf, fox, bear; colossi of 20+ keep their own) has its Difficulty health x2. The first
+// matrix measured these at the matrix's aim point, which a headless page turns into the legs (x.6, no bleed): 12 blows. A real blow lands on the body (x1, bleeds) or the head (x1.5): the natural stag (BS, 100) fell to 5 spear blows
+// at the head and 2 perfect far head throws, the event stag (Actors, 120) to 5 and 3. With x2 the best aimed blow (spear head, stone hammer head) is 8 and a perfect far head throw 4. No sleep, crouch or back bonus exists for animals.
 // A thrown weapon (right click: spear, axe, bow) is a burst, not a blow: its damage is scaled by THROW so a perfect spear does not end a stag in two.
-const TTK_K = { hits: { trash: 18, big: 48, elite: 36 }, eff: [1.5, 1.4, 1.07, 1.1, .83], throw: .6, beyond: [1.75, 2.25] };   // beyond: tier 5 and 6 weapons are the tier-4 one x1.75 / x2.25 (the old table's rule)
+const TTK_K = { hits: { trash: 18, big: 48, elite: 36 }, eff: [1.5, 1.4, 1.07, 1.1, .83], throw: .6, wild: 2, beyond: [1.75, 2.25] };   // beyond: tier 5 and 6 weapons are the tier-4 one x1.75 / x2.25 (the old table's rule)
 const TTK_TN = ['worn', 'copper', 'iron', 'glimmer', 'ancient'];
 const TTK_SW = [1, 1.6, 2.8, 5, 10];   // fallback: the listed sword damage by tier (items.js), used only while Items cannot say
 function ttkSword(t) { try { const s = Items.stats(Items.make('sword_' + TTK_TN[Math.min(4, t)], { lvl: 1 })); if (s && s.dmg > 0) return s.dmg * (t > 4 ? TTK_K.beyond[t - 5] : 1); } catch (e) { globalThis.softFail?.(e); } return TTK_SW[Math.min(4, t)] * (t > 4 ? TTK_K.beyond[t - 5] : 1); }
@@ -55563,6 +55566,12 @@ function ttkTable() { const S = TTK_K.sig = TTK_K.sig || {}, d4 = ttkSword(4); i
 tierApply = extendFn(tierApply, base => function (m) { ttkTable(); return base.apply(this, arguments); });
 thrAdd = extendFn(thrAdd, base => function (o) { if (o && o.dmg > 0) o.dmg *= TTK_K.throw; return base.apply(this, arguments); });
 window.__ttk = { K: TTK_K, table: ttkTable, sword: ttkSword, eff: ttkEff };   // QA (tools/qa/ttk_matrix.js, ttk_check.js)
+
+// wild animals: the natural ones (BS, spawned through bsMake / read by hpsight) and the event ones (Actors: deer herds, the picker's "Stag (small)")
+const ttkWild = hp => hp >= 4 && hp < 20 ? TTK_K.wild : 1;
+bsDiffHp = extendFn(bsDiffHp, base => function (K) { return base.apply(this, arguments) * ttkWild((K && K.hp) || 5); });
+wlScaleHp = extendFn(wlScaleHp, base => function () { const first = !Actors._dHp; base.apply(this, arguments); if (!first) return;
+  Actors.spawn = extendFn(Actors.spawn, sp => function () { const a = sp.apply(this, arguments); try { if (a && a._dh === 1 && !a._tk) { a._tk = 1; a.hp *= TTK_K.wild; } } catch (e) { globalThis.softFail?.(e); } return a; }); });
 // Woods (docs/trees_loop.md "Woods"): besides the ordinary logs, a felled tree gives a few of its own kind, which saw into planks in
 // that colour. The rare trees' woods do too. One row per wood: [id, name, material id, log item, colours dark to light].
 // Runs after the bones module (tools/patch_woods.py), which a plank block copies: BKIT, MAT, PLACE_MAT.
@@ -78227,7 +78236,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="0f7d979aaa55";
+<script>window.GD_BUILD="5d292ffeaf0b";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
