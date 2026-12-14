@@ -26773,23 +26773,23 @@ function rtSpot(t,i){ const e=treeLeafC.get(t), q=e&&e._tlS&&e._tlS[i]; if(!q) r
   // the leaves are drawn moved by the wind (cp.dx/dy, living_canopies): the strand's top and the fruit move with them, or the fruit hangs in the air
   const dx=st?0:q.cp.dx||0, dy=st?0:q.cp.dy||0;
   return {c,sw,dx,dy,x:q.x+dx+sw-(c.width>>1),y:Math.round(q.y+dy-c.height/2)+(st?Math.round(Math.sin(time*1.7)*1.4):0)}; }
-function rtDraw(Sd){ const F=RTF; if(!F.vis.length&&!F.mote.length&&!F.fall) return; const px=(x,y,c,a)=>{ ctx.globalAlpha=a; ctx.fillStyle=c; ctx.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,Sd,Sd); }, day=daylight01();
+function rtDraw(Sd,g){ g=g||ctx; const F=RTF; if(!F.vis.length&&!F.mote.length&&!F.fall) return; const px=(x,y,c,a)=>{ g.globalAlpha=a; g.fillStyle=c; g.fillRect(Math.round(x)*Sd,Math.round(y)*Sd,Sd,Sd); }, day=daylight01();
   for(const t of F.vis){ const k=t.style.rt, b=t.box;
     if(k==='honey'&&day>.5&&weather.rain<.3) for(let i=0;i<3;i++){ const u=time*(.7+i*.2)+i*2.1+t.x, x=t.x+Math.sin(u)*(b[2]-b[0])*.4, y=b[1]+(t.y-b[1])*.5+Math.sin(u*2.3)*9; px(x,y,'#ffd24a',1); px(x+1,y,'#2a1a10',1); if((time*14+i|0)&1) px(x,y-1,'#f4fbff',.8); }
     if(k==='star'){ const e=treeLeafC.get(t), L=e?e.comps:[]; for(let i=0;i<9&&L.length;i++){ const c=L[(tlH(t.seed,i*7+2)*L.length)|0]; if(c.back||!c.px||c.w<8||c.h<8) continue; const lx=3+((tlH(t.seed,i*5+1)*(c.w-6))|0), ly=3+((tlH(t.seed,i*3+9)*(c.h-6))|0); if(!c.px[ly*c.w+lx]) continue;
           const v=Math.sin(time*(.8+i*.13)+i*2.4)*(day>.5?.35:.5)+(day>.5?.3:.5); if(v<.15) continue; const x=c.x+lx+(c.ov||0), y=c.y+ly; px(x,y,'#fff6c0',Math.min(1,v+.2)); if(v>.55) for(const [a,d] of [[1,0],[-1,0],[0,1],[0,-1]]) px(x+a,y+d,'#ffd24a',v-.2); }
     }
-    const e=treeLeafC.get(t), f=e&&e._tlC===e.comps&&e._tlS||[], bits=f.length?tlFruitBits(t):0, id=k==='moon'&&!rtNight()?'bud':RT[k].fruit, c=rtPic(id); ctx.globalAlpha=1;
+    const e=treeLeafC.get(t), f=e&&e._tlC===e.comps&&e._tlS||[], bits=f.length?tlFruitBits(t):0, id=k==='moon'&&!rtNight()?'bud':RT[k].fruit, c=rtPic(id); g.globalAlpha=1;
     for(let i=0;i<f.length;i++){ if(!(bits>>i&1)) continue; const q=f[i], o=rtSpot(t,i); if(!o) continue;
-      if(k!=='star'){ ctx.fillStyle=k==='ember'?'#3a2a30':k==='moon'?'#5a6a58':k==='sun'?'#2a9a8c':'#9a5a14'; const t0=q.top+o.dy; for(let v=t0-1;v<=o.y+1;v++){ const x=q.x+o.dx+Math.round(o.sw*(v-t0)/Math.max(1,o.y-t0)); if(Math.abs(x-player.x-3)>8||v<player.y-2||v>player.y+player.h) ctx.fillRect(x*Sd,v*Sd,Sd,Sd); } }
-      LOOTFX.Sd=Sd; lootPut(c,0,c.width,c.height,o.x*Sd,o.y*Sd,Sd); } }   // behind him
+      if(k!=='star'){ g.fillStyle=k==='ember'?'#3a2a30':k==='moon'?'#5a6a58':k==='sun'?'#2a9a8c':'#9a5a14'; const t0=q.top+o.dy; for(let v=t0-1;v<=o.y+1;v++){ const x=q.x+o.dx+Math.round(o.sw*(v-t0)/Math.max(1,o.y-t0)); if(Math.abs(x-player.x-3)>8||v<player.y-2||v>player.y+player.h) g.fillRect(x*Sd,v*Sd,Sd,Sd); } }
+      if(Sd===1) g.drawImage(c,o.x,o.y); else { LOOTFX.Sd=Sd; lootPut(c,0,c.width,c.height,o.x*Sd,o.y*Sd,Sd); } } }   // behind him
   for(const m of F.mote) px(m.x,m.y,m.c,Math.min(1,m.l));
   if(F.fall){ const q=rtEye(F.fall.tr), u=F.fall.t/1.1, e=u*u; for(let i=0;i<22;i++){ const v=Math.max(0,e-i*.012); px(q[0]-150*(1-v),q[1]-190*(1-v),i<3?'#ffffff':'#ffe890',1-i/22); if(i<4) px(q[0]-150*(1-v)+1,q[1]-190*(1-v),'#ffd24a',1); } }
-  ctx.globalAlpha=1; }
+  g.globalAlpha=1; }
 const RT_L={ember:[1.5,.62,.2,62,.4],moon:[.5,.8,1.1,70,.55],star:[2,1.55,.75,92,.295]};
 function rtLights(L){ for(const t of RTF.vis){ const k=t.style.rt, q=RT_L[k]; if(!q||k==='moon'&&!rtNight()||k==='star'&&t.fruit===0) continue; const o=t._rl||(t._rl={}); o.x=k==='star'?rtEye(t)[0]:t.x; o.y=k==='star'?rtEye(t)[1]:Math.round(t.y-t.h*q[4]); o.r=q[0]; o.g=q[1]; o.b=q[2]; o.radius=q[3]; L.push(o); }
   if(Buffs.has('shine')){ const k=Math.min(1,Buffs.t('shine')/8), o=RTF.sh||(RTF.sh={}); o.x=Math.round(player.x+3); o.y=Math.round(player.y+9); o.r=.9*k; o.g=1.25*k; o.b=1.6*k; o.radius=84; L.push(o); } }
-{ natUpdate=extendFn(natUpdate,u0=>function(dt){ u0(dt); rtUpdate(dt); }); lootDraw=extendFn(lootDraw,l0=>function(Sd){ rtDraw(Sd); return l0.apply(this,arguments); }); campLights=extendFn(campLights,c0=>function(L){ c0(L); rtLights(L); }); }
+{ natUpdate=extendFn(natUpdate,u0=>function(dt){ u0(dt); rtUpdate(dt); }); tlDrawFront=extendFn(tlDrawFront,f0=>function(){ const v=f0.apply(this,arguments); nctx.setTransform(1,0,0,1,-camX,-camY); rtDraw(1,nctx); return v; }); /* with the canopy: under fog and night (was over the fog, fb 20261214-102641) */ campLights=extendFn(campLights,c0=>function(L){ c0(L); rtLights(L); }); }
 // the Ember brazier cooks like a campfire, a Star lamp heals twice as fast (the lamps are furniture: FU_ROWS)
 const rtLamp=(k,d)=>FU.list.some(o=>o.k===k&&!o.dead&&Math.hypot(o.x+o.w/2-player.x-3,o.y+o.h-player.y-player.h)<d);
 { nearStations=extendFn(nearStations,n0=>function(){ const L=n0(); if(!L.includes('campfire')&&rtLamp('lamp_ember',36)) L.push('campfire'); return L; }); campRegenK=extendFn(campRegenK,g0=>function(){ return Math.max(g0(),rtLamp('lamp_star',70)?2:0); }); }
@@ -77764,7 +77764,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="9b6683bb4942";
+<script>window.GD_BUILD="815653dda8bd";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
