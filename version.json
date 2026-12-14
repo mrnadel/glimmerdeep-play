@@ -1,1 +1,1 @@
-{"build": "e29bcf301163", "commit": "1c26969faabebc3e784c1b82a4b785c272e1d7de", "changes": []}
+{"build": "2d16d4205c2a", "commit": "e8fed0d813ac9380756553d484a4258e6f913934", "changes": ["Projectile trails: one system, a fading streak along each shot's real flight, shaped and tinted by its type (a", "Revert 'One continuous zoom between the maps': back to the place minimap with the explored strip (zoom out sho"]}
