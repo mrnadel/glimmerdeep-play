@@ -75799,7 +75799,7 @@ M('hammer', { pose: 'smash', snd: 'slam', smash: 1, arc: [2.0, -.3], rm: 1.2, w:
 M('piston_hammer', { pose: 'smash', snd: 'slam', smash: 1, arc: [1.7, -.3], rm: 1.0, w: .36, sw: .14, imp: { R: 22, shake: 2.4, pitch: .6 }, imp2: { R: 36, at: .13, dx: 18, shake: 2, pitch: .8 } });   // the piston fires a second, wider blow ahead
 M('halberd', { pose: 'smash', snd: 'slam', smash: 1, arc: [1.45, -1.0], rm: 1.25, w: .34, sw: .3, tip: .12 });                         // a long overhead-to-ground sweep, a very wide arc and the longest reach
 M('chain_flail', { pose: 'whirl', snd: 'whirl', arc: [-3.5, 2.9], rm: 2.3, w: .3, sw: .46, tip: .45 });                                // the ball swung right round: a ring that hits all round
-M('tether_whip', { pose: 'back', snd: 'slash', arc: [.13, -.13], rm: 3.4, w: .3, sw: .12, tip: .58 });                                // a long line; only the tip, where the crack is, hits
+M('tether_whip', { pose: 'back', snd: 'slash', arc: [.13, -.13], rm: 5.2, w: .3, sw: .12, tip: .4 });                                 // a long line (about the move's 110 px); only the outer part, where the crack is, hits
 AKS.cfg = { M };
 })();
 // Twin blades as a real dual wield (owner 2026-12-14: "two small knives, one in each hand, each moving with its own hand"). The old held look drew one
@@ -78634,7 +78634,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="5bcc097ad75e";
+<script>window.GD_BUILD="be01bfd08a6d";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
