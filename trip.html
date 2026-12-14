@@ -44449,6 +44449,7 @@ function hovTone(kind, o){
     return o.mad > 0 || hovMad.has(o.st) ? 'hunt' : 'wary'; }
   if(kind === 'legend'){ if(o.D && o.D.mode) return 'calm'; return o.st === 'idle' || o.st === 'mercy' || o.st === 'leave' || o.st === 'dying' ? 'wary' : 'hunt'; }
   return 'calm'; }
+// fN: the beast was drawn this frame (an outline round a body that is not there is a bug)
 // a sprite's opaque pixels into a w x h mask whose corner is view pixel (r0, r1) (the stamp list of xray_game.js: [mask, sx, sy, sw, sh, dx, dy, flip, dw, dh])
 function hovFill(M, w, h, r0, r1, S){
   for(const [m, sx, sy, sw, sh, dx, dy, fl, dw, dh] of S){ if(dx >= r0 + w || dy >= r1 + h || dx + dw <= r0 || dy + dh <= r1) continue;
@@ -44460,7 +44461,7 @@ function hovCollect(CX, CY){
   if(!(px > -P && py > -P && px < VW + P && py < VH + P)) return false;
   const hit = b => px >= b[0] - P && px <= b[2] + P && py >= b[1] - P && py <= b[3] + P;
   for(const e of XR.ents){ if((e.k === 'mob' || e.k === 'critter' || e.k === 'villager') && hit(e.b)) out.push({ kind: e.k, o: e.o, box: e.b, S: XRST, f: e.f }); }
-  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.dying > 0 || b.corpse > 0) continue; const X = b.fX - CX, Y = b.fY - CY, box = [X, Y, X + f.w, Y + f.h]; if(!hit(box)) continue;
+  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.fN !== BS.dn || b.dying > 0 || b.corpse > 0) continue; const X = b.fX - CX, Y = b.fY - CY, box = [X, Y, X + f.w, Y + f.h]; if(!hit(box)) continue;
     const m = XRM.get(f.c) || xrayBuild(f.c); if(m) out.push({ kind: 'beast', o: b, box, S: [[m, 0, 0, f.w, f.h, X, Y, false, f.w, f.h]], f: Y + f.h }); }
   if(typeof LGD !== 'undefined' && LGD.live && LGD.live.f && !LGD.live.gone){ const L = LGD.live, q = L.f, X = q.X - CX, Y = q.Y - CY, box = [X, Y, X + q.f.w, Y + q.f.h];
     if(L.st !== 'dying' && hit(box)){ const m = XRM.get(q.f.c) || xrayBuild(q.f.c); if(m) out.push({ kind: 'legend', o: L, box, S: [[m, 0, 0, q.f.w, q.f.h, X, Y, false, q.f.w, q.f.h]], f: Y + q.f.h }); } }
@@ -53918,7 +53919,7 @@ function bsBlit(f,X,Y,F){ let x0=0, h0=-1; for(let i=0;i<=f.w;i++){ let h=0; if(
 // feet stay planted: the body is drawn where it stood when the current frame began, so it moves on in steps with the frames
 // (a held frame no longer drifts its planted foot along the ground). Only the poses bsMove drives; one multiply per beast
 function bsLag(b,a,pp,n){ if(b.a!==a||a!=='walk'&&a!=='run'&&a!=='charge') return 0; const I=BEAST_INFO[b.k], L=(a==='charge'&&I.ccyc?I.ccyc:a==='walk'?I.cyc:I.rcyc)*b.s; return b.d*(pp*n%1)*L/n; }
-function bsDraw(){ BS.made=0; for(const b of BS.list){ const P=BEAST_INFO[b.k].poses; if(b.st!=='cower'&&(b.a==='idle'||b.a==='graze')) { const RT=BEAST_INFO[b.k].rate; b.p=(time*(RT?RT[b.a]:b.a==='graze'?.55:BS_K[b.k].irate||.35)+b.home*.1)%1; }
+function bsDraw(){ BS.made=0; BS.dn=(BS.dn|0)+1; for(const b of BS.list){ const P=BEAST_INFO[b.k].poses; if(b.st!=='cower'&&(b.a==='idle'||b.a==='graze')) { const RT=BEAST_INFO[b.k].rate; b.p=(time*(RT?RT[b.a]:b.a==='graze'?.55:BS_K[b.k].irate||.35)+b.home*.1)%1; }
     if(P.stoop&&!(b.dying>0)&&!(b.corpse>0)){ const g=b.a==='graze'; if(g!==b.gzOn){ b.gzOn=g; b.gzT=time; } if(g) b.p=(((time-b.gzT-.4)*(BEAST_INFO[b.k].rate||{graze:.55}).graze)%1+1)%1; }
     let a=b.dying>0||b.corpse>0?'death':b.hu>0&&P.hurt?'hurt':P[b.a]?b.a:'idle', pp=b.p;
     if(a==='hurt') pp=Math.min(.99,1-b.hu/BS_HURT);
@@ -53934,7 +53935,7 @@ function bsDraw(){ BS.made=0; for(const b of BS.list){ const P=BEAST_INFO[b.k].p
     let dd=b.d; if(P.turn){ if(b.vd==null) b.vd=b.d; const T=BEAST_INFO[b.k].turnT; if(b.vd!==b.d){ b.tnE=time+T; b.tnD=b.vd; b.vd=b.d; } if(b.tnE>time&&(a==='idle'||a==='walk'||a==='run'||a==='graze'||a==='alert'||a==='butt'&&pp<.1||a==='rear'&&pp<.05)){ a='turn'; pp=clamp(1-(b.tnE-time)/T,0,.99); if(pp<.5) dd=b.tnD; } }   // turning round: its own frames, the old way first
     const n=P[a]; if(b.x<camX-b.w-20||b.x>camX+VW+b.w+20||b.y<camY-20||b.y-b.h>camY+VH+20) continue;
     const f=BS.made&&b.lf||bsFrame(b.k,a,Math.min(n-1,pp*n|0),dd,b.s,(m=>clamp(Math.round((b.sl||0)*(BS_K[b.k].slq||8))/(BS_K[b.k].slq||8),-m,m))(BS_K[b.k].slmax||1)); b.lf=f; const X=Math.round(b.x-bsLag(b,a,pp,n))-f.ax, Y=Math.round(b.y-fy)-1-f.ay+(bsSnowy(b)&&a!=='swim'?(b.w>60?2:1):0);   // big feet sink into snow
-    b.fX=X; b.fY=Y; b.ddr=dd; const keep=typeof generateBones==='function'&&typeof BONE_KINDS!=='undefined'&&BONE_KINDS[b.k], fade=b.corpse>0?Math.min(1,b.corpse/2):b.dying>0&&b.dying<.6&&!keep?b.dying/.6:1; if(fade<1) nctx.globalAlpha=fade; bsBlit(f,X,Y,Y+f.ay); nctx.globalAlpha=1; if(fade>.5) gbBody(f.c,X,Y); if(fade>=1) bsRim(b,f,X,Y); if(b.fl>.18){ if(BS_K[b.k].wf){ if(b.fl>.24){ if(!f.white){ const c=bsMk(f.w,f.h), g=c.getContext('2d'); g.drawImage(f.c,0,0); g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,f.w,f.h); f.white=c; } nctx.globalAlpha=.28; bsBlit({c:f.white,w:f.w,h:f.h},X,Y,Y+f.ay); nctx.globalAlpha=1; } }   /* a white hit flash, made once per frame on the first hit */
+    b.fX=X; b.fY=Y; b.fN=BS.dn; b.ddr=dd;   /* fN: the draw this frame put it down (hover outline and plant cut-out read it: a body not drawn gets no outline) */ const keep=typeof generateBones==='function'&&typeof BONE_KINDS!=='undefined'&&BONE_KINDS[b.k], fade=b.corpse>0?Math.min(1,b.corpse/2):b.dying>0&&b.dying<.6&&!keep?b.dying/.6:1; if(fade<1) nctx.globalAlpha=fade; bsBlit(f,X,Y,Y+f.ay); nctx.globalAlpha=1; if(fade>.5) gbBody(f.c,X,Y); if(fade>=1) bsRim(b,f,X,Y); if(b.fl>.18){ if(BS_K[b.k].wf){ if(b.fl>.24){ if(!f.white){ const c=bsMk(f.w,f.h), g=c.getContext('2d'); g.drawImage(f.c,0,0); g.globalCompositeOperation='source-in'; g.fillStyle='#fff'; g.fillRect(0,0,f.w,f.h); f.white=c; } nctx.globalAlpha=.28; bsBlit({c:f.white,w:f.w,h:f.h},X,Y,Y+f.ay); nctx.globalAlpha=1; } }   /* a white hit flash, made once per frame on the first hit */
       else { nctx.globalAlpha=.5; nctx.globalCompositeOperation='lighter'; bsBlit(f,X,Y,Y+f.ay); nctx.globalCompositeOperation='source-over'; nctx.globalAlpha=1; } } } }
 { evDraw=extendFn(evDraw,_e=>function(){ if(BS.list.length) bsDraw(); _e(); }); }
 // what glows (the giant's lantern) is not dimmed by the distance tint: its own pixels go back on top, only lightly tinted,
@@ -53981,7 +53982,7 @@ function gfCollect(CX, CY){ const g = XRG, S = GF.st, P = GF.ppl, n0 = XRST.leng
   if(window.Actors && Actors.stampPeople){ g.setTransform(1, 0, 0, 1, -CX, -CY); Actors.stampPeople(g); }
   if(typeof VL !== 'undefined' && VL.list && VL.list.length) xrayVillagers(g, VL.list, CX, CY);
   gfTake(P, n0);
-  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null) continue; const X = b.fX - CX, Y = b.fY - CY; if(X >= VW || Y >= VH || X + f.w <= 0 || Y + f.h <= 0) continue;
+  if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.fN !== BS.dn) continue; const X = b.fX - CX, Y = b.fY - CY; if(X >= VW || Y >= VH || X + f.w <= 0 || Y + f.h <= 0) continue;
       const m = xrayMask(f.c); if(m) S.push([m, 0, 0, f.w, f.h, X, Y, false, f.w, f.h]); } }
 // one body against fx32: pass 0 lays the soft rim round it (onPlants: only over a plant), pass 1 takes the plants off it
 function gfStamp(s, pass, onPlants){ const [m, sx, sy, sw, sh, X, Y, fl, dw, dh] = s; if(dw !== sw || dh !== sh) return; const Q = gfShape(m, sx, sy, sw, sh);
@@ -77776,7 +77777,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="e3b6f988f796";
+<script>window.GD_BUILD="7b6ba208beba";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

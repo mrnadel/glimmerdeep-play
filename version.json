@@ -1,1 +1,1 @@
-{"build": "e3b6f988f796", "commit": "4ccf06078cc42100680fd109daac050f36e38dec", "changes": ["Hover outline and plant cut-out skip a beast that was not drawn this frame (no outline round an empty stag)", "Digging: smooth bite edges (nubs, teeth, stair tips break with the swipe)"]}
+{"build": "7b6ba208beba", "commit": "4d73511225915f4185cf2201d19ba26cc138dfa2", "changes": ["Rock: ground cracks, material types, hit-stop, numbers, bowling pierce, rock-vs-rock, particle cap, clearer ga"]}
