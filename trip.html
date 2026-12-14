@@ -78393,7 +78393,7 @@ if (typeof thrLoose === 'function') thrLoose = extendFn(thrLoose, o => function 
   return r; });
 // ---- the tooltip: the rules no other line says
 if (typeof Tip !== 'undefined' && Tip.effectLines) Tip.effectLines((inst, d) => d && d.kind === 'spear' && !(typeof GearSets !== 'undefined' && GearSets.GEAR && GearSets.GEAR[d.id]) && !/staff/.test(d.id)
-  ? [{ t: 'A thrust that reaches two foes is a crit', p: 3 }, { t: 'Thrown: a longer hold hits harder, a release on the glint hits hardest', p: 3 }] : null);
+  ? [{ t: 'Thrusts that reach two foes are crits', p: 3 }, { t: 'Throw held longer hits harder, hardest on the glint', p: 3 }] : null);
 const SpearLooks = window.SpearLooks = { off: false, draw, variantOf, VARIANT, HEADS };
 })();
 // Muzzle, part 2 (muzzle_game.js): the launchers that wrap late, so they sit OUTSIDE the feel layer (weaponfeel_game.js flash, smoke and shell run inside them and read rig.hand = the muzzle).
@@ -81089,7 +81089,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="f778c8f2ae92";
+<script>window.GD_BUILD="d0b7cfa403f5";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
