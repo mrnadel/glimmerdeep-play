@@ -78371,7 +78371,7 @@ function pose(Sd) { const st = typeof itSel === 'function' && ITM ? itSel() : nu
     if (u >= .3 && u < .85) { const m = Math.abs(Math.sin(b * 6.2832 * 1.5)), L = 3 + Math.round(m * 7); for (let i = 0; i < L; i++) { const X = h.x + ux * (2 + i), Y = h.y + uy * (2 + i) - 2; q(X, Y, i === L - 1 ? '#fff6dc' : '#e0bd78'); q(X + (Math.abs(uy) > .7 ? 1 : 0), Y + (Math.abs(uy) > .7 ? 0 : 1), '#a8864e'); } }   // the ramrod, 2 thick
     if (u >= .85 || !r) { sq(h.x + ux * 4 + tx * -2 - .5, h.y + uy * 4 + ty * -2 - .5, '#ffd45a'); q(h.x + ux * 4 + tx * -2, h.y + uy * 4 + ty * -2, '#ffffff'); } }
   else if (k === 'can') { const a = u < .5 ? u / .5 : 1; for (let i = 0; i < 4; i++) { q(h.x - ux * 2 + tx * 7 * (1 - a) + (i - 1.5) * ux, h.y + 3 + 4 * (1 - a) + (i - 1.5) * uy, i === 1 ? '#ffd070' : '#d9833a'); q(h.x - ux * 2 + tx * 7 * (1 - a) + (i - 1.5) * ux + 1, h.y + 4 + 4 * (1 - a) + (i - 1.5) * uy, '#a3552a'); } q(h.x + ux * 2, h.y + uy * 2 + 2, '#ffb040'); }
-  else if (k === 'cord') { const w = u * 6.2832 * 2; for (let i = 0; i < 3; i++) sq(h.x + Math.cos(w + i * 2.1) * 5 - .5, h.y + Math.sin(w + i * 2.1) * 4 - 3.5, i ? '#d8d4e8' : '#ffffff'); }
+  else if (k === 'cord') { if (!window.SlingLooks) { const w = u * 6.2832 * 2; for (let i = 0; i < 3; i++) sq(h.x + Math.cos(w + i * 2.1) * 5 - .5, h.y + Math.sin(w + i * 2.1) * 4 - 3.5, i ? '#d8d4e8' : '#ffffff'); } }
   else if (r) { for (let i = 0; i < 4; i++) { const qq = (tt * 2.2 + i / 4) % 1; q(h.x + ux * 4 + Math.sin(tt * 5 + i * 2) * 1.5, h.y + uy * 4 - qq * 10, i & 1 ? '#e8eef8' : '#aab4c4', (1 - qq) * .8); } }
   if (dn && (k === 'crank' || k === 'ram')) { const f = 1 - (time - dn.t) / .45, n = 8; for (let i = 0; i < n; i++) { const an = i / n * 6.2832; q(h.x + ux * 5 + Math.cos(an) * (2 + 5 * (1 - f)), h.y + uy * 5 + Math.sin(an) * (2 + 5 * (1 - f)), i & 1 ? '#fff6c8' : '#ffd45a', Math.max(0, f)); } }   // seated: a burst of sparks
   if (r && !r.heat && !r.tapped && u >= r.pw[0] && u <= r.pw[1]) { const n = 12; for (let i = 0; i < n; i++) { const an = i / n * 6.2832 + tt * 4; sq(h.x + Math.cos(an) * 10 - .5, h.y + Math.sin(an) * 10 - 1.5, i & 1 ? '#fff6c8' : '#ffd45a', .95); } }   // the perfect window: a ring of 2 x 2 sparks
@@ -79547,6 +79547,266 @@ if (typeof cbStart !== 'function' || typeof extendFn !== 'function') return;
 cbStart = extendFn(cbStart, o => function () { const r = o.apply(this, arguments);
   try { const a = CB.atk; if (a && a.face < 0 && a.from < 0) { a.from = -a.from; a.ang = a.from; } } catch (e) { globalThis.softFail?.(e); }
   return r; });
+})();
+// Slings, bolas and return discs: a design for every one, and a body that throws it (weapon pass 2026-12-14, after the twin blades and the bows).
+//  - LOOKS (data, DESIGN): one row per item. Fork slings keep the Y fork of their icons (worn stick, copper beads, iron collar, glimmer crystals, gold hooks, bronze caps,
+//    honey curl), orbit casters are a ring around a floating orb with motes, the net-and-trap "slings" are the thing they are called (bolas, snare, net, jaw trap), the
+//    bola kind is two weights on a cord (stone, copper, bronze bells, reed, great stones), the discs are four blade shapes. Concept: previews/gpt_icons/concept/sling_body.png, sling_types.png.
+//  - IN THE HAND (Combat.drawHeld): idle, whirled overhead (click attack, right-click charge, the Z moves), snapped out on release, caught.
+//  - IN FLIGHT: each type flies as itself (a pebble, a copper ball, a crystal shard, spinning weights that spread, a net that opens, jaws that snap, a spinning disc).
+//  - BODY: the whole arm and hips whirl, the release steps through; a disc is flicked from across the chest, and the hand goes out to meet it on the way back, with a small recoil.
+//  - CUE: while the sling is held, a ring closes on the pouch and a star shines while letting go would be a perfect throw. No words.
+// Looks only: no damage, speed, cooldown or ammo number is read or changed (the one exception to "looks": tooltips say what these throw).
+(function () {
+'use strict';
+if (typeof Combat === 'undefined' || !Combat || !Combat.drawHeld || typeof Items === 'undefined' || typeof extendFn !== 'function') return;
+const SL = window.SlingLooks = { on: true, stat: { held: 0, fly: 0, catch: 0, wrap: 0, cue: 0, err: 0 }, fx: [], pouch: null };
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const css = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), Q = v => Math.round(v * 24) / 24, TAU = Math.PI * 2;
+const clock = () => typeof time === 'number' ? time : 0;
+
+// ---------- the designs ----------
+// colours: h highlight, m body, d shade, r wrap band, c cord, p pouch, q pouch shade, k/K crystal
+const ramp = (h, m, d, extra) => Object.assign({ h, m, d, r: '#d8603c', R: '#8c3424', c: '#c89860', p: '#a86a3c', q: '#6a3e22', s: '#b8b2c2', S: '#e8e4f0', t: '#6c6478' }, extra);
+const DESIGN = {
+  // fork slings (grid: column 3 is the hand's column, row `g` the hand's row)
+  sling_worn: { f: 'fork', g: 5, pal: ramp('#dcd4dc', '#948c9a', '#524a5c'), rows: ['h......', 'hm...h.', '.hm..m.', '.rRrrm.', '..hmd..', '..hm...', '..hm...', '..md...'], tips: [[-3, -5], [2, -4]], shot: { k: 'pebble', c: ['#e8e4f0', '#a8a2b0', '#5a5464'] } },
+  sling_copper: { f: 'fork', g: 5, pal: ramp('#ffc48a', '#dc7c40', '#8a4020'), rows: ['Hh...hH', 'hm...md', 'hm...md', '.hm.md.', '..hmd..', '..rrr..', '..hm...', '..md...'], tips: [[-3, -5], [3, -5]], shot: { k: 'ball', c: ['#ffd8a8', '#dc7c40', '#7a3418'] } },
+  sling_iron: { f: 'fork', g: 5, pal: ramp('#f4f8ff', '#9cacc4', '#566078'), rows: ['h.....h', '.h...d.', '.hm.md.', '..hmd..', '.hhhhd.', '.mdddd.', '..hm...', '..md...'], tips: [[-3, -5], [3, -5]], shot: { k: 'iron', c: ['#ffffff', '#8590a6', '#363e52'] } },
+  sling_glimmer: { f: 'fork', g: 5, pal: ramp('#c8a8f8', '#8c5cd8', '#4a2c80', { r: '#a860e8', R: '#6c30a8', k: '#e8ffff', K: '#3fd8e8', c: '#c890f0' }), rows: ['k.....k', 'KK...KK', 'hK...Kd', '.hm.md.', '..hmd..', '..rRr..', '..hm...', '..md...'], tips: [[-3, -5], [3, -5]], shot: { k: 'shard', c: ['#ffffff', '#7ef0fc', '#2a9cc0'] } },
+  sling_ancient: { f: 'fork', g: 5, pal: ramp('#ffeaa0', '#e0a830', '#8a5c14'), rows: ['.hh.hh.', 'hm...md', 'hm...md', '.hm.md.', '..hmd..', '..rrR..', '..uv...', '..uv...'], tips: [[-3, -4], [3, -4]], shot: { k: 'gold', c: ['#fff4c8', '#f0bc3c', '#a86818', '#e8503c'] } },
+  bronze_sling: { f: 'fork', g: 5, pal: ramp('#f4d088', '#c08a3c', '#70481c'), rows: ['hhh.hhd', '.hm.md.', '.hm.md.', '.hhhhd.', '..hmd..', '.hhhdd.', '..hm...', '.hmmd..'], tips: [[-3, -5], [3, -5]], shot: { k: 'ball', c: ['#ffe4a8', '#c08a3c', '#60401c'] } },
+  honey_gold_sling: { f: 'fork', g: 5, pal: ramp('#fff6b0', '#f4c428', '#b07808'), rows: ['..hhh..', '.h...h.', 'hm...d.', '.hm..hd', '..hmhd.', '...hm..', '..hm...', '.hmd...'], tips: [[-3, -3], [2, -5]], shot: { k: 'drop', c: ['#fff6b0', '#f4b020', '#a86400'] } },
+  // orbit casters: a claw or ring around a floating orb, motes circling it
+  moonsilver_orbit_caster: { f: 'caster', g: 4, pal: ramp('#ffffff', '#cdd4f4', '#7c80b4'), orb: ['#ffe0ff', '#c050e8'], motes: 3, rows: ['...hhhh..', '..hm..md.', '.hm......', '.hm......', '..md..mh.', '..hmmmd..', '..hm.....', '..md.....'], at: [5, 2], shot: { k: 'orb', c: ['#ffffff', '#cdd4f4', '#c050e8'] } },
+  rimesteel_orbit_caster: { f: 'caster', g: 4, pal: ramp('#e8fcff', '#5cb8e8', '#2a5c98'), orb: ['#ffffff', '#58e8ff'], motes: 2, rows: ['......hhh', '...hhmm..', '..hmm....', '..hmm....', '...ddmm..', '......ddd', '..hm.....', '..md.....'], at: [6, 2], shot: { k: 'orb', c: ['#ffffff', '#8adcff', '#2a6cb0'] } },
+  emberite_orbit_caster: { f: 'caster', g: 4, pal: ramp('#ffd070', '#e8641c', '#8c2018'), orb: ['#fff0a0', '#ff9020'], motes: 3, rows: ['....hhh..', '...hm..h.', '..hm...md', '..hm.....', '..hmm..m.', '...dmmm..', '..hm.....', '..md.....'], at: [6, 2], shot: { k: 'orb', c: ['#fff0a0', '#ff8a3a', '#a82418'] } },
+  gravite_orbit_caster: { f: 'caster', g: 4, pal: ramp('#f090c8', '#8c4488', '#48204c'), orb: ['#ffc0f0', '#e050b8'], motes: 4, rows: ['..hhhhh..', '.hm...md.', 'hm.....md', 'hm.....md', '.hm...md.', '..hmmmd..', '..hm.....', '..md.....'], at: [4, 2], shot: { k: 'orb', c: ['#ffd8f8', '#9a5ab8', '#48204c'] } },
+  nightsteel_orbit_caster: { f: 'caster', g: 4, pal: ramp('#a8a0d8', '#56508c', '#2c2850'), orb: ['#e0fff0', '#4ae8b0'], motes: 2, rows: ['...hhhhhh', '..hm.....', '.hmmm....', '.hmmm....', '..dm.dddd', '..hm.....', '..hm.....', '..md.....'], at: [5, 2], shot: { k: 'orb', c: ['#e0fff0', '#4ae8b0', '#2c2850'] } },
+  // weighted things thrown with the sling's hand
+  bolas: { f: 'bola', pal: ramp('#e4e8f4', '#8c94ac', '#4c5068'), ball: ['.hh.', 'hmmd', 'mmdd', '.dd.'], cord: '#a8703c', fork: 1, shot: { k: 'bola', r: 4 } },
+  heavy_bolas: { f: 'bola', pal: ramp('#ffc098', '#d4704c', '#7c3420'), ball: ['.hhm.', 'hhmmd', 'hmmdd', 'mmddd', '.ddd.'], cord: '#7c4c30', fork: 1, thick: 1, shot: { k: 'bola', r: 5 } },
+  baited_snare: { f: 'snare', pal: ramp('#f0c888', '#c8884c', '#7c4c24'), shot: { k: 'snare' } },
+  weighted_net: { f: 'net', pal: ramp('#fff0d0', '#d8c090', '#8c7450', { s: '#c8c8dc', S: '#ffffff', t: '#6c6880' }), shot: { k: 'net' } },
+  storm_net: { f: 'net', pal: ramp('#d880f8', '#9048c0', '#4c2470', { s: '#b8bcd8', S: '#f4f8ff', t: '#54587c' }), jaws: 1, shot: { k: 'net', jaws: 1 } },
+  jaw_trap: { f: 'trap', pal: ramp('#e8ecf8', '#98a0b8', '#545a74', { p: '#d89050' }), shot: { k: 'trap' } },
+  // the bola kind: two weights on a cord
+  stone_bola: { f: 'bola', pal: ramp('#dcd8e4', '#8c8494', '#4c4458'), ball: ['.hm', 'hmd', 'mdd'], cord: '#8c5830', shot: { k: 'bola', r: 4 } },
+  copper_bola: { f: 'bola', pal: ramp('#ffc898', '#e07c4c', '#8c3818'), ball: ['.hm', 'hmd', 'mdd'], cord: '#6c3420', shot: { k: 'bola', r: 4 } },
+  bronze_bola: { f: 'bola', pal: ramp('#ffe488', '#c89c30', '#705010'), ball: ['.h.', 'hmd', 'hmd', 'ddd'], cord: '#7c3c2c', knot: 1, shot: { k: 'bola', r: 4 } },
+  reed_bola: { f: 'bola', pal: ramp('#dcd8e4', '#8c8494', '#4c4458'), ball: ['.g.', 'ggG', 'hmd', 'mdd'], cord: '#a0b060', extra: { g: '#d0dc88', G: '#687c34' }, shot: { k: 'bola', r: 4 } },
+  stone_weight_bola: { f: 'bola', pal: ramp('#d8d4dc', '#8c8894', '#54505c'), ball: ['hhm.', 'hmmd', 'hmdd', '.ddd'], cord: '#e0a840', thick: 1, shot: { k: 'bola', r: 5 } },
+  // return discs: k blades, how far a blade reaches past the hub and how hooked it is
+  glimmer_return_disc: { f: 'disc', pal: ramp('#ffffff', '#c4c4e4', '#7874a4', { e: '#3fd8e8' }), disc: { k: 3, in: 2.4, out: 4.6, hook: 1 }, shot: { k: 'disc' } },
+  ancient_return_disc: { f: 'disc', pal: ramp('#f8d8a0', '#c0844c', '#704420', { e: '#f4c040' }), disc: { k: 4, in: 2.8, out: 4.4, square: 1 }, shot: { k: 'disc' } },
+  star_return_disc: { f: 'disc', pal: ramp('#ffffff', '#a0c8f4', '#5474b8', { e: '#c0f0ff' }), disc: { k: 5, in: 1.9, out: 4.9 }, shot: { k: 'disc' } },
+  old_road_disc: { f: 'disc', pal: ramp('#e4dcd8', '#a49894', '#605450', { e: '#788c38' }), disc: { k: 1, in: 4, out: 4.2, stone: 1 }, shot: { k: 'disc' } },
+};
+SL.DESIGN = DESIGN;
+const PAL = {};
+for (const id in DESIGN) { const D = DESIGN[id], P = {}; const src = Object.assign({ H: '#ffffff', u: '#8a6470', v: '#54383c' }, D.pal, D.extra || {}); for (const k in src) P[k] = hex(src[k]); P.cord = hex(D.cord || D.pal.c); PAL[id] = P; }
+const itemId = st => { const d = st && Items.def(st); return d && DESIGN[d.id] ? d.id : null; };
+
+// ---------- what the hand is doing ----------
+const atkOf = id => { const a = typeof CB !== 'undefined' ? CB.atk : null; return a && a.it && itemId(a.it) === id ? a : null; };
+const aimOf = id => { const a = typeof THR !== 'undefined' && THR ? THR.aim : null; return a && a.k === 'sling' && a.t >= (typeof THR_TAP === 'number' ? THR_TAP : .18) && itemId(a.st) === id ? a : null; };
+// wind: 0..1 while whirled; thrown: 0..1 of the recovery once it has left
+function phase(id) { const t = aimOf(id); if (t) return { wind: Math.min(1, t.t / .9), turn: t.t * (2.2 + Math.min(1, t.t)) * TAU, thrown: -1 };
+  const a = atkOf(id); if (!a) return null; const k = clamp(a.t / a.T, 0, 1);
+  if (a.spin != null) { const c = a.cc, u = c && c.tw ? clamp(c.spin / c.tw, 0, 1.6) : clamp(k / .62, 0, 1); return { wind: Math.min(1, u), turn: (u * 1.7 + u * u * .9) * TAU, thrown: -1, a }; }
+  const W0 = a.cc && a.cc.w0 != null ? a.cc.w0 : .5; return { wind: 0, turn: 0, thrown: clamp((k - W0) / Math.max(.05, 1 - W0), 0, 1), a }; }
+const charges = st => { try { const P = window.Ammo && Ammo.profOf(st), v = P && Ammo.view(P); return v && v.mode !== 'direct' ? v : null; } catch (e) { return null; } };
+
+// ---------- drawing primitives in rig space (+x forward, y down) ----------
+const faceNow = () => typeof player !== 'undefined' && player.face < 0 ? -1 : 1;
+const px = (put, x, y, c) => put(Math.floor(x), Math.floor(y), c);
+function line(put, x0, y0, x1, y1, c, c2) { const n = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)))); for (let i = 0; i <= n; i++) px(put, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c2 && i % 3 === 2 ? c2 : c); }
+// a grid with its column `gx` / row `gy` at (x,y); turned over when he faces left so the light stays top left
+function stampAt(put, rows, x, y, gx, gy, P, flip) { const w = rows[0].length; for (let r = 0; r < rows.length; r++) for (let c = 0; c < w; c++) { const ch = rows[r][flip ? w - 1 - c : c]; if (ch !== '.' && P[ch]) put(Math.floor(x) + c - (flip ? w - 1 - gx : gx), Math.floor(y) + r - gy, P[ch]); } }
+const ball = (put, D, P, x, y) => { const b = D.ball, f = faceNow() < 0; stampAt(put, b, x, y, b[0].length >> 1, b.length >> 1, P, f); };
+// the disc: pixels of a k-bladed wheel turned by `a` (a ring with a hand hole); colours by where the light falls
+function discCells(D, a, cb, k = 1) { const S = k === 1 ? D.disc : Object.assign({}, D.disc, { in: D.disc.in * k, out: D.disc.out * k }), R = 5;
+  for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) { const r = Math.hypot(x, y); if (r > S.out + .35) continue; let lim = S.out;
+    if (S.stone) lim = (Math.abs(Math.atan2(Math.sin(Math.atan2(y, x) - a - .6), Math.cos(Math.atan2(y, x) - a - .6))) < .35 ? S.out - 1.4 : S.out);
+    else { const th = ((Math.atan2(y, x) - a - (S.hook ? r * .45 : 0)) / TAU * S.k % 1 + 1) % 1; lim = S.square ? (th < .5 ? S.out : S.in) : S.hook ? S.in + (S.out - S.in) * th : S.in + (S.out - S.in) * Math.pow(Math.max(0, 1 - Math.abs(th - .5) * 2), 1.4); }
+    if (r > lim + .3 || r < 1.2) continue;
+    const lit = x + y; let ch = lit < -2 ? 'h' : lit > 2 ? 'd' : 'm'; if (r < 2.4) ch = lit < 0 ? 'h' : 'd'; if (r > lim - .8 && lit <= 0) ch = 'h';
+    if (S.stone && ((x === 1 && y === -3) || (x === 2 && y === -2) || (x === 2 && y === -3) || (x === -3 && y === 1))) ch = 'e';
+    if (!S.stone && r >= 2 && r < 2.6 && ((x + 9) % 3 === 0)) ch = 'e';
+    cb(x, y, ch); } }
+const netCells = (rad, cb) => { for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) { const s = Math.abs(x) + Math.abs(y); if (s > rad) continue; if (((x + y) & 1) === 0 && (((x + y) % 4 + 4) % 4 === 0 || ((x - y) % 4 + 4) % 4 === 0) || s === rad) cb(x, y, s === rad ? 'm' : (x + y < 0 ? 'h' : 'd')); } };
+const corners = rad => [[0, -rad], [rad, 0], [0, rad], [-rad, 0]];
+
+// ---------- the held look ----------
+// the sling idle: the fork in the fist, its two cords hanging into the pouch
+function forkAt(put, D, P, hx, hy, pouchX, pouchY, stone) { stampAt(put, D.rows, hx, hy, 3, D.g, P, faceNow() < 0);
+  for (const [tx, ty] of D.tips) line(put, hx + tx, hy + ty, pouchX, pouchY, P.c);
+  stampAt(put, stone ? ['.sS', 'pst', 'qqq'] : ['...', 'p.p', 'qqq'], pouchX, pouchY, 1, 1, P, faceNow() < 0); }
+function motesAt(put, D, P, cx, cy, r, turn, sq) { const n = D.motes; for (let i = 0; i < n; i++) { const g = turn + i * TAU / n, x = cx + Math.cos(g) * r, y = cy + Math.sin(g) * r * sq; px(put, x, y, hex(D.orb[0])); px(put, x - Math.cos(g + 1.57) * 1.2, y - Math.sin(g + 1.57) * 1.2 * sq, hex(D.orb[1])); } }
+function casterAt(put, D, P, hx, hy, turn, out) { const f = faceNow() < 0, w = D.rows[0].length; stampAt(put, D.rows, hx, hy, 2, D.g + 2, P, false);
+  const cx = hx + D.at[0] - 2, cy = hy + D.at[1] - D.g - 2 + 1;
+  if (!out) { const o = hex(D.orb[1]), h = hex(D.orb[0]); for (const [ox, oy, c] of [[0, 0, h], [1, 0, o], [0, 1, o], [1, 1, o]]) px(put, cx + ox + (f ? 0 : 0), cy + oy, c); motesAt(put, D, P, cx + .5, cy + .5, 3.6, turn, .75); } return [cx, cy, w]; }
+// one weighted thing hanging from the fist (or lying open around a point)
+function hanging(put, id, D, P, hx, hy, sway, dx) { const f = dx < 0 ? -1 : 1;
+  if (D.f === 'bola') { const kx = hx + f * 1.5, ky = hy + (D.fork ? -1 : 2);
+    if (D.fork) { line(put, hx, hy + 2, kx, ky, P.cord); line(put, kx, ky, hx - 1.5 + sway, hy - 4, P.cord); line(put, kx, ky, hx + 4.5 + sway, hy - 4, P.cord); ball(put, D, P, hx - 2 + sway, hy - 6); ball(put, D, P, hx + 5 + sway, hy - 6); }
+    else { const ax = hx + f * 4 + sway, ay = hy + 6, bx = hx - f * 1 + sway * .5, by = hy + 8;
+      line(put, hx, hy, kx, ky, P.cord); line(put, kx, ky, ax, ay, P.cord); line(put, kx, ky, bx, by, P.cord); if (D.thick) { line(put, kx + 1, ky, ax + 1, ay, P.cord); }
+      if (D.knot) { px(put, kx, ky, P.h); px(put, kx + 1, ky, P.m); } ball(put, D, P, bx, by); ball(put, D, P, ax, ay); } return; }
+  if (D.f === 'snare') { const cx = hx + f * 3 + sway, cy = hy - 1; for (let i = 0; i < 22; i++) { const g = i / 22 * TAU; px(put, cx + Math.cos(g) * 3.4, cy + Math.sin(g) * 3, i % 4 < 2 ? P.h : P.m); }
+    line(put, hx, hy, cx - f * 2, cy - 1, P.m); line(put, cx, cy + 3, cx + sway, cy + 4, P.d); stampAt(put, ['.mm.', 'hmmd', '.dd.'], cx + sway, cy + 5, 1, 0, P, false); return; }
+  if (D.f === 'net') { const cx = hx + f * 3 + sway, cy = hy + 4; line(put, hx, hy, cx, cy - 4, P.m); netCells(4, (x, y, ch) => px(put, cx + x, cy + y, P[ch]));
+    for (const [x, y] of corners(4).slice(1)) { px(put, cx + x, cy + y, P.S); px(put, cx + x, cy + y + 1, P.t); } if (D.jaws) for (const x of [-3, -1, 1, 3]) px(put, cx + x, cy + 4 - Math.abs(x) + 1, P.S); return; }
+  if (D.f === 'trap') { const cx = hx + f * 3 + sway, cy = hy + 4; line(put, hx, hy, cx, cy - 3, P.d, P.m); stampAt(put, ['.hhhhm.', 'h.S.S.d', 'm.....d', '.pppp..', 'm.....d', 'h.s.s.d', '.mmmdd.'], cx, cy, 3, 3, P, false); return; } }
+// overhead: the cord and what is on it going round above the fist; r grows with the wind-up, a fading arc behind shows the way it goes
+function whirl(put, id, D, P, hx, hy, ph) { const w = ph.wind, turn = ph.turn, cx = hx - 1, cy = Math.min(hy - 7, -25), rx = 7 + 4 * w, ry = 2 + 1.2 * w;
+  const at = g => [cx + Math.cos(g) * rx, cy + Math.sin(g) * ry];
+  const trail = (g0, span, c, n) => { for (let i = 1; i <= n; i++) { if (i % 2 && i > n / 2) continue; const q = at(g0 - span * i / n); px(put, q[0], q[1], c); } };
+  if (D.f === 'fork') { const fy = Math.min(hy - 4, -22), fx = hx - 1; line(put, hx, hy, fx, fy, P.d); stampAt(put, D.rows, fx, fy, 3, D.g, P, faceNow() < 0); const q = at(turn), top = [fx, fy - D.g + 1];
+    trail(turn, 1 + 2.2 * w, P.c, Math.round(6 + 10 * w)); line(put, top[0], top[1], q[0], q[1], P.c);
+    stampAt(put, ['.sS', 'pst', 'qqq'], q[0], q[1], 1, 1, P, faceNow() < 0); SL.pouch = { x: q[0], y: q[1], f: faceNow() }; return; }
+  if (D.f === 'caster') { casterAt(put, D, P, hx, hy, turn * 1.5, true); const n = D.motes + 1; for (let i = 0; i < n; i++) { const g = turn + i * TAU / n, q = at(g); trail(g, .7 + w, hex(D.orb[1]), 4); px(put, q[0], q[1], hex(D.orb[0])); px(put, q[0] + 1, q[1], hex(D.orb[1])); }
+    const q = at(turn); px(put, q[0], q[1] + 1, hex(D.orb[1])); SL.pouch = { x: q[0], y: q[1], f: faceNow() }; return; }
+  const two = D.f === 'bola';
+  for (const off of two ? [0, Math.PI] : [0]) { const g = turn + off, q = at(g); trail(g, .9 + 1.3 * w, two ? P.cord : P.m, Math.round(4 + 8 * w));
+    line(put, hx, hy - 1, q[0], q[1], two ? P.cord : P.m);
+    if (two) ball(put, D, P, q[0], q[1]);
+    else if (D.f === 'snare') { for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; px(put, q[0] + Math.cos(a) * 3, q[1] + Math.sin(a) * 2, i % 4 < 2 ? P.h : P.m); } stampAt(put, ['mm', 'md'], q[0], q[1] + 2, 0, 0, P, false); }
+    else if (D.f === 'net') { netCells(3, (x, y, ch) => px(put, q[0] + x, q[1] + y, P[ch])); for (const [x, y] of corners(3)) px(put, q[0] + x, q[1] + y, P.S); }
+    else { stampAt(put, ['.hhm.', 'h.p.d', '.mdd.'], q[0], q[1], 2, 1, P, false); } }
+  SL.pouch = { x: at(turn)[0], y: at(turn)[1], f: faceNow() }; }
+// just let go: the empty cords lash forward and fall
+function lash(put, D, P, hx, hy, u) { const k = clamp(u / .35, 0, 1), ex = hx + 8 - 3 * k, ey = hy - 3 + 9 * k * k;
+  stampAt(put, D.rows, hx, hy, 3, D.g, P, faceNow() < 0); for (const [tx, ty] of D.tips) line(put, hx + tx, hy + ty, ex, ey + (tx < 0 ? 0 : 1), P.c); stampAt(put, ['p.p', 'qqq'], ex, ey, 1, 0, P, false); }
+function discAt(put, id, D, P, cx, cy, a) { discCells(D, a, (x, y, ch) => px(put, cx + x, cy + y, P[ch]), .86); }
+// the whirl goes over the head and the body: it is drawn again in front (Gear.drawFront), behind the body layer he would lose it in his hair
+function over(put, id, D, P, hx, hy, ph) { whirl(put, id, D, P, hx, hy, ph); SL.front = { id, t: clock(), draw: p => whirl((x, y, c) => { if (y < -20) p(x, y, c); }, id, D, P, hx, hy, ph) }; }
+function held(put, hx, hy, dx, dy, st, id) { const D = DESIGN[id], P = PAL[id], ph = phase(id), sway = Math.round(Math.sin(clock() * 2.2) * .6), moving = typeof player !== 'undefined' ? clamp(-player.vx * faceNow() / 80, -2, 0) : 0;
+  SL.pouch = null; SL.front = null; SL.stat.held++; SL.hand = [hx, hy, dx, dy];
+  // held clear of the body: two pixels past the fist, the way the hand points (idle facing left the arm angle is negative in rig space)
+  const sx = dx < 0 ? -1 : 1, fx = hx + 2 * sx;
+  if (D.f === 'disc') { const v = charges(st), empty = v && v.cur < 1;
+    if (ph && ph.thrown >= 0) { if (ph.thrown < .75 || empty) return; }
+    if (empty) return;
+    if (ph && ph.thrown < 0) { const front = p => discAt(p, id, D, P, hx + (dx < 0 ? -2 : 2), hy - 1, ph.turn * .5); front(put); SL.front = { id, t: clock(), draw: front }; return; }
+    discAt(put, id, D, P, hx + 4 * sx, hy - 1, faceNow() < 0 ? Math.PI : 0); return; }
+  if (ph && ph.thrown < 0) return over(put, id, D, P, hx, hy, ph);
+  if (D.f === 'fork') { if (ph && ph.thrown < .45) return lash(put, D, P, fx, hy, ph.thrown);
+    return forkAt(put, D, P, fx, hy, Math.floor(fx) + 4 * sx + sway + moving, Math.floor(hy) + 2, !ph); }
+  if (D.f === 'caster') { casterAt(put, D, P, fx, hy, clock() * 2.4, ph && ph.thrown < .55); return; }
+  const rl = D.f === 'bola' && !ph && (charges(st) || {}).rl;
+  // tying new ones: the cord is paid out from the belt, the first weight goes on, then the second, each swung up to the fist
+  if (rl) { const u = rl.u, tie = (from, side) => { if (u < from) return; const k = clamp((u - from) / .3, 0, 1), x = fx + (3 * sx + side) * k, y = hy + 7 - 2 * k - Math.sin(k * Math.PI) * 6; line(put, fx, hy, x, y, P.cord); ball(put, D, P, x, y); };
+    line(put, fx, hy + 7, fx, hy, P.cord); tie(.1, 0); tie(.5, 4 * sx); return; }
+  if (ph && ph.thrown < .8) { line(put, fx, hy, fx + 3 * sx, hy + 3, P.cord); return; }
+  hanging(put, id, D, P, fx, hy, sway + moving, sx); }
+Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst) {
+  const id = SL.on && inst ? itemId(inst) : null; if (!id) return base.apply(this, arguments);
+  try { held(put, hx, hy, dx, dy, inst, id); return true; } catch (e) { SL.stat.err++; globalThis.softFail?.(e); return base.apply(this, arguments); } });
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments);
+  try { const f = SL.front, st = typeof itSel === 'function' ? itSel() : null; if (SL.on && f && G && G.rput && st && itemId(st) === f.id && clock() - f.t < .1) f.draw(G.rput); } catch (e) { SL.stat.err++; } return r; });
+
+// ---------- the arm and the body ----------
+// the arm's own circle: the fist goes round overhead with the cord; a disc is cocked across the chest and flicked
+if (typeof cbAttack === 'function') cbAttack = extendFn(cbAttack, o => function (dt) { o.apply(this, arguments);
+  try { const a = CB.atk, id = a && a.it && itemId(a.it); if (!SL.on || !id || a.kind !== 'sling') return; const D = DESIGN[id];
+    if (D.f === 'disc') { const k = a.t / a.T, W0 = a.cc && a.cc.w0 != null ? a.cc.w0 : .5;
+      if (a.spin != null) { const u = clamp(k / W0, 0, 1), whip = clamp((u - .75) / .25, 0, 1), cock = -.9 - .15 * Math.sin(u * Math.PI); a.ang = cock + (a.aim - cock) * whip * whip; }
+      else { const u = clamp((k - W0) / Math.max(.05, 1 - W0), 0, 1); a.ang = a.aim + .45 * Math.sin(Math.min(1, u / .5) * Math.PI) * (1 - u); } }
+    else if (a.spin != null) { const ph = phase(id); if (ph) a.ang = Math.PI * .93 + Math.cos(ph.turn) * .28 * (.5 + ph.wind); }
+  } catch (e) { SL.stat.err++; globalThis.softFail?.(e); } });
+// ---- the catch: a returning disc near him brings the hand out to it, the catch knocks it back a little
+const C = SL.catching = { at: -9, ang: 1.6, near: null };
+if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o.apply(this, arguments);
+  try { if (!SL.on || CB.atk) return; const now = clock(), u = (now - C.at) / .25;
+    if (u >= 0 && u < 1) rig.a = rig.ta = C.ang - .9 * Math.sin(Math.min(1, u * 1.6) * Math.PI) * (1 - u);
+    else if (C.near != null) rig.a = rig.ta = C.near; } catch (e) { SL.stat.err++; } });
+function pose(s) { const st = typeof itSel === 'function' ? itSel() : null, id = st && itemId(st); if (!id) return null; const D = DESIGN[id], now = clock();
+  if (typeof TRV !== 'undefined' && (TRV.mode || TRV.swim > .35)) return null;
+  const ph = phase(id), P = Object.assign({}, s), set = (o, k) => { for (const key in o) P[key] = Q((s[key] == null ? (key === 'sq' ? 1 : 0) : s[key]) + (o[key] - (s[key] == null ? (key === 'sq' ? 1 : 0) : s[key])) * k); };
+  if (ph && ph.thrown < 0) { const k = clamp(.45 + ph.wind, 0, 1), hip = Math.sin(ph.turn), bob = Math.cos(ph.turn);
+    if (D.f === 'disc') set({ twist: -.6, lean: -.12, chest: -.08, head: .05, hN: .5, kN: .8, hF: -.5, kF: .45, y: -1.5, sq: .94, aF: 1.5, eF: .3 }, clamp(ph.wind * 1.5 + .4, 0, 1));
+    else set({ twist: -.2 + .34 * hip, lean: -.14 + .09 * bob, chest: -.1 + .06 * hip, head: -.08 - .05 * bob, hN: .55 + .12 * hip, kN: .75 + .2 * bob, hF: -.6 - .12 * hip, kF: .45, y: -1.25 - .5 * Math.abs(bob), sq: .96, aF: 1.35 + .25 * bob, eF: .35 }, k);
+    return P; }
+  if (ph && ph.thrown >= 0) { const u = ph.thrown, k = u < .25 ? 1 : 1 - clamp((u - .25) / .7, 0, 1), snap = u < .25 ? u / .25 : 1;
+    const side = D.f === 'bola';
+    set({ twist: side ? .6 : .42, lean: D.f === 'disc' ? .28 : .46, chest: .08, head: .14, hN: 1.05, kN: .4, hF: -.85, kF: .12, y: -1.75, sq: 1.05, aF: -.55 - .5 * snap, eF: .5 }, k);
+    return P; }
+  const u = (now - C.at) / .25; if (u >= 0 && u < 1) { set({ lean: -.26, twist: -.2, chest: -.08, head: -.1, hN: .5, kN: .75, hF: -.45, kF: .4, y: -1.25, sq: .94, aF: .9, eF: 1 }, Math.sin(Math.min(1, u * 1.5) * Math.PI)); return P; }
+  if (C.near != null && D.f === 'disc') { set({ lean: .12, twist: .2, head: .1, aF: -.4, eF: .6, hN: .45, kN: .45, hF: -.4, kF: .3 }, .8); return P; }
+  return null; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (!SL.on || (typeof paused !== 'undefined' && paused)) return r;
+  try { return pose(r || p) || r; } catch (e) { SL.stat.err++; globalThis.softFail?.(e); return r; } });
+
+// ---------- what is in the air ----------
+const mineOf = p => p && p.it && p.life > 0 && (p.k === 'stone' || p.k === 'disc') && !(p.o && (p.o.orb || p.o.ak === 'sentry_orb')) ? itemId(p.it) : null;
+function flight(p, id, put) { const D = DESIGN[id], P = PAL[id], S = D.shot, x = p.x, y = p.y, v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v, age = p.age || 0, now = clock(), spin = age * 24 * (ux < 0 ? -1 : 1);
+  const at = (ox, oy, c, a) => put(x + ox, y + oy, c, a), cc = S.c, grid = (rows, gx, gy, cols) => { for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) if (rows[r][c] !== '.') at(c - gx, r - gy, cols[+rows[r][c]]); };
+  if (p.cc && p.cc.perfect) for (let i = 2; i < 12; i++) at(-ux * i, -uy * i, i < 5 ? '#ffffff' : '#ffe890', 1 - i / 13);
+  if (S.k === 'pebble') { grid(Math.floor(age * 14) & 1 ? ['01', '12'] : ['00', '12'], 1, 1, cc); return; }
+  if (S.k === 'ball') { grid(['.0.', '011', '.2.'], 1, 1, cc); at(-ux * 2, -uy * 2, cc[2], .7); return; }
+  if (S.k === 'iron') { grid(['.11.', '1012', '1122', '.22.'], 2, 2, cc); return; }
+  if (S.k === 'shard') { for (let i = -3; i <= 3; i++) at(ux * i, uy * i, i > 1 ? cc[0] : i > -2 ? cc[1] : cc[2]); for (const q of [-1, 1]) { at(-uy * q, ux * q, q < 0 ? cc[0] : cc[2]); at(-uy * q * 2 - ux * 2, ux * q * 2 - uy * 2, cc[1], .5); } return; }
+  if (S.k === 'gold') { grid(['.01.', '0131', '1332', '.22.'], 2, 2, cc); const g = age * 18; at(Math.cos(g) * 3.5, Math.sin(g) * 3.5, cc[0], .9); return; }
+  if (S.k === 'drop') { grid(['.0.', '001', '.12'], 1, 1, cc); at(-ux * 2, -uy * 2, cc[1]); at(-ux * 3, -uy * 3, cc[2]); return; }
+  if (S.k === 'orb') { grid(['.0.', '012', '.2.'], 1, 1, cc); for (let i = 0; i < 2; i++) { const g = age * 20 + i * Math.PI; at(Math.cos(g) * 3.4, Math.sin(g) * 3.4, i ? cc[1] : cc[0]); at(Math.cos(g - .7) * 3.4, Math.sin(g - .7) * 3.4, cc[2], .7); } return; }
+  const drawBall = (bx, by) => { const b = D.ball, w = b[0].length, h = b.length; for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const ch = b[r][c]; if (ch !== '.') at(bx + c - (w >> 1), by + r - (h >> 1), css(P[ch])); } };
+  if (S.k === 'bola') { const r = 1.5 + (S.r - 1.5) * clamp(age / .18, 0, 1) + 1, g = spin * .9, cx = Math.cos(g) * r, cy = Math.sin(g) * r;
+    for (const s of [1, -1]) for (let i = 0; i <= Math.ceil(r); i++) { const u = i / Math.ceil(r), bend = Math.sin(u * Math.PI) * 1.2; at(s * (cx * u + cy / r * bend), s * (cy * u - cx / r * bend), css(P.cord)); }
+    drawBall(cx, cy); drawBall(-cx, -cy); if (D.knot) at(0, 0, css(P.h)); return; }
+  if (S.k === 'snare') { const r = 2 + 2.5 * clamp(age / .25, 0, 1); for (let i = 0; i < 20; i++) { const a = i / 20 * TAU; at(Math.cos(a) * r, Math.sin(a) * r * .75, css(i % 4 < 2 ? P.h : P.m)); }
+    for (let i = 1; i <= 3; i++) at(-ux * (r + i), -uy * (r + i), css(P.d)); at(-ux * (r + 4), -uy * (r + 4), css(P.p)); at(-ux * (r + 4) + 1, -uy * (r + 4), css(P.m)); at(-ux * (r + 4), -uy * (r + 4) + 1, css(P.d)); return; }
+  if (S.k === 'net') { const r = 2 + Math.round(5 * clamp(age / .3, 0, 1)); netCells(r, (ox, oy, ch) => at(ox, oy, css(P[ch])));
+    for (const [ox, oy] of corners(r)) { at(ox, oy, css(P.S)); at(ox + 1, oy, css(P.s)); at(ox, oy + 1, css(P.t)); if (S.jaws) { at(ox - Math.sign(ox), oy - 1, css(P.S)); at(ox - 1, oy - Math.sign(oy), css(P.S)); } } return; }
+  if (S.k === 'trap') { const gap = Math.floor(age * 12) & 1 ? 1 : 3; for (const s of [-1, 1]) for (let i = -3; i <= 3; i++) { const lift = 1 - Math.round(i * i / 6); at(i, s * (gap + lift), css(s < 0 ? (i < 0 ? P.h : P.m) : (i < 0 ? P.m : P.d))); if (i & 1) at(i, s * (gap + lift - 1), css(P.S)); }
+    at(-4, 0, css(P.d)); at(4, 0, css(P.d)); at(0, 0, css(P.p)); return; }
+  if (S.k === 'disc') { const a = spin * .75; for (let i = 0; i < 14; i++) { const g = a * 1.3 - i * .2; at(Math.cos(g) * 5.6, Math.sin(g) * 5.6, css(i < 5 ? P.h : P.m), .5 * (1 - i / 14)); }
+    discCells(D, a, (ox, oy, ch) => at(ox, oy, css(P[ch])));
+    if (p.back) { const t = Math.floor(now * 14) & 1; for (const [ox, oy] of [[-6, 0], [6, 0], [0, -6], [0, 6]]) if (t || !oy) at(ox, oy, css(P.e), .9); } return; } }
+// ---- effects: the perfect cue, the release, the catch, a tripped foe's cords pulled tight
+function cue(put) { const t = atkOf(itemId(typeof itSel === 'function' ? itSel() : null)), a = t, c = a && a.cc, q = SL.pouch; if (!c || !c.sling || !q || a.fired || !c.held || c.insta || !window.Muzzle) return;
+  const W = (c.D.perfectF || 3) / 60, left = c.tw - a.t, w = Muzzle.l2w(q.x, q.y, q.f);
+  if (left > W && left < W + .2) { const r = 2.5 + (left - W) * 30; for (let i = 0; i < 10; i++) { const g = i / 10 * TAU; put(w.x + Math.cos(g) * r, w.y + Math.sin(g) * r, '#ffe890', .75); } }
+  else if (left <= W) { SL.stat.cue++; put(w.x, w.y, '#ffffff'); for (let i = 1; i <= 4; i++) for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) put(w.x + ox * i, w.y + oy * i, i < 3 ? '#ffffff' : '#ffd84a', 1 - i * .12); for (const [ox, oy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) put(w.x + ox, w.y + oy, '#ffd84a'); } }
+function fxDraw(put) { const now = clock();
+  for (let i = SL.fx.length - 1; i >= 0; i--) { const f = SL.fx[i], u = (now - f.t0) / f.ttl; if (u >= 1 || u < 0) { SL.fx.splice(i, 1); continue; }
+    if (f.k === 'catch') { const r = 2 + 6 * u; for (let j = 0; j < 8; j++) { const g = j / 8 * TAU + .4; for (let d = 0; d < 2; d++) put(f.x + Math.cos(g) * (r + d), f.y + Math.sin(g) * (r + d), d ? f.c : '#ffffff', 1 - u); } }
+    else if (f.k === 'snap') { const m = f.m; if (m.dead) continue; const B = Mobs.box(m), cx = (B[0] + B[2]) / 2, by = B[3] - 3, w = (B[2] - B[0]) / 2 + 6 * (1 - u);
+      for (let j = -1; j <= 1; j += 2) for (let x = 0; x < w; x++) put(cx + j * x, by - 1 + Math.round(Math.sin(x * .8) * (1 - u) * 2), x % 3 ? '#fff0c8' : '#c8a870', 1 - u * u);
+      if (u < .4) for (const [ox, oy] of [[-4, -5], [4, -5], [0, -7]]) put(cx + ox * (1 + u), by + oy * (1 + u), '#ffffff', 1 - u * 2); } } }
+function overlay(Sd, g) { const draw = g || ctx; draw.save(); draw.imageSmoothingEnabled = false;
+  const put = (x, y, c, a) => { draw.globalAlpha = a == null ? 1 : clamp(a, 0, 1); draw.fillStyle = c; draw.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
+  for (const p of CB.proj) { const id = mineOf(p); if (id) { flight(p, id, put); SL.stat.fly++; } }
+  cue(put); fxDraw(put); draw.restore(); }
+SL.overlay = overlay;
+// the old drawers (the grey stone of combat_glue.js, the cord pair of kindmoves_game.js) do not see the shots drawn here
+const without = fn => { const all = CB.proj; if (!SL.on || !all.length || !all.some(mineOf)) return fn(); CB.proj = all.filter(p => !mineOf(p)); try { return fn(); } finally { CB.proj = all; } };
+if (typeof cbShots === 'function') cbShots = extendFn(cbShots, o => function () { const args = arguments; return without(() => o.apply(this, args)); });
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { without(() => o.apply(this, arguments)); try { if (SL.on) overlay(Sd); } catch (e) { SL.stat.err++; globalThis.softFail?.(e); } });
+const seen = new Map(), wrapsSeen = new WeakSet();
+function tick() { const st = typeof itSel === 'function' ? itSel() : null, id = st && itemId(st), now = clock(); C.near = null;
+  const pl = typeof player !== 'undefined' ? player : null; if (!pl) return; const cx = pl.x + pl.w / 2, cy = pl.y + pl.h / 2;
+  for (const p of CB.proj) if (p.back && p.o && p.o.disc && p.life > 0) { seen.set(p, { x: p.x, y: p.y, t: now }); if (id && DESIGN[id].f === 'disc') { const d = Math.hypot(p.x - cx, p.y - cy); if (d < 46 && rig.sh) C.near = clamp(Math.atan2((p.x - rig.sh.x) * pl.face, p.y - rig.sh.y), .2, 2.9); } }
+  for (const [p, q] of seen) if (p.life <= 0 || !CB.proj.includes(p)) { seen.delete(p); if (now - q.t < .1 && Math.hypot(q.x - cx, q.y - cy) < 18) { const hid = p.it && itemId(p.it); C.at = now; C.ang = C.near != null ? C.near : 1.7; SL.stat.catch++;
+        const h = rig.hand || { x: cx, y: cy }; SL.fx.push({ k: 'catch', x: h.x, y: h.y, t0: now, ttl: .22, c: hid ? css(PAL[hid].e || PAL[hid].h) : '#ffffff' });
+        if (typeof cbSnd === 'function') { cbSnd('tick', .55, h.x, h.y, { pitch: .9 }); cbSnd('swing', .25, h.x, h.y, { pitch: 1.9 }); } if (typeof Shake !== 'undefined') Shake.add(.35, -pl.face, 0); } }
+  const KM = window.KindMoves; if (KM && KM.wraps) for (const w of KM.wraps) if (!wrapsSeen.has(w)) { wrapsSeen.add(w); if (now - w.t0 < .2) { SL.stat.wrap++; SL.fx.push({ k: 'snap', m: w.m, t0: now, ttl: .3 }); if (typeof cbSnd === 'function') cbSnd('swing', .4, w.m.x, w.m.y, { pitch: 1.7 }); } } }
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { if (!SL.on) return; try { tick(); } catch (e) { SL.stat.err++; globalThis.softFail?.(e); } });
+// ---- the release: the throw leaves the hand with a layer of its own under the sling's twang
+if (typeof cbThrow === 'function') cbThrow = extendFn(cbThrow, o => function (a) { const r = o.apply(this, arguments);
+  try { const id = a && a.it && itemId(a.it); if (id && SL.on && typeof cbSnd === 'function') { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, f = DESIGN[id].f;
+      if (f === 'disc') cbSnd('swing', .35, h.x, h.y, { pitch: 1.55 }); else if (f === 'net' || f === 'snare') cbSnd('gust', .2, h.x, h.y, { pitch: 1.8 }); else if (f === 'trap') cbSnd('tick', .4, h.x, h.y, { pitch: .6 }); else cbSnd('swing', .28, h.x, h.y, { pitch: a.perfect ? 1.9 : 1.35 });
+      if (a.perfect && typeof Shake !== 'undefined') Shake.add(.45, -(player.face || 1), 0); } } catch (e) { SL.stat.err++; }
+  return r; });
+
+// ---------- the tooltips say what is thrown ----------
+// the audit allows 220 characters of description; perfect throws and the beat are effect lines (combochain_game.js)
+function text() { for (const id in DESIGN) { const d = Items.def(id); if (!d || d._slText || typeof d.desc !== 'string') continue; d._slText = 1;
+    if (d.kind === 'sling') { if (!/stones from your pack/i.test(d.desc)) d.desc += ' Click to throw it. Uses stones from your pack.'; d.desc += ' Hold right click for a hard throw.'; }
+    else if (d.kind === 'bola') d.desc = d.desc.replace(/Click to throw a stone.*$/, 'Click to throw it: the cord wraps a walking foe\'s legs for 1.4 s. 3 throws, then a reload. Uses stones.');
+    else if (d.kind === 'return_disc') d.desc = d.desc.replace(/Click to throw a stone.*$/, 'Click to throw it: it bounces off walls, cuts through 2 foes and flies back, hitting again. 3 throws that refill.'); } }
+text(); if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) { let t = 0; Mobs.hooks.tick.push(dt => { if (t < 3 && (t += dt) >= 3) text(); }); }
 })();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
@@ -82206,7 +82466,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="5fbf4926591f";
+<script>window.GD_BUILD="7b12e8d513f3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
