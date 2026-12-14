@@ -42730,8 +42730,10 @@ function ptFind(wx, wy){ wx = Math.round(wx); wy = Math.round(wy); if(ptRock(wx,
 // the ground a grab at q would tear out (also drawn as a ghost under the cursor, so you see the size before you take it)
 function ptCells(q){ const cells = []; for(let dy = -PT_R; dy <= PT_R; dy++) for(let dx = -PT_R; dx <= PT_R; dx++){ if(Math.hypot(dx, dy * 1.15) > PT_R - .6 + (hash2(q.x + dx * 3, q.y + dy * 3) - .5) * 2.2) continue; if(ptRock(q.x + dx, q.y + dy)) cells.push([dx, dy, mask[(q.y + dy) * W + q.x + dx]]); } return cells; }
 const ptMass = c => clamp(c.cells.length / 250, .3, 1.3);
+// what it is made of: stone hits harder and cracks the ground, dirt hits softer and crumbles into a spray instead of landing whole
+const ptStoneShare = c => { let n = 0; for(const q of c.cells) if(q[2] === STONE) n++; return n / Math.max(1, c.cells.length); };
 // how hard a rock hits: speed and weight, never more than a strong spear (user, 2026-12-14: "hurt them depending on hit strength... not too strong")
-const ptDmg = (sp, c) => clamp(.5 + (sp - 80) / 130, .5, 2.6) * (.75 + .5 * ptMass(c));
+const ptDmg = (sp, c) => clamp(.5 + (sp - 80) / 130, .5, 2.6) * (.75 + .5 * ptMass(c)) * (.8 + .4 * ptStoneShare(c));
 // the speed it leaves the hand with: the mouse's own direction and speed over the last moments (user, 2026-12-14: "physics should come from
 // dragging my mouse direction and speed"). Mouse still = it just falls. Heavy rocks leave a little slower.
 function ptThrowV(c){ if(c.force) return c.force; const H = c.hist || [], t1 = H.length ? H[H.length - 1][0] : 0; let a = null; for(const h of H) if(h[0] > t1 - .1){ a = h; break; }
@@ -42742,26 +42744,41 @@ function ptGrab(wx, wy){ if(LF.held || !ptHeld() || LF.ch < PT_COST || !RDG.read
   for(const [dx, dy] of cells){ const i = (q.y + dy) * W + q.x + dx; mask[i] = 0; treeCol[i] = 0; } markDirty(q.x - PT_R - 2, q.y - PT_R - 2, q.x + PT_R + 2, q.y + PT_R + 2);
   LF.ch -= PT_COST; LF.held = ptChunk(cells, q.x, q.y); RD.J.home.torn = 1; rdSnd('dig_stone', { vol: .8, pitch: .55 }); rdSnd('crystal', { vol: .35, pitch: .6 }); try{ VFX.emit('land_dust', q.x, q.y + 4, { power: 2 }); }catch(e){ globalThis.softFail?.(e); } return true; }
 function ptRelease(){ const c = LF.held; if(!c) return; LF.held = null; const me = ptCentre(); [c.vx, c.vy] = ptThrowV(c);
-  c.t = 0; c.b = 0; c.hist = null; c.spin = clamp(c.vx * .018, -6, 6); const sp = Math.hypot(c.vx, c.vy); ptBurst(c.x, c.y, 6 + (sp / 60 | 0), c, -c.vx * .15, -c.vy * .15, 40); if(sp > 200) shake = Math.max(shake, .6); LF.fly.push(c); if(LF.fly.length > 8) ptStamp(LF.fly.shift()); RD.J.home.threw = 1; rdSnd('whoosh', { vol: .45, pitch: .6 }); }
+  c.t = 0; c.b = 0; c.hist = null; c.spin = clamp(c.vx * .018, -6, 6); const sp = Math.hypot(c.vx, c.vy); ptBurst(c.x, c.y, 6 + (sp / 60 | 0), c, -c.vx * .15, -c.vy * .15, 40); if(sp > 200) shake = Math.max(shake, .6); LF.fly.push(c); if(LF.fly.length > 8) ptStamp(LF.fly.shift()); RD.J.home.threw = 1; rdSnd('whoosh', { vol: .25 + .5 * clamp(sp / 400, 0, 1), pitch: .5 + .5 * clamp(sp / 400, 0, 1) }); }
 const ptBodies = () => { const out = [[player.x - 1, player.y - 1, player.x + player.w + 1, player.y + player.h]]; if(typeof VL !== 'undefined') for(const v of VL.list) if(!v.leaving) out.push([v.x - 1, v.y - 1, v.x + 8, v.y + VL_H]); return out; };
-function ptStamp(c){ const cx = Math.round(c.x), cy = Math.round(c.y), B = ptBodies(); let n = 0;
-  for(const [dx, dy, m] of c.cells){ const x = cx + dx, y = cy + dy; if(x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue; const i = y * W + x; if(mask[i] && !PASS[mask[i]]) continue; if(window.homeShellAt && homeShellAt(x, y)) continue; if(B.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) continue; mask[i] = m; treeCol[i] = 0; n++; }
+function ptStamp(c){ const cx = Math.round(c.x), cy = Math.round(c.y), B = ptBodies(); let n = 0, crumble = (1 - ptStoneShare(c)) * .45;   // dirt lands a little thinner: some of it is spray
+  for(const [dx, dy, m] of c.cells){ if(crumble && hash2(cx + dx * 3, cy + dy * 7) < crumble) continue; const x = cx + dx, y = cy + dy; if(x < 3 || y < 3 || x >= W - 3 || y >= H - 3) continue; const i = y * W + x; if(mask[i] && !PASS[mask[i]]) continue; if(window.homeShellAt && homeShellAt(x, y)) continue; if(B.some(b => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) continue; mask[i] = m; treeCol[i] = 0; n++; }
   if(n) markDirty(cx - c.r - 2, cy - c.r - 2, cx + c.r + 2, cy + c.r + 2);
   rdSnd('dig_stone', { vol: .6, pitch: .45 }); try{ VFX.emit('land_dust', cx, cy + c.r - 2, { power: 3 }); }catch(e){ globalThis.softFail?.(e); } }
 // debris in the rock's own colours; ax, ay: the way it sprays (away from the hit), sp: how fast
-function ptBurst(x, y, n, c, ax, ay, sp){ if(typeof parts === 'undefined') return; const T = PT_TONES[c.cells[0] ? c.cells[0][2] : STONE] || PT_TONES[STONE];
+function ptBurst(x, y, n, c, ax, ay, sp){ if(typeof parts === 'undefined' || parts.length > 700) return; n = Math.min(n, 700 - parts.length);   // capped: a hard throw never floods the particle list
+   const T = PT_TONES[c.cells[0] ? c.cells[0][2] : STONE] || PT_TONES[STONE];
   for(let i = 0; i < n; i++){ const a = Math.random() * 6.283, v = sp * (.3 + Math.random() * .7); parts.push({ x: x + (Math.random() - .5) * c.r, y: y + (Math.random() - .5) * c.r, vx: Math.cos(a) * v * .6 + ax, vy: Math.sin(a) * v * .6 + ay - 20, life: .45 + Math.random() * .4, max: .85, c: T[1 + (i % 3)], glow: false }); } }
+// the ground it hit gives: a small crater, the dirt kicked out as grit (real ground removed: markDirty)
+function ptCrack(x, y, r){ x = Math.round(x); y = Math.round(y); let n = 0;
+  for(let dy = -r; dy <= r; dy++) for(let dx = -r; dx <= r; dx++){ if(dx * dx + dy * dy > r * r + 1 || (hash2(x + dx * 7, y + dy * 5) > .8) || !ptRock(x + dx, y + dy)) continue; const i = (y + dy) * W + x + dx;
+    if(typeof parts !== 'undefined' && parts.length < 700 && n < 14 && Math.random() < .6) parts.push({ x: x + dx, y: y + dy, vx: dx * 14 + (Math.random() - .5) * 30, vy: -30 - Math.random() * 50 + dy * 6, life: .6, max: .6, c: PT_TONES[mask[i]][1 + (n % 3)], glow: false }); mask[i] = 0; treeCol[i] = 0; n++; }
+  if(n) markDirty(x - r - 2, y - r - 2, x + r + 2, y + r + 2); }
 function ptImpact(c, nx, ny, sp){ const m = ptMass(c), pw = clamp((sp - 60) / 300, 0, 1);
   ptBurst(c.x + nx * c.r * .6, c.y + ny * c.r * .6, 4 + (pw * 12 | 0), c, nx * sp * .25, ny * sp * .25, 60 + 120 * pw);
   try{ VFX.emit(pw > .4 ? 'hit_spark' : 'land_dust', c.x + nx * c.r * .6, c.y + ny * c.r * .6, { power: 1 + pw * 3 }); }catch(e){ globalThis.softFail?.(e); }
   if(pw > .15 && typeof parts !== 'undefined') for(let i = 0; i < 16; i++){ const a = i / 16 * 6.283; parts.push({ x: c.x + nx * c.r * .6, y: c.y + ny * c.r * .6, vx: Math.cos(a) * (50 + 110 * pw), vy: Math.sin(a) * (50 + 110 * pw) * .6, life: .25, max: .25, c: '#fff0b0', glow: true }); }   // a ring of light from the hit
-  shake = Math.max(shake, pw * 3.2 * m); rdSnd('dig_stone', { vol: .3 + .6 * pw, pitch: .6 - .25 * m + .2 * (1 - pw) }); }
-function ptStrike(c){ const sp = Math.hypot(c.vx, c.vy); if(sp < 80 || typeof Living === 'undefined') return; c.hitAt = c.hitAt || new Map(); c.born = c.born == null ? c.t : c.born;
+  shake = Math.max(shake, pw * 3.2 * m); const st = ptStoneShare(c);
+  rdSnd(st > .5 ? 'dig_stone' : 'dig_dirt', { vol: .3 + .6 * pw, pitch: .62 - .28 * m + .2 * (1 - pw) }); if(pw > .5) rdSnd('thud', { vol: .35 + .4 * pw, pitch: .5 - .15 * m });
+  if(pw > .35 && st > .3) ptCrack(c.x + nx * (c.r - 2), c.y + ny * (c.r - 2), Math.round(2 + 3 * pw * m));   }   // a hard stone throw dents what it hits }
+function ptStrike(c){ const sp = Math.hypot(c.vx, c.vy); if(sp < 80 || typeof Living === 'undefined') return; c.hitAt = c.hitAt || new Map();
+  // rock against rock: a thrown one strikes another in the air, they trade speed and break into grit
+  for(const o of LF.fly){ if(o === c || o.hov || o.go != null || Math.hypot(o.x - c.x, o.y - c.y) > c.r + o.r - 3 || c.hitAt.get(o) > c.t - .4) continue; c.hitAt.set(o, c.t); o.hitAt = o.hitAt || new Map(); o.hitAt.set(c, o.t);
+    const mx2 = (c.vx + o.vx) / 2, my2 = (c.vy + o.vy) / 2; o.vx = c.vx * .8 + (o.x - c.x) * 2; o.vy = Math.min(c.vy, 0) - 40; c.vx = mx2 * .5; c.vy = my2 * .5 - 20; ptImpact(c, Math.sign(o.x - c.x) * .7, 0, sp); hitstop = Math.max(hitstop, .04); return; }
   for(const t of Living.each()){ const near = Math.abs(t.x - c.x) <= t.w / 2 + c.r - 2 && Math.abs(t.y - c.y) <= t.h / 2 + c.r - 2;
     if(t.hero && !c.free){ if(!near) c.free = true; continue; }   // not the hand that threw it: it counts once it has left the hero's body
     if(!near || c.hitAt.get(t.id) > c.t - .5) continue;
     c.hitAt.set(t.id, c.t); const dir = Math.sign(c.vx) || 1, d = ptDmg(sp, c);
-    if(!t.hurt(d, dir, .6 + sp / 300, 'rock')) continue; ptImpact(c, Math.sign(c.x - t.x) * .7, -.3, sp); c.vx *= -.3; c.vy = -Math.abs(c.vy) * .25 - 20; c.spin = -c.spin * .5; return; } }
+    if(!t.hurt(d, dir, .6 + sp / 300, 'rock')) continue;
+    if(!t.hurt.nums && typeof Combat !== 'undefined' && Combat.num && (t.kind === 'villager' || t.hero)) Combat.num(t.x, t.y - t.h / 2 - 2, d * 10, '#ffd27a');   // mobs and animals show their own numbers
+    hitstop = Math.max(hitstop, .03 + .05 * clamp((sp - 80) / 300, 0, 1)); try{ rdSnd('cb_hit', { vol: .5, pitch: .7 }); }catch(e){ globalThis.softFail?.(e); }
+    if(sp > 300 && ptMass(c) > .7){ ptImpact(c, 0, 0, sp * .6); c.vx *= .72; c.vy *= .8; return; }   // a heavy, fast one ploughs on through: it can bowl a row
+    ptImpact(c, Math.sign(c.x - t.x) * .7, -.3, sp); c.vx *= -.3; c.vy = -Math.abs(c.vy) * .25 - 20; c.spin = -c.spin * .5; return; } }
 const ptBlocked = (c, x, y) => { const r = c.r - 3; for(const [dx, dy] of [[0, 0], [0, r], [r, 0], [-r, 0], [0, -r]]){ const X = Math.round(x + dx), Y = Math.round(y + dy); if(X < 3 || X >= W - 3 || Y >= H - 3) return true; if(Y >= 3 && solid(X, Y)) return true; } return false; };
 function ptFlyStep(c, dt){ c.t += dt; c.vy = Math.min(460, c.vy + 520 * dt); c.rot = (c.rot || 0) + (c.spin || 0) * dt; const n = Math.max(1, Math.ceil(Math.hypot(c.vx, c.vy) * dt / 2)); let sp = Math.hypot(c.vx, c.vy);
   if(sp > 140 && Math.random() < dt * 60){ ptBurst(c.x, c.y, 1, c, -c.vx * .1, -c.vy * .1, 12); if(Math.random() < .3) ptMote(c.x, c.y, 0); }   // a trail of grit
@@ -42883,7 +42900,7 @@ function ptDrawGauge(me){ const g = nctx, ch = clamp(LF.ch, 0, 1), W2 = 22, H2 =
   for(let y = 0; y < H2; y++){ const inset = y === 0 || y === H2 - 1 ? 2 : y === 1 || y === H2 - 2 ? 1 : 0; g.fillStyle = y === 0 ? '#6a5a98' : y === H2 - 1 ? '#0e0818' : '#1c1230'; g.fillRect(x0 + inset - 1, y0 + y, W2 - inset * 2 + 2, 1); }
   g.fillStyle = '#0e0818'; g.fillRect(x0 - 2, y0 + 2, 1, 1); g.fillRect(x0 + W2 + 1, y0 + 2, 1, 1);
   // the fill, row by row: bright core, darker underside; colour cools with the charge left
-  const inner = W2 - 2, fillW = Math.round(inner * ch), hot = ch > .66 ? ['#fff4c0', '#ffd860', '#d89a30'] : ch > .33 ? ['#ffe8b0', '#e8b858', '#a06a30'] : ['#e8d0ff', '#a880e0', '#5c3a98'], col = flash ? ['#ffd0c8', '#ff6a5a', '#a02a2a'] : hot;
+  const inner = W2 - 2, fillW = Math.round(inner * ch), hot = ch > .66 ? ['#e8ffff', '#7ae8ff', '#2aa0d8'] : ch > .33 ? ['#fff8c0', '#ffe040', '#c8a010'] : ['#ffc8a0', '#ff7a3a', '#b02a10'], col = flash ? ['#ffffff', '#ff3a3a', '#a01010'] : hot;
   if(!empty || flash) for(let y = 1; y < H2 - 1; y++){ g.fillStyle = col[y === 1 ? 0 : y === H2 - 2 ? 2 : 1]; g.fillRect(x0 + 1, y0 + y, Math.max(empty ? 2 : 0, fillW), 1); }
   // a glint sweeping along the fill, and the breathing edge while it refills
   if(fillW > 3){ const gx = (time * 14) % (fillW + 10) - 4; if(gx >= 0 && gx < fillW){ g.fillStyle = '#ffffff'; g.globalAlpha = .85; g.fillRect(x0 + 1 + Math.round(gx), y0 + 1, 1, 1); g.fillRect(x0 + 1 + Math.round(gx) - 1, y0 + 2, 1, 1); g.globalAlpha = 1; } }
@@ -77777,7 +77794,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="7b6ba208beba";
+<script>window.GD_BUILD="b8ee07000c2e";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
