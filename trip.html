@@ -13602,11 +13602,13 @@ function mfIdle(dl){ MF.idle=0; const t0=performance.now(); try{ if(mapOpen) ret
   if((MF.dN>0||MF.kq.length)&&left()>1) mfRows(performance.now()+left()-1);
   if(!late&&MF.cd&&left()>3) mfPut();
   if(!late&&left()>=8) mfPrewarm();
+  if(!late&&left()>=3&&!window.__AUTOMATED&&window.WorldMap) WorldMap.prep();   // the neighbours' pictures, ready before the first opening
 }catch(_){ globalThis.softFail?.(_);  } finally { MF.cost.idle+=performance.now()-t0; } }
 // before the first opening: the map canvas at screen size and the sheet (frame, parchment, title, buttons)
+const mfCK=(cw,ch)=>cw+'x'+ch+'|'+mfHU()+'|'+W+'x'+H+'|'+(window.WorldMap&&WorldMap.ext()?1:0);   // what the sheet and the zoom levels depend on
 function mfPrewarm(){ try{ mapEl(); if(!mapCv) return; const d=window.devicePixelRatio||1, cw=Math.round(innerWidth*d), ch=Math.round(innerHeight*d);
   if(mapCv.width!==cw||mapCv.height!==ch){ mapCv.width=cw; mapCv.height=ch; }
-  const ck=cw+'x'+ch+'|'+mfHU()+'|'+W+'x'+H; /* the zoom levels depend on the world size too */ if(ck!==MF.compKey){ MF.compKey=ck; mfComp(cw,ch); MF.v.ok=MF.v.ok&&MF.v.cw===cw; MF.v.cw=cw; } }catch(_){ globalThis.softFail?.(_);  } }
+  const ck=mfCK(cw,ch); /* the zoom levels depend on the world size and on the neighbours */ if(ck!==MF.compKey){ MF.compKey=ck; mfComp(cw,ch); MF.v.ok=MF.v.ok&&MF.v.cw===cw; MF.v.cw=cw; } }catch(_){ globalThis.softFail?.(_);  } }
 
 // ---------- marks (understated, only what the player made or found) ----------
 const MF_SPR={
@@ -13656,15 +13658,16 @@ const mfHU=()=>window.Typo?Typo.hd():Math.max(1,Math.floor(((typeof HUD2!=='unde
 function mfLayout(cw,ch,d){
   const hu=mfHU(), fs=8*hu, pad=Math.round(22*d), top=Math.round(12*d+fs*1.7), bot=Math.round(12*d), side=Math.round(12*d);
   let y0=0; if(surf){ let t=H; for(let x=0;x<W;x+=4) if(surf[x]<t) t=surf[x]; y0=Math.max(0,t-260); }   // the top of what is shown: 260 px of sky over the highest ground (room for tall trees and village names)
-  const mw=Math.max(64,cw-pad*2-side*2), mh=Math.max(64,ch-pad*2-top-bot), s0=Math.min(mw/W,mh/(H-y0));
+  const mw=Math.max(64,cw-pad*2-side*2), mh=Math.max(64,ch-pad*2-top-bot), wX=window.WorldMap&&WorldMap.ext(), wide=wX?(Math.max(W,wX.x1)-Math.min(0,wX.x0))*1.04:W, s0=Math.min(mw/wide,mh/(H-y0));   // the lowest zoom fits the place and all its explored neighbours (a little margin); one place: the whole place
   const fw=mw+side*2, fh=mh+top+bot, fx=Math.round((cw-fw)/2), fy=Math.round((ch-fh)/2), ox=fx+side, oy=fy+top;
   // zoom levels: the whole world, then whole device px per map cell where possible, up to 2 device px per world px
-  const lv=[s0]; for(const c of [.5,.75,1,1.5,2,3,4,6,8]){ const s=c/MAPS; if(s>lv[lv.length-1]*1.25) lv.push(s); }
+  const lv=[s0]; for(let q=s0*1.6;q<.5/MAPS/1.25;q*=1.6) lv.push(q);   // a long strip: steps of 1.6x from the floor up to the first whole-cell level
+  for(const c of [.5,.75,1,1.5,2,3,4,6,8]){ const s=c/MAPS; if(s>lv[lv.length-1]*1.25) lv.push(s); }
   // widedeep: a long world would be a thin strip: it opens at sf, where the ground and underground fill the window
   let sf=s0, t=H; if(surf) for(let x=0;x<W;x++) if(surf[x]<t) t=surf[x]; const land=H-Math.max(0,t-40);
   if(surf&&land*s0<mh*.66){ sf=Math.min(lv[lv.length-1],mh/land);
     for(let i=lv.length-1;i>0;i--) if(lv[i]<sf*1.2&&lv[i]>sf/1.2) lv.splice(i,1); lv.push(sf); lv.sort((a,b)=>a-b); }
-  return {s0,sf,lv,mw,mh,fx,fy,fw,fh,ox,oy,d,fs,hu,y0};
+  return {s0,sf,lv,mw,mh,fx,fy,fw,fh,ox,oy,d,fs,hu,y0,nb:!!wX};
 }
 function mfFrameRect(g,x,y,w,h,d){ // wood frame + brass rivets, like the HUD2 panel
   const u=Math.max(1,Math.round(2*d));
@@ -13733,21 +13736,22 @@ const mfInQ=(px,py)=>mfInR(MF.qR,px,py,4);
 // an anchor that stays under the cursor while zooming, and a pan velocity for inertia. Remembered for the session.
 function mfView(L){ const V=MF.v; if(V.ok&&V.W===W&&V.H===H) return V;
   let sv=null; try{ sv=JSON.parse(sessionStorage.getItem('gd_mapview')||'null'); }catch(_){ globalThis.softFail?.(_);  }
-  Object.assign(V,{ok:true,W,H,velx:0,vely:0}); const s=sv&&sv.W===W&&sv.H===H?clamp(+sv.s||L.sf,L.s0,L.lv[L.lv.length-1]):(L.lv.find(q=>q>=Math.max(L.mw,L.mh)/760)||L.lv[L.lv.length-1]); V.s=V.sT=s;   /* first opening: one step in, on you; the whole world is one step out */
+  Object.assign(V,{ok:true,W,H,velx:0,vely:0}); const s=sv&&sv.W===W&&sv.H===H?clamp(+sv.s||L.sf,L.s0,L.lv[L.lv.length-1]):(L.nb?(L.lv.find(q=>q>=L.mw/(W*1.5))||L.s0):(L.lv.find(q=>q>=Math.max(L.mw,L.mh)/760)||L.lv[L.lv.length-1])); V.s=V.sT=s;   /* with explored neighbours: wide enough for the place and a good part of each neighbour beside it, as one map */   /* first opening: one step in, on you; the whole world is one step out */
   const cx=sv&&sv.W===W?+sv.cx:player.x+player.w/2, cy=sv&&sv.W===W?+sv.cy:player.y+player.h/2; V.vx=cx-L.mw/s/2; V.vy=cy-L.mh/s/2; mfClamp(L); return V; }
 const mfNear=L=>{ const lv=L.lv; for(const q of lv) if(q>L.sf*1.01) return q; return L.sf; };
 // opening again after a walk: the zoom you left it at, moved to you when you are out of the window
 function mfKeepHero(L){ const V=MF.v, px=player.x+player.w/2, py=player.y+player.h/2, ww=L.mw/V.s, wh=L.mh/V.s; if(px<V.vx+ww*.08||px>V.vx+ww*.92||py<V.vy+wh*.08||py>V.vy+wh*.92){ V.vx=px-ww/2; V.vy=py-wh/2; V.ax=null; mfClamp(L); } }
 // the sky: only a little above the highest ground (or you, flying higher) is shown; the rest of it was empty paper
-function mfClamp(L){ const V=MF.v, ww=L.mw/V.s, wh=L.mh/V.s, top=Math.max(0,Math.min(L.y0||0,player.y-120));
-  V.vx=ww>=W?(W-ww)/2:clamp(V.vx,0,W-ww);
+function mfClamp(L){ const V=MF.v, ww=L.mw/V.s, wh=L.mh/V.s; let top=Math.max(0,Math.min(L.y0||0,player.y-120));
+  const X=window.WorldMap&&WorldMap.ext(), x0=X?Math.min(0,X.x0):0, x1=X?Math.max(W,X.x1):W; if(X) top=Math.min(top,X.y0);   // the neighbours drawn beside the place (mapworld_game.js) can be panned to too
+  V.vx=ww>=x1-x0?(x0+x1-ww)/2:clamp(V.vx,x0,x1-ww);
   V.vy=wh>=H-top?H-wh:clamp(V.vy,top,H-wh); } // a short world sits on the bottom edge: the paper above is its sky
 function mfZoomTo(L,s,px,py){ const V=MF.v; s=clamp(s,L.s0,L.lv[L.lv.length-1]); V.ax=V.vx+(px-L.ox)/V.s; V.ay=V.vy+(py-L.oy)/V.s; V.px=px; V.py=py; V.sT=s; V.velx=V.vely=0; MF.vSave=1; }
-function mfZoomStep(L,dir,px,py){ if(window.WorldMap&&WorldMap.zoomStep(L,dir,px,py)) return;   // the stitched world (mapworld_game.js)
+function mfZoomStep(L,dir,px,py){
   const V=MF.v, lv=L.lv, cur=V.sT; let s=cur;
   if(dir>0){ for(const q of lv) if(q>cur*1.01){ s=q; break; } } else { for(let i=lv.length-1;i>=0;i--) if(lv[i]<cur*.99){ s=lv[i]; break; } }
   if(s!==cur){ mfZoomTo(L,s,px,py); if(typeof Audio2!=='undefined') try{ Audio2.play('ui_click'); }catch(_){ globalThis.softFail?.(_);  } } }
-function mfCentre(L){ if(window.WorldMap&&WorldMap.on()){ WorldMap.centre(); return; } const V=MF.v, px=player.x+player.w/2, py=player.y+player.h/2; let s=V.sT; if(s<=L.s0*1.01){ s=L.lv[Math.min(L.lv.length-1,Math.max(1,L.lv.findIndex(q=>q*MAPS>=2)))]; }
+function mfCentre(L){ const V=MF.v, px=player.x+player.w/2, py=player.y+player.h/2; let s=V.sT; if(s<=L.s0*1.01){ s=L.lv[Math.min(L.lv.length-1,Math.max(1,L.lv.findIndex(q=>q*MAPS>=2)))]; }
   V.sT=V.s=s; V.vx=px-L.mw/s/2; V.vy=py-L.mh/s/2; V.ax=null; V.velx=V.vely=0; mfClamp(L); MF.vSave=1; }
 function mfStep(L,dt){ const V=MF.v;
   if(V.s!==V.sT){ const k=1-Math.exp(-dt*16); V.s+=(V.sT-V.s)*k; if(Math.abs(V.s-V.sT)<V.sT*.003) V.s=V.sT;
@@ -13772,14 +13776,12 @@ function drawMap(){
   // opening: what is still pending is recomposed now, so the first frame shows the finished map. While the map stays
   // open nothing changes on it (the game is paused), except a fog change from the debug menu.
   if(opening||MF.fogSeen!==MF.fogVer){ const t0=performance.now(), nd=MF.dN; MF.fogSeen=MF.fogVer; mfFlush(); if(opening){ const O=MF.cost.open; O.push({rows:nd,flush:+(performance.now()-t0).toFixed(2)}); if(O.length>12) O.shift(); } }
-  const ck=cw+'x'+ch+'|'+mfHU()+'|'+W+'x'+H; /* the zoom levels depend on the world size too */ if(ck!==MF.compKey){ MF.compKey=ck; mfComp(cw,ch); MF.v.ok=MF.v.ok&&MF.v.cw===cw; MF.v.cw=cw; }
+  const ck=mfCK(cw,ch); /* the zoom levels depend on the world size and on the neighbours */ if(ck!==MF.compKey){ MF.compKey=ck; mfComp(cw,ch); MF.v.ok=MF.v.ok&&MF.v.cw===cw; MF.v.cw=cw; }
   const L=MF.geo, V=mfView(L); if(opening) mfKeepHero(L); mfStep(L,dt);
   const s=V.s, ox=L.ox, oy=L.oy, mw=L.mw, mh=L.mh, d=dpr_, FS=L.fs, k=Math.max(2,L.hu);   /* marks: two device px per art pixel at least (one was too small to see on a big screen) */
   mapGeo={x:ox-V.vx*s,y:oy-V.vy*s,s};
   const g=mapG; g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,cw,ch); g.drawImage(MF.comp,0,0);
   const P=(x,y)=>[ox+(x-V.vx)*s,oy+(y-V.vy)*s];
-  if(opening&&window.WorldMap) WorldMap.close();
-  if(window.WorldMap&&WorldMap.on()){ mapGeo={x:ox,y:oy,s:1e-6}; WorldMap.draw(g,L,now,dt); return; }   // the stitched world: zoomed out past the whole place
   g.save(); g.beginPath(); g.rect(ox,oy,mw,mh); g.clip();
   // the sky stays paper: only a faint warm ink wash down to the surface line
   if(MF.skyY==null||MF.skyW!==W){ let a=0,n=0; for(let x=0;x<W;x+=16){ a+=surf[x]; n++; } MF.skyY=a/n; MF.skyW=W; }
@@ -13787,7 +13789,8 @@ function drawMap(){
   // the map image at the current zoom: crisp cells (nearest neighbour), smoothed only when a cell is under a device px
   if(MF.allK!==mfAll()) mfFlush(); // the god view came or went while open
   const cp=s*MAPS; g.imageSmoothingEnabled=cp<1; g.imageSmoothingQuality='high';
-  const im=mfPut(); if(im) g.drawImage(im,0,0,MPW,MPH,ox-V.vx*s,oy-V.vy*s,MPW*MAPS*s,MPH*MAPS*s);
+  if(window.WorldMap) WorldMap.near(g,P,s,L,d);   // the explored places beside this one, as one map
+  g.imageSmoothingEnabled=cp<1; const im=mfPut(); if(im) g.drawImage(im,0,0,MPW,MPH,ox-V.vx*s,oy-V.vy*s,MPW*MAPS*s,MPH*MAPS*s);
   g.imageSmoothingEnabled=false;
   // paper grain over everything, a soft vignette and a thin ink border
   g.globalAlpha=.16; g.fillStyle=MF.pat; g.fillRect(ox,oy,mw,mh); g.globalAlpha=1;
@@ -13805,11 +13808,12 @@ function drawMap(){
   { const [px,py]=P(player.x+player.w/2,player.y+player.h); mfHero(g,px,py,Math.max(3,k+1),now); }
   // hover: where a click would land (seen places only) and, for a moment, the region's name, faint
   const H_=MF.hov, inWin=MF.ptr&&mfInR([ox,oy,mw,mh],MF.ptr.x,MF.ptr.y)&&!mfInR(MF.ovR,MF.ptr.x,MF.ptr.y);
-  if(inWin&&mapHover&&!MF.drag&&mfSeen(mapHover.x,mapHover.y)){ const [hx,hy]=P(mapHover.x,mapHover.y); g.strokeStyle='rgba(255,248,230,.28)'; g.setLineDash([2*d,3*d]); g.strokeRect(Math.round(hx-VW*s/2)+.5,Math.round(hy-VH*s/2)+.5,Math.round(VW*s),Math.round(VH*s)); g.setLineDash([]);
+  const T=inWin&&!MF.drag&&!mapHover?mfTarget(MF.ptr.x,MF.ptr.y):null;   // beside the place: a neighbour's picture (debug mode: a way there)
+  if(inWin&&mapHover&&!MF.drag&&mfSeen(mapHover.x,mapHover.y)){ const [hx,hy]=P(mapHover.x,mapHover.y); mfSquare(g,hx,hy,s,d);
     const x=clamp(mapHover.x,0,W-1), above=mapHover.y<surf[x];
     const nm=above?(typeof Biomes!=='undefined'?Biomes.NAME[biomeAt(x)]:''):(typeof Depth!=='undefined'?Depth.LAYERS[layerAt(x,clamp(mapHover.y,0,H-1))].name:'');
     if(nm!==H_.key){ H_.key=nm; H_.t0=now; H_.txt=nm; } H_.x=hx; H_.y=hy; }
-  else { if(H_.key&&now-H_.t0<1900) H_.t0=now-1900; H_.key=''; }
+  else { if(H_.key&&now-H_.t0<1900) H_.t0=now-1900; H_.key=''; if(T&&T.to&&mfGodOn()) mfSquare(g,MF.ptr.x,MF.ptr.y,s,d); }
   if(H_.txt){ const t=(now-H_.t0)/1000, a=t<.25?t/.25:t<1.6?1:Math.max(0,1-(t-1.6)/.6); if(a>0){ g.globalAlpha=a*.7; g.font=`${FS}px Silkscreen, monospace`; const tw=g.measureText(H_.txt).width;
       mfText(g,H_.txt,clamp(Math.round(H_.x-tw/2),ox+4,ox+mw-tw-4),clamp(Math.round(H_.y-FS*2.6),oy+4,oy+mh-FS-4),FS,'#3a2418'); g.globalAlpha=1; } else if(t>1) H_.txt=''; }
   MF.ovR=null;   // no corner overview: scroll out to see the whole land
@@ -13833,9 +13837,19 @@ function mfHoverTip(){ if(!mapOpen) return null;
 function mfPinAt(x,y){ const L=MF.geo; if(!L) return -1; const r=10*(window.devicePixelRatio||1)/(MF.v.s||L.s0); for(let i=0;i<MF.pins.length;i++){ const p=MF.pins[i]; if(Math.abs(p.x-x)<r&&y<=p.y+r*.5&&y>=p.y-r*1.6) return i; } return -1; }
 // the world point under a click in the map window; paper beside the sheet counts as its nearest edge (UI-031: a click
 // there did nothing at all, and at the fit zoom a third of the window is paper)
-function mfWorldAt(cx,cy){ const g=mapGeo, d=window.devicePixelRatio||1; return {x:clamp(Math.round((cx*d-g.x)/g.s),0,W-1),y:clamp(Math.round((cy*d-g.y)/g.s),0,H-1)}; }
+function mfWorldAt(cx,cy){ const d=window.devicePixelRatio||1; return mfTarget(cx*d,cy*d); }
+// the one conversion from a point of the map window (device px) to a target: a spot of this place, or {to,x,y} of a neighbour's (in its own world px)
+function mfTarget(X,Y){ const g=mapGeo, rx=Math.round((X-g.x)/g.s), ry=Math.round((Y-g.y)/g.s);
+  if((rx<0||rx>=W)&&window.WorldMap){ const o=WorldMap.at(rx,ry); if(o) return o; }   // a neighbour's picture beside the place: {to, x, y} in that place's own world px
+  return {x:clamp(rx,0,W-1),y:clamp(ry,0,H-1)}; }
 // travel to a world point (seen places only, except in god mode)
-function mfTravel(w){ if(!w) return; if(!mfGodOn()&&!mfSeen(w.x,w.y)){ const q=MF.hov; q.key=''; q.txt='You have not been there yet'; q.t0=performance.now(); q.x=mapGeo.x+w.x*mapGeo.s; q.y=mapGeo.y+w.y*mapGeo.s; return; } w=mfOpen(w); teleport(w.x,w.y); setMap(false); }
+// another place on the stitched map (debug mode only): cross to it by the road crossing (rdGo: mist, save, load or adopt), then land on the clicked spot as an in-place teleport does
+function mfTravelFar(w){ if(!mfGodOn()||typeof window.__rdGo!=='function'||!window.RDG||RDG.busy||!RDG.ready||!window.RD||w.to===RD.place) return false; const to=w.to, x=w.x, y=w.y; setMap(false);
+  Promise.resolve(window.__rdGo(to)).then(()=>{ if(RD.place!==to) return; const o=mfOpen({x,y}); teleport(o.x,o.y); MF.farLand={to,x:o.x,y:o.y}; }).catch(e=>globalThis.softFail?.(e)); return true; }
+// the selector square: the size of a game screen, centred on (hx,hy) device px; the place's own map and its neighbours draw it alike
+function mfSquare(g,hx,hy,s,d){ g.strokeStyle='rgba(255,248,230,.28)'; g.setLineDash([2*d,3*d]); g.strokeRect(Math.round(hx-VW*s/2)+.5,Math.round(hy-VH*s/2)+.5,Math.round(VW*s),Math.round(VH*s)); g.setLineDash([]); }
+function mfTravel(w){ if(!w) return; if(w.to){ mfTravelFar(w); return; }   // outside debug a neighbour on the map is only a picture
+  if(!mfGodOn()&&!mfSeen(w.x,w.y)){ const q=MF.hov; q.key=''; q.txt='You have not been there yet'; q.t0=performance.now(); q.x=mapGeo.x+w.x*mapGeo.s; q.y=mapGeo.y+w.y*mapGeo.s; return; } w=mfOpen(w); teleport(w.x,w.y); setMap(false); }
 // the open spot nearest to a clicked point (feet), in growing squares; the point itself when there is none near
 function mfOpen(w){ const a=player.w, h=player.h, god=mfGodOn(); for(let r=0;r<=600;r+=6) for(let i=-r;i<=r;i+=6) for(const [dx,dy] of r?[[i,-r],[i,r],[-r,i],[r,i]]:[[0,0]]){ const x=w.x+dx, y=w.y+dy;
     if(x>=0&&x<=W-a&&y>h+1&&y<=H-4&&boxFree(x,y-h,a,h)&&(god||mfSeen(x,y))) return {x,y}; } return w; }
@@ -13856,7 +13870,6 @@ function mfPointer(e){ const d=window.devicePixelRatio||1, L=MF.geo; if(!L) retu
   if(mfInR(MF.ovR,X,Y)){ e.preventDefault(); const o=MF.ovR, V=MF.v, wx=(X-o[0])/o[2]*W, wy=(Y-o[1])/o[3]*H; V.vx=wx-L.mw/V.s/2; V.vy=wy-L.mh/V.s/2; V.ax=null; V.velx=V.vely=0; mfClamp(L); MF.vSave=1; return true; }
   const inWin=mfInR([L.ox,L.oy,L.mw,L.mh],X,Y);
   if(!inWin){ if(!mfInR([L.fx,L.fy,L.fw,L.fh],X,Y)) setMap(false); return true; }
-  if(window.WorldMap&&WorldMap.on()){ e.preventDefault(); try{ mapCv.setPointerCapture(e.pointerId); }catch(_){ globalThis.softFail?.(_); } WorldMap.down(e,L,X,Y); return true; }
   if(e.button===2){ e.preventDefault(); mfPinToggle(e.clientX,e.clientY,mapToWorld(e.clientX,e.clientY)); return true; }
   e.preventDefault(); try{ mapCv.setPointerCapture(e.pointerId); }catch(_){ globalThis.softFail?.(_);  }
   const G=MF.ges; G.set(e.pointerId,{x:X,y:Y,x0:X,y0:Y,t:performance.now(),ts:e.timeStamp,w:mfWorldAt(e.clientX,e.clientY),touch:e.pointerType==='touch'});
@@ -13864,13 +13877,13 @@ function mfPointer(e){ const d=window.devicePixelRatio||1, L=MF.geo; if(!L) retu
   if(G.size===2){ const [a,b]=[...G.values()]; MF.pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,s0:MF.v.s}; clearTimeout(MF.lpT); MF.moved=true; }
   else if(G.size===1&&e.pointerType==='touch'){ clearTimeout(MF.lpT); const cx=e.clientX, cy=e.clientY; MF.lpT=setTimeout(()=>{ if(MF.moved||MF.ges.size!==1) return; MF.lpFired=true; mfPinToggle(cx,cy,mapToWorld(cx,cy)); },480); MF.lpFired=false; }
   MF.drag=true; return true; }
-function mfPMove(e){ const d=window.devicePixelRatio||1, X=e.clientX*d, Y=e.clientY*d; MF.ptr={x:X,y:Y}; if(window.WorldMap&&WorldMap.on()){ WorldMap.move(e,MF.geo,X,Y); return; } const G=MF.ges, p=G.get(e.pointerId), L=MF.geo; if(!p||!L) return;
+function mfPMove(e){ const d=window.devicePixelRatio||1, X=e.clientX*d, Y=e.clientY*d; MF.ptr={x:X,y:Y}; const G=MF.ges, p=G.get(e.pointerId), L=MF.geo; if(!p||!L) return;
   const V=MF.v, dx=X-p.x, dy=Y-p.y, now=performance.now(), dtm=Math.max(1,now-(p.tm||p.t)); p.x=X; p.y=Y; p.tm=now;
   if(G.size>=2&&MF.pinch){ const [a,b]=[...G.values()], dd=Math.hypot(a.x-b.x,a.y-b.y)||1, mx=(a.x+b.x)/2, my=(a.y+b.y)/2;
     const wx=V.vx+(mx-L.ox)/V.s, wy=V.vy+(my-L.oy)/V.s; V.s=V.sT=clamp(MF.pinch.s0*dd/MF.pinch.d0,L.s0,L.lv[L.lv.length-1]); V.vx=wx-(mx-L.ox)/V.s-dx/2/V.s; V.vy=wy-(my-L.oy)/V.s-dy/2/V.s; V.ax=null; mfClamp(L); V.busyT=now; MF.vSave=1; return; }
   if(!MF.moved&&Math.hypot(X-p.x0,Y-p.y0)>7*d) MF.moved=true;
   if(MF.moved){ V.vx-=dx/V.s; V.vy-=dy/V.s; V.velx=V.velx*.6+(-dx/V.s/(dtm/1000))*.4; V.vely=V.vely*.6+(-dy/V.s/(dtm/1000))*.4; V.ax=null; mfClamp(L); V.busyT=now; MF.vSave=1; } }
-function mfPUp(e){ if(window.WorldMap&&WorldMap.on()){ WorldMap.up(e); return; } const G=MF.ges, p=G.get(e.pointerId), L=MF.geo; if(!p) return; G.delete(e.pointerId);
+function mfPUp(e){ const G=MF.ges, p=G.get(e.pointerId), L=MF.geo; if(!p) return; G.delete(e.pointerId);
   if(G.size>=1){ if(MF.pinch){ MF.pinch=null; const q=[...G.values()][0]; q.x0=q.x; q.y0=q.y; } return; }
   MF.drag=false; clearTimeout(MF.lpT);
   if(MF.pinch){ MF.pinch=null; const V=MF.v; let best=L.lv[0]; for(const q of L.lv) if(Math.abs(Math.log(q/V.s))<Math.abs(Math.log(best/V.s))) best=q; mfZoomTo(L,best,p.x,p.y); return; }
@@ -13887,7 +13900,7 @@ function mfBind(){ if(!mapCv||mapCv._mf2) return; mapCv._mf2=1;
   mapCv.addEventListener('pointermove',mfPMove); mapCv.addEventListener('pointerup',mfPUp); mapCv.addEventListener('pointercancel',mfPUp);
   mapCv.addEventListener('pointerleave',e=>{ if(!MF.ges.size) MF.ptr=null; });
   mapCv.addEventListener('wheel',e=>{ e.preventDefault(); const L=MF.geo; if(!L) return; const d=window.devicePixelRatio||1; MF.wAcc=(MF.wAcc||0)+(e.deltaMode===1?e.deltaY*40:e.deltaY);
-    if(Math.abs(MF.wAcc)>=50||e.deltaMode){ const dir=MF.wAcc<0?1:-1; MF.wAcc=0; if(window.MapNav){ if(dir<0&&MF.v.sT<=L.s0&&!(window.WorldMap&&WorldMap.takes(dir))) MapNav.push(1); else MapNav.zoomed(); } /* all the way out: the way up to the planet's map */ mfZoomStep(L,dir,e.clientX*d,e.clientY*d); } },{passive:false});
+    if(Math.abs(MF.wAcc)>=50||e.deltaMode){ const dir=MF.wAcc<0?1:-1; MF.wAcc=0; if(window.MapNav){ if(dir<0&&MF.v.sT<=L.s0) MapNav.push(1); else MapNav.zoomed(); } /* all the way out: the way up to the planet's map */ mfZoomStep(L,dir,e.clientX*d,e.clientY*d); } },{passive:false});
   addEventListener('pointerdown',e=>{ if(MF.eat&&!mapOpen&&performance.now()<MF.eat){ e.preventDefault(); e.stopImmediatePropagation(); } MF.eat=0; },true); // the rest of a double-click is not a swing
   mapCv.addEventListener('dblclick',e=>e.preventDefault()); mapCv.style.touchAction='none';
   window.__mfTouch=true; // tools/touch.js leaves the map's touches to us (pinch, pan, tap, long-press)
@@ -14082,7 +14095,7 @@ function ppThumb(id,X,cv){ try{ PLCP.thumbs.set(id,ppBand(cv,X.w,X.h,i=>X.sfc[i]
 // the live place's thumbnail is the live image itself (no record needed while you stand in it)
 function ppLiveThumb(){ try{ if(!MF.img||!MF.cls||MF.fw!==MPW) return null; mfRows(performance.now()+3); const cv=mfPut(); if(!cv) return null; return ppBand(cv,MPW,MPH,i=>surf[Math.min(W-1,i*MAPS+2)]/MAPS); }catch(e){ globalThis.softFail?.(e); return null; } }
 window.PlacePic={
-  capture:ppCapture, ver:()=>PLCP.ver+(PLCP.live||0), count:()=>PLCP.keys.size, has:id=>PLCP.keys.has(id), ids:()=>[...PLCP.keys], cost:()=>Object.assign({err:PLCP.err,recs:PLCP.recs.size,canv:PLCP.canv.size,jobs:PLCP.jobs.length},PLCP.cost),
+  capture:ppCapture, edge:ppEdge, ver:()=>PLCP.ver+(PLCP.live||0), count:()=>PLCP.keys.size, has:id=>PLCP.keys.has(id), ids:()=>[...PLCP.keys], cost:()=>Object.assign({err:PLCP.err,recs:PLCP.recs.size,canv:PLCP.canv.size,jobs:PLCP.jobs.length},PLCP.cost),
   rec:ppRec, decode:ppDecode, canvas:ppCanvas, small:id=>PLCP.small.get(id)||null, tick:ppTick, busy:()=>PLCP.jobs.length+PLCP.want.size>0, open:ppOpen,
   // the node's picture on the paper world map: the live place's own now, the others' once composed (asked for in the background)
   thumb(id){ if(window.RD&&id===RD.place){ return PLCP.liveT&&PLCP.liveT.v===PLCP.ver?PLCP.liveT.c:(PLCP.liveT={v:PLCP.ver,c:ppLiveThumb()}).c; } const t=PLCP.thumbs.get(id); if(t) return t; ppCanvas(id); return null; },
@@ -14091,12 +14104,11 @@ window.PlacePic={
 // leaving a place: the road crossing is about to write the journey (boot.js RD.go); leaving the page counts too
 (function(){ let tries=0; const hook=()=>{ if(!window.RD||!RD.go){ if(tries++<200) setTimeout(hook,100); return; } if(RD.go._pp) return; const go=RD.go; RD.go=function(){ try{ ppCapture('leave'); }catch(e){ globalThis.softFail?.(e); } return go.apply(this,arguments); }; RD.go._pp=1; };
   hook(); try{ document.addEventListener('visibilitychange',()=>{ if(document.hidden&&!window.__AUTOMATED) ppCapture('hide'); }); }catch(e){ globalThis.softFail?.(e); } })();
-// The stitched world on the Tab map (docs/roads.md "The world strip"): zoom out past the whole place and the map shows the places you have been
-// as one landscape, in the order of their roads, the ground line of each meeting the next one's. A place you have not been to is a gap in the
-// paper. You stand in the framed one (drawn live); the others are composed from their stored data (src/roads/placepic.js, mapfx.js
-// mfComposeData) a little each frame. No words on it (docs/game-design.md F6). Zoom out again: the planet's map; zoom in: the place's own.
-const WSTRIP={on:false,busy:false,items:[],ext:null,v:{s:1,sT:1,vx:0,vy:0,velx:0,vely:0,ax:null},drag:null,sig:'',jumpMax:60,minS:.3,maxS:4,id:0,shown:0};
-const WSTRIP_INK='#6a3f1c', WSTRIP_GAP=240;
+// The explored world on the Tab map (docs/roads.md "The world strip"): the places you have been, in the order of their roads, the ground line of
+// each meeting the next one's, drawn beside the place you stand in at the map's own zoom (one map, no separate view). A place you have not been to
+// is a gap in the paper. The others are composed from their stored data (src/roads/placepic.js, mapfx.js mfComposeData) a little each frame;
+// mapfx.js asks wsxNear to draw them, ext() for how far the map may pan and zoom out (the lowest zoom fits all of them). No words on it (F6).
+const WSTRIP={busy:false,items:[],ext:null,sig:'',jumpMax:60,id:0};
 const wsxCanOpen=()=>{ try{ const c=window.RD&&RD.place; if(!c||!window.PlacePic) return false; return ['left','right'].some(s=>{ const q=RD.roads(c,s)[0]; return q&&PlacePic.has(q); }); }catch(e){ globalThis.softFail?.(e); return false; } };
 // the chain of places from here outward on one side: ids in order, up to the first place not yet seen (a gap)
 function wsxChain(side){ const out=[], seen=new Set([RD.place]); let p=RD.place, face=side;
@@ -14104,67 +14116,42 @@ function wsxChain(side){ const out=[], seen=new Set([RD.place]); let p=RD.place,
     const f=RD.side(q,p); face=f==='left'?'right':'left'; p=q; }
   return out; }
 // the layout in cells (x, y of each place's top-left; the current place at 0,0); ground lines meet, jumps over jumpMax are clamped (a dotted seam)
-async function wsxBuild(){ const my=++WSTRIP.id, left=wsxChain('left'), right=wsxChain('right'), cur=RD.place;
+const wsxSig=()=>{ try{ return RD.place+'|'+W+'|'+PlacePic.count(); }catch(e){ return ''; } };
+async function wsxBuild(sg){ const my=++WSTRIP.id, left=wsxChain('left'), right=wsxChain('right'), cur=RD.place;
   const need=[...left,...right].filter(i=>i.vis); const recs=await Promise.all(need.map(i=>PlacePic.rec(i.id))); if(my!==WSTRIP.id) return;
+  if(sg!==wsxSig()){ WSTRIP.busy=false; return; }   // the place or the pictures changed while the records were read: the next prep builds again
   need.forEach((i,k)=>{ i.rec=recs[k]; if(!i.rec) i.vis=false; });
-  const e=[0,0]; { let a=0,b=0,n=Math.min(48,W); for(let i=0;i<n;i++){ a+=surf[i]; b+=surf[W-1-i]; } e[0]=a/n/MAPS; e[1]=b/n/MAPS; }
+  const e=PlacePic.edge();   // the ground rows at the two edges, in cells (placepic.js: the same numbers a stored picture keeps)
   const item=(id,vis,w,h,sl,sr,rec)=>({id,vis,w,h,sl,sr,rec,x:0,y:0,jump:0,cur:id===cur}), me=item(cur,true,MPW,MPH,e[0],e[1],null);
   const gw=id=>Math.round(((RD.PLACES[id]&&RD.PLACES[id].size)||3)*VW/MAPS);
   const mk=i=>i.vis?item(i.id,true,i.rec.w,i.rec.h,i.rec.surfL,i.rec.surfR,i.rec):item(i.id,false,gw(i.id),0,0,0,null);
   const R=[], Lf=[]; let prev=me;
   for(const i of right){ const b=mk(i); b.x=prev.x+prev.w; if(!b.vis){ b.h=prev.h; b.y=prev.y; b.sl=prev.sr; b.sr=prev.sr; } else { const dy=prev.sr-b.sl, c=Math.max(-WSTRIP.jumpMax,Math.min(WSTRIP.jumpMax,dy)); b.y=prev.y+c; b.jump=dy-c; } R.push(b); prev=b; }
   prev=me; for(const i of left){ const b=mk(i); b.x=prev.x-b.w; if(!b.vis){ b.h=prev.h; b.y=prev.y; b.sl=b.sr=prev.sl; } else { const dy=prev.sl-b.sr, c=Math.max(-WSTRIP.jumpMax,Math.min(WSTRIP.jumpMax,dy)); b.y=prev.y+c; b.jump=dy-c; } Lf.push(b); prev=b; }
-  WSTRIP.items=[...Lf.reverse(),me,...R]; let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const i of WSTRIP.items){ x0=Math.min(x0,i.x); x1=Math.max(x1,i.x+i.w); y0=Math.min(y0,i.y); y1=Math.max(y1,i.y+i.h); } WSTRIP.ext={x0,x1,y0,y1}; WSTRIP.busy=false; WSTRIP.fresh=true; }
-function wsxLayoutNow(L){ const E=WSTRIP.ext, V=WSTRIP.v, d=L.d; if(!E) return;
-  WSTRIP.back=Math.max(.8*d,L.s0*MAPS); WSTRIP.maxS=WSTRIP.back*2.6; WSTRIP.minS=Math.min(WSTRIP.back*.5,Math.max(.3*d,Math.min(WSTRIP.back/1.3,L.mw/(E.x1-E.x0+40))));
-  if(WSTRIP.fresh){ /* opens on you and your two neighbours, filling the width */ WSTRIP.fresh=false; const ci=WSTRIP.items.findIndex(i=>i.cur), near=WSTRIP.items.slice(Math.max(0,ci-1),ci+2), nw=near.reduce((a,i)=>a+i.w,0)+30, s=Math.min(WSTRIP.maxS,Math.max(WSTRIP.minS,L.mw/Math.max(nw*.62,ci>=0?WSTRIP.items[ci].w*2:0))); V.s=V.sT=s; const me=WSTRIP.items.find(i=>i.cur), gx=me.x+(player.x+player.w/2)/MAPS; V.vx=Math.max(E.x0-20,Math.min(E.x1+20-L.mw/s,gx-L.mw/s/2)); const gy=me.y+(player.y+player.h/2)/MAPS; V.vy=gy-L.mh/s*.42; V.velx=V.vely=0; V.ax=null; } }
-function wsxClamp(L){ const E=WSTRIP.ext, V=WSTRIP.v, ww=L.mw/V.s, wh=L.mh/V.s, m=24;
-  V.vx=ww>=E.x1-E.x0+m*2?(E.x0+E.x1-ww)/2:Math.max(E.x0-m,Math.min(E.x1+m-ww,V.vx));
-  const top=E.y0-m-30, bot=E.y1+m; V.vy=wh>=bot-top?(top+bot-wh)/2:Math.max(top,Math.min(bot-wh,V.vy)); }
-function wsxStep(L,dt){ const V=WSTRIP.v;
-  if(V.s!==V.sT){ const k=1-Math.exp(-dt*16); V.s+=(V.sT-V.s)*k; if(Math.abs(V.s-V.sT)<V.sT*.003) V.s=V.sT; if(V.ax!=null){ V.vx=V.ax-(V.px-L.ox)/V.s; V.vy=V.ay-(V.py-L.oy)/V.s; } }
-  const K=MF.keys; if(K.size){ const sp=760*L.d/V.s*dt/MAPS; let dx=0,dy=0; if(K.has('KeyA')||K.has('ArrowLeft')) dx-=sp; if(K.has('KeyD')||K.has('ArrowRight')) dx+=sp; if(K.has('KeyW')||K.has('ArrowUp')) dy-=sp; if(K.has('KeyS')||K.has('ArrowDown')) dy+=sp; if(dx||dy){ V.vx+=dx; V.vy+=dy; V.ax=null; } }
-  if(!WSTRIP.drag&&(Math.abs(V.velx)>.3||Math.abs(V.vely)>.3)){ V.vx+=V.velx*dt; V.vy+=V.vely*dt; const f=Math.exp(-dt*4.5); V.velx*=f; V.vely*=f; } else if(!WSTRIP.drag){ V.velx=V.vely=0; }
-  wsxClamp(L); }
-function wsxDraw(g,L,now,dt){ const V=WSTRIP.v, d=L.d, ox=L.ox, oy=L.oy, mw=L.mw, mh=L.mh;
-  g.save(); g.beginPath(); g.rect(ox,oy,mw,mh); g.clip();
-  if(!WSTRIP.ext){ g.restore(); return; }
-  wsxLayoutNow(L); wsxStep(L,dt); const s=V.s, X=x=>ox+(x-V.vx)*s, Y=y=>oy+(y-V.vy)*s;
-  try{ PlacePic.tick(3); }catch(e){ globalThis.softFail?.(e); }
-  g.imageSmoothingEnabled=s<1.2*d; g.imageSmoothingQuality='high'; let shown=0;
-  for(const it of WSTRIP.items){ const x=X(it.x), y=Y(it.y), w=it.w*s, h=it.h*s; if(x>ox+mw||x+w<ox||y>oy+mh||y+h<oy) continue;
-    if(!it.vis){ // not been: paper, only the line the ground would run on, in faint dots
-      g.strokeStyle='rgba(106,63,28,.22)'; g.lineWidth=Math.max(1,d); g.setLineDash([3*d,5*d]); const gy=Y(it.sl+it.y); g.beginPath(); g.moveTo(Math.max(ox,x),gy); g.lineTo(Math.min(ox+mw,x+w),gy); g.stroke(); g.setLineDash([]); continue; }
-    let c=null, k=1; if(it.cur){ c=mfPut(); } else { if(s<.8*d){ const sm=PlacePic.small(it.id); if(sm){ c=sm; k=4; } } if(!c){ c=PlacePic.canvas(it.id); } if(!c){ const sm=PlacePic.small(it.id); if(sm){ c=sm; k=4; } } }
-    if(c){ shown++; g.drawImage(c,0,0,c.width,c.height,Math.round(x),Math.round(y),Math.round(w),Math.round(h)); } }
-  WSTRIP.shown=shown;
-  // a clamped seam: the ground did not meet there; a dotted ink line says the join is only drawn
-  g.strokeStyle='rgba(58,36,24,.5)'; g.lineWidth=Math.max(1,d); g.setLineDash([2*d,4*d]);
-  for(const it of WSTRIP.items) if(it.vis&&it.jump&&!it.cur){ const sx=X(it.x<0?it.x+it.w:it.x), y0=Y(it.y+Math.min(it.sl,it.sr)-10), y1=Y(it.y+Math.max(it.sl,it.sr)+30); g.beginPath(); g.moveTo(sx,y0); g.lineTo(sx,y1); g.stroke(); }
-  g.setLineDash([]);
-  // the place you stand in: a frame in the warm ink, and you in it
-  const me=WSTRIP.items.find(i=>i.cur); if(me){ const gl=Math.min(me.sl,me.sr), gh=Math.max(me.sl,me.sr), fy0=Math.max(0,gl-70), fy1=Math.min(me.h,gh+120), pad=3*d, x=Math.round(X(me.x))-pad, y=Math.round(Y(me.y+fy0))-pad, w=Math.round(me.w*s)+pad*2, h=Math.round((fy1-fy0)*s)+pad*2;   // the frame: the ground band and some sky, not the empty height of the place
-     g.strokeStyle=WSTRIP_INK; g.globalAlpha=.85; g.lineWidth=Math.max(2,Math.round(1.5*d)); g.strokeRect(x,y,w,h); g.globalAlpha=1;
-    const px=X(me.x+(player.x+player.w/2)/MAPS), py=Y(me.y+(player.y+player.h)/MAPS); mfHero(g,px,py,Math.max(3,Math.max(2,L.hu)+1),now); }
-  // the paper over all of it, as the place's map has
-  g.globalAlpha=.16; g.fillStyle=MF.pat; g.fillRect(ox,oy,mw,mh); g.globalAlpha=1;
-  if(!MF.vig||MF.vigK!==mw+'x'+mh){ MF.vigK=mw+'x'+mh; MF.vig=g.createRadialGradient(ox+mw/2,oy+mh/2,Math.min(mw,mh)*.35,ox+mw/2,oy+mh/2,Math.max(mw,mh)*.62); MF.vig.addColorStop(0,'rgba(60,36,20,0)'); MF.vig.addColorStop(1,'rgba(60,36,20,.22)'); }
-  g.fillStyle=MF.vig; g.fillRect(ox,oy,mw,mh); g.restore(); }
-function wsxOpen(){ if(WSTRIP.on||WSTRIP.busy||!wsxCanOpen()) return false; WSTRIP.busy=true; WSTRIP.on=true; WSTRIP.ext=null; WSTRIP.items=[]; wsxBuild().catch(e=>{ globalThis.softFail?.(e); WSTRIP.on=false; WSTRIP.busy=false; }); return true; }
-function wsxClose(){ WSTRIP.on=false; WSTRIP.busy=false; WSTRIP.id++; WSTRIP.drag=null; WSTRIP.ext=null; }
+  WSTRIP.items=[...Lf.reverse(),me,...R]; let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; for(const i of WSTRIP.items){ x0=Math.min(x0,i.x); x1=Math.max(x1,i.x+i.w); y0=Math.min(y0,i.y); y1=Math.max(y1,i.y+i.h); } WSTRIP.ext={x0,x1,y0,y1}; WSTRIP.sig=sg; WSTRIP.busy=false; WSTRIP.fresh=true; wsxWarm(); }
+// the layout of the explored places round the one you stand in (kept for it): the place's own map draws them beside it and reaches them
+function wsxPrep(){ try{ if(!window.RD||!RD.place||!window.PlacePic||typeof MF==='undefined'||!MF.cls||MF.fw!==MPW) return; const sg=wsxSig();
+  if(WSTRIP.sig===sg||(WSTRIP.busy&&WSTRIP.bsig===sg)) return;
+  if(!WSTRIP.sig||WSTRIP.sig.split('|')[0]!==RD.place){ WSTRIP.items=[]; WSTRIP.ext=null; }
+  if(!wsxCanOpen()){ WSTRIP.sig=sg; WSTRIP.items=[]; WSTRIP.ext=null; return; }
+  WSTRIP.bsig=sg; WSTRIP.busy=true; wsxBuild(sg).catch(e=>{ globalThis.softFail?.(e); WSTRIP.busy=false; }); }catch(e){ globalThis.softFail?.(e); } }
+// the two nearest neighbours composed ahead (a few ms a slice, off the frame, PlacePic's own timer), so the first opening already shows them
+function wsxWarm(){ try{ if(window.__AUTOMATED) return; const ci=WSTRIP.items.findIndex(i=>i.cur); for(const k of [ci-1,ci+1]){ const i=WSTRIP.items[k]; if(i&&i.vis) PlacePic.canvas(i.id); } }catch(e){ globalThis.softFail?.(e); } }
+// the place's own map: the neighbours drawn beside it at its scale (P: world px to screen), ground meeting ground, before the place's own picture
+function wsxNear(g,P,s,L,d){ if(WSTRIP.off) return 0; wsxPrep(); if(!WSTRIP.ext||WSTRIP.sig!==wsxSig()) return 0; let shown=0; const cp=s*MAPS, t0=performance.now();
+  try{ PlacePic.tick(2); }catch(e){ globalThis.softFail?.(e); }
+  for(const it of WSTRIP.items){ if(it.cur) continue; const [x,y]=P(it.x*MAPS,it.y*MAPS), w=it.w*MAPS*s, h=it.h*MAPS*s; if(x>L.ox+L.mw||x+w<L.ox||y>L.oy+L.mh||y+h<L.oy) continue;
+    if(!it.vis){ g.strokeStyle='rgba(106,63,28,.22)'; g.lineWidth=Math.max(1,d); g.setLineDash([3*d,5*d]); const gy=P(0,(it.sl+it.y)*MAPS)[1]; g.beginPath(); g.moveTo(Math.max(L.ox,x),gy); g.lineTo(Math.min(L.ox+L.mw,x+w),gy); g.stroke(); g.setLineDash([]); continue; }
+    let c=null; if(cp<.6*d) c=PlacePic.small(it.id); if(!c) c=PlacePic.canvas(it.id); if(!c) c=PlacePic.small(it.id);
+    if(c){ shown++; g.imageSmoothingEnabled=cp<1; g.imageSmoothingQuality='high'; g.drawImage(c,0,0,c.width,c.height,Math.round(x),Math.round(y),Math.round(w),Math.round(h)); } }
+  WSTRIP.nearShown=shown; WSTRIP.nearMs=performance.now()-t0; return shown; }
+// what lies under a point of the place's map (world px of the place you stand in, may be outside it): the neighbour and the spot in it, in its own world px
+function wsxAt(wx,wy){ if(!WSTRIP.ext||WSTRIP.sig!==wsxSig()) return null; const cx=wx/MAPS, cy=wy/MAPS; for(const it of WSTRIP.items){ if(it.cur||!it.vis||cx<it.x||cx>=it.x+it.w||cy<it.y||cy>=it.y+it.h) continue; const k=it.rec&&it.rec.W&&it.rec.w?it.rec.W/it.rec.w:MAPS; return {to:it.id,x:Math.round((cx-it.x)*k),y:Math.round((cy-it.y)*k)}; } return null; }
 window.WorldMap={
-  on:()=>WSTRIP.on, open:wsxOpen, close:wsxClose, draw:wsxDraw, ready:()=>WSTRIP.on&&!!WSTRIP.ext,
-  takes(dir){ return WSTRIP.on||(dir<0&&MF.geo&&MF.v.sT<=MF.geo.s0*1.01&&wsxCanOpen()); },
-  zoomStep(L,dir,px,py){ if(!WSTRIP.on){ if(dir<0&&MF.v.sT<=L.s0*1.01&&wsxOpen()){ try{ Audio2.play('ui_click'); }catch(e){ globalThis.softFail?.(e); } return true; } return false; }
-    if(!WSTRIP.ext) return true; const V=WSTRIP.v;
-    if(dir>0&&V.sT>=WSTRIP.maxS*.99){ wsxClose(); return true; }   // all the way in: the place's own map again
-    if(dir<0&&V.sT<=WSTRIP.minS*1.01){ wsxClose(); if(window.MapNav) MapNav.push(1); return true; }
-    const s=Math.max(WSTRIP.minS,Math.min(WSTRIP.maxS,dir>0?V.sT*1.4:V.sT/1.4)); V.ax=V.vx+(px-L.ox)/V.s; V.ay=V.vy+(py-L.oy)/V.s; V.px=px; V.py=py; V.sT=s; V.velx=V.vely=0; return true; },
-  down(e,L,X,Y){ WSTRIP.drag={x:X,y:Y,t:performance.now()}; WSTRIP.v.velx=WSTRIP.v.vely=0; WSTRIP.v.ax=null; MF.drag=true; },
-  move(e,L,X,Y){ const D=WSTRIP.drag; if(!D||!WSTRIP.ext) return; const V=WSTRIP.v, dx=X-D.x, dy=Y-D.y, dtm=Math.max(1,performance.now()-D.t); D.x=X; D.y=Y; D.t=performance.now(); V.vx-=dx/V.s; V.vy-=dy/V.s; V.velx=V.velx*.6+(-dx/V.s/(dtm/1000))*.4; V.vely=V.vely*.6+(-dy/V.s/(dtm/1000))*.4; V.ax=null; },
-  up(){ WSTRIP.drag=null; MF.drag=false; },
-  centre(){ WSTRIP.fresh=true; },
-  layout:()=>WSTRIP.ext?{items:WSTRIP.items.map(i=>({id:i.id,vis:i.vis,cur:i.cur,x:i.x,y:i.y,w:i.w,h:i.h,sl:i.sl,sr:i.sr,jump:i.jump})),ext:WSTRIP.ext,shown:WSTRIP.shown,s:WSTRIP.v.s}:null,
+  prep:wsxPrep, near:wsxNear, at:wsxAt,
+  ext(){ const E=WSTRIP.ext; if(!E||WSTRIP.off||WSTRIP.sig!==wsxSig()) return null; return {x0:E.x0*MAPS,x1:E.x1*MAPS,y0:E.y0*MAPS,y1:E.y1*MAPS}; },
+  stat:()=>({shown:WSTRIP.nearShown|0,ms:WSTRIP.nearMs||0,items:WSTRIP.items.length}),
+  layout:()=>WSTRIP.ext?{items:WSTRIP.items.map(i=>({id:i.id,vis:i.vis,cur:i.cur,x:i.x,y:i.y,w:i.w,h:i.h,sl:i.sl,sr:i.sr,jump:i.jump})),ext:WSTRIP.ext,shown:WSTRIP.nearShown|0}:null,
   chain:wsxChain, jumpMax:()=>WSTRIP.jumpMax };
 // test hooks (tools/qa/wmap_check.js): the game's scope is closed to a page's evaluate()
 window.__wmapTest={
@@ -14174,14 +14161,39 @@ window.__wmapTest={
     const smp=[]; for(let i=0,n=0;i<a.length&&n<6;i++) if(a[i]!==live[i]){ n++; smp.push({cx:i%MPW,cy:(i/MPW)|0,live:live[i].toString(16),comp:a[i].toString(16),cls:D.cls[i],liveCls:MF.cls[i],vg:D.vg[i],ore:D.ore[i],fog:D.fog[i]}); }
     let cd=0,cv=0,co=0,cf=0,rows=new Set(); for(let i=0;i<a.length;i++) if(a[i]!==live[i]){ if(D.cls[i]!==MF.cls[i]) cd++; if(D.vg[i]!==MF.vg[i]) cv++; if(D.ore[i]!==MF.ore[i]) co++; if(D.fog[i]!==MF.fog[i]) cf++; rows.add((i/MPW)|0); }
     return {id,cells:a.length,diff,first,gz:rec.gz.byteLength,dist:WSTRIP_probe(),w:MPW,smp,pending:{dN:MF.dN,kq:MF.kq.length},liveVsRec:{cls:cd,vg:cv,ore:co,fog:cf},rows:rows.size,rowRange:[Math.min(...rows),Math.max(...rows)]}; },
-  map:on=>{ setMap(!!on); }, zoomOut(){ mapEl(); if(!MF.geo||!mapOpen) drawMap(); const L=MF.geo; if(WorldMap.on()) return true; MF.v.s=MF.v.sT=L.s0; mfZoomStep(L,-1,L.ox+L.mw/2,L.oy+L.mh/2); return WorldMap.on(); },
+  // the open map at its default zoom with the neighbours beside the place: n frames drawn, each timed (the part this adds is WorldMap.stat().ms)
+  view(side){ mapEl(); if(!MF.geo||!mapOpen) drawMap(); const L=MF.geo, V=MF.v, ww=L.mw/V.s; V.vx=side<0?-ww*.6:side>0?W-ww*.4:player.x+player.w/2-ww/2; V.vy=player.y-L.mh/V.s/2; V.ax=null; mfClamp(L); return {s:V.s,sT:V.sT,vx:V.vx,ww}; },
+  zoomTo(side,k){ mapEl(); if(!MF.geo||!mapOpen) drawMap(); const L=MF.geo, V=MF.v; V.s=V.sT=this.cell(k); return this.view(side); },
+  cell(k){ const lv=MF.geo.lv, i=typeof k==='string'?lv.findIndex(q=>q*MAPS>=+k.slice(1)):k; return lv[Math.max(0,Math.min(lv.length-1,i<0?lv.length-1:i))]; },   // a zoom level: an index, or 'cN' = N device px per map cell
+  async frames(n){ mapEl(); const t=[],a=[],sh=[]; for(let i=0;i<n;i++){ const t0=performance.now(); drawMap(); t.push(performance.now()-t0); const q=WorldMap.stat(); a.push(q.ms); sh.push(q.shown); await new Promise(r=>setTimeout(r,20)); } return {s:MF.v.s,tot:Math.max(...t),near:Math.max(...a),shown:sh[sh.length-1],items:WorldMap.stat().items}; },
+  // debug teleport to a neighbour: the first visible neighbour's mid-point at its ground line
+  async far(shot){ const o=WSTRIP_items().find(i=>!i.cur&&i.vis); if(!o) return {err:'no neighbour'}; const from=RD.place; const x=Math.round(o.w*MAPS*.5), y=Math.round((o.sl+12)*MAPS); const was=DBG.mapAny; DBG.mapAny=true; setMap(true); drawMap();
+    const tx=(o.x+o.w*.5)*MAPS, ty=(o.sl+12+o.y)*MAPS, w=WorldMap.at(tx,ty); if(!w) return {err:'no hit'}; let pic=null, mark=null; if(shot){ const L=MF.geo, V=MF.v; V.s=V.sT=this.cell('c2'); const ww=L.mw/V.s; V.vx=tx-ww*(o.x<0?.75:.25); V.vy=ty-L.mh/V.s*.55; V.ax=null; mfClamp(L); for(let i=0;i<40;i++){ drawMap(); await new Promise(r=>setTimeout(r,30)); } const d=window.devicePixelRatio||1; mark={x:mapGeo.x+tx*mapGeo.s,y:mapGeo.y+ty*mapGeo.s}; pic=mapCv.toDataURL('image/png'); } mfTravel(w);
+    for(let i=0;i<600&&!(RD.place===o.id&&RDG.ready&&!RDG.busy&&MF.farLand);i++) await new Promise(r=>setTimeout(r,100));
+    DBG.mapAny=was; const L=MF.farLand||null; return {pic,mark,from,to:o.id,at:RD.place,want:{x:w.x,y:w.y},px:Math.round(player.x),py:Math.round(player.y),land:L,mapOpen}; },
+  // the lowest zoom: every explored place must be on screen (n frames so the pictures are composed)
+  async floor(){ mapEl(); if(!MF.geo||!mapOpen) drawMap(); const L=MF.geo, V=MF.v; V.s=V.sT=L.lv[0]; this.view(0); for(let i=0;i<60;i++){ drawMap(); await new Promise(r=>setTimeout(r,25)); const q=WorldMap.stat(); if(q.shown>=WSTRIP.items.filter(i=>i.vis&&!i.cur).length&&i>8) break; }
+    const ww=L.mw/V.s, vx=V.vx, vis=WSTRIP.items.filter(i=>i.vis), q=WorldMap.stat(); return {s:V.s,levels:L.lv.length,ww,vx,n:vis.length,shown:q.shown+1,inView:vis.filter(i=>i.x*MAPS>=vx-1&&(i.x+i.w)*MAPS<=vx+ww+1).length,ext:WorldMap.ext()}; },
+  // every zoom level from the closest to the floor, panned on you: the worst added frame time
+  async zoomSweep(){ mapEl(); if(!MF.geo||!mapOpen) drawMap(); const L=MF.geo, V=MF.v; let near=0, tot=0; for(let k=L.lv.length-1;k>=0;k--){ V.s=V.sT=L.lv[k]; this.view(0); const r=await this.frames(6); near=Math.max(near,r.near); tot=Math.max(tot,r.tot); } return {levels:L.lv.length,near,tot}; },
+  // debug mode: the selector square over a neighbour's picture (pixels along its top edge differ with the pointer there)
+  async square(){ const o=WSTRIP.items.find(i=>!i.cur&&i.vis); if(!o) return {err:'no neighbour'}; const was=DBG.mapAny; DBG.mapAny=true; mapEl(); if(!mapOpen) setMap(true); drawMap();
+    const L=MF.geo, V=MF.v; V.s=V.sT=this.cell('c2'); const ww=L.mw/V.s, tx=(o.x+o.w*.5)*MAPS, ty=(o.sl+o.y+10)*MAPS; V.vx=tx-ww/2; V.vy=ty-L.mh/V.s*.55; V.ax=null; mfClamp(L);
+    for(let i=0;i<30;i++){ MF.ptr=null; drawMap(); await new Promise(r=>setTimeout(r,20)); }
+    const sx=Math.round(mapGeo.x+tx*mapGeo.s), sy=Math.round(mapGeo.y+ty*mapGeo.s), y0=Math.round(sy-VH*V.s/2), x0=Math.round(sx-VW*V.s/2), w=Math.round(VW*V.s);
+    const row=()=>mapG.getImageData(Math.max(0,x0),Math.max(0,y0),Math.max(1,Math.min(w,mapCv.width-x0)),3).data; MF.ptr=null; mapHover=null; drawMap(); const a=Array.from(row()); MF.ptr={x:sx,y:sy}; drawMap(); const b=Array.from(row()); MF.ptr=null; DBG.mapAny=was; WSTRIP.sq={sx,sy};
+    let n=0; for(let i=0;i<a.length;i+=4) if(a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2]) n++; return {to:o.id,differ:n,len:a.length/4,sx,sy}; },
+  squareShot(on){ const q=WSTRIP.sq, was=DBG.mapAny; if(!q) return null; DBG.mapAny=true; mapHover=null; MF.ptr=on===false?null:{x:q.sx,y:q.sy}; drawMap(); drawMap(); const u=mapCv.toDataURL('image/png'); MF.ptr=null; DBG.mapAny=was; return u; },
+  off(v){ WSTRIP.off=!!v; },   // test: the old map, the place alone
+  map:on=>{ setMap(!!on); },
   mapPng(){ mapEl(); MF.openT=performance.now(); drawMap(); drawMap(); return mapCv.toDataURL('image/png'); },
   // test only: a walk along the place (the view's camera swept over its width), so the fog is a walked strip and not one screen
   sweep(){ const cx=camX, cy=camY; for(let x=0;x<W;x+=(VW>>1)){ camX=x; camY=Math.max(0,surf[Math.min(W-1,x+(VW>>1))]-VH*.6); mfReveal(true); } camX=cx; camY=cy; mfFlush(); },
   keptMB(){ let n=0; for(const id of PlacePic.ids()){ const c=PlacePic.canvas(id); if(c) n+=c.width*c.height*4; } return n/1048576; },
-  softFail(){ const o=indexedDB.open; indexedDB.open=()=>{ throw new Error('storage gone'); }; PlacePic._reset(); let r; try{ r=[PlacePic.capture('x'),WorldMap.takes(-1)]; }catch(e){ r='threw '+e.message; } indexedDB.open=o; return r; } };
+  softFail(){ const o=indexedDB.open; indexedDB.open=()=>{ throw new Error('storage gone'); }; PlacePic._reset(); let r; try{ r=[PlacePic.capture('x'),WorldMap.prep()]; }catch(e){ r='threw '+e.message; } indexedDB.open=o; return r; } };
 
 // does the live fog distance field (kept in windows) equal one made whole from the fog? (the revisit question)
+const WSTRIP_items=()=>WSTRIP.items;
 function WSTRIP_probe(){ const w=MPW,h=MPH,hw=MF.hw,hh=MF.hh,F=MF.fog,I=new Float32Array(hw*hh),O=new Float32Array(hw*hh);
   for(let y=0;y<hh;y++){ const Y=y*2; for(let x=0;x<hw;x++){ const X0=x*2,k0=Y*w+X0; let c=F[k0]; if(X0+1<w) c+=F[k0+1]; if(Y+1<h){ c+=F[k0+w]; if(X0+1<w) c+=F[k0+w+1]; } const k=y*hw+x,on=c>=2; I[k]=on?MF_HC:0; O[k]=on?0:MF_HC; } }
   mfChamfer(I,hw,hh); mfChamfer(O,hw,hh); let a=0,b=0,first=-1; for(let k=0;k<I.length;k++){ if(Math.abs(I[k]-MF.dIn[k])>1e-4){ a++; if(first<0) first=k; } if(Math.abs(O[k]-MF.dOut[k])>1e-4) b++; } return {dIn:a,dOut:b,n:I.length,first}; }
@@ -79119,7 +79131,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="73248cdaa3a3";
+<script>window.GD_BUILD="f1027e56c03b";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
