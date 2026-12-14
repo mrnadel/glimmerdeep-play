@@ -1,1 +1,1 @@
-{"build": "652d1345849e", "commit": "a62ae601b500c64bcc7dfb4b2bda0db558424f84", "changes": ["Off-hand slot no longer flickers with a two-handed weapon: one owner for its dim state (feedback 20261214-2122"]}
+{"build": "683ce11c26ad", "commit": "45bf0db625b10a47471f5f45e63f4f6626921321", "changes": ["Mob and fight analytics: MobStats collector (mob_stuck, maneuver, encounter_summary, death_ctx, feel_comfort; ", "Explored minimap: neighbour places band by depth exactly like the live place (one shared mfDepthBand, 150 cell"]}
