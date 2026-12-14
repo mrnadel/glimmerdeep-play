@@ -75803,14 +75803,14 @@ const PILOT = {
   drone_rack: { g: G([".....hhhh.....", "....hlaah.....", "...hhhllhhhh..", "hhhh.hllh.hhhh", "hlaah.mmm.hlaah", "hlllh.mmm.hllmh", ".mmm..mmm..mmm.", "wwwwwwwwwwwwww", "wmmmmmmmmmmmmw", "wmmmmaaaammmmw", "wmmddacccaddmw", "wmmddacccaddmw", ".mddddddddddm.", ".yydddddddddyy.", ".yy..........yy."]), k0: 0, s0: 0 },
 };
 // a slim dagger (twin blades): blade, guard, grip; hand on the grip (column 2)
-const DAGGER = { g: G([".....w............", ".....whhhhhhh.....", "wyuywwllllllllllhh", ".....wmmmmmmd.....", ".....w............"]), k0: 2, s0: -2 };   // Dead Cells line: a thin faceted blade (bright top edge, lit mid, dark lower bevel) running out to a one-pixel needle point; small brass guard, wrapped grip, pommel
+const DAGGER = { g: G([".....w............", ".....whhhhhhh.....", "wyuywwmlllllllllhh", ".....wdmmmmmm.....", ".....w............"]), k0: 2, s0: -2, nr: 1 };   // Dead Cells line: 3 px blade (bright top edge, lit middle, its own dark underside, no outline ring) running out to a one-pixel needle; small brass guard, wrapped grip, pommel
 
 // ---- builds: grid + palette -> rows of colours with the dark own-hue edge added around the shape
 const cache = {};
-function build(g, P, key) { if (cache[key]) return cache[key]; const h = g.length, w = g[0].length, o = [];
+function build(g, P, key, noRing) { if (cache[key]) return cache[key]; const h = g.length, w = g[0].length, o = [];
   for (let r = -1; r <= h; r++) { const row = []; for (let c = -1; c <= w; c++) row.push(null); o.push(row); }
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const ch = g[r][c]; if (ch !== '.' && P[ch]) o[r + 1][c + 1] = P[ch]; }
-  const ring = [];
+  const ring = []; if (noRing) return cache[key] = o;   // a shape that draws its own dark underside (the twin blades: the ring would double a 3 px blade)
   for (let r = -1; r <= h; r++) for (let c = -1; c <= w; c++) { if (o[r + 1][c + 1]) continue; let best = null;
     for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const cc = c + dc, rr = r + dr; if (cc < 0 || rr < 0 || cc >= w || rr >= h) continue; const ch = g[rr][cc]; if (ch === '.' || !P[ch]) continue; const q = P[ch]; if (!best || q[0] + q[1] + q[2] < best[0] + best[1] + best[2]) best = q; }
     if (best) ring.push([r, c, best.map(v => Math.max(28, Math.round(v * .42)))]); }
@@ -75881,7 +75881,7 @@ const LOOK = {
     for (const [x, y] of [[0, -4], [0, 4], [4, 0], [-4, 0]]) px1(put, cx + x, cy + y, P.h); },
   // two short blades, one per hand: where each goes comes from attackkinds_twin_game.js (AttackKinds.twin.pose: the near hand's blade, the far hand's blade at its own anchor);
   // with no pose (icons, previews) the second blade rides lower and a little behind, at its own angle, so there are still two.
-  twin_blades(c) { const { put, hx, hy, dx, dy } = c, T = window.AttackKinds && window.AttackKinds.twin, B1 = build(DAGGER.g, c.P, c.key + 'd'), z = T && T.pose ? T.pose(c) : null;
+  twin_blades(c) { const { put, hx, hy, dx, dy } = c, T = window.AttackKinds && window.AttackKinds.twin, B1 = build(DAGGER.g, c.P, c.key + 'd', DAGGER.nr), z = T && T.pose ? T.pose(c) : null;
     if (T) T.farDraw = null;
     if (z) { stamp(put, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); stamp(put, z.nx, z.ny, z.ndx, z.ndy, B1, DAGGER.k0, DAGGER.s0, z.next);
       T.farDraw = p => stamp(p, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); return; }   // the far blade is drawn again over the body (Gear.drawFront, attackkinds_twin_game.js): the body would hide most of it
@@ -80073,7 +80073,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="699fbd377f91";
+<script>window.GD_BUILD="c476536351d8";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
