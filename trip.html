@@ -55840,6 +55840,9 @@ function thrImpact(o,T){ const ang=Math.atan2(o.vy,o.vx), dir=Math.sign(o.vx)||1
   if(o.pc>0){ o.pc--; return; }
   const K=THR_K[o.k], p=o.perfect?1:K.stick[0]+(K.stick[1]-K.stick[0])*o.c;
   if(shell||thrGone(T.k,h)&&T.k!=='beast'||Math.random()>p){ thrGlance(o,shell); return; }
+  thrAttach(o,T); }
+// a thrown or shot thing that meets a body stays in it and rides it (the spear, the axe, the arrow, the bolt: one rule; stuck_game.js makes it for a spent left-click arrow too)
+function thrAttach(o,T){ const h=T.h;
   const [hx,hy,hd]=thrHost(T.k,h), cy=T.k==='mob'?hy:T.k==='beast'?h.y-h.h*.45:(h.box().y0+h.box().y1)/2;
   { const uy=Math.max(-.85,o.uy-.4), n=Math.hypot(o.ux,uy)||1; o.ux/=n; o.uy=uy/n; }   // the butt sags under its own weight
   const [sx,sy]=thrSkin(o,T,hx,cy);
@@ -55856,9 +55859,9 @@ function thrSkin(o,T,hx,cy){ const h=T.h, F=T.k==='beast'&&h.lf&&h.fX!=null?h.lf
 function thrGlance(o,hard){ o.dud=true; o.vx*=-.18; o.vy=-70-40*Math.random(); o.pc=0; if(hard) snd('ff_parry',.35,o.x,o.y,{pitch:.8}); else snd('thud',.3,o.x,o.y,{pitch:1.5}); }
 // out of a body again: shaken out, or it fell
 function thrFree(o){ if(o.st==='body'&&o.hk==='beast'&&o.host.thrN>0) o.host.thrN--; o.st='fly'; o.host=null; o.dud=true; o.vx=(Math.random()-.5)*30; o.vy=-30; o.wood=null; }
-function thrStick(o,x,y,wood){ o.st='wall'; o.ax=x|0; o.ay=y|0; o.wd=wood; o.x=x+o.ux*2; o.y=y+o.uy*2; o.t=0; THR.stats.stuck++;
+function thrStick(o,x,y,wood,quiet){ o.st='wall'; o.ax=x|0; o.ay=y|0; o.wd=wood; o.x=x+o.ux*2; o.y=y+o.uy*2; o.t=0; THR.stats.stuck++;
   const k=Math.min(1,Math.hypot(o.vx,o.vy)/400); o.vx=o.vy=0; o.quiv=o.dud?0:.35*k;
-  snd(wood?'dig_wood':'thud',.2+.4*k,x,y,{pitch:wood?.8:1.4}); if(!o.dud){ shake=Math.max(shake,o.perfect?1.8:.6*k); if(typeof VFX!=='undefined') VFX.emit('dig_stone',x,y,{power:.3+.4*k}); } }
+  if(!quiet) snd(wood?'dig_wood':'thud',.2+.4*k,x,y,{pitch:wood?.8:1.4}); if(!o.dud&&!quiet){ shake=Math.max(shake,o.perfect?1.8:.6*k); if(typeof VFX!=='undefined') VFX.emit('dig_stone',x,y,{power:.3+.4*k}); } }
 
 // ---- per frame ----
 // nothing leaves the map: short of the side it stops dead and drops, where he can still walk to it
@@ -55896,7 +55899,7 @@ function thrRip(o){ const h=o.host, dmg=o.dmg*.35, dir=-Math.sign(o.ux)||1;
 const thrCarried=st=>{ for(let i=0;i<Inventory.HOT+Inventory.PACK;i++) if(Inventory.get(i)===st) return true; return false; };
 function thrReach(o){ const L=THR_K[o.k].len; for(let i=0;i<=L;i+=4){ const x=o.x-o.ux*i, y=o.y-o.uy*i; if(x>player.x-5&&x<player.x+player.w+5&&y>player.y-4&&y<player.y+player.h+4) return true; } return false; }
 function thrTick(dt){
-  if(THR.world!==mask){ THR.world=mask; THR.list.length=0; THR.aim=null; }   // a new map: everything is back
+  if(THR.world!==mask){ THR.world=mask; THR.list.length=0; THR.aim=null; if(window.Stuck) Stuck.reset(); }   // a new map: everything is back
   if(THR.fol&&(THR.fol.t+=dt)>.2) THR.fol=null;
   const a=THR.aim;
   if(a){ if(itSel()!==a.st||thrBlocked()||lmbPressed){ if(lmbPressed){ lmbPressed=false; lmb=false; CB.buf=0; } thrCancel(); }
@@ -55908,7 +55911,7 @@ function thrTick(dt){
     if(o.st==='fly') thrFly(o,dt); else if(o.st==='body') thrBody(o,dt);
     else if(!(o.wd?thrWood(o.ax,o.ay):solid(o.ax,o.ay))){ o.st='fly'; o.dud=true; o.vx=0; o.vy=0; o.wood=null; }   // the ground under it was dug away
     if(o.gone){ if(o.it) thrBack(o,true); continue; }
-    if(!o.it){ if(o.st!=='fly'&&o.t>12||o.t>14) o.gone=true; continue; }
+    if(!o.it){ if(window.Stuck?Stuck.expire(o,dt):(o.st!=='fly'&&o.t>12||o.t>14)) o.gone=true; continue; }   // stuck_game.js: arrows and bolts wait to be pulled out, or break
     if(!thrCarried(o.it)){ o.gone=true; continue; }   // he dropped or stored it: nothing left out here
     if(THR.on!==o&&(o.st==='wall'||o.st==='body'&&o.t>.6||o.st==='fly'&&o.dud)&&o.t>.25&&(player.onGround||o.st!=='wall')&&thrReach(o)) thrBack(o,false);
     else if(CB.dead||THR.on!==o&&(Math.abs(o.x-player.x)>VW*1.3||Math.abs(o.y-player.y)>VH*1.5||o.t>THR_BACK)) thrBack(o,true); }
@@ -55991,6 +55994,7 @@ function thrDrawOne(o){ if(o.st==='body'&&o.hk==='beast'&&!thrGone('beast',o.hos
     for(let i=0;i<n;i++){ nctx.globalAlpha=(o.perfect?.8:.45)*(1-i/n); nctx.fillRect(Math.floor(o.x-o.ux*(K.len+i)),Math.floor(o.y-o.uy*(K.len+i)),1,1); } nctx.globalAlpha=1; }
   const ex=Math.abs(ux)>Math.abs(uy)?0:1, ey=1-ex;
   if(o.st==='body'){ const bx=o.x-ux*from, by=o.y-uy*from; for(const [dx,dy,c] of [[-1,0,'#4a1418'],[1,0,'#4a1418'],[0,1,'#8a1e22'],[0,2,'#8a1e22'],[-1,1,'#4a1418'],[1,-1,'#4a1418']]) thrDot(bx+dx,by+dy,c); }
+  if(window.Stuck&&Stuck.draw(o,ux,uy,from,thrDot)) return;   // stuck_game.js: one look per kind, as data (the spear's own head is spearlooks_game.js)
   for(let i=from;i<K.len;i++) thrDot(o.x-ux*i+ex,o.y-uy*i+ey,'#3a2214');
   const stuck=o.st==='body'&&o.k==='spear', wood=stuck?['#8a5430','#c08c54']:['#b87c48','#f0c488'];
   for(let i=from;i<K.len;i++){ const x=o.x-ux*i, y=o.y-uy*i; thrDot(x,y,i<head?M[2]:o.k==='spear'&&i===head?'#e8d0a0':i%4===0?wood[0]:wood[1]); if(o.k==='spear'&&i<head&&i>0) thrDot(x-uy,y+ux,M[1]); }
@@ -77364,7 +77368,7 @@ A.tracked = [];
 A.mark = (P, r, list, n0) => { if (!P.rec || !r || !r.ok) return; const T = typeOf(P);
   for (let i = n0; i < list.length; i++) { const p = list[i]; if (!p || p.amRec) continue; p.amRec = 1; const keep = (A.recN = (A.recN || 0) + 1) % 100 < P.rec * 100; p.amKeep = keep ? (A.S[P.id] && A.S[P.id].type || (T && T.items[T.items.length - 1])) : null; if (p.amKeep) A.tracked.push({ p, x: p.x, y: p.y }); } };
 A.sweep = (alive, H) => { for (let i = A.tracked.length - 1; i >= 0; i--) { const q = A.tracked[i], p = q.p;
-  if (!alive(p)) { A.tracked.splice(i, 1); if (p.amKeep && q.x >= 0 && q.y >= 0 && (H == null || q.y < H)) { E().drop(p.amKeep, q.x, q.y - 2); A.stat.dropped++; } } else { q.x = p.x; q.y = p.y; } } };
+  if (!alive(p)) { A.tracked.splice(i, 1); if (p.amKeep && q.x >= 0 && q.y >= 0 && (H == null || q.y < H)) { E().drop(p.amKeep, q.x, q.y - 2, p); A.stat.dropped++; } } else { q.x = p.x; q.y = p.y; } } };
 // ---- save: plain data by item id
 A.save = () => { const o = {}; for (const id in A.S) { const s = A.S[id]; o[id] = { cur: +s.cur.toFixed(2), loose: s.loose, type: s.type, rl: s.rl ? { t: +s.rl.t.toFixed(3), dur: s.rl.dur, pw: s.rl.pw, heat: s.rl.heat } : null, perf: s.perf }; } return { st: o, pick: A.pick }; };
 A.load = d => { A.S = {}; A.pick = d && d.pick || {}; const o = d && d.st || {}; for (const id in o) { const q = o[id]; A.S[id] = { cur: +q.cur || 0, rl: q.rl ? { t: q.rl.t || 0, dur: q.rl.dur || 1, pw: q.rl.pw || [.55, .7], got: false, tapped: false, fumbled: false, heat: !!q.rl.heat } : null, loose: q.loose || {}, type: q.type || null, bloom: 0, climb: 0, since: 99, rg: 0, perf: q.perf | 0, fresh: 0, n: 0, fired: 0, empty: 0 }; } };
@@ -77381,7 +77385,8 @@ const profOf = (st, s) => { const d = defOf(st); if (!d || !D.kinds[d.kind] && !
 A.profOf = profOf;
 A.setEnv({ count: id => Inventory.count(id), remove: (id, n) => Inventory.remove(id, n), now: () => time,
   still: () => !!player && Math.abs(player.vx) < 8 && player.onGround, bottomless: () => !!(window.Gear && Gear.has && Gear.has('endless_quiver')),
-  drop: (id, x, y) => { if (typeof itDrop === 'function') { itDrop({ id, n: 1 }, x, y); return 1; } return 0; } });
+  // a kept arrow is a stuck arrow in the world (stuck_game.js: the throw system's record, pulled out by walking into it), never a pickup item; a throw-list arrow is that record already
+  drop: (id, x, y, p) => { if (p && p.k === 'bow' && p.st) return 0; if (window.Stuck && p) return Stuck.fromShot(id, p); if (typeof itDrop === 'function') { itDrop({ id, n: 1 }, x, y); return 1; } return 0; } });
 const click = (st) => { try { snd('tick', .5, player.x, player.y, { pitch: .6 }); } catch (e) { globalThis.softFail?.(e); } };
 // -- a click taps the reload (the perfect window); the click that starts a reload does not count (the first 12% are ignored)
 if (typeof cbUse === 'function') cbUse = extendFn(cbUse, o => function (it, inp) { try { if (inp && inp.pressed) { const P = gp(it); if (P) { const r = A.tap(P); if (r === 'perfect') { try { snd('cb_hit', .4, player.x, player.y, { pitch: 1.9 }); } catch (e) { globalThis.softFail?.(e); } } else if (r === 'fumble') click(it); } } } catch (e) { A.stat.err++; globalThis.softFail?.(e); } return o.apply(this, arguments); });
@@ -77793,6 +77798,226 @@ if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p,
 // ---------- the release: a kick that grows with the draw ----------
 let last = 0;
 if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try { const rel = AD && AD.rel; if (rel && rel.t !== last) { last = rel.t; BL.stat.rel++; if (typeof Shake !== 'undefined' && heldBow()) Shake.add(.25 + .55 * clamp(rel.d || 0, 0, 1), -(player.face || 1), 0); } } catch (e) { BL.stat.err++; } });
+})();
+// One rule for everything thrown or shot that ends in the world (user 2026-12-14: arrows must not turn into pickups on the ground; they look like a thrown spear
+// after the throw: stuck in what they hit, angled the way they flew, the tail sticking out).
+// - ONE RECORD: a stuck thing is an object of THR.list (throw_game.js): st 'wall' (a surface), 'body' (rides the mob or beast it hit, falls when it dies), 'fly' (falling).
+//   The right-click bow arrow already was one; a left-click arrow or crossbow bolt (CB.proj, combat_glue.js) becomes one when it is spent: Stuck.fromShot, called by the
+//   recovery sweep of ammo_game.js (A.sweep, the counts and which arrows are keepable are Rain's and unchanged) in place of dropping a pickup item.
+// - ONE END: a wall goes through thrStick, a body through thrAttach (both of throw_game.js, the spear's own), air through a fall that ends in thrStick.
+// - ONE DRAW: Stuck.draw(o, ux, uy, from, dot) from thrDrawOne: per-kind looks as data (LOOK below: arrow, bolt; the spear's design is SpearLooks.draw).
+// - ONE LIFE: Stuck.expire(o, dt) from thrTick. A kept arrow (o.amKeep = its item id) waits to be pulled out by walking into it (the item comes back, unless the pack is
+//   full); one that was not kept breaks after a moment (a tiny puff). More than CAP stuck arrows: the oldest is taken back (or fades).
+(function () {
+'use strict';
+const CAP = 24, GONE = 2.4, FADE = .4;
+const S = window.Stuck = { cap: CAP, stat: { made: 0, taken: 0, broke: 0, faded: 0 }, seq: 0 };
+// per kind: length in px, the head (px), the fletch (px of the tail with feathers; 0 = vanes) and the fallback colours of the loaded ammo (BowLooks.lookOf has the real ones)
+const LOOK = { arrow: { len: 13, head: 3, fl: 2 }, bolt: { len: 9, head: 2, fl: 0 } };
+const BOLT = { head: '#b8c0cc', hi: '#ffffff', shaft: '#6a4a30', shaftD: '#463020', fletch: '#8a7a68', fletchD: '#5a4a3c' };
+const kindOf = o => /bolt/.test(o.amKeep || o.ammo || '') ? 'bolt' : 'arrow';
+const lookOf = o => { const id = o.amKeep || o.ammo || (window.BowLooks && BowLooks.loaded) || 'arrow_flint'; return /bolt/.test(id) ? BOLT : window.BowLooks && BowLooks.lookOf ? BowLooks.lookOf(id) : BOLT; };
+const isShot = o => o.k === 'bow';
+const alphaOf = o => o.fade != null ? Math.max(0, Math.min(1, o.fade / FADE)) : !o.amKeep && o.st === 'wall' && o.t > GONE - FADE ? Math.max(0, (GONE - o.t) / FADE) : 1;
+// ---- the draw
+function draw(o, ux, uy, from, dot) {
+  if (o.k === 'spear' && window.SpearLooks) return SpearLooks.draw(o, ux, uy, from, dot);
+  if (!isShot(o)) return false;
+  const K = LOOK[kindOf(o)], L = lookOf(o), a = alphaOf(o), px = -uy, py = ux;
+  if (a < 1) nctx.globalAlpha = a;
+  const at = (i, side, c) => { if (i >= from) dot(o.x - ux * i + px * side, o.y - uy * i + py * side, c); };
+  for (let i = 0; i < K.len; i++) at(i, 0, i === 0 ? L.hi : i < K.head ? L.head : i % 3 ? L.shaft : L.shaftD);
+  at(K.len, 0, L.shaftD);   // the nock
+  if (K.fl) for (let i = K.len - K.fl - 1; i < K.len; i++) for (const sd of [-1, 1]) at(i, sd, (i + sd) & 1 ? L.fletch : L.fletchD);   // two feathers each side, in the colours of the loaded ammo
+  else for (const sd of [-1, 1]) at(K.len - 1, sd, L.fletchD);   // a bolt: a short vane
+  if (a < 1) nctx.globalAlpha = 1;
+  return true; }
+// ---- life: pulled out by walking into it, or it breaks
+function release(o, quiet) { const id = o.amKeep; if (!id || typeof Inventory === 'undefined' || Inventory.add(id, 1)) return false;
+  S.stat.taken++; if (!quiet) { if (typeof itPlay === 'function') itPlay('pickup', { vol: .35, pitch: 1.3 }); if (typeof itSparkle === 'function') itSparkle(o.x, o.y, 2, ['#fff4d0', '#e8c890'], 18); } return true; }
+function puff(o) { S.stat.broke++; if (typeof parts !== 'undefined') for (let i = 0; i < 4; i++) parts.push({ x: o.x, y: o.y, vx: (Math.random() - .5) * 24, vy: -4 - Math.random() * 10, life: .3, max: .3, c: i & 1 ? '#c8b890' : '#8a6a44' }); }
+function expire(o, dt) {
+  if (!isShot(o)) return o.st !== 'fly' && o.t > 12 || o.t > 14;
+  if (o.fade != null) { o.fade -= dt; if (o.fade <= 0) { S.stat.faded++; return true; } return false; }
+  if (o.st === 'fly') return o.t > 14;
+  if (!o.amKeep) { if (o.st === 'wall' && o.t > GONE) { puff(o); return true; } return false; }   // not kept: breaks (a body frees it first)
+  if (o.st === 'wall' && o.t > .3 && typeof thrReach === 'function' && thrReach(o) && release(o)) return true;
+  return false; }
+// the cap: the oldest kept arrow over the limit is taken back where it stands (the pack, or it fades)
+function tick() { const L = THR.list; let n = 0, old = null; for (const o of L) if (isShot(o) && o.amKeep && o.st === 'wall' && o.fade == null) { n++; if (!old || o.sid < old.sid) old = o; }
+  if (n > CAP && old) { old.fade = FADE; release(old, true); old.amKeep = null; old.t = GONE; } }
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try { if (THR.list.length) tick(); } catch (e) { globalThis.softFail?.(e); } });
+// every shot of the throw system gets an id for its order and the ammo it was
+if (typeof thrAdd === 'function') thrAdd = extendFn(thrAdd, o => function (r) { if (r && r.k === 'bow') { r.sid = ++S.seq; if (!r.ammo) r.ammo = window.BowLooks && BowLooks.loaded || null; }
+  if (THR.list.length >= THR_MAX) { const i = THR.list.findIndex(q => !q.it); if (i >= 0 && THR.list[i].amKeep) release(THR.list[i], true); }
+  return o.apply(this, arguments); });
+// ---- a spent left-click arrow or bolt (CB.proj) becomes the same stuck thing
+// p: the spent projectile (its last place is inside what it met), id: the item that was loaded
+function fromShot(id, p) { const x = p.x, y = p.y; if (!(x >= 0 && y >= 0 && x < W && y < H)) return 0;
+  const v = Math.hypot(p.vx || 0, p.vy || 0) || 1, ux = (p.vx || 1) / v, uy = (p.vy || 0) / v, o = { k: 'bow', ammo: id, amKeep: id, amRec: 1, it: null, w: null, tier: 0, x, y, x0: x, y0: y, vx: p.vx || 0, vy: p.vy || 0, dmg: 0, kb: 0, c: 0, perfect: false, pc: 0, wood: null, dud: true };
+  thrAdd(o); const r = THR.list[THR.list.length - 1]; if (r.sid == null) return 0; S.stat.made++;
+  let sx = x, sy = y, hit = solid(sx | 0, sy | 0);   // met a surface: the point is in it already; else look a few px ahead
+  for (let t = 1; !hit && t <= 4; t++) { sx = x + ux * t; sy = y + uy * t; hit = solid(sx | 0, sy | 0); }
+  if (hit) { r.dud = false; thrStick(r, sx, sy, thrWood(sx, sy), true); return 1; }
+  const probe = { x, y, hit: new Set() }, T = thrTarget(probe);   // met a body: it rides it
+  if (T && !thrGone(T.k, T.h)) { r.x = x; r.y = y; r.dud = false; thrAttach(r, T); r.hit.add(T.h); return 1; }
+  r.vx = ux * 40; r.vy = 0; return 1; }   // in the air: it falls and sticks where it lands
+S.fromShot = fromShot; S.draw = draw; S.expire = expire; S.reset = () => {};
+S.view = () => ({ stat: S.stat, n: THR.list.filter(isShot).length });
+})();
+// Spear looks and feel (weapon pass: the spear family and the right-click throw), Dead Cells War Spear in this game's terms
+// (deadcells.wiki.gg/wiki/War_Spear: three hits, quick quick strong, a thrust through more than one foe is a crit; the throw is the Javelin idea).
+// Concept sheets (previews, not in git): shots/spear/concept/spear_types.png and spear_body.png of the weapon pass.
+// - HELD: every spear TYPE has its own drawn head and shaft (flint leaf, copper leaf, iron socket blade, glimmer needle, ancient winged blade,
+//   barbed harpoon, pulse lance, pitch ball, horn cap, ember gland, beak): 1 px shafts, no outline ring (the head carries its own dark underside),
+//   light from the top left. The shaft still slides on the thrust exactly as combat.js drawHeld did (same slide rules and tip distance), so the
+//   hits, trails and the swipe tail (weaponmoves_game.js) keep their tip. On a strike the head flashes and speed lines run behind it; while a throw
+//   charges, a sheen climbs the head (the gauge is in the weapon: full = the whole head burns, the perfect window flashes).
+// - THROWN: the spear in flight and stuck in a wall or hide is drawn as the same design (throw_game.js thrDrawOne calls SpearLooks.draw).
+// - BODY: a recoil when the point bites (a shoulder drive the other way), a settle in the thrust's recovery, and a follow-through after a throw.
+// - FEEL: the throw's release gets a gust, a puff and a small kick by its charge; a perfect one rings.
+// - TOOLTIP: the two rules the other files do not say (the two-foe crit and the thrown spear's damage).
+// Gameplay numbers are unchanged. New items: add a row to VARIANT below (or the tier fallback gives a design).
+(function () {
+'use strict';
+if (typeof Combat === 'undefined' || typeof Items === 'undefined' || !Combat || !Combat.drawHeld) return;
+const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const WOOD = { w: hex('#cf894f'), u: hex('#a2603a'), y: hex('#6a4430') };
+// the grids: columns run along the spear (tip right), rows across; letters are palette keys, '.' empty
+const mk = (w, h) => { const g = []; for (let i = 0; i < h; i++) g.push(Array(w).fill('.')); return g; };
+const G = rows => { const w = Math.max(...rows.map(s => s.length)), g = mk(w, rows.length); rows.forEach((s, j) => { for (let i = 0; i < s.length; i++) if (s[i] !== '.' && s[i] !== ' ') g[j][i] = s[i]; }); return g; };
+// h l m d e: the metal (or bone, stone) ramp; n o s: flint; t v: bone; k j: cord; x z: pitch; E F: gold; a b f: glow
+const EXTRA = { n: hex('#e0dccf'), o: hex('#aaa69c'), s: hex('#6e6a68'), k: hex('#e4d2a2'), j: hex('#9a8460'), t: hex('#f4ecd6'), v: hex('#c0ae8a'), x: hex('#2a2430'), z: hex('#625a6c'), E: hex('#fbe373'), F: hex('#d49a2a'), W: [255, 250, 232] };
+const HEADS = {
+  // knapped flint leaf lashed with cord
+  stone: { k0: 2, g: G(['..nnn......', 'kjnnnnn....', 'kjnnoooonnn', 'kjsooosss..', '..sss......']) },
+  // copper: a small leaf, a ridge, a cord collar
+  cop: { k0: 2, g: G(['...hhh......', 'kjhhhllll...', 'kjlllmmmmmmmh', 'kjdmmmmdd....', '...ddd......']) },
+  // iron: a socket and a broad willow leaf
+  iron: { k0: 2, g: G(['....hhh........', '.dmhhllll......', 'kdmlllmmmmmmmmh', '.dmdmmddd......', '....ddd........']) },
+  // glimmer: a long needle with crystal glints in the flat
+  gli: { k0: 1, g: G(['kjhhhhhhhhhhh......', 'kjlfllllfllllmmmmmh', 'kjddmmmmmmmmm......']) },
+  // ancient: a winged crossbar of gold under the point
+  anc: { k0: 2, g: G(['...EF.hh.........', '...F.hhhll......', 'kjEFEhllmmmmmmmmh', '...F.hddmm......', '...FE.dd........']) },
+  // harpoon: a narrow head, two barbs swept back
+  harp: { k0: 2, g: G(['..hld..........', 'kjmhll.........', 'kjmmllmmmmmmmmh', 'kjmdldd........', '..dld..........']) },
+  // pulse lance: a slim cone, an emitter collar, glowing cells
+  lance: { k0: 2, g: G(['..hh............', '..md.hhhhhhh....', 'kjmdaabaabmmmmmh', '..dd.dddddd.....', '..dd............']) },
+  // pitch: a black ball bound behind a charred point
+  pitch: { k0: 2, g: G(['..zxx........', '.zxxxx.......', '.xxxxxssssoo', '.xxxxx.......', '..xxx........']) },
+  // horn: a broken horn cap over the point
+  horn: { k0: 2, g: G(['..tt........', 'kjtttttt....', 'kjvtttvvvvvt', 'kjvvvvv.....', '..vv........']) },
+  // beak: a curved hook
+  beak: { k0: 2, g: G(['..hhh.......', 'kjhllllh....', 'kjlmmmmmlh..', 'kjdmmmmddmlh', '..dddddd....']) },
+  // a stick hardened in fire: a long taper
+  char: { k0: 1, g: G(['..sss.......', 'sssooooonnn.', '..sss.......']) },
+};
+const stoneR = { h: EXTRA.n, l: EXTRA.n, m: EXTRA.o, d: EXTRA.s, e: EXTRA.s };
+const boneR = { h: EXTRA.t, l: EXTRA.t, m: EXTRA.v, d: hex('#8a7658'), e: hex('#6a5640') };
+// item id -> its design: head grid, palette (metal = the tier's ramp, own = the item's colour, stone, bone), shaft (wood, dark, metal, ebony), extras
+const VARIANT = {
+  spear_worn: { h: 'stone', p: 'stone', s: 'rough' }, spear_copper: { h: 'cop' }, spear_iron: { h: 'iron' }, spear_glimmer: { h: 'gli' }, spear_ancient: { h: 'anc', s: 'ebony' },
+  copper_spear: { h: 'cop', p: 'own' }, honey_gold_spear: { h: 'cop', p: 'own' }, black_iron_spear: { h: 'iron', p: 'own' }, star_spear: { h: 'gli', p: 'own' },
+  moonsilver_pulse_lance: { h: 'lance', p: 'own', s: 'metal' }, rimesteel_pulse_lance: { h: 'lance', p: 'own', s: 'metal' }, emberite_pulse_lance: { h: 'lance', p: 'own', s: 'metal' },
+  gravite_pulse_lance: { h: 'lance', p: 'own', s: 'metal' }, nightsteel_pulse_lance: { h: 'lance', p: 'own', s: 'metal' },
+  spear_fang: { h: 'harp', p: 'bone', cord: 1 }, barbed_harpoon: { h: 'harp', p: 'stone', s: 'rough' }, chaser_spear: { h: 'harp' }, pinning_spear: { h: 'harp', butt: 1 },
+  charred_spear: { h: 'char', p: 'stone', s: 'rough', dark: 1 }, pitch_spear: { h: 'pitch', p: 'stone', s: 'rough' }, viper_brand: { h: 'pitch', p: 'stone', s: 'rough', fang: 1 },
+  night_spear: { h: 'pitch', p: 'stone', s: 'rough', fang: 1, butt: 1 }, horn_tip_spear: { h: 'horn', p: 'bone' }, ember_spear: { h: 'cop', ember: 1 }, beak_spear: { h: 'beak', p: 'own' } };
+const TIER_HEAD = ['stone', 'cop', 'iron', 'gli', 'anc'];
+const variantOf = d => VARIANT[d.id] || { h: TIER_HEAD[d.tier | 0] || 'cop', s: (d.tier | 0) >= 4 ? 'ebony' : (d.tier | 0) === 0 ? 'rough' : null, p: (d.tier | 0) === 0 ? 'stone' : null };
+function rampMetal(t) { const M = Items.TIERS[clamp(t | 0, 0, 4)].metal.map(hex), L = M[2], D = M[0]; return { h: mix(L, [255, 247, 226], .55), l: L, m: M[1], d: D, e: mix(D, [26, 20, 48], .5) }; }
+function rampColor(col) { const c = hex(col); return { h: mix(c, [255, 250, 232], .78), l: mix(c, [255, 244, 214], .42), m: c, d: mix(c.map(v => v * .62), [40, 30, 90], .16), e: mix(c.map(v => v * .36), [26, 20, 52], .3) }; }
+const palC = {};
+function palOf(d, V) { const key = d.id + '|' + (V.p || 'metal'); if (palC[key]) return palC[key];
+  const R = V.p === 'stone' ? stoneR : V.p === 'bone' ? boneR : V.p === 'own' ? rampColor(d.color || '#9aa4b0') : rampMetal(d.tier);
+  const acc = hex(d.color || '#58e4f1'), glow = { a: mix(acc, [255, 255, 255], .45), b: acc, f: mix(acc, [255, 255, 255], .85) };
+  return palC[key] = Object.assign({}, R, WOOD, EXTRA, glow); }
+const bcache = {};
+// a head built from its grid: padded one cell, with the glow cells swapped for the pulse (phase)
+function build(V, d, phase) { const key = d.id + '|' + phase; if (bcache[key]) return bcache[key];
+  const H = HEADS[V.h], P = palOf(d, V), g = H.g.map(r => r.slice());
+  if (V.cord === 0) for (const r of g) for (let i = 0; i < r.length; i++) if (r[i] === 'k' || r[i] === 'j') r[i] = '.';
+  if (V.ember) for (let r = 1; r <= 3; r++) { g[r][0] = r === 2 ? 'a' : 'b'; g[r][1] = r === 2 ? 'f' : 'a'; }
+  if (V.fang) { g[0][6] = 't'; g[0][7] = 'v'; g[3][5] = 't'; g[4][5] = 'v'; }
+  const Pp = Object.assign({}, P); if (phase) { Pp.a = P.f; Pp.b = P.a; }
+  const h = g.length, w = g[0].length, o = [];
+  for (let r = 0; r < h + 2; r++) o.push(Array(w + 2).fill(null));
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) { const ch = g[r][c]; if (ch !== '.' && Pp[ch]) o[r + 1][c + 1] = Pp[ch]; }
+  let tip = 0; for (let c = 0; c < w; c++) if (g[H.k0][c] !== '.') tip = c;
+  return bcache[key] = { B: o, k0: H.k0, w, tip, g }; }
+function stamp(put, hx, hy, dx, dy, B, k0, s0, ext) { const px = dx < 0 ? -dy : dy, py = dx < 0 ? dx : -dx, Hh = B.length, W = B[0].length, R = Math.max(W, Hh) + Math.abs(s0) + Math.abs(ext) + 4;
+  for (let Y = Math.floor(hy - R); Y <= hy + R; Y++) for (let X = Math.floor(hx - R); X <= hx + R; X++) {
+    const rx = X - hx, ry = Y - hy, s = rx * dx + ry * dy - ext, k = rx * px + ry * py;
+    const ci = Math.floor(s - s0 + .5) + 1, ri = Math.floor(k0 - k + .5) + 1; if (ci < 0 || ri < 0 || ci >= W || ri >= Hh) continue; const c = B[ri][ci]; if (c) put(X, Y, c); } }
+const frameNo = () => { try { return Math.floor((typeof time === 'number' ? time : 0) * 60); } catch (e) { return 0; } };
+// the shaft colour at s along it
+function shaftCol(V, P, s) { const i = Math.floor(s + 20), m = V.s;
+  if (m === 'metal') return i % 5 === 0 ? P.h : i % 5 === 2 ? P.d : P.m;
+  if (m === 'ebony') return i % 9 === 0 ? EXTRA.E : i % 9 === 1 ? EXTRA.F : i % 3 === 0 ? P.y : hex('#3e2c2c');
+  if (m === 'rough') return i % 6 === 0 ? P.y : i % 3 === 0 ? P.u : hex('#8a6a46');
+  return i % 4 === 0 ? P.w : P.u; }
+const lenOf = d => [22, 24, 26, 29, 33][clamp(d.tier | 0, 0, 4)] - 4;
+// ---- the held spear (replaces the drawing in combat.js: same slide, same tip distance)
+function drawHeld(put, hx, hy, dx, dy, inst, o) { const d = Items.def(inst), V = variantOf(d), P = palOf(d, V), Lg = lenOf(d), ext = (o && o.ext) || 0, px = dy, py = -dx;
+  const sl = Lg * (1 - clamp(ext / 4 || 0, 0, 1)), kk = 1 - sl / Lg, FL = -1.5; let slide = sl;
+  if (dy < -.05) slide = Math.min(sl, Math.max(0, (FL - hy) / -dy - 5)); else if (dy > .05) slide = Math.max(sl, (13.6 + Lg - (FL - hy) / dy) * (1 - kk));
+  const eff = ext - slide, glow = V.h === 'lance' || V.ember ? (frameNo() >> 3) & 1 : 0, H = build(V, d, glow), s0 = 13.6 + Lg - H.tip;
+  const Pp = (s, k, c) => put(Math.floor(hx + dx * (s + eff) + px * k + .5), Math.floor(hy + dy * (s + eff) + py * k + .5), c);
+  for (let s = -5; s <= s0 + 3; s += .3) Pp(s, 0, shaftCol(V, P, s));
+  Pp(-5, 0, P.e || P.d); if (V.butt) for (let s = -5; s <= -2; s += .5) { Pp(s, 0, EXTRA.t); Pp(s, 1, EXTRA.v); }
+  stamp(put, hx, hy, dx, dy, H.B, H.k0, s0, eff);
+  const a = curAtk(); let ph = null;
+  if (a && a.wm && a.kind === 'spear' && typeof wmPhase === 'function') ph = wmPhase(a);
+  const tipS = s0 + H.tip;
+  if (ph && (ph.p === 1 || ph.p === 2 && ph.k > 0)) {
+    // the strike: the point flashes for a beat and speed lines trail behind the head, longer on the big thrust
+    const big = a.wm.big ? 1 : 0, n = 3 + big * 2, t = ph.p === 1 ? ph.k : 1;
+    if (ph.p === 1 && t < .6) { Pp(tipS + 1.2, 0, EXTRA.W); Pp(tipS + .5, -1, EXTRA.W); Pp(tipS + .5, 1, EXTRA.W); }
+    if (ph.p === 1) for (let i = 0; i < n; i++) { const k = (i % 2 ? 1 : -1) * (1 + (i >> 1)), s = s0 - 2 - i * 3 - t * 2; Pp(s, k, P.h); Pp(s - 1, k, P.l); }
+  }
+  // the throw's charge is on the weapon: a sheen climbs the head; full charge burns it, the perfect window flashes it
+  const T = typeof THR !== 'undefined' && THR.aim;
+  if (T && T.st === inst && T.k === 'spear' && T.t >= THR_TAP) { const c = thrCharge(T), perfect = thrIsPerfect(T), flash = perfect && (frameNo() >> 1) % 2 === 0;
+    const col = Math.round(c * (H.w - 1));
+    for (let r = 0; r < H.g.length; r++) for (let cc = 0; cc < H.w; cc++) { if (H.g[r][cc] === '.') continue; if (flash || cc === col && c < 1 || c >= 1 && !perfect && cc <= col && (cc + (frameNo() >> 2)) % 5 === 0) Pp(s0 + cc, H.k0 - r, flash ? EXTRA.W : mix(P.h, EXTRA.W, .7)); } }
+  return true; }
+const curAtk = () => { try { return typeof CB !== 'undefined' ? CB.atk : null; } catch (e) { return null; } };
+Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst, o) {
+  const d = inst && Items.def(inst); if (!d || d.kind !== 'spear' || SpearLooks.off || (typeof GearSets !== 'undefined' && GearSets.GEAR && GearSets.GEAR[d.id])) return base.apply(this, arguments);
+  return drawHeld(put, hx, hy, dx, dy, inst, o); });
+// ---- the spear in the world (thrown, stuck): the tip at (o.x, o.y), pointing (ux, uy); from = how many px of the point are buried
+const css = c => c.css || (c.css = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')');
+function draw(o, ux, uy, from, dot) { const inst = o.w || o.it, d = inst && Items.def(inst); if (!d || SpearLooks.off) return false;
+  const V = variantOf(d), P = palOf(d, V), H = build(V, d, V.h === 'lance' || V.ember ? (frameNo() >> 3) & 1 : 0), T0 = 14, s0 = T0 - H.tip, hx = o.x - ux * T0, hy = o.y - uy * T0, LEN = 28;
+  const clip = (X, Y) => (o.x - X) * ux + (o.y - Y) * uy >= from - .5;
+  for (let s = T0 - LEN; s <= s0 + 3; s += .5) { const X = hx + ux * s, Y = hy + uy * s; if (clip(X, Y)) dot(X, Y, css(shaftCol(V, P, s + 14))); }
+  stamp((X, Y, c) => { if (clip(X, Y)) dot(X, Y, css(c)); }, hx, hy, ux, uy, H.B, H.k0, s0, 0);
+  if (o.st === 'body' && o.k === 'spear') for (let i = 0; i < 3; i++) { const s = T0 - LEN + 2 + i, w = Math.round(Math.sin(o.t * 9 + i) * 1);   // a cord and a tuft hang from the butt of a spear in a body
+    dot(hx + ux * s - uy * w, hy + uy * s + ux * w + (i ? 1 : 0), i ? '#f4ead0' : '#c0382c'); }
+  return true; }
+// ---- the body: a recoil when the point bites, a settle after, a follow-through after the throw
+const Q = v => Math.round(v * 24) / 24;
+bfxPose = extendFn(bfxPose, b => function (pose, dt) { const r = b.apply(this, arguments); if (SpearLooks.off || !r) return r;
+  try { const a = CB.atk, F = typeof THR !== 'undefined' && THR.fol;
+    if (a && a.kind === 'spear' && a.wm && !a.wm.dive && a.stick != null && typeof wmPhase === 'function') { const ph = wmPhase(a), big = a.wm.big ? 1 : 0;
+      if (ph.p < 3) { const k = a.stickT > 0 ? 1 : .5; return Object.assign({}, r, { lean: Q((r.lean || 0) - (.1 + .1 * big) * k), head: Q((r.head || 0) - .06 * k), x: Q((r.x || 0) - .5 * k), sq: Q((r.sq || 1) * (1 - .02 * big))}); }
+      return Object.assign({}, r, { lean: Q((r.lean || 0) + .06 * Math.sin(ph.k * Math.PI)) }); }
+    if (a && a.kind === 'spear' && a.wm && !a.wm.dive && typeof wmPhase === 'function' && wmPhase(a).p === 3 && a.wm.big) { const ph = wmPhase(a);   // the lunge settles: the weight comes back over the feet
+      return Object.assign({}, r, { sq: Q((r.sq || 1) * (1 - .035 * Math.sin(ph.k * Math.PI))), y: Q((r.y || 0) + .5 * Math.sin(ph.k * Math.PI)) }); }
+    if (F && F.k === 'spear') { const k = Math.sin(Math.min(1, F.t / .2) * Math.PI); return Object.assign({}, r, { lean: Q((r.lean || 0) + .14 * k), head: Q((r.head || 0) + .08 * k), x: Q((r.x || 0) + .5 * k) }); }
+  } catch (e) { globalThis.softFail?.(e); } return r; });
+// ---- the throw's release feel
+if (typeof thrLoose === 'function') thrLoose = extendFn(thrLoose, o => function () { const a = THR.aim, k = a && a.k, c = a ? thrCharge(a) : 0, perfect = a ? thrIsPerfect(a) : false, n0 = THR.stats.throws, r = o.apply(this, arguments);
+  try { if (k === 'spear' && THR.stats.throws > n0) { const x = player.x + player.w / 2, y = player.y + 6; shake = Math.max(shake, .5 + 1.3 * c + (perfect ? .8 : 0));
+    snd('gust', .18 + .3 * c, x, y, { pitch: 1.25 - .3 * c }); if (perfect) snd('cr_ting', .4, x, y, { pitch: 1.4 });
+    if (typeof parts !== 'undefined') { const f = player.face || 1; for (let i = 0; i < 3 + Math.round(4 * c); i++) parts.push({ x: x - f * 2, y: player.y + player.h - 1, vx: -f * (14 + Math.random() * 40), vy: -Math.random() * 20, life: .3, max: .3, c: '#8a7a5a' }); } } } catch (e) { globalThis.softFail?.(e); }
+  return r; });
+// ---- the tooltip: the rules no other line says
+if (typeof Tip !== 'undefined' && Tip.effectLines) Tip.effectLines((inst, d) => d && d.kind === 'spear' && !(typeof GearSets !== 'undefined' && GearSets.GEAR && GearSets.GEAR[d.id]) && !/staff/.test(d.id)
+  ? [{ t: 'A thrust that reaches two foes is a crit', p: 3 }, { t: 'Thrown: a longer hold hits harder, a release on the glint hits hardest', p: 3 }] : null);
+const SpearLooks = window.SpearLooks = { off: false, draw, variantOf, VARIANT, HEADS };
 })();
 // Muzzle, part 2 (muzzle_game.js): the launchers that wrap late, so they sit OUTSIDE the feel layer (weaponfeel_game.js flash, smoke and shell run inside them and read rig.hand = the muzzle).
 //   cbThrow    every basic attack of a sling, bow, gun, disc, bola, orb, rack, mine layer ... (the shot, the cone, the mine, the flash)
@@ -80487,7 +80712,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="6e6ba3e7c347";
+<script>window.GD_BUILD="e29bcf301163";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
