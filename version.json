@@ -1,1 +1,1 @@
-{"build": "62b5038bdead", "commit": "ff43035d2025ead2796d191817f5c2448bef0a6e", "changes": ["Digging: 5x5 majority smoothing, walls beside a down-left dig no longer jagged; tunnel.js gets dl cases"]}
+{"build": "014d3ce2458e", "commit": "6e143de5485d869fba75f9d6098ef2b81c193c1e", "changes": ["TTK: targets and central scale (stone-age fights last 8-12 blows, not 2-3)", "TTK: measure (blows and seconds to kill per weapon tier x creature, through the real swing)"]}

@@ -55480,6 +55480,29 @@ function thrHandUI(){
   else delete e.dataset.warn;
 }
 setInterval(thrHandUI,100);
+// ---------- Time to kill: the ONE place that says how long a fight lasts (docs/ttk-targets.md; user 2026-12-14: "damage in general is too strong") ----------
+// Weapon damage stays what the plan and the tests say. What changes is the health of what you hit, by the SIZE CLASS of the creature
+// (tierClass in tiers_game.js: trash / big / elite; bosses and the spire's "over" rows keep their own numbers), read off one table:
+//   health at tier T = HITS[class] x EFF x (the listed damage of the tier-T sword)
+// so the same-tier fight is the same number of blows at every tier (a better weapon alone makes it shorter only when you out-tier the creature:
+// a sword two tiers up needs about a third of the blows). EFF (per weapon tier): what a sword blow lands for, in listed damage, on a monster (stone 1.5: the third blow
+// of the combo is x1.6; the quick high-tier swings land less than listed); measured by tools/qa/ttk_matrix.js --same.
+//   trash (rats, wolves, slimes, bats)         18 blows of the same-tier sword; a kind's share (.67-1.33) and the spear's bigger blow bring the stone kit to 8-16 (Terraria's slime: about 10)
+//   big (boar, hulk, golem, a bear)            48 blows (22-40 with the stone kit)
+//   elite                                      36 blows (a kind share of 1.16 and its own armour bring it to about 40)
+// Wild animals (stag, wolf, bear: Actors, BS) are not tiered: their health is the species row times Difficulty (bstDiff().ahp), already
+// 10-15 blows for a stag or wolf and 25-35 for a bear with the stone kit; small prey (rabbits, birds) dies in one or two.
+// A thrown weapon (right click: spear, axe, bow) is a burst, not a blow: its damage is scaled by THROW so a perfect spear does not end a stag in two.
+const TTK_K = { hits: { trash: 18, big: 48, elite: 36 }, eff: [1.5, 1.4, 1.07, 1.1, .83], throw: .6, beyond: [1.75, 2.25] };   // beyond: tier 5 and 6 weapons are the tier-4 one x1.75 / x2.25 (the old table's rule)
+const TTK_TN = ['worn', 'copper', 'iron', 'glimmer', 'ancient'];
+const TTK_SW = [1, 1.6, 2.8, 5, 10];   // fallback: the listed sword damage by tier (items.js), used only while Items cannot say
+function ttkSword(t) { try { const s = Items.stats(Items.make('sword_' + TTK_TN[Math.min(4, t)], { lvl: 1 })); if (s && s.dmg > 0) return s.dmg * (t > 4 ? TTK_K.beyond[t - 5] : 1); } catch (e) { globalThis.softFail?.(e); } return TTK_SW[Math.min(4, t)] * (t > 4 ? TTK_K.beyond[t - 5] : 1); }
+const ttkEff = t => TTK_K.eff[Math.min(4, t)];   // landed damage per blow / listed damage, by weapon tier (measured: tools/qa/ttk_matrix.js --same)
+function ttkTable() { const S = TTK_K.sig = TTK_K.sig || {}, d4 = ttkSword(4); if (S.d4 === d4) return; S.d4 = d4;   // rebuilt only when the sword numbers change
+  for (const cls in TTK_K.hits) TIER.HP[cls] = TIER.HP[cls].map((_, t) => Math.max(1, Math.round(TTK_K.hits[cls] * ttkEff(t) * ttkSword(t)))); }
+tierApply = extendFn(tierApply, base => function (m) { ttkTable(); return base.apply(this, arguments); });
+thrAdd = extendFn(thrAdd, base => function (o) { if (o && o.dmg > 0) o.dmg *= TTK_K.throw; return base.apply(this, arguments); });
+window.__ttk = { K: TTK_K, table: ttkTable, sword: ttkSword, eff: ttkEff };   // QA (tools/qa/ttk_matrix.js, ttk_check.js)
 // Woods (docs/trees_loop.md "Woods"): besides the ordinary logs, a felled tree gives a few of its own kind, which saw into planks in
 // that colour. The rare trees' woods do too. One row per wood: [id, name, material id, log item, colours dark to light].
 // Runs after the bones module (tools/patch_woods.py), which a plank block copies: BKIT, MAT, PLACE_MAT.
@@ -78068,7 +78091,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="62b5038bdead";
+<script>window.GD_BUILD="014d3ce2458e";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
