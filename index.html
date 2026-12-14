@@ -75131,6 +75131,201 @@ if (typeof Debug !== 'undefined' && Debug.add) {
   Debug.add('Features', Object.assign({ id: 'wfInfo', type: 'info', label: 'Signature', text: () => { const sg = cur.id && sigOf(cur.id); return sg ? sg.snd + ' x' + sg.pitch + ' (' + sg.S.family + ', ' + sg.S.sound.f0 + ' Hz), weight ' + sg.wt + ', hit-stop ' + sg.hs + ' s' + (sg.tail ? ', tail ' + sg.tail : '') : ''; } }, G));
 }
 })();
+// Attack kinds, part 1: the engine and the melee kinds (docs/weapon-attacks.md). Owner feedback 2026-12-14: weapons had no attack mechanics of their own; every
+// weapon row borrowed its body's basic attack (a halberd thrust like a spear, a bola flew like a sling stone). This layer gives every weapon KIND its own
+// BASIC ATTACK as DATA: shape (arc, reach, ring, line, cone), timing (wind, strike, recover as shares of the plan's cooldown), shot (speed, gravity,
+// pierce, spread, width) and what the hit leaves behind (ground impact, hook pull, stun). The NUMBERS stay the plan's: damage per hit, cooldown (so
+// attacks per second) and knock-back are read from the item's stats untouched; only the SHAPE of the attack changes.
+// How it hooks (extendFn over the entry points of combat_glue.js, no old file is edited):
+//   cbStart     after the body started the swing: pick the kind's def (AK by kind, AKI by item id), set arc / reach / timing / pose on the live attack `CB.atk`
+//   cbAttack    melee kinds keep the body's swing code (so every layer under it, feel and hit paths, still runs) with the kind's arc and reach on it and the
+//               Combat.TIMING swapped for the call; the kind's extras (ground impact, hook pull) are done after
+//   cbSweep     a kind's inner reach (a whip hits only at the tip, a flail swings a ring)
+//   cbVolley    the shot path of every sling/bow body: the kind's own shot is fired through fireShots (so +1 projectile and the other modifiers keep working)
+//   cbProj / cbShots   per-shot behaviour (a disc returns, a prism bends, a drone dives) and the drawing of what the old drawer does not know
+// Parts 2 and 3 (attackkinds2_game.js: bows, guns, thrown kinds; attackkinds3_game.js: the space kinds) add their rows with AttackKinds.def().
+// Plain data and string ids only (docs/content.md). The tick uses no Math.random: spread comes from a counter (docs/combat.md, same numbers on and off).
+(function () {
+'use strict';
+if (typeof cbStart === 'undefined' || typeof cbAttack === 'undefined' || typeof cbSweep === 'undefined' || typeof cbVolley === 'undefined' || typeof extendFn === 'undefined' || typeof Items === 'undefined' || typeof Combat === 'undefined' || !Combat) return;
+const AKS = window.AttackKinds = { on: true, AK: {}, AKI: {}, P: {}, cur: null, fx: [], later: [], n: 0, alt: 0, stat: { starts: 0, shots: 0, impacts: 0, pulls: 0, err: 0 }, last: null };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const eo = t => 1 - (1 - t) * (1 - t);
+const G0 = () => 300 * GVH / 270;
+const rnd = () => { const x = Math.sin(++AKS.n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+const mid = m => [m.x + m.w / 2, m.y + m.h / 2];
+const live = m => m && !m.dead && !m.hidden && !m.under;
+const hand = () => rig.hand || { x: player.x + 3, y: player.y + 6 };
+const ramp = t => Items.TIERS[clamp(t | 0, 0, 4)].metal;
+const ID = a => { const d = a && a.it && Items.def(a.it); return d || null; };
+AKS.def = (k, A) => { AKS.AK[k] = A; return A; };            // by weapon kind
+AKS.defItem = (id, A) => { AKS.AKI[id] = A; return A; };      // one item of a kind with its own shape (long rifle, rail rifle)
+AKS.fxAdd = f => { if (AKS.fx.length < 40) AKS.fx.push(Object.assign({ t0: time, ttl: .2 }, f)); };
+AKS.later = [];
+
+// ---------- the pose of the whole body per attack shape (the old moves of weaponmoves_game.js, with this kind's timing) ----------
+const POSE = { jab: () => WM_MOVES.spear[0], slash: () => WM_MOVES.sword[0], back: () => WM_MOVES.sword[1], smash: () => WM_MOVES.sword[2], whirl: () => WM_MOVES.sling[0], draw: () => WM_MOVES.bow[0] };
+function poseOf(A, w, s, h) { const src = (POSE[A.pose] || POSE.slash)(); return Object.assign({}, src, { n: A.snd || src.n, wind: w, strike: s, hold: h || 0, step: 0, hop: 0, dive: 0, drive: 0, big: A.smash ? 1 : 0, keys: null }); }
+// the phases of an ak attack: its own timing, not the body's
+if (typeof wmPhase === 'function') wmPhase = extendFn(wmPhase, o => function (a) { const T = a && a.akT; if (!T) return o.apply(this, arguments);
+  const k = Math.min(1, a.t / a.T), w = T[0], s = T[1], h = T[2];
+  if (k < w) return { p: 0, k: k / Math.max(.001, w) }; if (k < w + s) return { p: 1, k: (k - w) / Math.max(.001, s) }; if (k < w + s + h) return { p: 2, k: 1 };
+  return { p: 3, k: (k - w - s - h) / Math.max(.01, 1 - w - s - h) }; });
+
+// ---------- starting an attack ----------
+const defOf = a => { const d = ID(a); return d ? (AKS.AKI[d.id] || AKS.AK[d.kind] || null) : null; };
+AKS.defOf = defOf;
+cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { if (AKS.on) akBegin(); } catch (e) { AKS.stat.err++; globalThis.softFail?.(e); } return r; });
+function akBegin() { const a = CB.atk; if (!a || a.ak) return; const A = defOf(a); if (!A) return; const s = a.s, aim = a.aim; AKS.stat.starts++;
+  a.ak = A; a.idx = 0; CB.combo = 0; CB.comboT = 0; a.T = Math.max(.08, s.cooldown * (A.Tm || 1));   // the plan's cooldown, untouched
+  if (A.cls === 'melee') { a.kind = 'sword'; a.dagger = !!A.dag; const off = A.alt ? ((AKS.alt ^= 1) ? A.alt : -A.alt) : 0; a.akHand = AKS.alt & 1;
+    a.a0 = aim + A.arc[0] + off; a.a1 = aim + A.arc[1] + off; a.from = rig.a; a.ang = rig.a;
+    const R = Math.max(8, (A.R || A.rm * s.radius)); a.s = Object.assign({}, s, { radius: R }); a.akR0 = (A.tip || 0) * R; a.akR = R;
+    a.akT = [A.w, A.sw, 0]; a.wm = poseOf(A, A.w, A.sw, 0); if (A.sndK) a.akSnd = A.sndK; }
+  else { const f = A.fire == null ? .62 : A.fire; a.akT = [f, .1, .1]; a.akFire = f; a.wm = poseOf(A, f, .1, .1); }
+  a.wmS = false; AKS.last = { id: ID(a).id, kind: ID(a).kind, cls: A.cls }; }
+
+// ---------- every frame of an attack ----------
+cbAttack = extendFn(cbAttack, o => function (dt) { const a = CB.atk; if (!a || !a.ak || !AKS.on) return o.apply(this, arguments);
+  const A = a.ak, T = Combat.TIMING, S = T.sword, L = T.sling, s0 = [S.wind, S.sweep], l0 = L.wind;
+  try { if (A.cls === 'melee') { S.wind = A.w; S.sweep = A.sw; } else L.wind = a.akFire; o.apply(this, arguments); } finally { S.wind = s0[0]; S.sweep = s0[1]; L.wind = l0; }
+  try { akAfter(a, dt); } catch (e) { AKS.stat.err++; globalThis.softFail?.(e); } });
+function akAfter(a, dt) { const A = a.ak; if (A.cls === 'melee') return akMelee(a, dt); if (A.step) A.step(a, dt); }
+// melee extras: the ground impact when the strike lands, the hook pulling foes in on the way back, a ring of trail for the flail
+function akMelee(a, dt) { const A = a.ak, k = a.t / a.T, end = A.w + A.sw, f = a.face;
+  if (a.prev != null && !a.akStrike) { a.akStrike = 1; a.akSwingT = a.t; if (A.fx) A.fx(a); }
+  if (A.imp && a.prev != null && k >= end - .002 && !a.akImp) { a.akImp = 1; akImpact(a, A.imp); if (A.imp2) AKS.later.push({ t: time + A.imp2.at, f: () => akImpact(a, A.imp2, 1) }); }
+  if (A.pull && a.prev != null && k >= end) akPull(a, A.pull, dt);
+  if (A.step2) A.step2(a, dt);
+  a.akExt = A.ext && a.prev != null ? A.ext * Math.sin(clamp((k - A.w) / A.sw, 0, 1) * Math.PI) : 0; }
+// where the swing ends: the ground ahead (or the tip when there is none), and the area there
+function akImpact(a, I, second) { const sh = rig.sh; if (!sh) return; const f = a.face, R = a.akR, ang = a.a1;
+  let x = sh.x + f * Math.sin(ang) * R + (second ? f * (I.dx || 0) : 0), y = sh.y + Math.cos(ang) * R;
+  { let yy = clamp(y - 24, 0, H - 2), n = 0; while (n++ < 70 && yy < H - 2 && !solid(x | 0, yy | 0)) yy += 1; if (solid(x | 0, yy | 0)) y = yy - 4; }
+  AKS.stat.impacts++; AKS.last = { impact: { x, y, R: I.R } };
+  const save = a.akR0; a.akR0 = 0; try { areaHit(a, x, y, I.R); } finally { a.akR0 = save; }
+  AKS.fxAdd({ k: 'ring', x, y, R: I.R, ttl: .26, c: a.s.tier });
+  shake = Math.max(shake, I.shake || 1.8); if (typeof parts !== 'undefined') for (let i = 0; i < 6; i++) parts.push({ x: x + (rnd() - .5) * I.R, y: y - 1, vx: (rnd() - .5) * 70, vy: -18 - rnd() * 34, life: .38, max: .38, c: '#8a7a5a' });
+  cbSnd('thud', .5, x, y, { pitch: I.pitch || .7 }); cbSnd('dig_stone', .3, x, y, { pitch: .9 }); }
+// a circle of hits at (x,y): the same sweep that every layer already hooks (foes, animals, critters, event actors), from a stand-in shoulder
+function areaHit(a, x, y, R) { const sh0 = rig.sh, at = CB.atk; if (!a.hit) a.hit = new Set(); CB.atk = a; rig.sh = { x, y }; try { cbSweep(-Math.PI, Math.PI, 0, R, 1); } finally { rig.sh = sh0; CB.atk = at; } }
+AKS.areaHit = areaHit;
+// the hook: foes struck are dragged toward the hero while the blade comes back
+function akPull(a, P, dt) { const px = player.x + player.w / 2, f = a.face; let n = 0;
+  for (const m of Mobs.list()) { if (!live(m) || !a.hit || !a.hit.has(m.id)) continue; const c = mid(m), d = c[0] - px, dir = Math.sign(d) || -f; if (Math.abs(d) <= P.stop) continue;
+    const nx = m.x - dir * Math.min(P.v * dt, Math.abs(d) - P.stop); if (!solid(((nx + m.w / 2) | 0), (c[1] | 0))) { m.x = nx; n++; if (typeof ffStun === 'function' && !a.akStun) ffStun(m, P.stun || .3); } }
+  a.akStun = 1; if (n) AKS.stat.pulls++; }
+AKS.pull = akPull;
+cbSweep = extendFn(cbSweep, o => function (a0, a1, r0, r1, f) { const a = CB.atk; if (a && a.ak && a.akR0 > r0) r0 = a.akR0; return o.call(this, a0, a1, r0, r1, f); });
+
+// ---------- the shot path ----------
+// every sling and bow body launches through cbThrow -> cbVolley; under an ak attack the kind's own shot (or cone, or mine) replaces the stone. cbThrow is
+// extended so the feel layer's flash and sound (inside it) still run once per shot.
+cbThrow = extendFn(cbThrow, o => function (a) { if (!AKS.on || !a || !a.ak || a.ak.cls === 'melee') return o.apply(this, arguments); AKS.cur = a; try { return o.apply(this, arguments); } finally { AKS.cur = null; } });
+cbVolley = extendFn(cbVolley, o => function (so, x, y, vx, vy, g, s, it) { const a = AKS.cur; if (!a || !a.ak) return o.apply(this, arguments); AKS.cur = null;
+  try { const A = a.ak; if (A.launch) return A.launch(a, so, x, y, s, it); return shoot(a, A.shot, so, x, y, s, it); } finally { AKS.cur = a; } });
+// the kind's shot through fireShots: spec.k look, v speed, g share of gravity, life, pc pierce, spread (rad, from a counter), w width; the tier's own powers (more
+// shots, boom, chain, split) stay; homing and bounce stay only where the kind says so
+function shoot(a, S, so, x, y, s, it, ov) { S = Object.assign({}, S, ov || {}); so = so || {}; const ang0 = Math.atan2(my - y, mx - x) + (S.spread ? (rnd() * 2 - 1) * S.spread : 0) + (S.off || 0);
+  const oo = { ak: S.id || a.ak.id, aw: S.w || 0 }; for (const q of ['boom', 'chain', 'split', 'star']) if (so[q]) oo[q] = so[q]; if (!S.flat && so.home) oo.home = so.home; if (S.bounce && so.bounce) oo.bounce = so.bounce; if (S.o) Object.assign(oo, S.o);
+  const n0 = CB.proj.length, d = (so.d || 1) * (S.d || 1);
+  fireShots(player, { k: S.k || 'stone', o: oo, tx: x + Math.cos(ang0) * 200, ty: y + Math.sin(ang0) * 200, n: Math.max(S.n || 1, so.n | 0), fan: so.fan || S.fan || 0, v: S.v, g: (S.g || 0) * G0(), life: S.life, s, it, d, pc: (S.pc || 0) + (so.pierce | 0) });
+  AKS.stat.shots++; for (let i = n0; i < CB.proj.length; i++) { const p = CB.proj[i]; p.akN = i - n0; p.akH = { x: hand().x, y: hand().y }; } return CB.proj.length - n0; }
+AKS.shoot = shoot;
+// a cone or a beam: a sweep from the shoulder at the aim, once at the launch (and over `dur` of the cooldown when it keeps burning)
+AKS.cone = (a, C) => { a.akCone = C; coneHit(a, C); };
+function coneHit(a, C) { const ang = a.aim, save = a.akR0; a.akR0 = 0; try { cbSweep(ang - C.hw, ang + C.hw, C.r0 || 6, C.R, a.face); } finally { a.akR0 = save; } }
+AKS.coneHit = coneHit;
+cbAttack = extendFn(cbAttack, o => function (dt) { o.apply(this, arguments); const a = CB.atk; if (a && a.ak && a.akCone && a.akCone.dur && a.t / a.T < a.akFire + a.akCone.dur) try { coneHit(a, a.akCone); } catch (e) { AKS.stat.err++; } });
+
+// ---------- shots in flight ----------
+const wideHit = p => { const w = p.o.aw; for (const m of Mobs.list()) { if (!live(m) || p.hit.has(m.id)) continue; const B = Mobs.box ? Mobs.box(m) : [m.x, m.y, m.x + m.w, m.y + m.h];
+    if (p.x < B[0] - w || p.x > B[2] + w || p.y < B[1] - w || p.y > B[3] + w) continue; if (cbSpent(p, m)) { p.life = 0; return; } } };
+cbProj = extendFn(cbProj, o => function (dt) { if (AKS.on) for (const p of CB.proj) { if (!p.o || !p.o.ak || p.life <= 0) continue; p.akT = (p.akT || 0) + dt; const B = AKS.P[p.o.ak];
+    try { if (B && B.tick) B.tick(p, dt); if (p.o.aw > 1 && p.life > 0) wideHit(p); } catch (e) { AKS.stat.err++; globalThis.softFail?.(e); } }
+  return o.apply(this, arguments); });
+cbSpent = extendFn(cbSpent, o => function (p, m) { const r = o.apply(this, arguments); try { const B = p.o && p.o.ak && AKS.P[p.o.ak]; if (B && B.hit) B.hit(p, m); } catch (e) { AKS.stat.err++; } return r; });
+
+// ---------- drawing ----------
+const col = (t, i) => ramp(t)[i];
+function drawShots(Sd) { ctx.save(); ctx.imageSmoothingEnabled = false; const put = (x, y, c, w) => { ctx.fillStyle = c; ctx.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
+  for (const p of CB.proj) { const B = p.o && p.o.ak && AKS.P[p.o.ak]; if (B && B.draw && p.life > 0) B.draw(p, put, Sd); }
+  for (const f of AKS.fx) { const u = (time - f.t0) / f.ttl; if (u < 0 || u > 1) continue; ctx.globalAlpha = 1 - u * u; const B = AKS.P['fx_' + f.k]; if (B) B(f, u, put); else if (f.k === 'ring') { const r = f.R * (.35 + .65 * u), n = Math.ceil(r * 5); for (let i = 0; i < n; i++) { const g = i / n * 6.2832; put(f.x + Math.cos(g) * r, f.y + Math.sin(g) * r * .55, i % 3 ? col(f.c, 2) : '#fff3c0', u < .5 ? 2 : 1); } } ctx.globalAlpha = 1; }
+  ctx.restore(); }
+{ const hide = p => p.o && p.o.ak && AKS.P[p.o.ak] && AKS.P[p.o.ak].draw;
+  cbShots = extendFn(cbShots, o => function (Sd) { const all = CB.proj; CB.proj = all.filter(p => !hide(p)); try { o.apply(this, arguments); } finally { CB.proj = all; } });
+  mvfGlow = extendFn(mvfGlow, o => function (Sd) { o(Sd); if (AKS.on) try { drawShots(Sd); } catch (e) { AKS.stat.err++; globalThis.softFail?.(e); } }); }
+Mobs.hooks.tick.push(dt => { for (let i = AKS.later.length - 1; i >= 0; i--) { const q = AKS.later[i]; if (time >= q.t) { AKS.later.splice(i, 1); try { q.f(); } catch (e) { AKS.stat.err++; } } } AKS.fx = AKS.fx.filter(f => time - f.t0 < f.ttl + .05); });
+// the held look is told how far the blade is out during a jab
+if (Combat.drawHeld) Combat.drawHeld = extendFn(Combat.drawHeld, o => function (put, hx, hy, dx, dy, inst, opt) { const a = CB.atk; if (a && a.ak && a.akExt != null && opt && !opt.ext) opt = Object.assign({}, opt, { ext: a.akExt }); return o.call(this, put, hx, hy, dx, dy, inst, opt); });
+
+// ---------- the melee kinds: shape as data ----------
+// aligned with docs/weapon-design-deadcells.md cards (reach, arc degrees); chains/finishers/crits of those cards are NOT built here: one hit per plan cooldown, dps = plan.
+// arc [start, end] in radians from the aim (the swing goes start -> end; + is above the aim, - below); rm: reach as a multiple of the body's own (a sword
+// 13-21 px, a spear 44-66, a dagger 10-13); tip: the share of the reach where the blade begins to hit (a whip hits only at its end, a flail swings a ring);
+// w, sw: wind-up and strike as shares of the plan's cooldown (the rest is the recovery); alt: left/right hand offset; imp: a ground impact of R px;
+// pull: hook drag (v px/s, stop distance); ext: the blade's lunge for the held look; pose: the body's move; snd: the swing sound's name
+const M = (k, A) => AKS.def(k, Object.assign({ cls: 'melee', id: k }, A));
+M('dagger', { pose: 'jab', snd: 'jab', arc: [.09, -.09], rm: 1.5, w: .10, sw: .2, ext: 4, dag: 1 });                                  // fast short jabs, a narrow line
+M('twin_blades', { pose: 'jab', snd: 'jab2', arc: [.07, -.07], rm: 1.25, w: .08, sw: .16, ext: 4, dag: 1, alt: .2 });                // alternating hands: high, low, high ...
+M('hook_sword', { pose: 'slash', snd: 'slash', arc: [1.35, -1.1], rm: 1.15, w: .14, sw: .3, pull: { v: 170, stop: 14, stun: .35 } });  // slash out, then the hook drags the foes in
+M('mace', { pose: 'smash', snd: 'slam', smash: 1, arc: [1.9, -.15], rm: 1.1, w: .34, sw: .2, imp: { R: 16, shake: 1.8 } });            // overhead smash, a small ground impact
+M('hammer', { pose: 'smash', snd: 'slam', smash: 1, arc: [2.0, -.3], rm: 1.2, w: .4, sw: .18, imp: { R: 28, shake: 2.4, pitch: .6 } });   // heavier: a wide ground impact
+M('piston_hammer', { pose: 'smash', snd: 'slam', smash: 1, arc: [1.7, -.3], rm: 1.0, w: .36, sw: .14, imp: { R: 22, shake: 2.4, pitch: .6 }, imp2: { R: 36, at: .13, dx: 18, shake: 2, pitch: .8 } });   // the piston fires a second, wider blow ahead
+M('halberd', { pose: 'smash', snd: 'slam', smash: 1, arc: [1.45, -1.0], rm: 1.25, w: .34, sw: .3, tip: .12 });                         // a long overhead-to-ground sweep, a very wide arc and the longest reach
+M('chain_flail', { pose: 'whirl', snd: 'whirl', arc: [-3.5, 2.9], rm: 2.3, w: .3, sw: .46, tip: .45 });                                // the ball swung right round: a ring that hits all round
+M('tether_whip', { pose: 'back', snd: 'slash', arc: [.13, -.13], rm: 3.4, w: .3, sw: .12, tip: .58 });                                // a long line; only the tip, where the crack is, hits
+AKS.cfg = { M };
+})();
+// Twin blades as a real dual wield (owner 2026-12-14: "two small knives, one in each hand, each moving with its own hand"). The old held look drew one
+// dagger plus a copy behind it, both on the near hand. Here the pair is split: the near hand holds the first blade (the held look's own, so the look is
+// kept), the far hand the second, drawn at the rig's own far-hand anchor (`Rig3D` frame anchors.handF) with the far arm posed to follow it. The two hands
+// take turns (a stab per hand, high / low), each blade has its own stroke (`AttackKinds.twin.hands[0|1].ext`), and the Flurry's stabs alternate the same way.
+// The off-hand slot is the second blade's: while twin blades are held no shield is raised (shClaims is refused) and the slot reads as taken.
+// Loads after heldlooks_game.js. Plain data; no randomness.
+(function () {
+'use strict';
+const AKS = window.AttackKinds, HL = window.HeldLooks;
+if (!AKS || !HL || !HL.look || !HL.look.twin_blades || typeof Combat === 'undefined' || !Combat.drawHeld) return;
+const TW = AKS.twin = { hands: [{ ext: 0, ang: 0, draws: 0 }, { ext: 0, ang: 0, draws: 0 }], log: [], frames: 0, off: false };
+const isTwin = inst => { const d = inst && Items.def(inst); return !!d && d.kind === 'twin_blades'; };
+const curAtk = () => { try { return CB.atk; } catch (e) { return null; } };
+// which hand strikes this attack: the attack's own flag (attackkinds_game.js alternates AKS.alt) or the flurry's stab counter
+const handOf = a => (a && a.ak && a.ak.alt ? (a.akHand == null ? (a.akHand = AKS.alt & 1) : a.akHand) : 0);
+// each hand's stroke over the attack: the striking hand lunges (sine over the strike share), the other one draws back a little (a guard), 0..1 -> px
+function strokes(a) { const h0 = TW.hands[0], h1 = TW.hands[1]; if (!a || !a.ak || a.kind === 'x') { h0.ext = h1.ext = 0; return; }
+  const k = a.t / a.T, A = a.ak, u = Math.max(0, Math.min(1, (k - A.w) / Math.max(.01, A.sw))), st = Math.sin(u * Math.PI) * 6, back = -1.6 * Math.sin(u * Math.PI), s = handOf(a);
+  h0.ext = s === 0 ? st : back; h1.ext = s === 1 ? st : back; }
+// the flurry (kindmoves_game.js) strikes with `KM.stabs`: each carries a `hand`; mirror that to the two blades' strokes while it runs
+function flurry() { const K = window.KindMoves; if (!K || !K.stabs || !K.stabs.length) return null; const T = time; let e0 = 0, e1 = 0;
+  for (const q of K.stabs) { const u = (T - q.t0) / .12; if (u < 0 || u > 1) continue; const v = Math.sin(u * Math.PI) * 6; if (q.hand) e1 = Math.max(e1, v); else e0 = Math.max(e0, v); }
+  return e0 || e1 ? [e0, e1] : null; }
+// the held look: record what the old look draws (its second blade first, then the main one: the scan restarts at the top) and split the two
+const base = HL.look.twin_blades;
+HL.look.twin_blades = function (c) { TW.frames++; const rec = []; const put = (x, y, col) => rec.push([x, y, col]);
+  base(Object.assign({}, c, { put })); let cut = rec.length; for (let i = 1; i < rec.length; i++) if (rec[i][1] < rec[i - 1][1]) { cut = i; break; }
+  const A = (typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors) || null, a = curAtk(), fl = flurry();
+  strokes(a && isTwin(a.it) ? a : null); if (fl) { TW.hands[0].ext = fl[0]; TW.hands[1].ext = fl[1]; }
+  const face = c.dx < 0 ? -1 : 1, h0 = TW.hands[0], h1 = TW.hands[1];
+  // the main blade (second recorded segment) rides the near hand with its own stroke
+  const main = rec.slice(cut), off = rec.slice(0, cut), ux = c.dx, uy = c.dy;
+  for (const [x, y, col] of main) c.put(x + ux * h0.ext, y + uy * h0.ext, col);
+  // the off-hand blade: moved from where the old look put it (2 px behind, 4 px low) to the far hand, and given its own stroke
+  let sx = -2 * (-face) * -1, sy = 4; sx = face > 0 ? -2 : 2; let mx0 = 0, my0 = 0;
+  if (A && A.hand && A.handF) { mx0 = (A.handF[0] - A.hand[0]) * face * (c.flipX ? -1 : 1); my0 = A.handF[1] - A.hand[1]; } else { mx0 = 0; my0 = 0; }
+  const ox = Math.max(-6, Math.min(6, mx0)) - sx, oy = Math.max(-8, Math.min(8, my0)) - sy;
+  for (const [x, y, col] of off) c.put(x + ox + ux * h1.ext, y + oy + uy * h1.ext, col);
+  h0.draws++; h1.draws++; TW.last = { face, hand: [h0.ext, h1.ext], off: [ox, oy], n: [main.length, off.length] };
+  if (TW.log.length < 400) TW.log.push([+h0.ext.toFixed(2), +h1.ext.toFixed(2)]); };
+// the far arm follows the second blade while twin blades are in the hands: it is lifted toward the aim, and it pushes out when it is its stab
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); const st = typeof itSel === 'function' ? itSel() : null;
+  if (!r || !st || !isTwin(st) || typeof rig === 'undefined') return r; const a = curAtk(); if (!a || !a.ak) return r;
+  const k = a.t / a.T, s = handOf(a), push = s === 1 ? Math.sin(Math.max(0, Math.min(1, (k - a.ak.w) / Math.max(.01, a.ak.sw))) * Math.PI) : 0;
+  r.aF = Math.max(-.5, Math.min(2.9, rig.a - .55)); r.eF = .9 - .65 * push; return r; });
+// the off-hand slot is the second blade's: no shield while twin blades are held (the Gear slot itself is not touched: it is read-only here)
+if (typeof shClaims === 'function') shClaims = extendFn(shClaims, o => function () { try { const st = typeof itSel === 'function' ? itSel() : null; if (st && isTwin(st)) return false; } catch (e) { globalThis.softFail?.(e); } return o.apply(this, arguments); });
+TW.offhandTaken = () => { try { return isTwin(itSel()); } catch (e) { return false; } };
+})();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
 // icons from previews/gpt_icons/plan/ packed into src/modules/item_art.js (tools/build_item_art.py, folder previews/gpt_icons/icons2/plan9).
@@ -77794,7 +77989,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="b8ee07000c2e";
+<script>window.GD_BUILD="5c3e5d2bea58";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
