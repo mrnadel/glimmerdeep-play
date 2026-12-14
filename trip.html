@@ -29602,8 +29602,9 @@ const rdColdHere=()=>{ const P=rdP(), L=P.land, nt=typeof daylight01==='function
 function rdWarm(){ if(vbWarm()) return true; const x=rdCx(), y=rdFeet(), n=(a,b,r)=>Math.abs(a-x)<r&&Math.abs(b-y)<r*.8; if(y>surf[clamp(Math.round(x),0,W-1)]+60) return true; if(typeof Home!=='undefined'&&Home.inside&&Home.inside()) return true; if(RDG.hearth&&n(RDG.hearth.x,RDG.hearth.y,90)) return true;
   for(const t of torches) if(n(t.x,t.y,56)) return true; try{ if(typeof FU!=='undefined') for(const o of FU.list) if(!o.burn&&/^(campfire|fireplace|brazier|lantern|bonfire)/.test(o.k)&&n(o.x+o.w/2,o.y+o.h,70)) return true; }catch(e){ globalThis.softFail?.(e); } return false; }
 function rdTrouble(dt){ if(window.__rdNoCold) return; const P=rdP(); if((RDG.warmT-=dt)<0){ RDG.warmT=.5; RDG.warmNear=rdWarm(); RDG.cold0=rdColdHere(); RDG.warm=!RDG.cold0||RDG.warmNear; }
-  if(RDG.cold0&&!RDG.warm){ RDG.cold=Math.min(60,(RDG.cold||0)+dt); if(RDG.cold>4&&!RDG.coldSaid){ RDG.coldSaid=true; rdSay('The cold bites. A fire, a camp or the shelter of the earth will keep you warm.'); } if(RDG.cold>25&&player.hp>0){ RDG.coldHit=(RDG.coldHit||0)+dt; if(RDG.coldHit>6){ RDG.coldHit=0; hpHurt(player,1,'cold',P.land==='snow'||P.ice?0:1); } } }
+  if(RDG.cold0&&!RDG.warm){ RDG.cold=Math.min(60,(RDG.cold||0)+dt*rdWetK()); if(RDG.cold>4&&!RDG.coldSaid){ RDG.coldSaid=true; rdSay('The cold bites. A fire, a camp or the shelter of the earth will keep you warm.'); } if(RDG.cold>25&&player.hp>0){ RDG.coldHit=(RDG.coldHit||0)+dt; if(RDG.coldHit>6){ RDG.coldHit=0; hpHurt(player,1,'cold',P.land==='snow'||P.ice?0:1); } } }
   else RDG.cold=Math.max(0,(RDG.cold||0)-dt*2.5);
+function rdWetK(){ try{ const x=clamp(Math.round(rdCx()),0,W-1), y=Math.round(rdFeet()); return typeof Fluids!=='undefined'&&Fluids.at(x,y-6)?3:(typeof CL!=="undefined"&&CL.wet>.5?1.6:1); }catch(e){ return 1; } }   // in the water the cold takes hold 3x faster; soaked clothes 1.6x
   const fog=P.land==='swamp'&&typeof daylight01==='function'&&daylight01()<.3; if(fog){ window.__forceFog=.6; RDG.fogged=true; } else if(RDG.fogged&&P.trait!=='mist'){ window.__forceFog=0; RDG.fogged=false; } }
 const rdHash=t=>{ let h=2166136261; for(let i=0;i<t.length;i++) h=Math.imul(h^t.charCodeAt(i),16777619); return (h>>>0)+':'+t.length; }, rdPreKey=()=>RDG.edits+'|'+(typeof Inventory!=='undefined'?rdHash(JSON.stringify(Inventory.save())):0)+'|'+RDG.loads.length;   // the land and the chests as the early save caught them
 // the hand's edits only: the living land (villagers building, snow, sand settling, trees grown near) changes the land every second,
@@ -48566,7 +48567,7 @@ function tmpAt(who){ const P = RD.PLACES[RD.place]; if(!P || !who) return 12; co
   let t = tmpAir(P); const under = clamp((feet - surf[x] - 24) / 60, 0, 1), open = 1 - under;
   t -= open * ((sky.rain || 0) * 4 + (sky.storm ? 5 : 0) + wind * 2.5 + (window.Weather2 ? (+Weather2.state().snow || 0) * 3 : 0));
   t += (11 - t) * under * .8;   // the earth keeps its own mild warmth
-  if(typeof Fluids !== 'undefined' && Fluids.at(x, feet - 6)) t = Math.min(t - 6, 14);
+  if(typeof Fluids !== 'undefined' && Fluids.at(x, feet - 6)) t = Math.min(t - 10, 12);
   if(RDG.warmNear && under < .5) t = Math.max(t + 14, 12);   // (a fire or a roof; deep earth is counted above)
   const res = window.GearLook && GearLook.totals ? GearLook.totals().cold || 0 : 0; if(t < 10 && res) t += (10 - t) * Math.min(.8, res);
   return t; }
@@ -78241,7 +78242,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="729836f9c7fd";
+<script>window.GD_BUILD="ed01a5312172";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
