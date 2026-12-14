@@ -18713,7 +18713,7 @@ cbSpent=extendFn(cbSpent,o=>function(p,m){ const r=o.apply(this,arguments), k=p.
     ctx.restore(); }); }
 // the loaded state, seen on the weapon: a crossbow shows its bolt in the groove, a flintlock a lit spark at the pan; while it reloads the crank (crossbow)
 // or the spark ring (flintlock) turns around the hand; the moment it is ready a bright cross flashes there.
-{ mvfGlow=extendFn(mvfGlow,o=>function(Sd){ o(Sd); const k=wmKind(), K=k&&WMV.K[k]; if(!K||!K.gun||CB.dead||!rig.hand||(k==='crossbow'&&window.CrossbowLooks&&CrossbowLooks.on)) return; const h=rig.hand, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d, C=Items.TIERS[Items.stats(itSel()).tier|0].metal;
+{ mvfGlow=extendFn(mvfGlow,o=>function(Sd){ o(Sd); const k=wmKind(), K=k&&WMV.K[k]; if(!K||!K.gun||CB.dead||!rig.hand||(k==='crossbow'&&window.CrossbowLooks&&CrossbowLooks.on)||(window.GunLooks&&GunLooks.owns())) return; const h=rig.hand, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d, C=Items.TIERS[Items.stats(itSel()).tier|0].metal;
     ctx.save(); ctx.imageSmoothingEnabled=false; const put=(x,y,c)=>{ ctx.fillStyle=c; ctx.fillRect(Math.floor(x)*Sd,Math.floor(y)*Sd,Sd,Sd); }, rl=WMV.rl[k]&&WMV.cd[k]>0;
     if(wmLoaded(k)){ if(k==='crossbow'){ for(let i=3;i<=10;i++) put(h.x+ux*i,h.y+uy*i,i>8?C[2]:'#b8854f'); put(h.x+ux*3-uy,h.y+uy*3+ux,'#f4ead0'); put(h.x+ux*3+uy,h.y+uy*3-ux,'#f4ead0'); }
       else if(Math.sin(time*9)>-.4){ put(h.x+ux*6,h.y+uy*6,'#fff3c0'); put(h.x+ux*7,h.y+uy*7,'#ffb84a'); } }
@@ -76512,7 +76512,7 @@ const mix = (a, b, t) => { const A = toRgb(a), B = toRgb(b); return hex(A[0] + (
 const PROFILE = {
   // ---- group 1: guns
   crossbow: { cls: 'gun', eq: 'gun', rg: 1, mute: 'cb_twang', pb: 1, vol: .8, hs0: .04, hsR: .025, sh: 1.4, rec: 26, fl: 8, fc: '#f4ead0', fmix: .3, fk: 'snap', sm: 0, shell: 'bolt', rl: 'rl_crossbow', rk: 'crank' },
-  flintlock: { cls: 'gun', eq: 'gun', rg: 1, mute: 'cb_twang', pb: 1, vol: .85, hs0: .045, hsR: .03, sh: 1.8, rec: 42, fl: 11, fc: '#ffd27a', fmix: .15, fk: 'flash', sm: 1, shell: 'cap', rl: 'rl_flintlock', rk: 'powder' },
+  flintlock: { cls: 'gun', eq: 'gun', rg: 1, mute: 'cb_twang', pb: 1, vol: .85, hs0: .045, hsR: .03, sh: 1.8, rec: 42, fl: 5, fc: '#ffd27a', fmix: .15, fk: 'flash', sm: 0, shell: 'cap', rl: 'rl_flintlock', rk: 'powder' },
   beam_cutter: { cls: 'gun', eq: 'tech', rg: 1, mute: 'cb_twang', pb: 1, vol: .7, hs0: .035, hsR: .02, sh: .8, rec: 6, fl: 10, fc: '#fff3b0', fmix: .35, fk: 'hum', sm: 0, shell: null, rl: 'rl_beam', rk: 'vent' },
   // ---- group 2: heavy melee. mute: the light swish it replaces. dip: the body sinks with the weight.
   mace: { cls: 'heavy', eq: 'blade', mute: 'cb_slash', pb: .95, vol: .8, hs0: .05, hsR: .03, sh: 2, fl: 5, fc: '#ffe8c0', fmix: .4, fk: 'puff', dip: .1 },
@@ -76550,8 +76550,8 @@ const PROFILE = {
   // @@WF-P5 (space kinds)
 };
 // named touches of an item (by its id, no list to rot): the variant picks its own sound id and bends the profile
-const VARIANT = [[/^(?!.*rail).*rifle/, 'rifle', 'flintlock', { pb: .8, vol: 1, hs0: .055, hsR: .025, sh: 2.6, rec: 70, fl: 17, shell: 'case', rk: 'ram' }],
-  [/rail/, 'rail', 'flintlock', { pb: 1.1, vol: .8, fc: '#9ae8ff', fmix: .5, fl: 14, rec: 30, sh: 1.6, sm: 0, shell: 'cell', rl: 'rl_rail', rk: 'cell' }]
+const VARIANT = [[/^(?!.*rail).*rifle/, 'rifle', 'flintlock', { pb: .8, vol: 1, hs0: .055, hsR: .025, sh: 2.6, rec: 70, fl: 7, shell: 'case', rk: 'ram' }],
+  [/rail/, 'rail', 'flintlock', { pb: 1.1, vol: .8, fc: '#9ae8ff', fmix: .5, fl: 6, rec: 30, sh: 1.6, sm: 0, shell: 'cell', rl: 'rl_rail', rk: 'cell' }]
   ,[/toll/, 'toll', 'mace', { pb: .7, vol: 1, sh: 2.4, hs0: .06, fc: '#f0c648', fmix: .5, fl: 9, fk: 'ring' }]
   // @@WF-V
 ];
@@ -76656,7 +76656,7 @@ Mobs.hooks.tick.push(function wfTick(dt) { for (const f of FL) if (f.on && (f.t 
     else if (f.k === 'hum') { for (let i = 0; i < 8; i++) { const an = i / 8 * 6.2832 + u * 3, r = 2 + u * f.size * .5; put(f.x + Math.cos(an) * r, f.y + Math.sin(an) * r, i & 1 ? '#fff7dc' : f.col, a); } put(f.x, f.y, '#fff7dc', a); }
     else if (f.k === 'ring') { const n = Math.ceil(f.size * 5), r = f.size * (.3 + .7 * u); for (let i = 0; i < n; i++) { const an = i / n * 6.2832; put(f.x + Math.cos(an) * r, f.y + Math.sin(an) * r, i % 3 ? f.col : '#fff7dc', a); } }
     else { for (let i = 0; i < 4; i++) put(f.x + f.ux * (1 + u * f.size) + px * (i - 1.5) * u * 2, f.y + f.uy * (1 + u * f.size) + py * (i - 1.5) * u * 2, i & 1 ? f.col : '#fff7dc', a); } }
-  if (rl && g && g.id === rl.id && !(g.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) && !(typeof WMV !== 'undefined' && WMV.rl && WMV.rl[g.kind] && WMV.cd[g.kind] > 0)) { const h = handPos(), dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, u = clamp((time - rl.t0) / rl.dur, 0, 1), lc = g.spark[0], tt = time;
+  if (rl && g && g.id === rl.id && !(g.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) && !(window.GunLooks && GunLooks.owns()) && !(typeof WMV !== 'undefined' && WMV.rl && WMV.rl[g.kind] && WMV.cd[g.kind] > 0)) { const h = handPos(), dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, u = clamp((time - rl.t0) / rl.dur, 0, 1), lc = g.spark[0], tt = time;
     if (!rl.done) { if (rl.k === 'crank') { const n = 2, w = tt * 14; for (let i = 0; i < n; i++) put(h.x + Math.cos(w + i * 3.1416) * 4, h.y + Math.sin(w + i * 3.1416) * 4, lc, .9); }
       else if (rl.k === 'powder') { for (let i = 0; i < 3; i++) { const k = (tt * 3 + i / 3) % 1; if (u < .8) put(h.x + ux * 5, h.y + uy * 5 + k * 6, i ? '#6a6670' : '#a8a2b0', 1 - k); } if (u > .55) { const k = (u - .55) / .45; for (let i = 3; i <= 3 + Math.floor(k * 4); i++) put(h.x + ux * (3 + i), h.y + uy * (3 + i) - 1, i & 1 ? '#a8a2b0' : '#6a6670'); } }
       else if (rl.k === 'ram') { const k = u < .5 ? u * 2 : 2 - u * 2; for (let i = 2; i <= 2 + Math.round(k * 8); i++) put(h.x + ux * i, h.y + uy * i, i & 1 ? '#b8854f' : '#8a6a4a'); }
@@ -78357,6 +78357,7 @@ function pose(Sd) { const st = typeof itSel === 'function' && ITM ? itSel() : nu
   const r = s.rl, u = r ? Math.max(0, Math.min(1, r.t / r.dur)) : 1, h = rig.hand || { x: player.x + 3, y: player.y + 6 }, dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, tx = -uy, ty = ux, tt = time;
   // the crossbow's crank, bolt and window are drawn on the weapon itself (xbowlooks_game.js)
   if (P.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) return;
+  if (window.GunLooks && GunLooks.owns()) return;
   ctx.save(); ctx.imageSmoothingEnabled = false; const Q = [], q = (x, y, c, a) => Q.push([Math.floor(x), Math.floor(y), c, a == null ? 1 : a]);
   const col = (D.types[P.ammo] || {}).col || '#cfd8e0', k = r ? (r.heat ? 'vent' : POSE[P.kind] || (P.mode === 'clip' ? 'ram' : 'vent')) : dn.k;
   const sq = (x, y, c, a) => { q(x, y, c, a); q(x + 1, y, c, a); q(x, y + 1, c, a); q(x + 1, y + 1, c, a); };   // a 2 x 2 dot
@@ -79538,6 +79539,260 @@ if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tic
     if (p < FETCH1 && u >= FETCH1) say('cb_hit', .22, 1.9); }
   if (p != null && u == null && S.loaded) XB.seated = now();
   was.u = u; was.win = S.win; } catch (e) { XB.stat.err++; globalThis.softFail?.(e); } });
+})();
+// The guns (owner 2026-12-14: "same process for every weapon: animations, visuals and feel"; the three shared one drawn gun). Looks only: no damage, ammo or timing number is here.
+//  - HELD, one design per item, 1 px strokes, no outline ring: the FLINT PISTOL (curved grip, brass butt, flint cock, flared muzzle), the BLACK IRON hand cannon (short fat
+//    barrel, two bands, belled mouth), the LONG RIFLE (long wooden stock with a brass buttplate, barrel bands, front sight) and the RAIL RIFLE (dark block stock, two rails, four coil
+//    rings, a power cell under it). Drawn over the body, with his hands on it.
+//  - STATE on the weapon (never words): the flint cock falls with the shot and clicks back up when the next one is ready; a pan spark while the R blast is loaded; the rail's
+//    coils go dark with a shot and light one after another until it is charged; an empty rail stays dark; a perfect reload leaves a gold glint on the muzzle.
+//  - BODY: a one-hand pistol aim with the free arm back, a shouldered rifle with both hands, a low wide brace for the rail; every shot throws him back (the pistol flips up,
+//    the rifle shoves his whole weight back, the rail drives him into his back leg).
+//  - RELOAD: muzzle up, the ball dropped in, the ramrod pumped, the cock drawn back; the rail spits its spent cell, takes a new one from the hip and lights coil by coil.
+// The reload is read from Ammo's state (A.S[id].rl, its own times and window); the launch point is one row each in Muzzle.PER_ITEM. Plain data; no randomness.
+(function () {
+'use strict';
+const HL = window.HeldLooks;
+if (!HL || !HL.look || !HL.look.flintlock || typeof Items === 'undefined') return;
+const GL = window.GunLooks = { on: true, shot: -9, big: false, seated: -9, last: null, stat: { drawn: 0, err: 0 } };
+const now = () => typeof time === 'number' ? time : 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const seg = (u, a, b) => clamp((u - a) / (b - a), 0, 1);
+const err = e => { GL.stat.err++; globalThis.softFail?.(e); };
+// ---------- the designs (data): fwd = how far ahead of the grip fist the art sits, tip = [along, down] of the muzzle, far = the free or second hand, kick = how hard it throws him
+const DESIGN = {
+  flint_pistol: { t: 'pistol', black: 1, drop: 1, fwd: 2, tip: [10, -2], far: null, kick: .26, rise: .42, back: 1, up: -.95, mouth: [10, -2], lock: [1, -3], carry: .55 },
+  black_iron_flintlock: { t: 'cannon', black: 1, drop: 2, fwd: 2, tip: [10, -2], far: null, kick: .34, rise: .5, back: 2, up: -.95, mouth: [10, -2], lock: [0, -5], carry: .55 },
+  long_rifle: { t: 'rifle', drop: 1, fwd: 2, tip: [19, -2], far: [7, 1], kick: .36, rise: .34, back: 3, up: -1.3, mouth: [18, -2], lock: [0, -4], carry: .95 },
+  rail_rifle: { t: 'rail', drop: 1, fwd: 1, tip: [18, -2], far: [6, 2], kick: .34, rise: .16, back: 3, up: -.35, mouth: [17, -2], lock: [2, 3], carry: .95 } };
+GL.DESIGN = DESIGN;
+const heldSt = () => { try { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && DESIGN[d.id] ? st : null; } catch (e) { return null; } };
+const heldD = () => { const st = heldSt(); return st ? DESIGN[Items.def(st).id] : null; };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+GL.owns = () => GL.on && !!heldSt();
+// ---------- the state: { rl: progress 0..1 or null, win, perf, loaded, fumble, cocked, charge 0..4, blast: the R move is loaded } ----------
+function state() {
+  const S = { rl: null, win: false, perf: false, loaded: true, fumble: false, cocked: true, charge: 4, blast: false }, st = heldSt(); if (!st) return S;
+  try { const A = window.Ammo, P = A && A.on && !A.sandbox() && A.profOf ? A.profOf(st) : null, s = P && A.S[P.id];
+    if (s) { if (s.rl) { const u = clamp(s.rl.t / s.rl.dur, 0, 1); S.rl = u; S.win = !s.rl.tapped && u >= s.rl.pw[0] && u <= s.rl.pw[1]; S.fumble = !!s.rl.fumbled; S.loaded = false; } else { S.loaded = s.cur >= 1; S.perf = !!s.perf && S.loaded; } }
+    const since = now() - GL.shot;
+    S.cocked = S.rl == null && S.loaded && since > .08 && !(typeof CB !== 'undefined' && CB.cd > .06);
+    S.charge = S.rl != null ? Math.floor(seg(S.rl, .66, .96) * 4.01) : !S.loaded ? 0 : Math.floor(clamp((since - .06) / .3, 0, 1) * 4.01);
+    S.blast = typeof WMV !== 'undefined' && !!WMV.ld && WMV.ld.flintlock !== 0 && S.rl == null; } catch (e) { err(e); }
+  return S; }
+GL.state = state;
+// the next shot brings the gun back on line: no kick while an attack has not fired yet (it leaves from where the barrel is drawn)
+const winding = () => { const a = typeof CB !== 'undefined' ? CB.atk : null; return !!(a && a.akFire && a.t <= a.akFire * a.T + .001); };
+const kickT = d => { if (winding()) return 0; const t = (now() - GL.shot) / (d.kick * (GL.big ? 1.5 : 1)); return t >= 0 && t < 1 ? Math.sin(Math.min(1, t * 3) * Math.PI / 2) * (1 - t * t) * (GL.big ? 1.45 : 1) : 0; };
+// how far into the reload pose the weapon and body are (0 aiming, 1 loading)
+const loadW = u => u == null ? 0 : EI(u < .14 ? u / .14 : u > .88 ? (1 - u) / .12 : 1);
+
+// ---------- the palettes ----------
+const shade = c => [Math.round(c[0] * .4), Math.round(c[1] * .34), Math.round(c[2] * .42) + 10];
+const WALNUT = { w: [214, 112, 56], u: [164, 74, 40], y: [104, 44, 36] };
+const BRASS = [[255, 232, 150], [222, 170, 70], [150, 102, 44]], GOLD = [[255, 244, 192], [255, 205, 84]], FLINT = [[214, 220, 232], [138, 144, 164]], SKIN = [[255, 210, 166], [232, 160, 114], [168, 95, 70]];
+const GLOW = [[255, 255, 255], [160, 244, 255], [70, 200, 232], [44, 92, 128]], DARK = [46, 50, 76], ROD = [[236, 208, 150], [176, 138, 86]];
+
+// ---------- the drawings: T = { px(s,k,c), line(s0,k0,s1,k1,c) } in weapon space (s along from the grip, k down), P = the metal ramp and wood ----------
+function cock(T, P, s, k, cocked, S) {
+  if (cocked) { T.line(s, k + 1, s - 1, k, P.m); T.px(s - 1, k - 1, P.l); T.px(s, k - 1, S.win ? GOLD[0] : FLINT[0]); T.px(s + 1, k - 1, FLINT[1]); }
+  else { T.line(s, k + 1, s + 1, k, P.m); T.px(s + 2, k, FLINT[0]); T.px(s + 2, k + 1, FLINT[1]); } }
+const ART = {
+  pistol(T, P, S) {
+    // the curved grip, down and back, with a brass butt cap
+    T.line(-1, 0, 2, 0, P.w); T.line(-1, 1, 1, 1, P.u); T.line(-2, 1, -3, 3, P.w); T.line(-1, 2, -2, 3, P.u); T.line(-1, 1, -2, 2, P.w);
+    T.px(-3, 4, BRASS[0]); T.px(-2, 4, BRASS[1]); T.px(-4, 3, BRASS[2]); T.px(-4, 4, BRASS[2]);
+    // the fore end under the barrel, the trigger and its guard
+    T.line(2, 0, 6, 0, P.w); T.line(3, 1, 4, 1, P.y); T.px(1, 2, BRASS[1]); T.px(2, 2, BRASS[2]); T.px(3, 1, BRASS[2]);
+    // the barrel: a lit top row over its dark side, a brass band, the flared mouth
+    T.line(0, -2, 9, -2, P.l); T.line(0, -1, 9, -1, P.d); T.px(2, -2, P.h); T.px(3, -2, P.h); T.px(6, -2, BRASS[0]); T.px(6, -1, BRASS[2]); T.px(6, 0, BRASS[2]);
+    T.px(9, -3, P.h); T.px(10, -3, P.h); T.px(10, -2, P.l); T.px(10, -1, P.m); T.px(9, 0, P.d); T.px(10, 0, P.e);
+    cock(T, P, 0, -4, S.cocked, S); },
+  cannon(T, P, S) {
+    T.line(-1, 0, 3, 0, P.w); T.line(-1, 1, 3, 1, P.u); T.line(-2, 1, -3, 3, P.w); T.line(-1, 2, -3, 4, P.u); T.line(-3, 4, -4, 4, P.y); T.px(-3, 2, P.w); T.px(2, 2, P.d); T.px(3, 2, P.d);
+    // the fat barrel, three rows and two iron bands, a belled mouth
+    T.line(0, -4, 8, -4, P.h); T.line(0, -3, 8, -3, P.l); T.line(0, -2, 8, -2, P.m); T.line(0, -1, 8, -1, P.d);
+    for (const s of [1, 5]) { T.line(s, -4, s, -1, P.d); T.px(s, -5, P.l); T.px(s + 1, -3, P.h); }
+    T.line(9, -5, 9, 0, P.m); T.line(10, -5, 10, 0, P.d); T.px(9, -5, P.h); T.px(10, -5, P.h); T.px(9, -4, P.l); T.px(10, -2, [36, 28, 44]); T.px(10, -3, [36, 28, 44]);
+    cock(T, P, -1, -5, S.cocked, S); },
+  rifle(T, P, S) {
+    // the stock: brass plate, the deep butt, the narrow wrist
+    T.line(-9, 0, -9, 3, BRASS[1]); T.px(-9, 0, BRASS[0]); T.line(-8, 0, -5, 0, P.w); T.line(-8, 1, -4, 1, P.w); T.line(-8, 2, -6, 2, P.u); T.line(-8, 3, -7, 3, P.y);
+    T.line(-4, 0, 1, 0, P.w); T.line(-3, 1, -1, 1, P.u);
+    // the lock plate, trigger and guard
+    T.line(0, -1, 3, -1, BRASS[1]); T.px(3, -1, BRASS[2]); T.px(0, 2, P.d); T.px(1, 2, P.d); T.px(2, 1, P.d);
+    // the long barrel over the wooden fore end
+    T.line(1, -3, 18, -3, P.l); T.line(1, -2, 18, -2, P.d); T.line(2, 0, 12, 0, P.w); T.line(3, -1, 13, -1, P.u); T.line(4, 1, 6, 1, P.y);
+    T.px(2, -3, P.h); T.px(5, -3, P.h); T.px(6, -3, P.h); T.px(16, -3, P.h);
+    // barrel bands, the rear sight, the front sight blade, the muzzle ring
+    for (const s of [9, 13]) { T.px(s, -3, BRASS[0]); T.px(s, -2, BRASS[1]); T.px(s, -1, BRASS[1]); T.px(s, 0, BRASS[2]); }
+    T.px(4, -4, P.m); T.px(17, -4, P.l); T.px(17, -5, P.h); T.px(19, -3, P.h); T.px(19, -2, P.m); T.px(18, -1, P.d);
+    cock(T, P, 0, -4, S.cocked, S); },
+  rail(T, P, S) {
+    // the stock: an angled dark block with a lit top edge and a padded end
+    T.line(-8, -1, -8, 2, P.d); T.line(-7, -2, -4, -2, P.l); T.line(-7, -1, -3, -1, P.m); T.line(-7, 0, -3, 0, P.d); T.line(-7, 1, -6, 1, P.d); T.px(-7, 2, P.e); T.px(-2, 1, P.d);
+    // the receiver
+    T.line(-2, -4, 3, -4, P.h); T.line(-3, -3, 4, -3, P.l); T.line(-3, -2, 4, -2, P.m); T.line(-2, -1, 4, -1, P.d); T.line(-1, 0, 3, 0, P.d);
+    T.px(0, -2, S.charge >= 4 ? GLOW[1] : GLOW[3]); T.px(2, -2, S.charge >= 4 ? GLOW[1] : GLOW[3]); T.px(0, 1, P.d); T.px(1, 2, P.d); T.px(2, 1, P.d);
+    // the two rails and their forked ends
+    T.line(5, -4, 17, -4, P.l); T.line(5, 0, 17, 0, P.m); T.px(18, -4, P.h); T.px(18, 0, P.l); T.px(6, -4, P.h); T.px(11, -4, P.h); T.line(5, -2, 16, -2, DARK);
+    // four coil rings; each lights when its charge has come
+    const full = S.charge >= 4, hot = now() - GL.shot < .07, pulse = full ? (Math.floor(now() * 9) % 5) : -1;
+    for (let i = 0; i < 4; i++) { const s = 6 + i * 3, on = hot || i < S.charge, c = hot ? GLOW[0] : on ? (pulse === i ? GLOW[0] : GLOW[1]) : GLOW[3];
+      T.px(s, -5, on ? GLOW[2] : DARK); T.px(s, -3, c); T.px(s, -2, c); T.px(s, -1, on ? GLOW[2] : GLOW[3]); T.px(s, 1, on ? GLOW[2] : DARK); T.px(s + 1, -3, on ? GLOW[2] : DARK); T.px(s + 1, -1, DARK); }
+    if (full) T.px(17, -2, (Math.floor(now() * 12) & 1) ? GLOW[1] : GLOW[2]);
+    // the cell under the receiver (gone while it is changed)
+    if (S.rl == null || S.rl >= .62) { const on = S.loaded || S.rl != null; T.line(0, 3, 4, 3, on ? GLOW[1] : GLOW[3]); T.line(0, 4, 4, 4, on ? GLOW[2] : DARK); T.px(-1, 3, P.l); T.px(-1, 4, P.d); T.px(5, 3, P.l); T.px(5, 4, P.d); }
+    T.line(-1, 2, 5, 2, P.d); } };
+
+// what the hands do while it loads: draws the ball, the rod or the cell and returns the free hand's place
+function loading(T, P, S, d) {
+  const u = S.rl, hip = [-4, 7];
+  if (d.t === 'rail') {
+    // the spent cell falls, dim; a new one comes from the hip, is slammed home
+    if (u < .34) { const f = seg(u, .08, .34); if (u >= .08) { T.line(0, 4 + Math.round(f * f * 12), 3, 4 + Math.round(f * f * 12), GLOW[3]); T.px(4, 4 + Math.round(f * f * 12), P.d); T.px(1, 2 + Math.round(f * 4), [170, 176, 190]); } return [2, 3]; }
+    if (u < .62) { const f = EI(seg(u, .34, .62)), s = Math.round(L(f, -5, 0)), k = Math.round(L(f, 10, 3) + Math.sin(f * Math.PI) * 2); T.line(s, k, s + 4, k, GLOW[1]); T.line(s, k + 1, s + 4, k + 1, GLOW[2]); T.px(s - 1, k, P.l); T.px(s + 5, k, P.l); return [s + 2, k + 2]; }
+    if (u < .7) return [2, 6];
+    return d.far; }
+  const [ms, mk] = d.mouth;
+  if (u < .14) return hip;
+  if (u < .36) { const f = EI(seg(u, .14, .36)), s = Math.round(L(f, hip[0], ms + 2)), k = Math.round(L(f, hip[1], mk - 1) - Math.sin(f * Math.PI) * 4);
+    T.px(s, k, [236, 240, 250]); T.px(s + 1, k, [176, 180, 196]); T.px(s, k + 1, [176, 180, 196]); T.px(s + 1, k + 1, [110, 112, 130]); return [s, k + 2]; }
+  if (u < .74) { const m = .5 - .5 * Math.cos(seg(u, .36, .74) * Math.PI * 4), len = d.t === 'rifle' ? 9 : 6, out = Math.round(L(m, len, 1));
+    // the ramrod: in line with the bore, standing out of the muzzle, pumped twice
+    T.line(ms + 1, mk, ms + out, mk, ROD[0]); T.line(ms + 1, mk + 1, ms + out, mk + 1, ROD[1]); T.px(ms + out + 1, mk, BRASS[0]); T.px(ms + out + 1, mk + 1, BRASS[1]);
+    return [ms + out + 1, mk + 2]; }
+  if (u < .84) { const f = seg(u, .74, .84); T.line(Math.round(L(f, ms + 2, 3)), Math.round(L(f, mk - 2, 5)), Math.round(L(f, ms + 7, 9)), Math.round(L(f, mk - 3, 4)), ROD[0]); return [Math.round(L(f, ms, 3)), Math.round(L(f, mk, 3))]; }
+  return [d.lock[0], d.lock[1] + 1]; }
+
+function paint(out, hx, hy, dx, dy, ext, id, P0, S, withHands) {
+  const d = DESIGN[id]; if (!d) return;
+  // a red walnut, apart from his skin and his tunic; black iron is dark with one bright edge along the top
+  const P = Object.assign({}, P0, WALNUT, d.black ? { h: P0.h, l: P0.m, m: P0.d, d: P0.e, e: shade(P0.e) } : null);
+  const solid = new Map(), top = new Map(), key = (x, y) => x * 1000 + y;
+  let layer = solid;
+  const nx = dx < 0 ? dy : -dy, ny = dx < 0 ? -dx : dx;                              // "down" across the weapon
+  // the art sits `drop` px under the fist's line, so the barrel stays below his eyes
+  const at = (s, k) => [Math.floor(hx + dx * (s + d.fwd + ext) + nx * (k + d.drop)), Math.floor(hy + dy * (s + d.fwd + ext) + ny * (k + d.drop))];
+  const px = (s, k, c) => { const q = at(s, k); layer.set(key(q[0], q[1]), [q[0], q[1], c]); };
+  const line = (s0, k0, s1, k1, c) => { let [x0, y0] = at(s0, k0); const [x1, y1] = at(s1, k1), ax = Math.abs(x1 - x0), ay = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = ax + ay;
+    for (let i = 0; i < 48; i++) { layer.set(key(x0, y0), [x0, y0, c]); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 >= ay) { e += ay; x0 += sx; } if (e2 <= ax) { e += ax; y0 += sy; } } };
+  const T = { px, line };
+  ART[d.t](T, P, S);
+  let far = d.far;
+  if (S.rl != null) far = loading(T, P, S, d);
+  if (withHands) { const hand = (s, k) => { px(s - 1, k, SKIN[0]); px(s, k, SKIN[1]); px(s - 1, k + 1, SKIN[1]); px(s, k + 1, SKIN[2]); };
+    if (far) hand(far[0], far[1]); hand(-d.fwd, -d.drop); }
+  // cues: over everything, with no edge of their own
+  layer = top;
+  const star = (s, k, r, c) => { px(s, k, GOLD[0]); for (let i = 1; i <= r; i++) { px(s + i, k, c); px(s - i, k, c); px(s, k + i, c); px(s, k - i, c); } };
+  if (S.win) star(d.lock[0], d.lock[1], 2 + (Math.floor(now() * 10) & 1), (Math.floor(now() * 14) & 1) ? GOLD[0] : GOLD[1]);
+  if (S.fumble && S.rl != null && (Math.floor(now() * 18) & 1)) { px(d.lock[0] + 1, d.lock[1] - 2, [200, 196, 204]); px(d.lock[0] - 1, d.lock[1] - 3, [150, 146, 158]); }
+  const sd = (now() - GL.seated) / .25; if (withHands && sd >= 0 && sd < 1) star(d.lock[0], d.lock[1], Math.max(1, Math.round(3 * (1 - sd))), [255, 255, 255]);
+  if (S.perf && (Math.floor(now() * 6) % 3) === 0) star(d.tip[0] + 1, d.tip[1], 1, GOLD[1]);
+  // the R blast loaded: a small spark twinkling at the pan
+  if (S.blast && d.t !== 'rail' && Math.floor(now() * 8) % 7 < 2) { px(3, d.t === 'cannon' ? -5 : -4, GOLD[0]); px(3, d.t === 'cannon' ? -6 : -5, GOLD[1]); }
+  // smoke lifting from the muzzle after a shot
+  const sm = (now() - GL.shot) / .9; if (withHands && sm > .12 && sm < 1 && S.rl == null && d.t !== 'rail') { const q = at(d.tip[0] + 1, d.tip[1]); for (let i = 0; i < 3; i++) { const x = q[0] + Math.round(Math.sin(now() * 6 + i * 2) * (1 + sm)), y = q[1] - Math.round(sm * 7) - i * 2; if (sm + i * .18 < 1) top.set(key(x, y), [x, y, i ? [128, 122, 134] : [186, 180, 190]]); } }
+  const ring = new Map();
+  for (const [x, y, c] of solid.values()) for (const [ox, oy] of [[1, 0], [0, 1]]) { const k = key(x + ox, y + oy); if (!solid.has(k)) ring.set(k, [x + ox, y + oy, c]); }
+  if (withHands) for (const [x, y, c] of ring.values()) out(x, y, shade(c));
+  for (const [x, y, c] of solid.values()) out(x, y, c);
+  for (const [x, y, c] of top.values()) out(x, y, c); }
+GL.paint = paint;
+// the weapon's direction: the arm's, flipped up by the kick, stood up muzzle-high while it loads
+function posed(d, hx, hy, dx, dy, ext, S) {
+  const k = kickT(d), w = loadW(S.rl); let a = Math.atan2(dy, dx);
+  if (w > 0) a = L(w, a, d.up);
+  if (k > 0) a -= d.rise * k;
+  if (w > 0 || k > 0) { dx = Math.cos(a); dy = Math.sin(a); }
+  // the long guns stand on their butt by the hip while loading, so the muzzle is where his other hand can reach it
+  if (w > 0 && d.t === 'rifle') ext -= Math.round(4 * w);
+  // loading is done out in front of him, clear of his face
+  return { hx: hx + Math.round((d.t === 'rail' ? 0 : d.t === 'rifle' ? 3 : 2) * w), hy, dx, dy, ext: ext - Math.round(d.back * k) }; }
+
+const REST = { rl: null, win: false, perf: false, loaded: true, fumble: false, cocked: true, charge: 4, blast: false };
+const flintlock0 = HL.look.flintlock;
+HL.look.flintlock = function (c) {
+  const id = c.d && c.d.id; if (!GL.on || !DESIGN[id]) return flintlock0.apply(this, arguments);
+  GL.stat.drawn++;
+  // the hero's own frame: nothing at the held layer (the rig would ring every 1 px stroke and hide half of it behind his chest); it is drawn over the body below
+  if (typeof rput === 'function' && c.put === rput && typeof gearOk === 'function' && gearOk()) { const st = heldSt(), S = st && Items.def(st).id === id ? state() : REST; GL.last = { hx: c.hx, hy: c.hy, dx: c.dx, dy: c.dy, ext: c.ext || 0, P: c.P, S, id }; return; }
+  // (previews, icons and the muzzle measure: the weapon at rest, with no kick, loading tilt, smoke or glints: only the weapon's own pixels say where its muzzle is)
+  paint(c.put, c.hx, c.hy, c.dx, c.dy, c.ext || 0, id, c.P, REST, false); };
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments); try { const q = GL.last; GL.last = null; if (GL.on && q && G && G.rraw && heldSt()) { const p = posed(DESIGN[q.id], q.hx, q.hy, q.dx, q.dy, q.ext, q.S); paint((x, y, c) => G.rraw(x, y, c, 9), p.hx, p.hy, p.dx, p.dy, p.ext, q.id, q.P, q.S, true); } } catch (e) { err(e); } return r; });
+// the launch points: each gun's muzzle (fixed: it does not move with the reload or the kick)
+if (window.Muzzle && Muzzle.PER_ITEM) for (const id in DESIGN) { const d = DESIGN[id]; Muzzle.PER_ITEM[id] = { mode: 'tip', s: d.tip[0] + d.fwd + .5, y: d.tip[1] + d.drop - .5 }; }
+
+// ---------- the body ----------
+// the near arm: thrown up by the kick, brought in to load, carried low while running without having shot
+function armAim(a) {
+  const d = heldD(); if (!d || busy()) return a;
+  const S = state(), k = kickT(d), w = loadW(S.rl); let v = a;
+  if (w > 0) v = L(w, a, d.t === 'rail' ? .8 : d.t === 'rifle' ? .55 : 1.15);
+  else if (!CB.atk && now() - GL.shot > .9 && Math.abs(player.vx || 0) > 40) v = d.carry;
+  // an untouched aim is left exactly as it is: the barrel is the line the shot takes
+  return v === a && k <= 0 ? a : Q(v + (d.t === 'pistol' ? .34 : d.t === 'cannon' ? .42 : d.t === 'rifle' ? .26 : .14) * k); }
+if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o.apply(this, arguments); try { if (GL.on && heldSt()) { const a = armAim(rig.a); if (a !== rig.a) rig.a = rig.ta = a; } } catch (e) { err(e); } });
+function pose(s) {
+  const d = heldD(); if (!GL.on || !d || busy()) return null;
+  const S = state(), k = kickT(d), P = Object.assign({}, s), aim = isFinite(rig.a) ? rig.a : 1.4, still = Math.abs(player.vx || 0) < 8 && player.onGround, u = S.rl, w = loadW(u);
+  const stance = (hN, kN, hF, kF, y) => { if (still) { P.hN = hN; P.kN = kN; P.hF = hF; P.kF = kF; P.y = (s.y || 0) + y; P.ik = 0; } };
+  if (d.t === 'pistol' || d.t === 'cannon') { P.aF = d.t === 'cannon' ? aim - .35 : -.55; P.eF = d.t === 'cannon' ? .9 : .5; P.twist = (s.twist || 0) + .12; stance(.28, .18, -.28, .12, 0); }
+  else if (d.t === 'rifle') { P.aF = aim - .06; P.eF = .22; P.head = (s.head || 0) + .14; P.lean = (s.lean || 0) + .08; P.chest = (s.chest || 0) + .05; stance(.4, .34, -.4, .2, -.6); }
+  else { P.aF = aim - .12; P.eF = .7; P.lean = (s.lean || 0) + .16; P.head = (s.head || 0) + .08; stance(.62, .6, -.55, .4, -1.4); }
+  if (w > 0) {
+    P.head = L(w, P.head || 0, d.t === 'rail' ? .24 : -.06); P.lean = L(w, P.lean || 0, d.t === 'rail' ? .3 : .14);
+    if (still) { P.y = L(w, P.y || 0, -1.2); P.kN = L(w, P.kN || 0, .55); P.kF = L(w, P.kF || 0, .35); P.ik = 0; }
+    if (d.t === 'rail') {
+      if (u < .34) { P.aF = 1.2; P.eF = .6; }
+      else if (u < .62) { const f = EI(seg(u, .34, .62)); P.aF = L(f, .1, 1.1); P.eF = L(f, 1.3, .4); }
+      else if (u < .72) { P.aF = 1.0; P.eF = .15; P.y = (P.y || 0) - .8; P.lean += .1; } }
+    else {
+      if (u < .14) { P.aF = .2; P.eF = 1.1; }
+      else if (u < .36) { const f = EI(seg(u, .14, .36)); P.aF = L(f, .1, 2.2); P.eF = L(f, 1.3, .5); P.head = -.14; }
+      else if (u < .74) { const m = .5 - .5 * Math.cos(seg(u, .36, .74) * Math.PI * 4); P.aF = L(m, 2.6, 1.8); P.eF = L(m, .3, 1.1); P.y = (P.y || 0) - .9 * m; P.lean += .08 * m; P.head = L(m, -.1, .12); }
+      else if (u < .88) { P.aF = 1.2; P.eF = .7; } } }
+  if (k > 0) {
+    const m = d.t === 'rifle' ? 1 : d.t === 'rail' ? .85 : d.t === 'cannon' ? .9 : .45;
+    P.lean = (P.lean || 0) - .42 * k * m; P.head = (P.head || 0) - .2 * k * m; P.chest = (P.chest || 0) - .14 * k * m; P.twist = (P.twist || 0) - .24 * k * m;
+    if (still) { P.hN = (P.hN || 0) + .4 * k * m; P.hF = (P.hF || 0) - .5 * k * m; P.kF = (P.kF || 0) + .55 * k * m; P.kN = (P.kN || 0) + (d.t === 'rail' ? .3 : .1) * k; P.y = (P.y || 0) - 1.2 * k * m; P.ik = 0; } }
+  for (const key of ['twist', 'lean', 'chest', 'head', 'y', 'hN', 'kN', 'hF', 'kF', 'aF', 'eF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = pose(r || p); return q || r; } catch (e) { err(e); return r; } });
+
+// ---------- the shot and the sounds ----------
+const say = (name, vol, pitch) => { try { snd(name, vol, player.x + 3, player.y + 6, { pitch }); } catch (e) { globalThis.softFail?.(e); } };
+// layered over the gun's own report (weaponfeel): the flint striking, the weight of the charge
+const BANG = { pistol: [['tick', .45, 2.4], ['thud', .3, 1.6]], cannon: [['tick', .4, 1.8], ['blast', .5, .8], ['thud', .6, .7]], rifle: [['tick', .45, 2], ['thud', .55, .85], ['blast', .28, 1.7]], rail: [['tick', .5, .7], ['blast', .22, 2.3], ['thud', .35, 1.2]] };
+if (typeof fireShots === 'function') fireShots = extendFn(fireShots, o => function (p) {
+  const d = p === player ? heldD() : null; if (!d) return o.apply(this, arguments);
+  const r = o.apply(this, arguments);
+  GL.shot = now(); GL.big = typeof WMV !== 'undefined' && WMV.shotAt != null && Math.abs(now() - WMV.shotAt) < .05 || !!(arguments[1] && arguments[1].o && arguments[1].o.boom === 16);
+  for (const b of BANG[d.t]) say(b[0], b[1], b[2]);
+  return r; });
+let was = { u: null, win: false, cocked: true, charge: 4 };
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try {
+  const d = heldD(); if (!d) { was.u = null; return; }
+  const S = state(), u = S.rl, p = was.u, passed = v => p != null && u != null && p < v && u >= v;
+  if (d.t === 'rail') { if (passed(.08)) say('tick', .45, .6); if (passed(.62)) { say('thud', .55, 1.3); say('tick', .4, 1.6); } if (S.charge > was.charge && S.charge > 0 && (u != null || S.charge === 4)) say('tick', .22, 1 + S.charge * .28); }
+  else { if (passed(.36)) say('tick', .4, 1.3); if (passed(.45) || passed(.64)) say('thud', .28, 2); if (passed(.86)) say('tick', .4, 1.9);
+    // the cock drawn back: ready for the next shot
+    if (S.cocked && !was.cocked && now() - GL.shot < 2.5) say('tick', .28, 2.6); }
+  if (S.win && !was.win) say('tick', .4, 2.2);
+  if (p != null && u == null && S.loaded) GL.seated = now();
+  was.u = u; was.win = S.win; was.cocked = S.cocked; was.charge = S.charge; } catch (e) { err(e); } });
+
+// ---------- the text: what the guns do (they were written as stone throwers) ----------
+const TEXT = {
+  flint_pistol: 'A short barrel of black iron on a curved grip, struck by a flint. Click to shoot a ball straight where you aim. It flies a short way. Spends iron shot.',
+  black_iron_flintlock: 'A hand cannon of black iron with a belled mouth. Click to fire one big ball straight ahead, a short way. One round, then it reloads. Spends iron shot.',
+  long_rifle: 'A long barrel of star iron on a wooden stock, with a brass band and a sight. Click to shoot a ball far and true, through up to two foes. Spends iron shot.',
+  rail_rifle: 'Two rails of nightsteel ringed by coils that charge. Click to fire a slug in a straight line, through up to eight foes. Spends rail slugs.' };
+GL.TEXT = TEXT;
+for (const id in TEXT) { const d = Items.def(id); if (d) d.desc = TEXT[id]; }
+// a gun has no throw: its shot's speed and reach are the gun's own, so the sling body's "Throw speed" line goes
+{ const K = Items.KINDS && Items.KINDS.flintlock; if (K && K.rows) { const rows0 = K.rows; K.rows = function (s) { const r = rows0.apply(this, arguments); return Array.isArray(r) ? r.filter(q => !(q && q[0] === 'Throw speed')) : r; }; K.hint = 'click · shoot'; } }
 })();
 // Facing left the hero's idle arm angle is stored negated, and a swing starts from it (CB.atk.from = rig.a): the wind-up then ran the long way round, under his feet,
 // for every melee weapon (sword, dagger, spear, hammer, halberd). Mirrored back once, here, for all of them. Looks only: the hit sweep runs a0..a1.
@@ -82466,7 +82721,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="7b12e8d513f3";
+<script>window.GD_BUILD="5ee17e2d5759";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
