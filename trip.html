@@ -18713,7 +18713,7 @@ cbSpent=extendFn(cbSpent,o=>function(p,m){ const r=o.apply(this,arguments), k=p.
     ctx.restore(); }); }
 // the loaded state, seen on the weapon: a crossbow shows its bolt in the groove, a flintlock a lit spark at the pan; while it reloads the crank (crossbow)
 // or the spark ring (flintlock) turns around the hand; the moment it is ready a bright cross flashes there.
-{ mvfGlow=extendFn(mvfGlow,o=>function(Sd){ o(Sd); const k=wmKind(), K=k&&WMV.K[k]; if(!K||!K.gun||CB.dead||!rig.hand) return; const h=rig.hand, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d, C=Items.TIERS[Items.stats(itSel()).tier|0].metal;
+{ mvfGlow=extendFn(mvfGlow,o=>function(Sd){ o(Sd); const k=wmKind(), K=k&&WMV.K[k]; if(!K||!K.gun||CB.dead||!rig.hand||(k==='crossbow'&&window.CrossbowLooks&&CrossbowLooks.on)) return; const h=rig.hand, dx=mx-h.x, dy=my-h.y, d=Math.hypot(dx,dy)||1, ux=dx/d, uy=dy/d, C=Items.TIERS[Items.stats(itSel()).tier|0].metal;
     ctx.save(); ctx.imageSmoothingEnabled=false; const put=(x,y,c)=>{ ctx.fillStyle=c; ctx.fillRect(Math.floor(x)*Sd,Math.floor(y)*Sd,Sd,Sd); }, rl=WMV.rl[k]&&WMV.cd[k]>0;
     if(wmLoaded(k)){ if(k==='crossbow'){ for(let i=3;i<=10;i++) put(h.x+ux*i,h.y+uy*i,i>8?C[2]:'#b8854f'); put(h.x+ux*3-uy,h.y+uy*3+ux,'#f4ead0'); put(h.x+ux*3+uy,h.y+uy*3-ux,'#f4ead0'); }
       else if(Math.sin(time*9)>-.4){ put(h.x+ux*6,h.y+uy*6,'#fff3c0'); put(h.x+ux*7,h.y+uy*7,'#ffb84a'); } }
@@ -74745,7 +74745,7 @@ const KIND = {
   flare_caster: ['sling', 'Flare caster', 'A tube of {m} that holds flares.', STONE, STONE_H],
   nanite_sprayer: ['sling', 'Nanite sprayer', 'A canister of {m} with a fine nozzle.', STONE, STONE_H],
   twin_blades: ['dagger', 'Twin blades', 'Two short blades of {m}, one for each hand.', 'Click for quick stabs, one blade per hand. Keep clicking: five stabs, then a spinning cross-cut.', 'click · five stabs, then a spin'],
-  crossbow: ['bow', 'Crossbow', 'A stout bow of {m} across a wooden stock.', 'Click to shoot an arrow toward the cursor. Never runs out.', 'click · arrow'],
+  crossbow: ['bow', 'Crossbow', 'A stout bow of {m} across a wooden stock.', 'Click to shoot a bolt toward the cursor. It goes through up to two foes.', 'click · bolt'],
   flintlock: ['sling', 'Flintlock', 'A barrel of {m} on a wooden grip, with a flint to strike.', STONE, STONE_H],
   beam_cutter: ['sling', 'Beam cutter', 'A handle of {m} with a beam heart set in its tip.', STONE, STONE_H],
 };
@@ -75815,12 +75815,14 @@ function recordLook(st, hx, hy, dx, dy) {
   try { Combat.drawHeld(put, hx, hy, dx, dy, st, { ext: 0 }); } catch (e) { globalThis.softFail?.(e); } finally { CB.atk = a0; if (typeof THR !== 'undefined' && THR) THR.aim = t0; }
   return cells; }
 function geom(st) {
-  const d = Items.def(st); if (!d) return null; const o = PER_ITEM[d.id]; if (o && o.s != null) return o; if (GEO[d.id]) return GEO[d.id];
+  const d = Items.def(st); if (!d) return null; const o = PER_ITEM[d.id]; if (o && o.s != null) return o;
+  // a bow's front is its nocked arrow while it is drawn (ammodraw_game.js), its belly at rest: it launches from whatever is drawn now, so it is measured every time, never kept
+  const live = d.kind === 'bow'; if (!live && GEO[d.id]) return GEO[d.id];
   // the hand is a fraction of a pixel anywhere in the frame and the art snaps to whole pixels: measure at four sub-pixel hands and take the middle, so the point sits on the weapon's tip whatever the fraction
   let S = 0, Y = 0, N = 0, n0 = 0;
   for (const [ox, oy] of [[0, 0], [.5, 0], [0, .5], [.5, .5]]) { const cells = recordLook(st, ox, oy, 1, 0); if (!cells.length) continue; let xm = -1e9; for (const c of cells) if (c[0] > xm) xm = c[0];
     let n = 0, sy = 0; for (const c of cells) if (c[0] >= xm - 2) { n++; sy += c[1]; } S += xm - ox + .5; Y += sy / n - oy; N++; n0 = cells.length; }   // the row is the middle of the last three columns: a round dish or lens is not one pixel wide
-  return GEO[d.id] = N ? { s: S / N, y: Y / N, n: n0 } : { s: 0, y: 0, n: 0 }; }
+  const g = N ? { s: S / N, y: Y / N, n: n0 } : { s: 0, y: 0, n: 0 }; if (!live) GEO[d.id] = g; return g; }
 const solidAt = (x, y) => { try { return !!solid(Math.floor(x), Math.floor(y)); } catch (e) { return false; } };
 // the last free point from the hand toward the muzzle
 function freeTo(h, m) { if (!solidAt(m.x, m.y)) return { x: m.x, y: m.y, free: true };
@@ -76654,7 +76656,7 @@ Mobs.hooks.tick.push(function wfTick(dt) { for (const f of FL) if (f.on && (f.t 
     else if (f.k === 'hum') { for (let i = 0; i < 8; i++) { const an = i / 8 * 6.2832 + u * 3, r = 2 + u * f.size * .5; put(f.x + Math.cos(an) * r, f.y + Math.sin(an) * r, i & 1 ? '#fff7dc' : f.col, a); } put(f.x, f.y, '#fff7dc', a); }
     else if (f.k === 'ring') { const n = Math.ceil(f.size * 5), r = f.size * (.3 + .7 * u); for (let i = 0; i < n; i++) { const an = i / n * 6.2832; put(f.x + Math.cos(an) * r, f.y + Math.sin(an) * r, i % 3 ? f.col : '#fff7dc', a); } }
     else { for (let i = 0; i < 4; i++) put(f.x + f.ux * (1 + u * f.size) + px * (i - 1.5) * u * 2, f.y + f.uy * (1 + u * f.size) + py * (i - 1.5) * u * 2, i & 1 ? f.col : '#fff7dc', a); } }
-  if (rl && g && g.id === rl.id && !(typeof WMV !== 'undefined' && WMV.rl && WMV.rl[g.kind] && WMV.cd[g.kind] > 0)) { const h = handPos(), dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, u = clamp((time - rl.t0) / rl.dur, 0, 1), lc = g.spark[0], tt = time;
+  if (rl && g && g.id === rl.id && !(g.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) && !(typeof WMV !== 'undefined' && WMV.rl && WMV.rl[g.kind] && WMV.cd[g.kind] > 0)) { const h = handPos(), dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, u = clamp((time - rl.t0) / rl.dur, 0, 1), lc = g.spark[0], tt = time;
     if (!rl.done) { if (rl.k === 'crank') { const n = 2, w = tt * 14; for (let i = 0; i < n; i++) put(h.x + Math.cos(w + i * 3.1416) * 4, h.y + Math.sin(w + i * 3.1416) * 4, lc, .9); }
       else if (rl.k === 'powder') { for (let i = 0; i < 3; i++) { const k = (tt * 3 + i / 3) % 1; if (u < .8) put(h.x + ux * 5, h.y + uy * 5 + k * 6, i ? '#6a6670' : '#a8a2b0', 1 - k); } if (u > .55) { const k = (u - .55) / .45; for (let i = 3; i <= 3 + Math.floor(k * 4); i++) put(h.x + ux * (3 + i), h.y + uy * (3 + i) - 1, i & 1 ? '#a8a2b0' : '#6a6670'); } }
       else if (rl.k === 'ram') { const k = u < .5 ? u * 2 : 2 - u * 2; for (let i = 2; i <= 2 + Math.round(k * 8); i++) put(h.x + ux * i, h.y + uy * i, i & 1 ? '#b8854f' : '#8a6a4a'); }
@@ -76739,7 +76741,7 @@ const defOf = a => { const d = ID(a); return d ? (AKS.AKI[d.id] || AKS.AK[d.kind
 AKS.defOf = defOf;
 cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { if (AKS.on) akBegin(); } catch (e) { AKS.stat.err++; globalThis.softFail?.(e); } return r; });
 function akBegin() { const a = CB.atk; if (!a || a.ak) return; const A = defOf(a); if (!A) return; const s = a.s, aim = a.aim; AKS.stat.starts++;
-  a.ak = A; a.idx = 0; CB.combo = 0; CB.comboT = 0; a.T = Math.max(.08, s.cooldown * (A.Tm || 1));   // the plan's cooldown, untouched
+  a.ak = A; a.idx = 0; CB.combo = 0; CB.comboT = 0; a.T = Math.max(A.fr ? .03 : .08, s.cooldown * (A.Tm || 1));   // the plan's cooldown, untouched
   if (A.cls === 'melee') { a.kind = 'sword'; a.dagger = !!A.dag; const off = A.alt ? ((AKS.alt ^= 1) ? A.alt : -A.alt) : 0; a.akHand = AKS.alt & 1;
     a.a0 = aim + A.arc[0] + off; a.a1 = aim + A.arc[1] + off; a.from = rig.a; a.ang = rig.a;
     const R = Math.max(8, (A.R || A.rm * s.radius)); a.s = Object.assign({}, s, { radius: R }); a.akR0 = (A.tip || 0) * R; a.akR = R;
@@ -77308,9 +77310,22 @@ CC.D = { spear: SPEAR, sword: SWORD, hammer: HAMMER, twin_blades: TWIN, sling: S
 const stepOf = (D, d) => { const f = d.plan == null ? (d.tier | 0) : d.plan; return f; };
 const winOf = (D, d) => F(Math.max(D.win, stepOf(D, d) === 1 ? 40 : 0, (d.rarity | 0) >= 1 ? 30 : 0));   // copper and rarity widen the chain's window
 const WPT = (d, S, i, D) => window.WeaponPlay && window.WeaponPlay.tune ? window.WeaponPlay.tune(d, S, i, D) : S;   // weaponplay_game.js: this piece's wind-up, area and finisher shape
-function rowFor(D, d, s, i, mode) { const S = WPT(d, D.steps[i], i, D), sc = s.cooldown * 60 / D.T;
-  const wf = Math.max(2, S.W * sc), af = Math.max(2, S.A * sc), rf = Math.max(1, S.R * sc), tot = wf + af + rf;
-  return { cls: 'melee', id: d.kind + '#' + i, pose: S.pose, snd: S.snd, arc: S.arc, rm: S.rm, w: wf / tot, sw: af / tot, Tm: tot / 60 / s.cooldown, ext: S.ext || 0, dag: S.dag, alt: S.alt, smash: S.smash, imp: S.imp,
+// The chain lasts n x the item's cooldown exactly (the Speed row): the cycle in frames is cut over the steps by cumulative rounding, so step i has
+// round(C(i+1)) - round(C(i)) whole frames, C(i) = the card's frames of the steps before it x (cooldown / T). A step's frames are then shared over wind-up / active /
+// recovery in the card's proportions (largest remainder), each at least 1 frame; a step that must lose frames loses them from the recovery first, then the wind-up, never
+// the active frame. No floors that add time: the very fast twin blades (cooldown 6.6 f, steps of 4 to 5 f) start every step on the Speed row's beat.
+// A step under 3 f cannot hold all three phases (wind-up 1, active 1, recovery 0 at 2 f); no shipped weapon is there (tools/qa/combochain.js 'shortest step' checks
+// every chain item), a faster one must be given a shorter chain (merged steps) in the data before it ships.
+// The blow's arc is swept only on the frames inside the active window and the last of them is one tick short of the arc's end (tick j of a frames has progress (j-1)/a);
+// starting the window SWEEP_LEAD of a frame early puts the last active frame at the end of the arc (progress (a - .25)/a), so a 3 f blow still reaches the foe it reaches in a 2.6 f one.
+const SWEEP_LEAD = .75;
+const STEP_F = S => S.W + S.A + S.R;
+function stepFrames(D, s, i) { const k = s.cooldown * 60 / D.T; let c0 = 0; for (let j = 0; j < i; j++) c0 += STEP_F(D.steps[j]) * k; const c1 = c0 + STEP_F(D.steps[i]) * k; return Math.max(2, Math.round(c1 + 1e-6) - Math.round(c0 + 1e-6)); }
+function splitFrames(S, t) { if (t < 3) return [1, 1, Math.max(0, t - 2)]; const q = STEP_F(S), id = [S.W, S.A, S.R].map(v => t * v / q), o = id.map(v => Math.max(1, Math.floor(v + 1e-9))); let d = t - o[0] - o[1] - o[2];
+  while (d > 0) { let k = 0, b = -9; for (let j = 0; j < 3; j++) if (id[j] - o[j] > b) { b = id[j] - o[j]; k = j; } o[k]++; d--; }
+  while (d < 0) { if (o[2] > 1) o[2]--; else if (o[0] > 1) o[0]--; else o[1]--; d++; } return o; }
+function rowFor(D, d, s, i, mode) { const S = WPT(d, D.steps[i], i, D), t = stepFrames(D, s, i), f = splitFrames(S, t);
+  return { cls: 'melee', id: d.kind + '#' + i, pose: S.pose, snd: S.snd, arc: S.arc, rm: S.rm, w: (f[0] - SWEEP_LEAD) / t, sw: f[1] / t, Tm: (t - .02) / 60 / s.cooldown, fr: f, ext: S.ext || 0, dag: S.dag, alt: S.alt, smash: S.smash, imp: S.imp,   // .02 f short: a.t adds 1/60 a frame, the attack must end on frame t, not t + 1
     cc: { i, S, mode } }; }
 const resetChain = () => { CC.step = -1; CC.stacks = 0; CC.landed = 0; };
 
@@ -77486,7 +77501,7 @@ const LINES = {
   sling: ['Keeps spinning while held: let go on the beat', 'Perfect throw is flat, fast and crits', 'Crits up close, weaker beyond 200 px'] };
 if (typeof Tip !== 'undefined' && Tip.effectLines && !CC.tip) { CC.tip = 1; Tip.effectLines((inst, d) => d && LINES[d.kind] && CC.D[d.kind] ? (window.WeaponPlay && window.WeaponPlay.base ? window.WeaponPlay.base(d, LINES[d.kind]) : LINES[d.kind]).map(t => ({ t, p: 3 })) : null); }
 
-CC.rowFor = rowFor; CC.begin = begin;
+CC.rowFor = rowFor; CC.stepFrames = stepFrames; CC.splitFrames = splitFrames; CC.begin = begin;
 })();
 // Per-weapon play (docs/weapon-design-deadcells.md section 3 and 4, owner request 2026-12-14: "weapons play differently, not only look different").
 // `WeaponPlay.get(item)` gives ANY combat weapon (an item id, a definition, an instance or a plain {id, kind, tier, plan, rarity}) a deterministic bundle
@@ -77596,6 +77611,7 @@ WP.tune = function (d, S, i, D) { if (!WP.on) return S; const P = WP.get(d); if 
 
 // ---------- runtime: statuses on the foe ----------
 const R = { live: new Map(), cnt: {}, ctl: 0 };
+WP.resetCounts = () => { for (const k in R.cnt) delete R.cnt[k]; };   // the per-piece hit counts (stagger every 4th, finisher every 3rd) start again: a test trial must not depend on the trials before it
 const live = m => m && !m.dead && !m.hidden && !m.under;
 const boss = m => (m.def && m.def.boss) || m.boss;
 const hp = v => typeof hpR === 'function' ? hpR(v) : v;
@@ -78337,6 +78353,8 @@ const EDGE = '#2a1830', seated = {};
 function pose(Sd) { const st = typeof itSel === 'function' && ITM ? itSel() : null, P = st && A.profOf ? A.profOf(st) : null; if (!P) return; const s = A.S[P.id]; if (!s) return;
   const was = seated[P.id]; if (s.rl) { seated[P.id] = { t: -1, k: s.rl.heat ? 'vent' : POSE[P.kind] || (P.mode === 'clip' ? 'ram' : 'vent') }; } else if (was && was.t < 0) was.t = time; const dn = !s.rl && was && was.t >= 0 && time - was.t < .45 && was.k !== 'vent' ? was : null; if (!s.rl && !dn) return;
   const r = s.rl, u = r ? Math.max(0, Math.min(1, r.t / r.dur)) : 1, h = rig.hand || { x: player.x + 3, y: player.y + 6 }, dx = mx - h.x, dy = my - h.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, tx = -uy, ty = ux, tt = time;
+  // the crossbow's crank, bolt and window are drawn on the weapon itself (xbowlooks_game.js)
+  if (P.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) return;
   ctx.save(); ctx.imageSmoothingEnabled = false; const Q = [], q = (x, y, c, a) => Q.push([Math.floor(x), Math.floor(y), c, a == null ? 1 : a]);
   const col = (D.types[P.ammo] || {}).col || '#cfd8e0', k = r ? (r.heat ? 'vent' : POSE[P.kind] || (P.mode === 'clip' ? 'ram' : 'vent')) : dn.k;
   const sq = (x, y, c, a) => { q(x, y, c, a); q(x + 1, y, c, a); q(x, y + 1, c, a); q(x + 1, y + 1, c, a); };   // a 2 x 2 dot
@@ -79170,8 +79188,7 @@ const FSTRK = { x: 2.6, lean: .6, chest: .14, head: .14, twist: .85, hN: 1.15, k
 cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { plBegin(); } catch (e) { PL.stat.err++; globalThis.softFail?.(e); } return r; });
 function plBegin() { const a = cur(); if (!a || !a.ak || a.plb || PL.off) return; const id = a.ak.id, d = a.it && Items.def(a.it); if (!d || (d.kind !== 'halberd' && d.kind !== 'chain_flail') || (id !== 'halberd' && id !== 'chain_flail')) return;
   a.plb = 1; PL.stat.swings++;
-  // facing left the idle arm angle is stored negated: without this the wind-up swings the long way round, under the feet (looks only: the hit sweep runs a0..a1)
-  if (a.from < 0) a.from = -a.from; PL.sw = { t0: time, id };
+  PL.sw = { t0: time, id };
   if (typeof WM !== 'undefined' && WM.on) { a.wm = Object.assign({}, a.wm || {}, { n: id === 'halberd' ? 'slam' : 'whirl', wind: a.ak.w, strike: a.ak.sw, hold: 0, step: 0, hop: 0, drive: 0, big: id === 'halberd' ? 1 : 0, keys: null, w: id === 'halberd' ? WIND : FWIND, s: id === 'halberd' ? STRK : FSTRK }); a.wmS = false; } }
 const unseat = a => !!(a && !a.ak && a.kind === 'spear' && kindOf(a.it) === 'halberd');
 const spinning = a => !!(a && !a.ak && a.kind === 'sword' && kindOf(a.it) === 'chain_flail');
@@ -79355,6 +79372,179 @@ if (AKS && AKS.P && AKS.P.fx_cone) { const f0 = AKS.P.fx_cone;
 // the pose: guns along the aim
 if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o(); if (!CB.atk || off()) return; const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st);
   if (d && d.body && MZ.AIMED[d.kind]) rig.a = rig.ta = MZ.aimLocal(player.face); });
+})();
+// The crossbow (owner 2026-12-14: "same process for every weapon: animations, visuals and feel", concept: a caveman with a mechanical crossbow, six poses). Looks only: no damage, ammo or timing number is here.
+//  - HELD: a designed crossbow in 1 px strokes: a two-tone wooden stock with a steel buttplate, the rail, a spoked crank wheel with its knob, a steel prod whose limbs bend back when the string is latched and
+//    spring straight when it is loosed, a stirrup at the nose and a red-fletched bolt that lies on the rail only when there is one. Drawn by the held layer and once more over the body, so both hands are on it.
+//  - BODY: braced to shoulder it; a kick on the shot (limbs snap, stock back, the nose up, weight thrown back); while it reloads he hunches nose down, cranks the wheel round (the string is hauled to the latch,
+//    the limbs bend), fetches a bolt from the hip and seats it; running without having shot it is carried low across the hips.
+//  - CUES (never words): the perfect-reload window lights the wheel and the latch gold; a perfect reload leaves a gold glint on the loaded bolt's point (the next shot hits harder); a fumbled tap makes the crank slip.
+// The reload is read from Ammo's state (A.S[id].rl, its own times and window), and from the R move's own reload (WMV.cd); the launch point is one row in Muzzle.PER_ITEM. Plain data; no randomness.
+(function () {
+'use strict';
+const HL = window.HeldLooks;
+if (!HL || !HL.look || typeof Items === 'undefined') return;
+const XB = window.CrossbowLooks = { on: true, shot: -9, seated: -9, last: null, stat: { drawn: 0, err: 0 } };
+const now = () => typeof time === 'number' ? time : 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const heldSt = () => { try { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && d.kind === 'crossbow' ? st : null; } catch (e) { return null; } };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const KICK = .32, SEAT = .25, CRANK0 = .12, CRANK1 = .6, FETCH0 = .74, FETCH1 = .92;
+// ---------- the state: { rl: progress 0..1 or null, win: inside the perfect window, perf: a perfect bolt is loaded, loaded, fumble } ----------
+function state() {
+  const S = { rl: null, win: false, perf: false, loaded: true, fumble: false }, st = heldSt(); if (!st) return S;
+  try { const A = window.Ammo, P = A && A.on && !A.sandbox() && A.profOf ? A.profOf(st) : null, s = P && A.S[P.id];
+    if (s) { if (s.rl) { const u = clamp(s.rl.t / s.rl.dur, 0, 1); S.rl = u; S.win = !s.rl.tapped && u >= s.rl.pw[0] && u <= s.rl.pw[1]; S.fumble = !!s.rl.fumbled; S.loaded = false; } else { S.loaded = s.cur >= 1; S.perf = !!s.perf && S.loaded; } }
+    if (S.rl == null && typeof WMV !== 'undefined' && WMV.rl.crossbow && WMV.cd.crossbow > 0 && now() - XB.shot > .5) { S.rl = clamp(1 - WMV.cd.crossbow / WMV.K.crossbow.rl, 0, 1); S.loaded = false; } } catch (e) { XB.stat.err++; globalThis.softFail?.(e); }
+  return S; }
+XB.state = state;
+const kick = () => { const t = (now() - XB.shot) / KICK; return t >= 0 && t < 1 ? Math.sin(Math.min(1, t * 2.4) * Math.PI / 2) * (1 - t) : 0; };
+
+// ---------- the held art: s runs along the stock from the grip hand, k down across it ----------
+// the art sits FWD px ahead of the grip hand and DROP under it, so it reads in front of him instead of inside his chest
+const FWD = 3, DROP = 1, WHEEL = [-2, 2], RED = [[232, 104, 74], [172, 54, 48]], GOLD = [[255, 244, 192], [255, 205, 84]], CORD = [176, 166, 150], SKIN = [[255, 210, 166], [232, 160, 114], [168, 95, 70]];
+// the limb's points from the nose to its tip, upper side (the lower side is mirrored): latched (bent back) and loosed (sprung forward)
+const BENT = [[8, -1], [8, -3], [6, -5], [4, -6]], SPRUNG = [[8, -1], [9, -3], [9, -5], [7, -6]];
+function geo(S) {
+  // c = how far the string is drawn back: 1 latched, 0 loosed
+  let c = S.loaded ? 1 : 0; if (S.rl != null) c = clamp((S.rl - CRANK0) / (CRANK1 - CRANK0), 0, 1);
+  if (S.rl == null && now() - XB.shot < .09) c = 0;
+  const limb = BENT.map((p, i) => [Math.round(L(c, SPRUNG[i][0], p[0])), Math.round(L(c, SPRUNG[i][1], p[1]))]);
+  const tip = limb[limb.length - 1], latch = Math.round(L(c, tip[0], 1));
+  const turn = S.rl == null ? 0 : clamp((S.rl - CRANK0) / (CRANK1 - CRANK0), 0, 1) * 3, th = -turn * Math.PI * 2 + 2.2;
+  const rad = S.rl != null && S.rl < CRANK1 ? 3 : 2, knob = [WHEEL[0] + Math.round(Math.cos(th) * rad), WHEEL[1] + Math.round(Math.sin(th) * rad)];
+  return { c, limb, latch, knob, cranking: S.rl != null && S.rl >= CRANK0 && S.rl < CRANK1 }; }
+// where the new bolt is while it is fetched and seated: [shift along, shift down] from its seat, null when none is in his hand or on the rail
+function boltAt(S) {
+  if (S.rl == null) return S.loaded ? [0, 0] : null;
+  if (S.rl < FETCH0) return null;
+  if (S.rl < FETCH1) { const u = EI((S.rl - FETCH0) / (FETCH1 - FETCH0)); return [Math.round(L(u, -8, 2)), Math.round(L(u, 8, 0) - Math.sin(u * Math.PI) * 6)]; }
+  return [Math.round(2 * (1 - (S.rl - FETCH1) / (1 - FETCH1))), 0]; }
+// the hands on the weapon: the grip fist, and the other on the forestock, the crank knob or the new bolt
+function hands(S, g) {
+  let far = [3, 1]; const b = boltAt(S);
+  if (g.cranking) far = g.knob; else if (S.rl != null && S.rl >= FETCH0 && S.rl < FETCH1 && b) far = [3 + b[0], -1 + b[1]];
+  return { near: [-FWD, 0], far }; }
+// a soft edge in a dark shade of the pixel's own colour, only under and behind each shape (light from the top left; docs/art-style.md: usable things get one, never a black ring); the string has none
+const shade = c => [Math.round(c[0] * .4), Math.round(c[1] * .34), Math.round(c[2] * .42) + 10];
+const light = (c, k) => c.map((v, i) => Math.round(v + ([255, 226, 170][i] - v) * k));
+function paint(out, hx, hy, dx, dy, ext, P0, S, withHands) {
+  // the wood a tone lighter than his clothes, so the stock reads in front of him
+  const P = Object.assign({}, P0, { w: light(P0.w, .45), u: light(P0.u, .2) });
+  const solid = new Map(), string = new Map(), top = [], key = (x, y) => x * 1000 + y;
+  let layer = solid; const put = (x, y, c) => layer.set(key(x, y), [x, y, c]);
+  const nx = dx < 0 ? dy : -dy, ny = dx < 0 ? -dx : dx;                              // "down" across the weapon
+  const at = (s, k) => [Math.floor(hx + dx * (s + FWD + ext) + nx * (k + DROP)), Math.floor(hy + dy * (s + FWD + ext) + ny * (k + DROP))];
+  const px = (s, k, c) => { const q = at(s, k); put(q[0], q[1], c); };
+  const line = (a, b, c) => { let [x0, y0] = at(a[0], a[1]); const [x1, y1] = at(b[0], b[1]), ax = Math.abs(x1 - x0), ay = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = ax + ay;
+    for (let i = 0; i < 40; i++) { put(x0, y0, c); if (x0 === x1 && y0 === y1) break; const e2 = 2 * e; if (e2 >= ay) { e += ay; x0 += sx; } if (e2 <= ax) { e += ax; y0 += sy; } } };
+  const g = geo(S), jit = S.fumble && S.rl != null && (Math.floor(now() * 18) & 1) ? 1 : 0, gold = S.win && (Math.floor(now() * 14) & 1) ? GOLD[0] : GOLD[1];
+  const mir = p => [p[0], -p[1] - 1];                                               // the lower limb: mirrored about the rail row
+  // the string behind the stock
+  layer = string; for (const tip of [g.limb[3], mir(g.limb[3])]) line(tip, [g.latch, -1 + jit], CORD); layer = solid;
+  // the stock: butt, plate, the lit top row, the dark under side
+  for (let s = -6; s <= 7; s++) { px(s, 0, P.w); px(s, 1, s < -3 ? P.u : P.y); }
+  for (let s = -6; s <= -4; s++) { px(s, -1, P.w); px(s, 1, P.u); px(s, 2, P.y); }
+  for (let k = -1; k <= 2; k++) px(-7, k, k < 1 ? P.l : P.d);
+  px(3, 1, P.u); px(4, 1, P.u);
+  // the rail and the trigger
+  for (let s = -1; s <= 8; s++) px(s, -1, s & 1 ? P.m : P.d);
+  px(0, 2, P.d); px(1, 3, P.d); px(2, 2, P.d);
+  // the limbs: heavy steel, two pixels thick (a bright front, a dark back), thinning to a point at the tip
+  const limb = (pts, hiTop) => { for (let i = 0; i < 3; i++) { if (i < 2) line([pts[i][0] - 1, pts[i][1]], [pts[i + 1][0] - 1, pts[i + 1][1]], P.d); line(pts[i], pts[i + 1], hiTop ? (i ? P.l : P.h) : (i ? P.m : P.l)); } px(pts[3][0], pts[3][1], P.h); };
+  limb(g.limb, true); limb(g.limb.map(mir), false);
+  // (the limbs' back row is the darker steel: thick enough to read as iron, not wire)
+  // the nose cap and the stirrup
+  for (let k = -2; k <= 1; k++) px(8, k, k < 0 ? P.l : P.d);
+  px(9, 1, P.m); px(10, 0, P.d);
+  // the crank wheel: a ring with a hub and the knob on its arm
+  const [wx, wy] = WHEEL, lit = S.win;
+  for (const [a, b] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) px(wx + a, wy + b, lit ? gold : b < 0 || a < 0 ? P.l : P.d);
+  px(wx, wy, lit ? GOLD[0] : P.h);
+  line(WHEEL, g.knob, lit ? gold : P.d); px(g.knob[0], g.knob[1], lit ? GOLD[0] : P.h);
+  // the bolt: red fletching, a wooden shaft, a bright point
+  const b = boltAt(S);
+  if (b) { const [ox, oy] = b, q = (s, k, c) => px(s + ox, k + oy, c);
+    for (let s = 3; s <= 8; s++) q(s, -2, P.w);
+    q(1, -2, RED[1]); q(2, -2, RED[1]); q(1, -3, RED[0]); q(2, -3, RED[0]); q(3, -3, RED[0]);
+    q(9, -2, S.perf ? GOLD[1] : P.l); q(10, -2, S.perf ? GOLD[0] : P.h); q(11, -2, S.perf ? GOLD[0] : P.h); q(9, -3, S.perf ? GOLD[1] : P.m); }
+  // cues (over everything, no edge of their own): the latch glints gold in the perfect window; the seated bolt flashes; a perfect bolt twinkles
+  layer = new Map(); const fx = layer; const star = (s, k, r, c) => { px(s, k, GOLD[0]); for (let i = 1; i <= r; i++) { px(s + i, k, c); px(s - i, k, c); px(s, k + i, c); px(s, k - i, c); } };
+  if (S.win) star(1, -3, 2 + (Math.floor(now() * 10) & 1), gold);
+  const sd = (now() - XB.seated) / SEAT; if (sd >= 0 && sd < 1) star(11, -2, Math.max(1, Math.round(3 * (1 - sd))), [255, 255, 255]);
+  if (S.perf && (Math.floor(now() * 6) % 3) === 0) star(11, -2, 1, GOLD[1]);
+  if (withHands) { layer = solid; const H = hands(S, g); for (const [s, k] of [H.far, H.near]) { px(s, k, SKIN[0]); px(s + 1, k, SKIN[1]); px(s, k + 1, SKIN[1]); px(s + 1, k + 1, SKIN[2]); } }
+  for (const [x, y, c] of string.values()) if (!solid.has(key(x, y))) out(x, y, c);
+  const ring = new Map();
+  for (const [x, y, c] of solid.values()) for (const [ox, oy] of [[1, 0], [0, 1]]) { const k = key(x + ox, y + oy); if (!solid.has(k) && !string.has(k)) ring.set(k, [x + ox, y + oy, c]); }
+  for (const [x, y, c] of ring.values()) out(x, y, shade(c));
+  for (const [x, y, c] of solid.values()) out(x, y, c);
+  for (const [x, y, c] of fx.values()) out(x, y, c); }
+XB.paint = paint;
+HL.look.crossbow = function (c) {
+  const S = state(), k = kick(), ext = (c.ext || 0) - Math.round(2 * k);
+  XB.stat.drawn++;
+  // the hero's own frame: nothing at the held layer (the rig would ring every 1 px stroke with a dark outline and hide half of it behind his chest); it is drawn over the body below
+  if (typeof rput === 'function' && c.put === rput && typeof gearOk === 'function' && gearOk()) { XB.last = { hx: c.hx, hy: c.hy, dx: c.dx, dy: c.dy, ext, P: c.P, S }; return; }
+  paint(c.put, c.hx, c.hy, c.dx, c.dy, ext, c.P, S, false); };
+// over the body (layer 5), with no outline ring: he holds it in front of himself, and his hands are on it
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments); try { const q = XB.last; XB.last = null; if (XB.on && q && G && G.rraw && heldSt()) paint((x, y, c) => G.rraw(x, y, c, 9), q.hx, q.hy, q.dx, q.dy, q.ext, q.P, q.S, true); } catch (e) { XB.stat.err++; } return r; });
+// the launch point: the bolt's point on the rail (fixed: it does not move with the reload or the kick)
+if (window.Muzzle && Muzzle.PER_ITEM) Muzzle.PER_ITEM.crossbow = { mode: 'tip', s: 11.5 + FWD, y: -1 + DROP - .5 };
+
+// ---------- the body ----------
+// the near arm: low across the hips while running and not shooting, nose down to reload, thrown up by the kick
+function armAim(a) {
+  if (!heldSt() || busy()) return a;
+  const S = state(), k = kick(); let v = a;
+  if (S.rl != null) { const u = S.rl, w = u < CRANK0 ? u / CRANK0 : u > FETCH1 ? (1 - u) / (1 - FETCH1) : 1; v = L(EI(w), a, .72); }
+  else if (!CB.atk && now() - XB.shot > .8 && Math.abs(player.vx || 0) > 40) v = .95;
+  // an untouched aim is left exactly as it is: the barrel is the line the shot takes
+  return v === a && k <= 0 ? a : Q(v + .45 * k); }
+if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o.apply(this, arguments); try { if (XB.on && heldSt()) { const a = armAim(rig.a); if (a !== rig.a) rig.a = rig.ta = a; } } catch (e) { XB.stat.err++; } });
+function pose(s) {
+  if (!XB.on || !heldSt() || busy()) return null;
+  const S = state(), k = kick(), P = Object.assign({}, s), aim = isFinite(rig.a) ? rig.a : 1.4, still = Math.abs(player.vx || 0) < 8 && player.onGround;
+  // the far arm reaches for the forestock
+  P.aF = aim - .15; P.eF = .55;
+  if (S.rl != null) { const u = S.rl, w = EI(u < CRANK0 ? u / CRANK0 : u > FETCH1 ? (1 - u) / (1 - FETCH1) : 1), turn = clamp((u - CRANK0) / (CRANK1 - CRANK0), 0, 1) * Math.PI * 6;
+    P.lean = L(w, s.lean || 0, .34); P.head = L(w, s.head || 0, .26); P.chest = L(w, s.chest || 0, .1);
+    if (still) { P.hN = L(w, s.hN || 0, .55); P.kN = L(w, s.kN || 0, .8); P.hF = L(w, s.hF || 0, -.35); P.kF = L(w, s.kF || 0, .55); P.y = (s.y || 0) - 1.4 * w; P.ik = 0; }
+    if (u >= CRANK0 && u < CRANK1) { P.aF = .9 + Math.sin(turn) * .55; P.eF = .9 + Math.cos(turn) * .45; P.lean += Math.sin(turn) * .07; P.y = (P.y || 0) + (Math.cos(turn) > .5 ? -.6 : 0); }
+    else if (u >= FETCH0 && u < FETCH1) { const f = EI((u - FETCH0) / (FETCH1 - FETCH0)); P.aF = L(f, .15, 1.6); P.eF = L(f, 1.3, .3); P.head = .14; }
+    else if (u >= CRANK1) { P.lean = L(w, s.lean || 0, .2); } }
+  else if (still) { P.hN = .34; P.kN = .3; P.hF = -.34; P.kF = .18; P.ik = 0; P.y = (s.y || 0) - .5; }
+  if (k > 0) { P.lean = (P.lean || 0) - .34 * k; P.head = (P.head || 0) - .16 * k; P.chest = (P.chest || 0) - .12 * k; P.twist = (P.twist || 0) - .2 * k;
+    if (still) { P.hN = (P.hN || 0) + .35 * k; P.hF = (P.hF || 0) - .45 * k; P.kN = (P.kN || 0) + .5 * k; P.y = (P.y || 0) - k; P.ik = 0; } }
+  for (const key of ['twist', 'lean', 'chest', 'head', 'y', 'hN', 'kN', 'hF', 'kF', 'aF', 'eF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = pose(r || p); return q || r; } catch (e) { XB.stat.err++; globalThis.softFail?.(e); return r; } });
+
+// ---------- the shot and the sounds of the load ----------
+if (typeof fireShots === 'function') fireShots = extendFn(fireShots, o => function (p) { if (p === player && heldSt()) { XB.shot = now(); try { snd('thud', .35, p.x, p.y, { pitch: 1.5 }); } catch (e) { globalThis.softFail?.(e); } } return o.apply(this, arguments); });
+let was = { u: null, win: false };
+const say = (name, vol, pitch) => { try { snd(name, vol, player.x + 3, player.y + 6, { pitch }); } catch (e) { globalThis.softFail?.(e); } };
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try {
+  if (!heldSt()) { was.u = null; return; }
+  const S = state(), u = S.rl, p = was.u;
+  if (u != null && p != null) {
+    // the ratchet: a click six times round the crank, the string catching on the latch, the window opening, the bolt clicking home
+    const tooth = v => Math.floor(clamp((v - CRANK0) / (CRANK1 - CRANK0), 0, 1) * 6);
+    if (tooth(u) > tooth(p)) say('tick', .3, .9 + tooth(u) * .08);
+    if (p < CRANK1 && u >= CRANK1) say('thud', .4, 1.9);
+    if (S.win && !was.win) say('tick', .4, 2.2);
+    if (p < FETCH1 && u >= FETCH1) say('cb_hit', .22, 1.9); }
+  if (p != null && u == null && S.loaded) XB.seated = now();
+  was.u = u; was.win = S.win; } catch (e) { XB.stat.err++; globalThis.softFail?.(e); } });
+})();
+// Facing left the hero's idle arm angle is stored negated, and a swing starts from it (CB.atk.from = rig.a): the wind-up then ran the long way round, under his feet,
+// for every melee weapon (sword, dagger, spear, hammer, halberd). Mirrored back once, here, for all of them. Looks only: the hit sweep runs a0..a1.
+(function () {
+'use strict';
+if (typeof cbStart !== 'function' || typeof extendFn !== 'function') return;
+cbStart = extendFn(cbStart, o => function () { const r = o.apply(this, arguments);
+  try { const a = CB.atk; if (a && a.face < 0 && a.from < 0) { a.from = -a.from; a.ang = a.from; } } catch (e) { globalThis.softFail?.(e); }
+  return r; });
 })();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
@@ -82014,7 +82204,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="26b785a3fb1b";
+<script>window.GD_BUILD="b385c0d53780";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
