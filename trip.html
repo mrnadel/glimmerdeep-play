@@ -76897,7 +76897,9 @@ function reach(a, fl) { const out = TW.reach || (TW.reach = [0, 0, 0]);   // [ne
   out[0] = out[1] = out[2] = 0;
   if (fl) { out[0] = fl[0] / 7; out[1] = fl[1] / 7; return out; }
   if (!twinAtk(a) || typeof wmPhase !== 'function') return out;
-  const ph = wmPhase(a); let u = ph.p === 0 ? -EO(ph.k) * .45 : ph.p === 1 ? -.45 + 1.45 * EO(ph.k) : ph.p === 2 ? 1 : 1 - EI(ph.k);
+  // a stab is at full reach by the last wind-up frame (the fast stabs' hit window is one frame, combochain_game.js): the cock-back only fills the first half of a wind-up long enough to show it
+  const ph = wmPhase(a), wf = a.akT ? a.akT[0] * a.T * 60 : 4, snap = !a.twFin && (wf <= 1.5 || ph.k >= .5);
+  let u = ph.p === 0 ? (a.twFin ? -EO(ph.k) * .45 : snap ? 1 : -EO(ph.k * 2) * .45) : ph.p === 1 ? (a.twFin ? -.45 + 1.45 * EO(ph.k) : 1) : ph.p === 2 ? 1 : 1 - EI(ph.k);
   if (a.twFin) { out[2] = ph.p === 0 ? 0 : ph.p === 1 ? ph.k : 1; out[0] = out[1] = u; } else out[a.twh] = u;
   return out; }
 function hands(c) { const a = curAtk(), fl = held() ? flurry() : null, R = reach(twinAtk(a) ? a : null, fl), H = TW.hands, spin = R[2];
@@ -82204,7 +82206,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="dbc222e010ed";
+<script>window.GD_BUILD="5fbf4926591f";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

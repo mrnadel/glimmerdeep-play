@@ -1,1 +1,1 @@
-{"build": "dbc222e010ed", "commit": "88bb1bb2bbad93c3da24cc4c67e035e301e8ee47", "changes": ["Bow and sling descriptions: they spend arrows and stones from the pack (they said 'Never runs out')"]}
+{"build": "5fbf4926591f", "commit": "a15079a7e84f212cab87fa157ff7a907c65b4436", "changes": ["Twin blades: a stab is at full reach by the last wind-up frame (the hit window is one frame since 297aabdc)"]}
