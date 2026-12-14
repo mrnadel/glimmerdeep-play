@@ -1,1 +1,1 @@
-{"build": "acdc7e6408ee", "commit": "238ac64a0acae78de33f908af1d654351db38f37", "changes": []}
+{"build": "1df23865f9f6", "commit": "3d7b2e1a66e14e756459cb8c92cd859ced903846", "changes": ["Ammo slots: real hotbar-style slots that can be clicked (they sat inside the slot, whose drag code ate the pre", "Shake: bows and ranged no longer shake the screen; headroom-limited trauma, light hits barely shake, melee swi", "Damage numbers: one number per hit (no merging), slots cycle left/centre/right and drift apart, DOT ticks thro"]}

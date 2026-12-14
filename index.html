@@ -20953,7 +20953,7 @@ window.__villages=()=>({want:HV.want,resv:HV.resv.map(g=>({a:g.a,b:g.b,n:g.n,pla
 // @@JUICE begin
 // Juice pass (tools/patch_juice*.py, docs/juice.md). Runs inside the game IIFE before `// ---------- update ----------`.
 // Adds on top of the existing feel code (combat_glue hit feel, movefeel squash/dash/wall dust, polish camera, crystals):
-//   combat:  knockback dust, merged + popping damage numbers, soul motes that fly from a kill into the player,
+//   combat:  knockback dust, popping damage numbers, soul motes that fly from a kill into the player,
 //            a heavier hitstop/shake on the 3rd sword swing, a pixel-crisp crescent swing trail (replaces the soft line)
 //   camera:  shake is capped (JC.cap) and prefers-reduced-motion turns every camera motion off (shake, dip, squash)
 //   moving:  footstep dust by material (dirt/sand/snow full, hard floors light), leaves + rustle brushing through plants
@@ -20962,7 +20962,7 @@ window.__villages=()=>({want:HV.want,resv:HV.resv.map(g=>({a:g.a,b:g.b,n:g.n,pla
 //   pickups: the magnet pulls in an arc with a sparkle trail (rarity coloured), rare drops glint on the ground and
 //            burst when they drop, the hotbar slot hops/flashes when its item lands
 // No per-frame work while idle: every loop below runs over a list that is empty unless something just happened.
-var JC={on:true,cap:8,rm:null,stats:{souls:0,soulsIn:0,nums:0,merged:0,knock:0,cracks:0,pops:0,steps:0,leaves:0,trail:0,pulses:0,rare:0,places:0,snd:{}},
+var JC={on:true,cap:8,rm:null,stats:{souls:0,soulsIn:0,nums:0,knock:0,cracks:0,pops:0,steps:0,leaves:0,trail:0,pulses:0,rare:0,places:0,snd:{}},
   dec:[],udec:[],lc:0,pl:[],fol:0,folSnd:0,walkT:0,pulseT:{},tick:0,ms:0,dms:0,frames:0,
   SN:0};
 const JC_RMQ=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
@@ -21017,12 +21017,12 @@ function jcSoulDraw(Sd){ if(!JC.SN) return; ctx.save(); ctx.globalCompositeOpera
     ctx.globalAlpha=.35; ctx.fillStyle=JC_SOUL[2]; ctx.fillRect(Math.round(JX[i]+ux*2.8)*Sd,Math.round(JY[i]+uy*2.8)*Sd,Sd,Sd);
     ctx.globalAlpha=tw; ctx.fillStyle=JC_SOUL[0]; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); }
   ctx.restore(); }
-// damage numbers: kills and the 3rd sword swing are one size up; the rolling merge, the arc and the drawing live in Combat (modules/combat.js)
+// damage numbers: kills and the 3rd sword swing are one size up; the arc and the drawing live in Combat (modules/combat.js)
 if(typeof Combat!=='undefined'&&Combat.num&&!Combat.num._jc){
   const JC_BIGO={big:true};
   Combat.num=extendFn(Combat.num,_n=>function(x,y,v,col,dir,o){ JC.stats.nums++;
-    if(JC.numBig&&!(o&&o.big)) o=o?Object.assign({},o,JC_BIGO):JC_BIGO;   // a kill or the 3rd swing: one size up (the merge itself lives in Combat.num: modules/combat.js)
-    const q=_n.call(this,x,y,v,col,dir,o); if(q&&!q.fresh) JC.stats.merged++; return q; });
+    if(JC.numBig&&!(o&&o.big)) o=o?Object.assign({},o,JC_BIGO):JC_BIGO;   // a kill or the 3rd swing: one size up
+    return _n.call(this,x,y,v,col,dir,o); });
   Combat.num._jc=1; }
 // (a big filled crescent now: width grows with the distance from the shoulder, see `w` in jcTrail)
 // swing trail: the old soft round-capped line becomes a pixel crescent between the blade tip and a band toward the
@@ -60331,17 +60331,39 @@ window.__wm=o=>{ if(o) Object.assign(WM,o); const a=typeof CB!=='undefined'?CB.a
 // Offset in whole game pixels = trauma^2 * MAX (8 px at 1) along smooth noise, plus the kick. Decays 1.6/s.
 // The old global `shake` still works: every site that raises it (max) feeds trauma by sqrt(v/8), so old v=1.1/3/7 give ~1/3/7 px.
 // The tick only moves numbers (no camera, screen or DOM); render() reads Shake.ox/oy and multiplies by the Settings slider
-// (reduced motion makes stgShake() 0). A melee/shot hit is scaled by the held weapon's kind (Shake.K, default 1).
+// (reduced motion makes stgShake() 0). A melee hit is scaled by the held weapon's kind (Shake.K, default 1); a shot (arrow, stone, bolt) by Shake.RDEF .35 unless K has a row.
+// Stream rules (docs/combat.md "Screen shake"): adds are scaled by headroom (1-trauma); light hits (raw < 1.2, no kill) add .3; lighter adds cap at trauma .5 (2 px); heavy blows from hits (add >= .6) fade with `heat`;
+// the attacker's own motion (swing, slam, bow release) gives .4 or nothing; one heavy blow (boss kill, hammer kill, hero hurt) still reaches 6-8 px.
 const Shake={MAX:8,DECAY:1.6,KICK:.35,trauma:0,kx:0,ky:0,t:0,seen:0,ox:0,oy:0,
   K:{sword:1,spear:.8,twin_blades:.7,hook_sword:1,halberd:1.2,mace:1.5,chain_flail:1.3,hammer:1.8,piston_hammer:2,
      sling:.6,bola:.6,crossbow:.6,flintlock:.8,return_disc:.6,beam_cutter:.5},
-  mult(src){ if(src==='sling') return .5; let k=null; try{ const s=itSel(), d=s&&Items.def(s); k=d&&d.kind; }catch(_){ globalThis.softFail?.(_); } const m=k&&Shake.K[k]; return m>0?m:1; },
-  add(t,dx,dy){ if(!(t>0)) return; Shake.trauma=Math.min(1,Shake.trauma+t); if(dx||dy){ const n=Math.hypot(dx,dy)||1, q=t*Shake.MAX*Shake.KICK/n; Shake.kx+=dx*q; Shake.ky+=dy*q; } },
-  fromOld(v){ const t=Math.sqrt(v/Shake.MAX); if(t>Shake.trauma) Shake.trauma=Math.min(1,t); },
-  reset(){ Shake.trauma=Shake.kx=Shake.ky=Shake.ox=Shake.oy=0; Shake.seen=0; },
+  // ---- the model's own numbers (not per-weapon rows; the K rows above are the only per-weapon part) ----
+  // Dead Cells rule: shake is for big blows. A stream of attacks saturates well below the max; single heavy blows still reach it.
+  RANGED:{bow:1,sling:1,crossbow:1,flintlock:1,long_rifle:1,rail_rifle:1,bola:1,return_disc:1,beam_cutter:1},   // a held kind of this class takes RDEF unless K has a row for it
+  RDEF:.35,        // a ranged hit (arrow, stone, bolt, shot) shakes this much of a melee blow of the same raw size, no direction kick
+  LIGHT:1.2,LIGHTF:.3,   // a hit whose raw `shake` is under LIGHT (and does not kill) adds only LIGHTF of its value
+  HEAVY:.6,SOFT:.5,      // an add of HEAVY or more is a heavy blow (reaches 1); lighter adds stack only up to SOFT (2 px)
+  HK:.6,heat:0,          // heavy blows from the hit stream: each raises `heat`, the next one adds 1/(1+HK*heat) of its value (heat leaks 0.8/s)
+  OWN:.4,atkT:-9,relSeen:0,hit:0,   // `shake` raised while the hero attacks (swing, slam, release) and under 3 is the attacker's own motion: OWN of its value
+  held(){ try{ const s=itSel(), d=s&&Items.def(s); return d&&d.kind; }catch(_){ globalThis.softFail?.(_); return null; } },
+  ranged(src){ return src==='sling'||Shake.RANGED[Shake.held()]===1; },
+  mult(src){ const k=Shake.held(), m=k&&Shake.K[k]; if(Shake.ranged(src)) return m>0&&Shake.RANGED[k]===1?m:Shake.RDEF; return m>0?m:1; },
+  attacking(){ try{ return !!(CB.atk||(typeof THR!=='undefined'&&(THR.fol||THR.aim))); }catch(_){ return false; } },
+  own(){ return Shake.t-Shake.atkT<.35; },
+  // the bow's own release kick (bowlooks_game.js: a fresh AmmoDraw.rel, opposite to facing, no hit): the shooter's release gives no screen shake
+  release(t,dx,dy){ try{ const r=window.AmmoDraw&&window.AmmoDraw.rel; if(!r||r.t===Shake.relSeen||dy!==0||t>.8001||!(dx*(player.face||1)<0)) return false; Shake.relSeen=r.t; return true; }catch(_){ return false; } },
+  add(t,dx,dy,fromHit){ if(!(t>0)) return; if(!fromHit&&Shake.release(t,dx,dy)) return;
+    const tr=Shake.trauma; let g;
+    if(t>=Shake.HEAVY){ g=t; if(fromHit){ g/=1+Shake.HK*Shake.heat; Shake.heat+=t; } g*=1-tr; }
+    else g=t*Math.max(0,1-tr/Shake.SOFT)*(1-tr);
+    Shake.trauma=Math.min(1,tr+g);
+    if(dx||dy){ const ks=Math.min(1,Math.max(0,(t-.2)/.4)); if(ks>0){ const n=Math.hypot(dx,dy)||1, q=g*Shake.MAX*Shake.KICK*ks/n; Shake.kx+=dx*q; Shake.ky+=dy*q; } } },
+  fromOld(v){ let t=Math.sqrt(v/Shake.MAX); if(v<3&&Shake.own()){ t*=Shake.OWN; if(v<Shake.LIGHT) t*=Shake.LIGHTF; } if(t>Shake.trauma) Shake.trauma=Math.min(1,t); },
+  reset(){ Shake.trauma=Shake.kx=Shake.ky=Shake.ox=Shake.oy=Shake.heat=0; Shake.seen=0; Shake.atkT=-9; },
   tick(dt){   // before the old decay line in update(): a raised `shake` becomes trauma once
+    if(Shake.attacking()) Shake.atkT=Shake.t;
     if(shake>Shake.seen+1e-6) Shake.fromOld(shake);
-    Shake.seen=Math.max(0,shake-dt*25);
+    Shake.seen=Math.max(0,shake-dt*25); Shake.heat=Math.max(0,Shake.heat-dt*.8);
     Shake.t+=dt; const T=Shake.t, tr=Shake.trauma;
     if(tr>0||Shake.kx||Shake.ky){ const a=tr*tr*Shake.MAX;
       let x=(Math.sin(T*43)+.6*Math.sin(T*71+1.3))/1.6*a+Shake.kx, y=(Math.sin(T*37+2.1)+.6*Math.sin(T*59+.4))/1.6*a+Shake.ky;
@@ -60350,10 +60372,13 @@ const Shake={MAX:8,DECAY:1.6,KICK:.35,trauma:0,kx:0,ky:0,t:0,seen:0,ox:0,oy:0,
     else Shake.ox=Shake.oy=0; },
   px(){ const k=Math.min(1,Math.max(0,stgShake())); return k?Math.round(Shake.ox*k):0; },   // render: whole game px
   py(){ const k=Math.min(1,Math.max(0,stgShake())); return k?Math.round(Shake.oy*k):0; } };
-// a blow dealt: whatever the hit raised on the old `shake` becomes trauma scaled by the weapon; the blow's side is the kick
+// a blow dealt: whatever the hit raised on the old `shake` becomes trauma scaled by the weapon class; the blow's side is the kick (none for a shot)
 { cbOnHit=extendFn(cbOnHit,_oh=>function(m,dmg,killed,x,y,o){
     const s0=shake; shake=0; let r; try{ r=_oh.apply(this,arguments); } finally{ const v=shake; shake=s0;
-      if(v>0){ const dir=Math.sign((m.x+m.w/2)-(player.x+player.w/2))||player.face||1; Shake.add(Math.min(1,Math.sqrt(v/Shake.MAX)*Shake.mult(o&&o.src)*(o&&o.crit?1.3:1)),dir,0); } }
+      if(v>0){ const src=o&&o.src, rg=Shake.ranged(src), dir=Math.sign((m.x+m.w/2)-(player.x+player.w/2))||player.face||1;
+        let t=Math.sqrt(v/Shake.MAX)*Shake.mult(src)*(o&&o.crit?1.3:1);
+        if(killed){ if(rg) t*=2.5; } else if(v<Shake.LIGHT) t*=Shake.LIGHTF;
+        Shake.add(Math.min(1,t),rg?0:dir,0,true); } }
     return r; }); }
 window.__shake=()=>({trauma:Shake.trauma,ox:Shake.ox,oy:Shake.oy,px:Shake.px(),py:Shake.py()});
 // @@AIMFACE begin
@@ -80277,7 +80302,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="acdc7e6408ee";
+<script>window.GD_BUILD="1df23865f9f6";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
