@@ -76862,12 +76862,13 @@ window.AmmoData = D;
 'use strict';
 const D = window.AmmoData; if (!D) return;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const A = window.Ammo = { on: true, strict: false, free: false, S: {}, env: null, D, log: [], stat: { shots: 0, reloads: 0, perfect: 0, fumbles: 0, dry: 0, dropped: 0, err: 0 }, n: 0 };
+const A = window.Ammo = { on: true, strict: false, real: false, free: false, S: {}, pick: {}, env: null, D, log: [], stat: { shots: 0, reloads: 0, perfect: 0, fumbles: 0, dry: 0, dropped: 0, err: 0 }, n: 0 };
 const cl = o => JSON.parse(JSON.stringify(o));
 const rnd = () => { const x = Math.sin(++A.n * 12.9898 + 1.7) * 43758.5453; return x - Math.floor(x); };   // a counter, never Math.random: the tick is deterministic
 // ---- the environment: how the core reaches the pack, the clock and the world. The game fills it in below; a test passes its own.
 A.setEnv = e => { A.env = e; return A; };
 const E = () => A.env || { count: () => 0, remove: () => false, drop: () => 0, now: () => 0, still: () => false, bottomless: () => false, say: () => 0 };
+A.sandbox = () => !A.strict && !A.real && !!window.__AUTOMATED;   // a test page: the weapons shoot as they did before, unless a test asks for the real rules (Ammo.real = true, tools/qa/weaponaudit_page.js dpsTrial)
 const resMode = () => A.free || (!A.strict && !!window.__AUTOMATED) || E().bottomless();   // the pack is not touched at all (a test page never runs dry)
 const proFor = (def, cd) => D.resolve(def, cd);
 A.profile = proFor;
@@ -76875,16 +76876,23 @@ const state = (P) => { let s = A.S[P.id]; if (!s) s = A.S[P.id] = { cur: P.n, rl
   if (P.mode !== 'direct' && s.cur > P.n) s.cur = P.n; return s; };
 A.state = state;
 const typeOf = P => D.types[P.ammo] || null;
+// ---- which ammo item a weapon fires: the player's pick of this ammo type first (Ammo.pick[type] = item id), then the best of the rest. An empty pick falls through to the next owned.
+A.order = P => { const T = typeOf(P); if (!T) return []; const k = A.pick[P.ammo]; return k && T.items.includes(k) ? [k].concat(T.items.filter(q => q !== k)) : T.items; };
 // ---- the reserve: ammo items in the pack (and the rounds left loose from an item already opened)
 const per = (id, P) => { const q = D.items[id] ? D.items[id].per : 1; return q > 0 ? q : (P.n || 1); };
 A.reserve = (P, s) => { const T = typeOf(P); if (!T) return 0; if (resMode()) return 999; let r = 0; const env = E();
   for (const it of T.items) r += env.count(it) * per(it, P) + ((s && s.loose[it]) || 0); return r; };
 // take up to `want` rounds: the best type first (the order of the list), an item is opened only when no loose round is left
-A.take = (P, s, want) => { const T = typeOf(P); if (!T) return want; if (resMode()) { s.type = T.items[0]; return want; } const env = E(); let got = 0;
-  while (got < want) { let it = null; for (const q of T.items) if ((s.loose[q] || 0) > 0 || env.count(q) > 0) { it = q; break; } if (!it) break;
+A.take = (P, s, want) => { const T = typeOf(P); if (!T) return want; if (resMode()) { s.type = T.items[T.items.length - 1]; return want; } const env = E(); let got = 0;
+  while (got < want) { let it = null; for (const q of A.order(P)) if ((s.loose[q] || 0) > 0 || env.count(q) > 0) { it = q; break; } if (!it) break;
     if ((s.loose[it] || 0) <= 0) { if (!env.remove(it, 1)) break; s.loose[it] = (s.loose[it] || 0) + per(it, P); }
     const t = Math.min(want - got, s.loose[it]); s.loose[it] -= t; got += t; s.type = it; }
   return got; };
+// the ammo types the pack holds for a weapon, in the order they would be fired: [{ id, n (rounds), dmg, sel (the one that fires next) }]
+A.types = (P, s) => { const T = typeOf(P); if (!T) return []; s = s || state(P); const env = E(), L = [];
+  for (const it of A.order(P)) { const n = env.count(it) * per(it, P) + (s.loose[it] || 0); if (n > 0) L.push({ id: it, n, dmg: D.items[it] ? D.items[it].dmg : 1, sel: false }); } if (L.length) L[0].sel = true; return L; };
+// pick the next (or previous) owned type of the held weapon's ammo; returns the item id, or null when there is nothing to choose
+A.cycle = (P, dir) => { if (!P || !A.on) return null; const L = A.types(P); if (L.length < 2) return null; const i = L.findIndex(q => q.sel), j = (i + (dir < 0 ? L.length - 1 : 1)) % L.length; A.pick[P.ammo] = L[j].id; return L[j].id; };
 A.typeMul = s => (s && s.type && D.items[s.type] ? D.items[s.type].dmg : 1);
 // ---- the fire gate: 'ok' or why not. An empty clip starts the reload by itself (a click is all a touch screen has).
 A.gate = (P, opt) => { if (!P || !A.on) return 'ok'; const s = state(P), env = E(); opt = opt || {};
@@ -76938,7 +76946,7 @@ A.empty = P => { if (!P) return; const s = state(P); if (P.mode !== 'direct') s.
 // ---- what the UI reads: one record for the held weapon
 A.view = P => { if (!P || !A.on) return null; const s = state(P), T = typeOf(P), rv = P.mode === 'direct' || P.mode === 'clip' ? A.reserve(P, s) : null;
   return { id: P.id, mode: P.mode, n: P.n, cur: P.mode === 'direct' ? 0 : s.cur, reserve: rv, free: resMode(), rl: s.rl ? { u: s.rl.t / s.rl.dur, pw: s.rl.pw, heat: s.rl.heat, tapped: s.rl.tapped } : null, perf: s.perf, col: T ? T.col : null,
-    heat: P.mode === 'heat' ? (s.rl ? 1 - clamp(s.rl.t / s.rl.dur, 0, 1) : 1 - s.cur / P.n) : 0, empty: s.empty, bloom: s.bloom }; };
+    heat: P.mode === 'heat' ? (s.rl ? 1 - clamp(s.rl.t / s.rl.dur, 0, 1) : 1 - s.cur / P.n) : 0, empty: s.empty, bloom: s.bloom, types: T ? A.types(P, s) : [], order: T ? A.order(P) : [], loaded: s.type }; };
 // ---- recovery: about half of the arrows and bolts shot lie where they ended and can be picked up again (a counter decides which, never Math.random)
 A.tracked = [];
 A.mark = (P, r, list, n0) => { if (!P.rec || !r || !r.ok) return; const T = typeOf(P);
@@ -76946,14 +76954,15 @@ A.mark = (P, r, list, n0) => { if (!P.rec || !r || !r.ok) return; const T = type
 A.sweep = (alive, H) => { for (let i = A.tracked.length - 1; i >= 0; i--) { const q = A.tracked[i], p = q.p;
   if (!alive(p)) { A.tracked.splice(i, 1); if (p.amKeep && q.x >= 0 && q.y >= 0 && (H == null || q.y < H)) { E().drop(p.amKeep, q.x, q.y - 2); A.stat.dropped++; } } else { q.x = p.x; q.y = p.y; } } };
 // ---- save: plain data by item id
-A.save = () => { const o = {}; for (const id in A.S) { const s = A.S[id]; o[id] = { cur: +s.cur.toFixed(2), loose: s.loose, type: s.type, rl: s.rl ? { t: +s.rl.t.toFixed(3), dur: s.rl.dur, pw: s.rl.pw, heat: s.rl.heat } : null, perf: s.perf }; } return { st: o }; };
-A.load = d => { A.S = {}; const o = d && d.st || {}; for (const id in o) { const q = o[id]; A.S[id] = { cur: +q.cur || 0, rl: q.rl ? { t: q.rl.t || 0, dur: q.rl.dur || 1, pw: q.rl.pw || [.55, .7], got: false, tapped: false, fumbled: false, heat: !!q.rl.heat } : null, loose: q.loose || {}, type: q.type || null, bloom: 0, climb: 0, since: 99, rg: 0, perf: q.perf | 0, fresh: 0, n: 0, fired: 0, empty: 0 }; } };
-A.reset = () => { A.S = {}; };
+A.save = () => { const o = {}; for (const id in A.S) { const s = A.S[id]; o[id] = { cur: +s.cur.toFixed(2), loose: s.loose, type: s.type, rl: s.rl ? { t: +s.rl.t.toFixed(3), dur: s.rl.dur, pw: s.rl.pw, heat: s.rl.heat } : null, perf: s.perf }; } return { st: o, pick: A.pick }; };
+A.load = d => { A.S = {}; A.pick = d && d.pick || {}; const o = d && d.st || {}; for (const id in o) { const q = o[id]; A.S[id] = { cur: +q.cur || 0, rl: q.rl ? { t: q.rl.t || 0, dur: q.rl.dur || 1, pw: q.rl.pw || [.55, .7], got: false, tapped: false, fumbled: false, heat: !!q.rl.heat } : null, loose: q.loose || {}, type: q.type || null, bloom: 0, climb: 0, since: 99, rg: 0, perf: q.perf | 0, fresh: 0, n: 0, fired: 0, empty: 0 }; } };
+A.reset = () => { A.S = {}; A.pick = {}; };
 
 // ======================= the game side =======================
 if (typeof extendFn === 'undefined' || typeof cbStart === 'undefined' || typeof cbThrow === 'undefined' || typeof Items === 'undefined' || typeof Combat === 'undefined' || !Combat) return;
 const held = () => { try { return typeof itSel === 'function' && ITM ? itSel() : null; } catch (e) { return null; } };
 const defOf = st => { try { const d = st && Items.def(st); return d || null; } catch (e) { return null; } };
+const gp = (st, s) => (A.sandbox() ? null : profOf(st, s));   // what the play hooks use: nothing in a test page that did not ask for the rules
 const profOf = (st, s) => { const d = defOf(st); if (!d || !D.kinds[d.kind] && !D.byId[d.id]) return null; const s0 = s || Items.stats(st); const cd = s0 && s0.cooldown > 0 ? s0.cooldown : .5; return proFor({ id: d.id, kind: d.kind, tier: d.tier, plan: d.plan }, cd); };
 A.profOf = profOf;
 A.setEnv({ count: id => Inventory.count(id), remove: (id, n) => Inventory.remove(id, n), now: () => time,
@@ -76961,9 +76970,9 @@ A.setEnv({ count: id => Inventory.count(id), remove: (id, n) => Inventory.remove
   drop: (id, x, y) => { if (typeof itDrop === 'function') { itDrop({ id, n: 1 }, x, y); return 1; } return 0; } });
 const click = (st) => { try { snd('tick', .5, player.x, player.y, { pitch: .6 }); } catch (e) { globalThis.softFail?.(e); } };
 // -- a click taps the reload (the perfect window); the click that starts a reload does not count (the first 12% are ignored)
-if (typeof cbUse === 'function') cbUse = extendFn(cbUse, o => function (it, inp) { try { if (inp && inp.pressed) { const P = profOf(it); if (P) { const r = A.tap(P); if (r === 'perfect') { try { snd('cb_hit', .4, player.x, player.y, { pitch: 1.9 }); } catch (e) { globalThis.softFail?.(e); } } else if (r === 'fumble') click(it); } } } catch (e) { A.stat.err++; globalThis.softFail?.(e); } return o.apply(this, arguments); });
+if (typeof cbUse === 'function') cbUse = extendFn(cbUse, o => function (it, inp) { try { if (inp && inp.pressed) { const P = gp(it); if (P) { const r = A.tap(P); if (r === 'perfect') { try { snd('cb_hit', .4, player.x, player.y, { pitch: 1.9 }); } catch (e) { globalThis.softFail?.(e); } } else if (r === 'fumble') click(it); } } } catch (e) { A.stat.err++; globalThis.softFail?.(e); } return o.apply(this, arguments); });
 // -- the gate and the interval
-cbStart = extendFn(cbStart, o => function (w) { let P = null; try { P = A.on && w && w.it ? profOf(w.it, w.s) : null; } catch (e) { A.stat.err++; }
+cbStart = extendFn(cbStart, o => function (w) { let P = null; try { P = A.on && w && w.it ? gp(w.it, w.s) : null; } catch (e) { A.stat.err++; }
   if (!P) return o.apply(this, arguments);
   let g = 'ok'; try { g = A.gate(P); } catch (e) { A.stat.err++; globalThis.softFail?.(e); }
   if (g !== 'ok') { CB.buf = 0; if (g === 'dry' || g === 'wait') { if (time - (A.lastClick || -9) > .35) { A.lastClick = time; click(w.it); } } return; }
@@ -76972,25 +76981,25 @@ cbStart = extendFn(cbStart, o => function (w) { let P = null; try { P = A.on && 
   return r; });
 // -- one round per shot (the left-click shot), with the damage of this round
 let inThrow = 0;
-cbThrow = extendFn(cbThrow, o => function (a) { let P = null; try { P = A.on && a && a.it ? profOf(a.it, a.s) : null; } catch (e) { A.stat.err++; }
+cbThrow = extendFn(cbThrow, o => function (a) { let P = null; try { P = A.on && a && a.it ? gp(a.it, a.s) : null; } catch (e) { A.stat.err++; }
   if (!P) return o.apply(this, arguments);
   const r = A.fire(P); if (!r.ok) { try { A.gate(P); } catch (e) { globalThis.softFail?.(e); } return; }
   if (r.mul !== 1 && a.s && !a.amM) { a.amM = 1; a.s = Object.assign({}, a.s, { dmg: a.s.dmg * r.mul }); }
   const n0 = CB.proj.length; inThrow++; try { return o.apply(this, arguments); } finally { inThrow--; A.afterShot(P); try { A.mark(P, r, CB.proj, n0); } catch (e) { A.stat.err++; } } });
 // -- the held right-click shot of a bow or a sling (throw_game.js)
-if (typeof thrLoose === 'function' && typeof THR !== 'undefined') thrLoose = extendFn(thrLoose, o => function () { const a = THR.aim, P = a && A.on ? profOf(a.st) : null;
+if (typeof thrLoose === 'function' && typeof THR !== 'undefined') thrLoose = extendFn(thrLoose, o => function () { const a = THR.aim, P = a && A.on ? gp(a.st) : null;
   if (!P || P.mode !== 'direct') return o.apply(this, arguments);
   const r = A.fire(P); if (!r.ok) { thrCancel(); click(a.st); return; }
   const n0 = THR.list.length, c0 = CB.proj.length; inThrow++; try { return o.apply(this, arguments); } finally { inThrow--; A.afterShot(P); try { A.mark(P, r, THR.list, n0); A.mark(P, r, CB.proj, c0); } catch (e) { A.stat.err++; } } });
 // -- fireShots: the aim is turned by the bloom and the climb of this weapon; a shot that is not the left click (an R special) spends a round of its own
 let spec1 = 0;
-if (typeof fireShots === 'function') fireShots = extendFn(fireShots, o => function (p, spec) { const st = held(), P = st && A.on ? profOf(st) : null;
+if (typeof fireShots === 'function') fireShots = extendFn(fireShots, o => function (p, spec) { const st = held(), P = st && A.on ? gp(st) : null;
   if (!P || P.mode === 'direct' && !inThrow && !spec1) return o.apply(this, arguments);
-  try { if (P.bmax || P.cmax) { const h = rig.hand || { x: p.x + 3, y: p.y + 6 }, dx = spec.tx - h.x, dy = spec.ty - h.y, d = Math.hypot(dx, dy) || 1, an = Math.atan2(dy, dx) + A.aimOffset(P, dx); spec = Object.assign({}, spec, { tx: h.x + Math.cos(an) * d, ty: h.y + Math.sin(an) * d }); } } catch (e) { A.stat.err++; }
+  try { if (P.bmax || P.cmax) { const mz = window.Muzzle && Muzzle.on ? Muzzle.at(p, st) : null, h = mz ? { x: mz.x, y: mz.y } : rig.hand || { x: p.x + 3, y: p.y + 6 }, dx = spec.tx - h.x, dy = spec.ty - h.y, d = Math.hypot(dx, dy) || 1, an = Math.atan2(dy, dx) + A.aimOffset(P, dx); spec = Object.assign({}, spec, { tx: h.x + Math.cos(an) * d, ty: h.y + Math.sin(an) * d }); } } catch (e) { A.stat.err++; }
   const n0 = CB.proj.length, r = o.call(this, p, spec);
   try { if (!inThrow && spec1 === 1) { spec1 = 2; const f = A.fire(P); if (f.ok) { A.afterShot(P); A.mark(P, f, CB.proj, n0); } } } catch (e) { A.stat.err++; } return r; });
 // -- an R special that fires needs a round (a magazine weapon): blocked when there is none
-if (typeof wmUse === 'function') wmUse = extendFn(wmUse, o => function () { const st = held(), P = st && A.on ? profOf(st) : null;
+if (typeof wmUse === 'function') wmUse = extendFn(wmUse, o => function () { const st = held(), P = st && A.on ? gp(st) : null;
   if (!P || P.mode === 'direct') return o.apply(this, arguments);
   let g = 'ok'; try { g = A.gate(P, { noReload: false }); } catch (e) { A.stat.err++; } if (g !== 'ok') { click(st); return 0; }
   spec1 = 1; try { return o.apply(this, arguments); } finally { spec1 = 0; } });
@@ -76998,10 +77007,10 @@ if (typeof wmUse === 'function') wmUse = extendFn(wmUse, o => function () { cons
 if (window.AttackKinds && AttackKinds.AK && AttackKinds.AK.crossbow && AttackKinds.AK.crossbow.shot) { const S = AttackKinds.AK.crossbow.shot, K = D.kinds.crossbow; if (K.spread != null) S.spread = K.spread; if (K.pierce != null) S.pc = K.pierce; }
 // -- the clock and the recovery sweep (a spent arrow or bolt lies where it ended)
 const spent = p => p.life != null ? p.life <= 0 : !!p.gone;
-Mobs.hooks.tick.push(dt => { try { const st = held(), P = st ? profOf(st) : null; A.tick(dt, P);
+Mobs.hooks.tick.push(dt => { try { const st = held(), P = st ? gp(st) : null; A.tick(dt, P);
   A.sweep(p => !spent(p) && (CB.proj.indexOf(p) >= 0 || (window.THR && THR.list.indexOf(p) >= 0)), typeof H !== 'undefined' ? H : null); } catch (e) { A.stat.err++; globalThis.softFail?.(e); } });
 // ---- save
-if (typeof SaveSys !== 'undefined' && SaveSys.register) SaveSys.register('ammo', { order: 141, v: 1, defaults: { st: {} }, save: () => A.save(), load: d => A.load(d), reset: () => { A.reset(); A.tracked.length = 0; } });
+if (typeof SaveSys !== 'undefined' && SaveSys.register) SaveSys.register('ammo', { order: 141, v: 1, defaults: { st: {}, pick: {} }, save: () => A.save(), load: d => A.load(d), reset: () => { A.reset(); A.tracked.length = 0; } });
 })();
 // Ranged balance: the ammo ITEMS, their recipes and the weapon tooltip lines (docs/ranged-balance.md "Ammo items"). Through Content (docs/content.md).
 //   arrow_flint    stick + flint + feather by hand: 4 (the stone age; the only arrow a first bow needs)       damage x1.0
@@ -79843,7 +79852,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="4c2ed8f0a260";
+<script>window.GD_BUILD="fe20ecfbe50f";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
