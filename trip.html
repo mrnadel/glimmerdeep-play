@@ -5488,10 +5488,22 @@ function movePlayer(dt){
 
 // ---------- terrain edits ----------
 function unpackCss(p){ return `rgb(${p&255},${(p>>8)&255},${(p>>16)&255})`; }
+// ---- loot: terrain that is gone becomes items, one rule for every way it goes (feedback 2026-12-14: bombs and drills gave nothing)
+// lootPack: the dug ledger (pickaxe, hands, bind...): 90 px = 1 item, flown straight to the pack by collectMined/itemsCollect.
+// lootScope(fn): wraps one event that tears terrain with no hand on it (a blast, a drill); removePx tallies every pixel that is truly gone
+// (not debris that settles and lands again) and the event ends with ONE pile per material at the centre of what was taken, which itDrop/itMerge
+// join to a pile already lying there. Remainders are rolled (n = floor(px/per + random)), so a small blast is worth its fraction, not zero.
+const LOOT={s:null,d:0};
+const lootPer=k=>DPER[k]||(k==='glimmer'?3:BK_PER);
+function lootPack(m,n=1){ const it=ITEM_OF[m]; if(it) mined[it]=(mined[it]||0)+n; }
+function lootScope(fn,at){ if(LOOT.d++===0) LOOT.s={}; try{ return fn(); } finally{ if(--LOOT.d===0){ const t=LOOT.s; LOOT.s=null; lootDrop(t,at); } } }
+function lootDrop(t,at){ if(!ITM) return;
+  for(const k in t){ const q=t[k], n=Math.floor(q.px/lootPer(k)+Math.random()); if(n<1) continue;
+    const x=at?at[0]:q.x/q.px, y=at?at[1]:q.y/q.px; itDrop({id:k,n},x,y-2); } }
 function removePx(x,y,debris,settle,vx=0,vy=0){
   const i=y*W+x, m=mask[i]; if(!m||m===BED||DREQ[m]>dpTier) return; dgNote(x,y,m);
   if(m>=PLANK&&m<=DOOR&&x>=house.x0-8&&x<=house.x1+8) markDirty(house.x0-2,0,house.x1+2,H-1);
-  const col=termAt(x,y), M=MAT[m]; if(RF&&RF.arm) rfNote(i,m); /* rockfall */ mask[i]=0; if(fire[i]) fire[i]=0; if(F2) Fire2.clearPx(x,y); if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.wake(x,y,2); if(m===CRYS){ glimmer++; cyVeinPx(x,y); }
+  const col=termAt(x,y), M=MAT[m]; if(RF&&RF.arm) rfNote(i,m); /* rockfall */ mask[i]=0; if(LOOT.s&&!(debris&&settle)){ const it=ITEM_OF[m]; if(it){ const q=LOOT.s[it]||(LOOT.s[it]={px:0,x:0,y:0}); q.px++; q.x+=x; q.y+=y; } } if(fire[i]) fire[i]=0; if(F2) Fire2.clearPx(x,y); if(typeof Fluids!=='undefined'&&Fluids.count()) Fluids.wake(x,y,2); if(m===CRYS){ glimmer++; cyVeinPx(x,y); }
   if(parts.length>5000) return;
   if(M.shatter){ // glass and crystal: bright shards that fly and fade, never pile up
     if(Math.random()<.6){ const a=Math.random()*Math.PI*2, sp=40+Math.random()*120; parts.push({x:x+.5,y:y+.5,vx:vx*.5+Math.cos(a)*sp,vy:vy*.5+Math.sin(a)*sp-40,life:.4+Math.random()*.6,max:1,c:unpackCss(packc(M.tones[2+(Math.random()<.5?1:0)])),glow:true,shard:true}); }
@@ -5542,7 +5554,8 @@ function raise(cx,cy,r,dt){
     const d=Math.sqrt(dx*dx+dy*dy)/r, near=solid(x+1,y)||solid(x-1,y)||solid(x,y+1)||solid(x,y-1); if(Math.random()<dt*(near?90:28)*(1.15-d)){ mask[i]=DIRT; treeCol[i]=0; n++; } }
   if(n){ markDirty(cx-r,cy-r,cx+r,cy+r); snd('place',.32,cx,cy,{pitch:.75,gap:.1}); }
 }
-function explode(x,y,RK){ vlScare(x,y,(RK|0)+85,'boom'); evHook('blast',{x,y,r:RK|0});
+function explode(x,y,RK){ return lootScope(()=>explodeRaw(x,y,RK),null); }
+function explodeRaw(x,y,RK){ vlScare(x,y,(RK|0)+85,'boom'); evHook('blast',{x,y,r:RK|0});
   if(typeof Foliage!=='undefined'&&foliageReady) Foliage.impulse(x,y,40,3);
   if(typeof Critters!=='undefined') Critters.disturb(x,y,60);
   const B=skfBlast(); if(typeof Mobs!=='undefined') Mobs.hit(x,y,Math.round(18*GVH/270*B.r),3*B.p,Math.sign(x-player.x)||1);
@@ -6199,7 +6212,7 @@ function carveArc(a0,a1){ if(tlAxeArc(a0,a1)||evDigArc(a0,a1)) return;
     if(!M.hard){ if(DREQ[m]>dpTier) dpDeny(m); hard=true; continue; }
     if(UBM[m]&&UBK.on&&ubTouch(i)) continue; /* unitbreak */
     if(MNX?mnDmg(i,m):(Math.random()<tlPickMul(m,i)*Math.min(1,M.hard*3*ITS.dig*gearMod('dig'))&&(mnP>=1||mnRoll(i)))){ /* mining: swipe HP / pace roll */ const ang=Math.atan2(y-(player.y+player.h-9),x-(player.x+player.w/2)), sp=50+Math.random()*80;
-      jcCrackGone(i,x,y); removePx(x,y,MNX?mnDeb():Math.random()<.35,false,Math.cos(ang)*sp*.7,Math.sin(ang)*sp*.5-35); n2++; lastM=m; const it=ITEM_OF[m]; if(it) mined[it]=(mined[it]||0)+1; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
+      jcCrackGone(i,x,y); removePx(x,y,MNX?mnDeb():Math.random()<.35,false,Math.cos(ang)*sp*.7,Math.sin(ang)*sp*.5-35); n2++; lastM=m; lootPack(m); x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
     else if(!MNX) hard=true; }
   const ubR=MNX?mnUnitsEnd():ubArcEnd(); /* mining: per-unit swipe damage */ if(ubR.n){ n2+=ubR.n; lastM=ubR.m; x0=Math.min(x0,ubR.x0); y0=Math.min(y0,ubR.y0); x1=Math.max(x1,ubR.x1); y1=Math.max(y1,ubR.y1); } else if(ubR.hit&&!n2) lastM=ubR.m; /* unitbreak */
   if(n2){ markDirty(x0-3,y0-3,x1+3,y1+3);
@@ -17595,7 +17608,7 @@ function mtfBlast(I){ const p=player, cx=Math.round(p.x+p.w/2), fy=Math.round(p.
   for(let dy=-2;dy<=R;dy++) for(let dx=-RX;dx<=RX;dx++){ const x=cx+dx, y=fy+dy; if(x<1||y<1||x>=W-1||y>=H-2) continue;
     const q=(dx*dx)/(RX*RX)+(dy*dy)/(R*R); if(q>1) continue; const i=y*W+x, m=mask[i], hp=MN.hp[m]; if(!hp||m===LOG||m===11||DREQ[m]>dpTier||ubKeep(i)||(keepOut&&keepOut(i))) continue;
     const e=MN.D.get(i), d=(e&&e.m===m?e.d:0)+P*(1-.75*q)/hp;
-    if(d>=.999){ if(e) MN.D.delete(i); const a=Math.atan2(dy-R*.6,dx), sp=50+Math.random()*(90+120*I), it=ITEM_OF[m]; removePx(x,y,Math.random()<.3,true,Math.cos(a)*sp,Math.sin(a)*sp-40-60*I); if(!mask[i]){ broke++; last=m; if(it) mined[it]=(mined[it]||0)+1; } }
+    if(d>=.999){ if(e) MN.D.delete(i); const a=Math.atan2(dy-R*.6,dx), sp=50+Math.random()*(90+120*I); removePx(x,y,Math.random()<.3,true,Math.cos(a)*sp,Math.sin(a)*sp-40-60*I); if(!mask[i]){ broke++; last=m; lootPack(m); } }
     else { if(e){ e.d=d; e.t=time; e.m=m; } else MN.D.set(i,{d,t:time,m}); dmg++; } }
   if(RF) RF.arm=0;
   if(broke){ markDirty(cx-RX-2,fy-4,cx+RX+2,fy+R+2); digAt=[cx,fy]; MTF.colT=.25; mtfRim(cx,fy,RX,R,I); }
@@ -21062,7 +21075,7 @@ function ubPop(u,vx,vy,how,k){ const m=u.m; if(how!=='erase'&&DREQ[m]>dpTier) re
   const cols=new Array(u.px.length); for(let q=0;q<u.px.length;q++){ const i=u.px[q]; cols[q]=termAt(i%W,(i/W)|0)||packc(MAT[m].tones[2]); }
   const cand=ubMortAround(u); let n=0; for(const i of u.px) if(mask[i]===m){ ubClear(i,how); n++; }
   n+=ubCrumble(u,how,cand);
-  if(how==='mine'){ const it=ITEM_OF[m]; if(it) mined[it]=(mined[it]||0)+n; JC.lc=cols[0]||JC.lc; }
+  if(how==='mine'){ lootPack(m,n); JC.lc=cols[0]||JC.lc; }
   markDirty(u.x0-2,u.y0-2,u.x1+2,u.y1+2);
   UBK.D.delete(u.key); UBK.burn.delete(u.key); jcUnitGone(u.key);
   UBK.stats.pops++; UBK.stats[how]++; UBK.stats.px+=n;
@@ -26526,6 +26539,7 @@ window.__natFind=()=>{ const t=natFind(); return t?{k:t.k,say:t.say,d:+t.d.toFix
 // per tree a day. The pose and the fling are the animation session's (src/game/handdig_game.js): it reads window.handDig().
 const BHD={say:0,t:0,cd:0,on:0,dir:1,ax:0,ay:0,n:0,thud:0,soft:null,snap:new Map(),stat:{scoops:0,px:0,thuds:0,snaps:0}};
 const BHD_CFG={every:.17,rad:4,reach:8.5,per:9,stoneEvery:.28,stonePer:4,snapN:5,snapD:10};
+const bhRk=m=>m===STONE||!!(window.FlintOre&&m===FlintOre.mat);   // flint nodules are rock to the hands too (flintore_game.js)
 function bhSoft(m){ if(!BHD.soft){ BHD.soft=new Uint8Array(256); for(const v of [DIRT,typeof SAND!=='undefined'?SAND:0,typeof SNOW!=='undefined'?SNOW:0,typeof MUD!=='undefined'?MUD:0]) if(v>0&&v<256) BHD.soft[v]=1; }
   return !!BHD.soft[m]; }
 // free hands: nothing in the selected slot, or something a click does nothing with (user, 2026-12-07: "holding a flower it wont dig
@@ -26548,14 +26562,14 @@ function bhAim(tx,ty){ const px=player.x+player.w/2, py=bhShoulder(ty), dx=tx-px
 // one scoop: the soft pixels of a small round bite right under his hands, flung up and back over his shoulder
 function bhScoop(){ const empty=!itSel(), tx=Math.floor(BHD.ax), ty=Math.floor(BHD.ay), R=BHD_CFG.rad, c=BHD.cand||(BHD.cand=[]); c.length=0; let hard=0, hi=0, hd=1e9, sd=1e9, rd=1e9, snow=0; const SNOW_ID=typeof SNOW!=='undefined'?SNOW:-1; const stone=!!(window.stoneAge&&stoneAge());
   for(let oy=-R;oy<=R;oy++) for(let ox=-R;ox<=R;ox++){ const dd=ox*ox+oy*oy; if(dd>R*R+1) continue; const x=tx+ox, y=ty+oy; if(x<1||y<1||x>=W-1||y>=H-1) continue;
-    const i=y*W+x, m=mask[i]; if(!m||PASS[m]) continue; const rock=m===STONE&&stone&&!(window.homeShellAt&&homeShellAt(x,y)); if(!bhSoft(m)){ if(MAT[m]&&dd<hd){ hard=m; hi=i; hd=dd; } if(!rock) continue; } if(window.digOccludes&&digOccludes(i)) continue;
+    const i=y*W+x, m=mask[i]; if(!m||PASS[m]) continue; const rock=bhRk(m)&&stone&&!(window.homeShellAt&&homeShellAt(x,y)); if(!bhSoft(m)){ if(MAT[m]&&dd<hd){ hard=m; hi=i; hd=dd; } if(!rock) continue; } if(window.digOccludes&&digOccludes(i)) continue;
     if(rock) rd=Math.min(rd,dd); else sd=Math.min(sd,dd); if(m===SNOW_ID) snow=1; c.push(dd*65536+(i>>>0)%65536, i); }
   const onRock=!snow&&rd<sd, per=onRock?BHD_CFG.stonePer:BHD_CFG.per; if(onRock){ BHD.cd=BHD_CFG.stoneEvery; if(rfKnock(hi)) return; }   // his hands are on stone: a few chips, slowly
   const ord=[]; for(let k=0;k<c.length;k+=2) ord.push(k); ord.sort((p,q)=>c[p]-c[q]); let n=0, x0=W, y0=H, x1=0, y1=0, lastM=0;   // so the hole grows from the hands outward
   if(RF) RF.arm=1;   // rock these scoops cut loose falls, like after a pickaxe swing (rockfall_game.js)
-  for(const k of ord){ if(n>=per) break; const i=c[k+1], x=i%W, y=(i/W)|0, m=mask[i]; if((m===STONE)!==onRock||snow&&m!==SNOW_ID) continue;   // snow lies on top: scoop it off first, then the ground under it
+  for(const k of ord){ if(n>=per) break; const i=c[k+1], x=i%W, y=(i/W)|0, m=mask[i]; if(bhRk(m)!==onRock||snow&&m!==SNOW_ID) continue;   // snow lies on top: scoop it off first, then the ground under it
     
-    removePx(x,y,Math.random()<.5,false,-BHD.dir*(25+Math.random()*35),-60-Math.random()*45); const it=ITEM_OF[m]; if(it) mined[it]=(mined[it]||0)+1;
+    removePx(x,y,Math.random()<.5,false,-BHD.dir*(25+Math.random()*35),-60-Math.random()*45); lootPack(m);
     n++; lastM=m; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); }
   if(RF) RF.arm=0;
   BHD.stat.scoops++;
@@ -53972,7 +53986,7 @@ const bnMat=(m,i)=>m===BN_TOP||m===BN_SIDE||m===BN_BRZ||m===BP_BEAM||(m===LEAF&&
 function bnLoose(t){ const [a,b,c]=t.bb, x0=Math.max(1,a), x1=Math.min(W-2,b), y0=Math.max(1,c), y1=Math.min(H-5,t.y+12), w=x1-x0+1, h=y1-y0+1, seen=new Uint8Array(w*h), q=new Int32Array(w*h); let n=0;
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=(y0+y)*W+x0+x; if(!bnMat(mask[i],i)||mask[i]===LEAF) continue; for(const j of [i+W,i-1,i+1,i-W]) if(mask[j]&&!PASS[mask[j]]){ seen[y*w+x]=1; q[n++]=y*w+x; break; } }
   while(n){ const k=q[--n], x=k%w, y=(k/w)|0; for(let oy=-1;oy<=1;oy++) for(let ox=-1;ox<=1;ox++){ const X=x+ox, Y=y+oy; if(X<0||Y<0||X>=w||Y>=h||seen[Y*w+X]) continue; const i=(y0+Y)*W+x0+X; if(!bnMat(mask[i],i)) continue; seen[Y*w+X]=1; q[n++]=Y*w+X; } }
-  let f=0, X0=W, Y0=H, X1=0, Y1=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(seen[y*w+x]) continue; const X=x0+x, Y=y0+y, i=Y*W+X, m=mask[i]; if(!bnMat(m,i)) continue; const it=ITEM_OF[m]; removePx(X,Y,f%9===0&&f<400,false,(Math.random()-.5)*30,20); if(it&&m!==LEAF) mined[it]=(mined[it]||0)+1; f++; X0=Math.min(X0,X); X1=Math.max(X1,X); Y0=Math.min(Y0,Y); Y1=Math.max(Y1,Y); }
+  let f=0, X0=W, Y0=H, X1=0, Y1=0; for(let y=0;y<h;y++) for(let x=0;x<w;x++){ if(seen[y*w+x]) continue; const X=x0+x, Y=y0+y, i=Y*W+X, m=mask[i]; if(!bnMat(m,i)) continue; removePx(X,Y,f%9===0&&f<400,false,(Math.random()-.5)*30,20); if(m!==LEAF) lootPack(m); f++; X0=Math.min(X0,X); X1=Math.max(X1,X); Y0=Math.min(Y0,Y); Y1=Math.max(Y1,Y); }
   if(f){ markDirty(X0-2,Y0-2,X1+2,Y1+2); if(f>60) snd('thud',.6,(X0+X1)/2,Y1); } return f; }
 { itemsDug=extendFn(itemsDug,_id=>function(n,x0,y0,x1,y1,m){ _id(n,x0,y0,x1,y1,m); if(n) for(const t of trees) if(t.ruin&&t.bb&&x1>=t.bb[0]&&x0<=t.bb[1]&&y1>=t.bb[2]&&y0<=t.bb[3]&&bnKind(t)) bnLoose(t); }); }
 // ---------- Bone hunting (tools/bonehunt_game.js, docs/bones.md) ----------
@@ -67644,7 +67658,7 @@ function burst(cx, cy){
   let n = 0; const R = 9;
   for(let dy = -R; dy <= R; dy++) for(let dx = -R; dx <= R; dx++){ const x = cx + dx, y = cy + dy; if(dx * dx + dy * dy > R * R || x < 0 || y < 0 || x >= W || y >= H) continue;
     const i = y * W + x, m = mask[i]; if(!m || !MAT[m].hard || DREQ[m] > dpTier || UBM[m] || ubKeep(i)) continue;
-    removePx(x, y, Math.random() < .25, false, dx * 9, dy * 9 - 40); if(mask[i]) continue; n++; const it = ITEM_OF[m]; if(it) mined[it] = (mined[it] || 0) + 1; }
+    removePx(x, y, Math.random() < .25, false, dx * 9, dy * 9 - 40); if(mask[i]) continue; n++; lootPack(m); }
   if(!n) return 0;
   markDirty(cx - R - 2, cy - R - 2, cx + R + 2, cy + R + 2); collectMined(); shake = Math.max(shake, 3); hitstop = Math.max(hitstop, .05);
   snd('crash', .4, cx, cy, { pitch: 1.3 }); Mobs.puff(cx, cy, 14, ['#ffd27a', '#ff7a2d', '#5a5462'], { sp: 70, vy: -30, g: 120, life: .45, glow: true }); return n;
@@ -78153,8 +78167,8 @@ const breakable = (x, y, power, g) => { if (x < 1 || y < 1 || x >= W - 1 || y >=
 function carve(cells, power, ox, oy) {
   const g = guard(), t0 = dpTier, layer = layerOf(power); let n = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
   dpTier = Math.max(dpTier, layer);
-  try { for (const c of cells) { const x = c[0], y = c[1]; if (!breakable(x, y, power, g)) continue; const i = y * W + x, m = mask[i], a = Math.atan2(y - oy, x - ox), sp = 40 + ((x * 7 + y * 13) % 11) * 8;
-      removePx(x, y, ((x + y) % 4) === 0, false, Math.cos(a) * sp, Math.sin(a) * sp - 40); if (mask[i] !== m) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } } }
+  try { lootScope(() => { for (const c of cells) { const x = c[0], y = c[1]; if (!breakable(x, y, power, g)) continue; const i = y * W + x, m = mask[i], a = Math.atan2(y - oy, x - ox), sp = 40 + ((x * 7 + y * 13) % 11) * 8;
+      removePx(x, y, ((x + y) % 4) === 0, false, Math.cos(a) * sp, Math.sin(a) * sp - 40); if (mask[i] !== m) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } } }); }
   finally { dpTier = t0; }
   if (n) markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
   return { n, box: n ? [x0, y0, x1, y1] : null }; }
@@ -78609,7 +78623,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="9dc538c37deb";
+<script>window.GD_BUILD="1039d4185f72";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
