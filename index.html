@@ -75803,7 +75803,7 @@ const PILOT = {
   drone_rack: { g: G([".....hhhh.....", "....hlaah.....", "...hhhllhhhh..", "hhhh.hllh.hhhh", "hlaah.mmm.hlaah", "hlllh.mmm.hllmh", ".mmm..mmm..mmm.", "wwwwwwwwwwwwww", "wmmmmmmmmmmmmw", "wmmmmaaaammmmw", "wmmddacccaddmw", "wmmddacccaddmw", ".mddddddddddm.", ".yydddddddddyy.", ".yy..........yy."]), k0: 0, s0: 0 },
 };
 // a slim dagger (twin blades): blade, guard, grip; hand on the grip (column 2)
-const DAGGER = { g: G([".....w............", ".....whhhhhhh.....", "wyuywwmlllllllllhh", ".....wdmmmmmm.....", ".....w............"]), k0: 2, s0: -2, nr: 1 };   // Dead Cells line: 3 px blade (bright top edge, lit middle, its own dark underside, no outline ring) running out to a one-pixel needle; small brass guard, wrapped grip, pommel
+const DAGGER = { g: G([".....whhhhh...", "wyuywwllllllhh", ".....wmmmmd..."]), k0: 1, s0: -2, nr: 1 };   // from the /pixel concept (previews/gpt_icons/concept/twin_dagger_body.png): a thin blade, 2 px at the root (bright top edge, lit face, own dark underside, no ring) running to a one-pixel needle; tiny brass guard, wrapped grip, pommel
 
 // ---- builds: grid + palette -> rows of colours with the dark own-hue edge added around the shape
 const cache = {};
@@ -76375,8 +76375,8 @@ if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (po
 if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () { const r = o.apply(this, arguments); return r || (held() ? 'sword' : null); });
 
 // ---------- the trails: a bright streak behind each striking blade ----------
-// the tips as last drawn (TW.pose keeps the last pair): the blade is 13 px from its hand to the point
-function tips() { const z = TW.pz; if (!z || typeof L2W !== 'function') return null; return [L2W(z.nx + z.ndx * (13 + z.next), z.ny + z.ndy * (13 + z.next)), L2W(z.fx + z.fdx * (13 + z.fext), z.fy + z.fdy * (13 + z.fext))]; }
+// the tips as last drawn (TW.pose keeps the last pair): the blade is 11 px from its hand to the point
+function tips() { const z = TW.pz; if (!z || typeof L2W !== 'function') return null; return [L2W(z.nx + z.ndx * (11 + z.next), z.ny + z.ndy * (11 + z.next)), L2W(z.fx + z.fdx * (11 + z.fext), z.fy + z.fdy * (11 + z.fext))]; }
 Mobs.hooks.tick.push(dt => { try { if (!held() || !rig || !rig.trail || busy()) return; const a = curAtk(), fl = flurry(); if (!twinAtk(a) && !fl) { TW.last2 = null; return; }
   const R = reach(twinAtk(a) ? a : null, fl), T = tips(); if (!T) return;
   for (let i = 0; i < 2; i++) { const striking = a && a.twFin ? R[2] > 0 : R[i] > .25; if (!striking) { if (TW.last2) TW.last2[i] = null; continue; }
@@ -80073,7 +80073,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="c476536351d8";
+<script>window.GD_BUILD="832736f01315";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
