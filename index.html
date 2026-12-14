@@ -44481,7 +44481,7 @@ function hovCollect(CX, CY){
   if(typeof BS !== 'undefined') for(const b of BS.list){ const f = b.lf; if(!f || b.fX == null || b.fN !== BS.dn || b.dying > 0 || b.corpse > 0) continue; const X = b.fX - CX, Y = b.fY - CY, box = [X, Y, X + f.w, Y + f.h]; if(!hit(box)) continue;
     const m = XRM.get(f.c) || xrayBuild(f.c); if(m) out.push({ kind: 'beast', o: b, box, S: [[m, 0, 0, f.w, f.h, X, Y, false, f.w, f.h]], f: Y + f.h }); }
   if(typeof LGD !== 'undefined' && LGD.live && LGD.live.f && !LGD.live.gone){ const L = LGD.live, q = L.f, X = q.X - CX, Y = q.Y - CY, box = [X, Y, X + q.f.w, Y + q.f.h];
-    if(L.st !== 'dying' && hit(box)){ const m = XRM.get(q.f.c) || xrayBuild(q.f.c); if(m) out.push({ kind: 'legend', o: L, box, S: [[m, 0, 0, q.f.w, q.f.h, X, Y, false, q.f.w, q.f.h]], f: Y + q.f.h }); } }
+    if(L.drawn && L.da >= .5 && L.st !== 'dying' && hit(box)){ const m = XRM.get(q.f.c) || xrayBuild(q.f.c); if(m) out.push({ kind: 'legend', o: L, box, S: [[m, 0, 0, q.f.w, q.f.h, X, Y, false, q.f.w, q.f.h]], f: Y + q.f.h }); } }
   return out.length > 0; }
 // the creature whose pixels are nearest the pointer (within R), as { e, M, w, h, r0, r1 }
 function hovPick(CX, CY){
@@ -66557,7 +66557,7 @@ function lgDrawSigns(){ const here=lgPlace(); for(const id in LGD.trail){ const 
     T.pts.forEach((q,i)=>{ const x=q[0]-7, y=q[1]-M.length+1; if(x<camX-20||x>camX+VW+20||y<camY-24||y>camY+VH+24) return; nctx.globalAlpha=T.found[i]?.55:1; for(let r=0;r<M.length;r++) for(let c=0;c<M[r].length;c++){ const col=LG_SIGNC[M[r][c]]; if(col){ nctx.fillStyle=col; nctx.fillRect(x+c,y+r,1,1); } } nctx.globalAlpha=1;
       if(!T.found[i]){ const k=(time*.9+i*.5)%1.4; if(k<.45){ const gy=y-2-Math.round(k*10); nctx.fillStyle='#ffe27a'; nctx.fillRect(x+7,gy-2,1,5); nctx.fillRect(x+5,gy,5,1); nctx.fillStyle='#ffffff'; nctx.fillRect(x+7,gy,1,1); } } }); } }
 
-function lgDrawOne(){ const L=LGD.live; if(!L) return; if(L.x<camX-100||L.x>camX+VW+100||L.y<camY-100||L.y>camY+VH+100) return; const D=L.D, I=lgInfo(D);
+function lgDrawOne(){ const L=LGD.live; if(!L) return; L.drawn=false; if(L.x<camX-100||L.x>camX+VW+100||L.y<camY-100||L.y>camY+VH+100) return; const D=L.D, I=lgInfo(D);
   let a, i; if(L.st==='dying'){ a=lgPose(D,'death'); i=Math.min((I.poses[a]||1)-1,Math.floor((1.5-L.t)*(I.poses[a]||1))); }
   else if(L.st==='tell'){ a=lgPose(D,/^(stomp|leap|summon|hurl|shake|reachR|reachY)$/.test(L.move)?'stomp':'tell'); i=Math.floor((1-L.t/L.tell)*(I.poses[a]||1)*.7); }
   else if(L.st==='act'){ a=lgPose(D,L.move==='swipe'?'swipe':'act'); i=Math.floor(L.anim*14); }
@@ -66566,9 +66566,9 @@ function lgDrawOne(){ const L=LGD.live; if(!L) return; if(L.x<camX-100||L.x>camX
   else if(D.mode==='follow'){ a=lgPose(D,'howl'); i=Math.floor(L.anim*3); }   // not a fighter: it sits and watches you, and waits
   else { a=lgPose(D,'idle'); i=D.art==='fish'?Math.floor(L.anim*3):Math.floor(L.anim*4); }
   if(L.gone) return; if(L.pose&&I.poses[L.pose[0]]){ a=L.pose[0]; i=L.pose[1]; }   // a move of its own picks the frame (legendmoves_game.js)
-  const n=I.poses[a]||1, f=lgFrame(L.id,a,((i%n)+n)%n,L.d,L.wounded,L.D.mode?0:bflStage(L)), X=Math.round(L.x-f.ax), Y=Math.round(L.y-f.ay-(L.lift||0))+(L.st==='mercy'?1:0); L.f={f,X,Y};
+  const n=I.poses[a]||1, f=lgFrame(L.id,a,((i%n)+n)%n,L.d,L.wounded,L.D.mode?0:bflStage(L)), X=Math.round(L.x-f.ax), Y=Math.round(L.y-f.ay-(L.lift||0))+(L.st==='mercy'?1:0); L.f={f,X,Y}; L.drawn=true;
   if(L.lift>4){ nctx.globalAlpha=.3; nctx.fillStyle='#1a120a'; nctx.fillRect(Math.round(L.x-L.w*.35),Math.round(L.y)-1,Math.round(L.w*.7),2); nctx.globalAlpha=1; }
-  if(L.st==='dive') nctx.globalAlpha=.25; else if(L.st==='dying') nctx.globalAlpha=Math.min(1,L.t*1.4); else if(L.st==='leave') nctx.globalAlpha=Math.min(1,L.t*.6);
+  L.da=L.st==='dive'?.25:L.st==='dying'?Math.min(1,L.t*1.4):L.st==='leave'?Math.min(1,L.t*.6):1; nctx.globalAlpha=L.da;   // da: how solid it is drawn (hover outline skips a see-through body)
   nctx.drawImage(f.c,X,Y); nctx.globalAlpha=1; if(L.st!=='dive') gbBody(f.c,X,Y);
   const flash=L.fl>.16?.8:L.st==='tell'&&(L.t*10|0)%2===0?.45:0; if(flash){ nctx.globalAlpha=flash; nctx.drawImage(lgWhite(f),X,Y); nctx.globalAlpha=1; }   // struck, or about to strike
   for(const q of LGD.shots){ nctx.fillStyle='#1a120a'; nctx.fillRect(Math.round(q.x)-2,Math.round(q.y)-1,4,3); nctx.fillStyle=q.c; nctx.fillRect(Math.round(q.x)-1,Math.round(q.y)-2,3,3); } }
@@ -78091,7 +78091,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="014d3ce2458e";
+<script>window.GD_BUILD="f0ab6a98ac71";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
