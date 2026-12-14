@@ -4112,6 +4112,7 @@ function shade(rx0,ry0,rx1,ry1){
       let boundary=false;
       if(da>1&&(t>3||m>2)){ const pm=PRI[m]; let n=x>0?mask[i-1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=x<W-1?mask[i+1]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y>0?mask[i-W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; n=y<H-1?mask[i+W]:0; if(n&&n!==m&&PRI[n]<pm) boundary=true; } /*perf7: no array per pixel*/
       if((m<PLANK||DTP[m])&&m!==BED&&typeof terrainPixel!=='undefined'&&!boundary){ TI.m=m; TI.x=x; TI.y=y; TI.da=da>6&&y<surf[x]-8?6:da; /* floating rock (roads shards) keeps its lit tones inside: no dark core */ TI.top=t; TI.bottom=b; TI.tex=tx; TI.crack=CRKT[((y&511)<<9)|(x&511)]; const sc=BIO.on&&bioCapped(x,y); TI.depth=sc?99:y-surf[x]; if(t<14&&DGS===surf&&TI.depth!==99&&dgBare(x,y-t+1)) TI.depth=t+4; if(BKF) bkDepth(TI,i,t); col=terrainPixel(TI,hash2,noise,bayer); f=1; if(BIO.on){ const bb=sc?6:Biomes.pick(x,y); if(bb) col=Biomes.tint(sc?6:Biomes.tk(bb),col); if(t<=6&&!sc) col=bidSoil(x,y,t,da,bb,col,m); } if(LFZ1&&m===STONE&&y>=LFZ0[x]&&y<=LFZ1[x]-((noise(x*.045,5.3)*8+noise(x*.19,9.1)*3)|0)&&vbaZoneIn(x,y)) col=lfCol(x,y,da,t,b,tx); /*@@GENV-014 slanted zone sides*/ /*@@GENV-004 wavy zone bottom*/ }
+      else if(P.ore&&P.fcol) col=P.fcol(x,y,da,t,tx);   /* ores: nuggets all the way to the edge (no flat rim bands), depth_glue.js */
       else if(P.soft) col=P.fcol(x,y,da,t,tx);
       else if(da<=1) col=(m===DIRT&&t<=1)?P.topOut:P.out;
       else if(boundary) col=(typeof TERRAIN2_PAL!=='undefined'&&TERRAIN2_PAL[m])?TERRAIN2_PAL[m][m===CRYS?0:1]:P.out;
@@ -7885,13 +7886,36 @@ if(DP_ON){
   const T2=typeof TERRAIN2_PAL!=='undefined'?TERRAIN2_PAL:null;
   const hostPal=L=>L>0?Depth.LAYERS[L].rock:(T2&&T2[2])||Depth.LAYERS[1].rock;
   const ORE_OF={}; for(const k in Depth.ORES){ const o=Depth.ORES[k]; if(o.mat!==CRYS) ORE_OF[o.mat]=o; }
-  const nugAt=(x,y)=>hash2((x+((y>>1)&1))>>1,(y>>1)+977)>.47;
-  for(const id in ORE_OF){ const O=ORE_OF[id], N=O.nug;
-    MAT[id].fcol=(x,y,da,t,tx)=>{
-      if(nugAt(x,y)){ if(hash2(x*7+1,y*13+5)>.975) return N[3]; const lx=x&1, ly=(y+((x>>1)&1))&1; return lx===0&&ly===0?N[2]:lx===1&&ly===1?N[0]:N[1]; }
-      const P=hostPal(layerAt(x,y)); let k=2+((tx*3.2)|0); if(da>4) k-=Math.min(2,(da-4)>>1); return P[k<1?1:k]; };
-    MAT[id].emis=(x,y,da,tx)=>{ if(da>6||!nugAt(x,y)) return 0; const g=hash2(x*7+1,y*13+5); if(g>.975) return packc([255,255,255],.75); const lx=x&1, ly=(y+((x>>1)&1))&1; return lx===0&&ly===0&&g>.55?packc(N[2],.42):0; };
+  // ---- ores (feedback 20261214-145303: "ores look like pixels, make them amazing"): chunky round nuggets, 5x5 cells, each with a
+  // dark rim, a bright top-left face and a shaded underside, in a palette that stands off its host rock; the rock between is
+  // darkened so the nuggets read from afar. The same cells glint in the dark (baked glow + a slow twinkle star, orGlint).
+  const ORN={}; ORN[DPM.COPPER]=['#3a140c','#a8481f','#ff8a3c','#ffd9a0']; ORN[DPM.IRON]=['#1c2438','#6c7c9c','#bcd0ee','#ffffff']; ORN[DPM.AORE]=['#4a2c08','#b87a1c','#ffcc3c','#fff8c0'];
+  for(const id in ORN) ORN[id]=ORN[id].map(hex);
+  // cluster of ore cell (cx,cy): [centre x, centre y, radius] or null
+  const orC=(cx,cy)=>{ const h=hash2(cx*13+7,cy*17+3); if(h<.1) return null; return [cx*6+1.5+hash2(cx+91,cy*3)*3, cy*6+1.5+hash2(cx*5,cy+57)*3, 2+hash2(cx*3+5,cy*11)*1.5]; };
+  // 0 rim, 1 shade, 2 body, 3 face, 4 spark, -1 rock
+  const orPx=(x,y)=>{ const X=(x/6)|0, Y=(y/6)|0;
+    for(let j=-1;j<=1;j++) for(let i=-1;i<=1;i++){ const c=orC(X+i,Y+j); if(!c) continue; const dx=x+.5-c[0], dy=y+.5-c[1], d=Math.hypot(dx,dy); if(d>c[2]) continue;
+      if(d>c[2]-.85) return 0; const l=-(dx+dy)/(c[2]*1.4); if(l>.62) return 4; if(l>.3) return 3; return l>-.2?2:1; }
+    return -1; };
+  window.orPx=orPx; window.orC=orC;
+  for(const id in ORE_OF){ const N=ORN[id]||ORE_OF[id].nug;
+    MAT[id].fcol=(x,y,da,t,tx)=>{ const k=orPx(x,y); if(k>=0) return k===4?N[3]:N[k];
+      const P=hostPal(layerAt(x,y)), r=P[1+((tx*1.9)|0)], o=N[0]; return [(r[0]+o[0])>>1,(r[1]+o[1])>>1,(r[2]+o[2])>>1]; };
+    MAT[id].emis=(x,y,da,tx)=>{ if(da>8) return 0; const k=orPx(x,y); return k===4?packc([255,255,255],.85):k===3?packc(N[3],.6):k===2?packc(N[2],.34):k===1?packc(N[1],.1):0; };
   }
+  // twinkle: every few frames list the nugget centres in view that touch air; each one flashes a small star on its own slow beat
+  const OG={list:[],t:-9,cx:-1e9,cy:-1e9};
+  window.orGlint=function(Sd){ if(!DP_ON) return; const [CX,CY]=itCam(), now=time;
+    if(now-OG.t>.4||Math.abs(CX-OG.cx)>8||Math.abs(CY-OG.cy)>8){ OG.t=now; OG.cx=CX; OG.cy=CY; const L=OG.list; L.length=0;
+      const x0=Math.max(1,Math.floor(CX/6)-1), x1=Math.min((W/6)|0,Math.ceil((CX+VW)/6)+1), y0=Math.max(1,Math.floor(CY/6)-1), y1=Math.min((H/6)|0,Math.ceil((CY+VH)/6)+1);
+      for(let cy=y0;cy<y1;cy++) for(let cx=x0;cx<x1;cx++){ const c=orC(cx,cy); if(!c||L.length>160||hash2(cx*9+4,cy*5)<.3) continue; const px=Math.floor(c[0]-.5), py=Math.floor(c[1]-.5), m=mask[py*W+px]; if(!ORN[m]) continue;
+        if(mask[py*W+px-5]&&mask[py*W+px+5]&&mask[(py-5)*W+px]&&mask[(py+5)*W+px]) continue; L.push(px,py,m,hash2(cx*3,cy*7+1)); } }
+    const L=OG.list; if(!L.length) return; ctx.save(); ctx.translate(-CX*Sd,-CY*Sd); ctx.imageSmoothingEnabled=false;
+    for(let i=0;i<L.length;i+=4){ const v=Math.sin(now*1.9+L[i+3]*40); if(v<.55) continue; const a=Math.min(1,(v-.55)*3), N=ORN[L[i+2]], x=L[i], y=L[i+1], arm=v>.9?3:2;
+      ctx.fillStyle='rgb('+N[3].join(',')+')'; ctx.globalAlpha=a*.75; ctx.fillRect((x-arm)*Sd,y*Sd,(arm*2+1)*Sd,Sd); ctx.fillRect(x*Sd,(y-arm)*Sd,Sd,(arm*2+1)*Sd);
+      ctx.fillStyle='#fff'; ctx.globalAlpha=a; ctx.fillRect(x*Sd,y*Sd,Sd,Sd); }
+    ctx.restore(); ctx.globalAlpha=1; };
   const HOT=[255,96,32], HOT2=[255,150,70], FLECK=[130,170,255], GOLD=[255,214,110];
   MAT[DPM.EMBER].emis=(x,y,da,tx)=>{ if(da>7) return 0; const i=((y&511)<<9)|(x&511); if(CRKT[i]) return packc(HOT,.62*(1-da/9)); return hash2(x*3+11,y*5+7)>.992?packc(HOT2,.5):0; };
   MAT[DPM.HOLLOW].emis=(x,y,da)=>da<=6&&hash2(x*5+3,y*3+9)>.991?packc(FLECK,.55):0;
@@ -56659,7 +56683,7 @@ GB.cut={drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh){ const G=GB, Z=S*dpr, X0=Math.rou
   P(X0,Y0,X1,G.y0); P(X0,G.y1,X1,Y1); P(X0,G.y0,G.x0,G.y1); P(G.x1,G.y0,X1,G.y1);
   if(G.rn<0) gbRuns(); for(let k=0;k<G.rn;k+=3) P(G.runs[k],G.runs[k+1],G.runs[k+2],G.runs[k+1]+1); }};
 // the terrain's emission layer (view space): cut only when something glows behind the player
-function gbEmis(Sd){ const G=GB; gbFrame(); let hit=false;
+function gbEmis(Sd){ const G=GB; gbFrame(); let hit=false; try{ if(window.orGlint) orGlint(Sd); }catch(e){ globalThis.softFail?.(e); }
   for(let y=G.y0;y<G.y1&&!hit;y++) for(let x=G.x0;x<G.x1;x++) if(G.m[(y-G.by)*RIGW+x-G.bx]&&emisAt(x,y)){ hit=true; break; }
   if(!hit){ blitRing(ctx,emisC,Sd,0,0); return; }
   G.ox=camX; G.oy=camY; try{ blitRing(ctx,emisC,Sd,0,0,G.cut); } finally{ G.ox=G.oy=0; } }
@@ -78402,7 +78426,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="d5a0d8e56330";
+<script>window.GD_BUILD="2cc19c4396c3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

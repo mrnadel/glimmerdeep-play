@@ -1,1 +1,1 @@
-{"build": "d5a0d8e56330", "commit": "ee09fa4c13436b417970bbc4b69ebbf0b363b7f0", "changes": ["Hover outline covers a legend's whole body: frame h was 16 rows short of its canvas, legs were cut off (feedba"], "log": [{"b": "d5a0d8e56330", "c": ["Hover outline covers a legend's whole body: frame h was 16 rows short of its canvas, legs were cut off (feedba"]}]}
+{"build": "2cc19c4396c3", "commit": "0c5efb637599928fdd5b81ac04133e4f4ad16e11", "changes": ["Ores: chunky gems with rim/face/specular, no flat edge bands, brighter glow + twinkle stars in the dark (feedb"]}
