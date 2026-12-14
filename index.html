@@ -27436,6 +27436,10 @@ const SHRINES=[ { id:'antlered', boss:'antlered', bio:/forest|autumn/, say:'The 
   { id:'hoarfrost', boss:'hoarfrost', bio:/snow/, say:'The Hoarfrost Maw', done:'The Hoarfrost Maw falls quiet. The snow softens.', skulls:4, weather:'blizzard' } ];
 const SHR={ rec:{local:null}, hold:0, said:{}, m:{}, boss:{}, T:0, last:null, red:{m:null,boss:null,night:-1} };
 function shrStore(id){ let S; if(window.RD&&RD.me){ const lv=RD.me.lv||(RD.me.lv={}); const A=lv.shrines||(lv.shrines={}); S=A[RD.place]||(A[RD.place]={}); } else S=SHR.rec.local||(SHR.rec.local={}); return S[id]||(S[id]={}); }
+// hold E to light: 1.5 s fills the ring. A tap adds a quarter second and the ring drains slowly, so tapping E also gets there (feedback 20261214-130658: the user only tapped)
+const SHR_NEED=1.5;
+function shrHolding(){ return SHR.forceHold||(typeof Keys!=='undefined'&&Keys.is&&Keys.is('interact')); }
+function shrHoldStep(near,dt,id){ if(near&&shrHolding()){ if(!SHR.prev) SHR.hold+=.25; SHR.hold+=dt; SHR.holdId=id; return SHR.hold>=SHR_NEED; } if(SHR.holdId===id) SHR.hold=Math.max(0,SHR.hold-dt*.6); return false; }
 function shrSpot(D){ if(window.RD&&RD.me&&RD.PLACES[RD.place]&&RD.PLACES[RD.place].form==='sea') return null;   // no shrine on a sea floor
   const S=shrStore(D.id); if(S.x!=null) return S.x>=0?S:null; const rng=typeof Content!=='undefined'?Content.rng('shrine:'+D.id):Math.random, xs=[];
   for(let x=60;x<W-60;x+=24) if(D.bio.test(biomeAt(x))) xs.push(x); if(!xs.length){ S.x=-1; return null; } S.x=xs[(rng()*xs.length)|0]; S.lit=0; S.beaten=0; return S; }
@@ -27444,11 +27448,9 @@ function shrTickOne(D,dt){ if(D.post&&!(typeof plLaunched==='function'&&plLaunch
   if(!m&&near&&SHR.T<=0){ const d=Bestiary.DEFS.antlershrine, at=bstPlace(d,S.x,surf[clamp(S.x,0,W-1)]-d.h-1); if(at){ m=Bestiary.spawn('antlershrine',at.x,at.y,{at:'floor',L:0,qa:1}); if(m){ m.qa=1; m.skulls=D.skulls; m.shrine=D.id; } } }
   SHR.m[D.id]=m; if(!m) return; m.lit=!!S.lit;
   const d=Math.hypot(px-(m.x+m.w/2),(player.y+player.h)-(m.y+m.h));
-  if(d<60&&!SHR.said[D.id]&&!S.lit){ SHR.said[D.id]=true; try{ HUD2.say('Something old sleeps under it. Hold '+(Keys.label?Keys.label('interact'):'E')+' to relight the shrine.'); }catch(e){ globalThis.softFail?.(e); } }
-  const holding=SHR.forceHold||(typeof Keys!=='undefined'&&Keys.is&&Keys.is('interact'));
-  if(!S.lit&&d<30&&holding){ SHR.hold+=dt; SHR.holdId=D.id; if(SHR.hold>=1.5) shrWake(D,m,S); } else if(SHR.holdId===D.id) SHR.hold=Math.max(0,SHR.hold-dt*2);
+  if(!S.lit&&shrHoldStep(d<30,dt,D.id)) shrWake(D,m,S);
   const B=SHR.boss[D.id]; if(B&&B.dead&&!S.beaten){ S.beaten=1; const ri=BST.recs.findIndex(r=>r.shrine===D.id); if(ri>=0) BST.recs.splice(ri,1);   /* once beaten it sleeps for good */ try{ hpGain('shrine:'+D.id,1); Inventory.addStack({id:'heartstone',n:1}); HUD2.say(D.done); }catch(e){ globalThis.softFail?.(e); } } }
-function shrWake(D,m,S){ S.lit=1; m.lit=true; SHR.hold=0; try{ RD.lvWrite&&RD.lvWrite(); }catch(e){ globalThis.softFail?.(e); }
+function shrWake(D,m,S){ S.lit=1; m.lit=true; SHR.hold=0; shrBurst(m,'#ffd890'); try{ RD.lvWrite&&RD.lvWrite(); }catch(e){ globalThis.softFail?.(e); }
   const x=m.x+m.w/2+(player.x<m.x?60:-60)|0, d=Bestiary.DEFS[D.boss], at=bstPlace(d,x,surf[clamp(x,0,W-1)]-d.h-1)||{x,y:surf[clamp(x,0,W-1)]};
   let b=null; if(d.boss){ const r={k:D.boss,L:0,x:at.x,y:at.y,w:240,h:120,dead:null,hpf:1,dbg:true,shrine:D.id}; BST.recs.push(r); b=bstSpawnBoss(r); r.m=b; SHR.rec2=r; }   // a boss brain fights in an arena round the shrine
   else b=Bestiary.spawn(D.boss,at.x,at.y,{at:'floor',L:0}); if(b){ b.bst=1; b.agg=true; b.shrineFight=1; SHR.boss[D.id]=b; } SHR.last={t:Date.now(),boss:!!b,id:D.id};
@@ -27459,20 +27461,42 @@ function shrRedTick(dt){ const R=SHR.red, red=typeof weather!=='undefined'&&weat
   if(!red||threatNow()<6||(window.RD&&RD.place!=='home')){ if(R.m&&!R.m.lit){ const i=Mobs.list().indexOf(R.m); if(i>=0) Mobs.list().splice(i,1); R.m=null; } return; }
   if(R.night!==ni&&!R.m){ R.night=ni; const C=typeof RDG!=='undefined'&&RDG.hearth, x=clamp((C?C.x:player.x)+(Math.random()<.5?-1:1)*(VW*.7|0),20,W-20)|0, d=Bestiary.DEFS.redlantern, at=bstPlace(d,x,surf[x]-d.h-1);
     if(at){ R.m=Bestiary.spawn('redlantern',at.x,at.y,{at:'floor',L:0,qa:1}); if(R.m){ R.m.qa=1; R.m.skulls=3; R.m.lit=false; try{ HUD2.say('A red lantern burns at the edge of home. Something is waiting for it to be lit.'); }catch(e){ globalThis.softFail?.(e); } } } }
-  const m=R.m; if(!m||m.dead) return; const d=Math.hypot(player.x+player.w/2-(m.x+m.w/2),(player.y+player.h)-(m.y+m.h)), holding=SHR.forceHold||(typeof Keys!=='undefined'&&Keys.is&&Keys.is('interact'));
-  if(!m.lit&&d<30&&holding){ SHR.hold+=dt; SHR.holdId='red'; if(SHR.hold>=1.5){ m.lit=true; SHR.hold=0; const b=Bestiary.spawn('embershepherd',m.x+40,m.y-6,{at:'floor',L:0}); if(b){ b.bst=1; b.agg=true; R.boss=b; } try{ HUD2.say('The Ember Shepherd'); }catch(e){ globalThis.softFail?.(e); } } }
+  const m=R.m; if(!m||m.dead) return; const d=Math.hypot(player.x+player.w/2-(m.x+m.w/2),(player.y+player.h)-(m.y+m.h));
+  if(!m.lit&&shrHoldStep(d<30,dt,'red')){ { m.lit=true; SHR.hold=0; shrBurst(m,'#ff7050'); const b=Bestiary.spawn('embershepherd',m.x+40,m.y-6,{at:'floor',L:0}); if(b){ b.bst=1; b.agg=true; R.boss=b; } try{ HUD2.say('The Ember Shepherd'); }catch(e){ globalThis.softFail?.(e); } } }
   if(R.boss&&R.boss.dead&&!R.done){ R.done=1; try{ hpGain('boss:embershepherd',1); }catch(e){ globalThis.softFail?.(e); } } }
 // the Antlered Wild's third phase calls a pack (night_game.js spawns it)
 if(typeof Mobs!=='undefined') Mobs.callPack=b=>{ try{ const n=ntSpawnPack(b.x|0); return n.length; }catch(e){ globalThis.softFail?.(e); return 0; } };
 function shrNearUnlit(){ const px=player.x+player.w/2; for(const D of SHRINES){ const m=SHR.m[D.id]; if(m&&!m.dead&&!m.lit&&Math.abs(px-(m.x+m.w/2))<30) return m; } const r=SHR.red.m; if(r&&!r.dead&&!r.lit&&Math.abs(px-(r.x+r.w/2))<30) return r; return null; }
-evPrompt=extendFn(evPrompt,p0=>function(){ const m=shrNearUnlit(); if(m) return 'Hold '+(typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E')+(m.kind==='redlantern'?' Light the red lantern':' Relight the shrine')+(SHR.hold>0?' '+Math.round(SHR.hold/1.5*100)+'%':''); return p0(); });
+evPrompt=extendFn(evPrompt,p0=>function(){ const m=shrNearUnlit(); if(m) return (typeof Keys!=='undefined'&&Keys.label?Keys.label('interact'):'E')+' Hold to light'; return p0(); });
 if(typeof SaveSys!=='undefined') SaveSys.register('shrine',{order:61,save:()=>SHR.rec.local?JSON.parse(JSON.stringify(SHR.rec.local)):null,load(d){ SHR.rec.local=d&&typeof d==='object'?JSON.parse(JSON.stringify(d)):null; },reset(){ SHR.rec.local=null; }});
-cbUpdate=extendFn(cbUpdate,base=>function(dt){ base(dt); try{ SHR.T-=dt; if(typeof Bestiary!=='undefined'&&Bestiary.DEFS.antlershrine){ for(const D of SHRINES) shrTickOne(D,dt); if(SHR.T<=0) SHR.T=1; shrRedTick(dt); } }catch(e){ globalThis.softFail?.(e); } });
+cbUpdate=extendFn(cbUpdate,base=>function(dt){ base(dt); try{ SHR.T-=dt; SHR.tt=(SHR.tt||0)+dt; if(typeof Bestiary!=='undefined'&&Bestiary.DEFS.antlershrine){ for(const D of SHRINES) shrTickOne(D,dt); if(SHR.T<=0) SHR.T=1; shrRedTick(dt); SHR.prev=shrHolding(); } }catch(e){ globalThis.softFail?.(e); } });
 window.__shrine={ list:SHRINES.map(D=>D.id), spot:id=>{ const D=SHRINES.find(q=>q.id===(id||'antlered')), S=D&&shrSpot(D); return S?{x:S.x,lit:S.lit,beaten:S.beaten}:null; },
   goto(id){ const D=SHRINES.find(q=>q.id===(id||'antlered')), S=D&&shrSpot(D); if(!S) return false; player.x=S.x-40; player.y=surf[clamp(S.x-40,0,W-1)]-player.h-1; player.vx=player.vy=0; return true; },
   m:id=>SHR.m[id||'antlered'], hold:v=>{ SHR.forceHold=!!v; }, holdT:()=>SHR.hold, said:id=>!!SHR.said[id||'antlered'], last:()=>SHR.last, boss:id=>SHR.boss[id||'antlered'], red:()=>SHR.red,
   wake(id){ const D=SHRINES.find(q=>q.id===id); const x=player.x+player.w/2+40|0; const m={x,y:surf[x]-14,w:10,h:14,lit:false}; shrWake(D,m,shrStore(id)); return SHR.boss[id]?{k:SHR.boss[id].kind}:null; },
   reset(){ SHR.rec.local=null; if(window.RD&&RD.me&&RD.me.lv) RD.me.lv.shrines={}; SHR.m={}; SHR.said={}; SHR.boss={}; SHR.red={m:null,boss:null,night:-1}; } };
+// ---- the picture of it (feedback 20261214-130658 "the ui for shrines isnt clear"): a cold shrine shows a faint ember and, when you
+// are close, an empty ring of dots; holding E fills the ring clockwise while the ember swells and sparks; lit it burns steady with
+// a halo and light on the ground. Skulls above it (bestiary.js) say how hard the thing under it is.
+function shrAll(){ const L=[]; for(const D of SHRINES){ const m=SHR.m[D.id]; if(m&&!m.dead) L.push(m); } const r=SHR.red.m; if(r&&!r.dead) L.push(r); return L; }
+function shrK(m){ return SHR.holdId&&SHR.hold>0&&((m.kind==='redlantern'&&SHR.holdId==='red')||SHR.m[SHR.holdId]===m)?Math.min(1,SHR.hold/SHR_NEED):0; }
+function shrBurst(m,c){ try{ const K=Mobs.kit; K.puff(m.x+m.w/2,m.y+5,16,[c,'#ffffff','#ffb050'],{sp:70,g:-30,life:.8,glow:true}); }catch(e){ globalThis.softFail?.(e); } }
+function shrDraw(g,pass){ if(pass!==1) return; const px=player.x+player.w/2, py=player.y+player.h, T=SHR.tt||0;
+  for(const m of shrAll()){ const x=m.x+m.w/2, y=m.y+6, red=m.kind==='redlantern', col=red?'#ff7050':'#ffe9a8', k=shrK(m), near=Math.hypot(px-x,py-(m.y+m.h))<90;
+    if(m.lit){ g.globalAlpha=1; g.fillStyle=col; const fl=Math.sin(T*9+x)>0?1:0; g.fillRect((x-1)|0,(m.y+4)|0,2,2); if(fl) g.fillRect((x-1)|0,(m.y+3)|0,2,1);
+      if(Math.random()<.05) try{ Mobs.kit.puff(x,m.y+3,1,[col,'#ffffff'],{sp:6,vy:-26,g:-8,life:.9,glow:true}); }catch(e){ globalThis.softFail?.(e); }
+      continue; }
+    g.globalAlpha=.35+.3*Math.sin(T*3+x)+k*.35; g.fillStyle=col; g.fillRect((x-1)|0,(m.y+4)|0,2,2);   // a cold ember in the lantern
+    if(!near&&!k) continue; const N=20, R=15, on=Math.round(N*k);
+    for(let i=0;i<N;i++){ const a=-Math.PI/2+i/N*Math.PI*2, dx=Math.round(Math.cos(a)*R), dy=Math.round(Math.sin(a)*R*.9), lit=i<on;
+      const px0=(x+dx)|0, py0=(y+dy)|0; g.globalAlpha=lit?.85:.5; g.fillStyle='#2a1e1a'; g.fillRect(px0-1,py0-1,4,4);   // dark backing so the ring reads on day and night
+      g.globalAlpha=lit?1:.55+.15*Math.sin(T*4-i*.5); g.fillStyle=lit?col:'#d8c8a8'; g.fillRect(px0,py0,2,2); }
+    if(k>0){ g.globalAlpha=1; if(Math.random()<dt60(.5)) try{ Mobs.kit.puff(x,m.y+4,1,[col,'#ffffff'],{sp:12,vy:-30,g:-10,life:.6,glow:true}); }catch(e){ globalThis.softFail?.(e); } } }
+  g.globalAlpha=1; }
+function dt60(p){ return p*(typeof lastDt==='number'?lastDt*60:1); }
+function shrGlow(ctx,Sd,halo){ for(const m of shrAll()){ const x=m.x+m.w/2, y=m.y+6, k=shrK(m), T=SHR.tt||0, r=m.lit?24+2*Math.sin(T*5+x):8+k*16; ctx.globalAlpha=m.lit?.6+.08*Math.sin(T*7+x):.12+k*.55; ctx.drawImage(halo,(x-r)*Sd,(y-r)*Sd,2*r*Sd,2*r*Sd); } ctx.globalAlpha=1; }
+if(typeof Mobs!=='undefined'&&Mobs.hooks){ Mobs.hooks.draw.push(shrDraw); Mobs.hooks.glow.push(shrGlow); }
+collectLights=extendFn(collectLights,b=>function(...a){ const L=b.apply(this,a); if(!Array.isArray(L)) return L; try{ for(const m of shrAll()){ const red=m.kind==='redlantern', k=m.lit?1:shrK(m)*.7; if(k<=0) continue; L.push({x:m.x+m.w/2-LX0,y:m.y+6-LY0,r:(red?1.6:1.5)*k,g:(red?.4:1.15)*k,b:(red?.3:.5)*k,radius:90*k+20}); } }catch(e){ globalThis.softFail?.(e); } return L; });
 // ---------- the spire overseers (docs/enemy-plan.md 5, steps 3b-3c; the ship design's parts) ----------
 // Each Unlit Spire has its own keeper: the first the Last Owl (the engine), the second the Lampless King (the hull plating), the third
 // the Star-Eater (the navigation core). The Roads' spire code spawns its keeper through bstSpawnBoss; here the right one is put in.
@@ -55977,6 +56001,7 @@ const WPR_KEY=/^(Open|Close|Raise|Lower|Pull|Talk|Next|Sit|Light|Pick|Take an|Cu
 function wpFind(t){ const at=(x,y)=>()=>[x,y], box=o=>at(o.x+o.w/2,o.yb!=null?o.yb:o.y+o.h); let o;   // same order as hud()
   if(CMP.on&&t===cmpPrompt()) return cmpRudderNear()?at(CMP.L.rudder.x,CMP.L.rudder.y):null;
   if((o=Actors.nearestInteractable())&&t===Events._prompt()) return ()=>[o.x,o.y];
+  if(/Hold to light$/.test(t)&&(o=shrNearUnlit())) return box(o);
   if(/founder's key$/.test(t)&&(o=chKeyDoor())) return at((o.door.x0+o.door.x1)/2,o.door.y1+1);
   if(/Touch the rune$/.test(t)&&(o=chNearRune())) return at(o.ru.x,o.ru.y);
   if(t===campPrompt()){ if(/Sleep/.test(t)&&(o=hmBedNear())) return box(o.b); o=campNearFire(16); if(!o||o.lit===1) o=campNearSeat()||campNearFire(30,true); return o?box(o):null; }
@@ -78133,7 +78158,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="80281d741001";
+<script>window.GD_BUILD="6e483af7bfb1";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
