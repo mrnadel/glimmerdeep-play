@@ -1,1 +1,1 @@
-{"build": "f867562f6248", "commit": "2b5b4eac3ac6aecc9f1621218ec5c7f0690f71a6", "changes": ["Inventory recipe dock: show two rows when they fit (percent max-height resolved too small; measure the area, t"]}
+{"build": "9307743ea18e", "commit": "f581b083aa1f75af25d67a4e8552dc432a13230c", "changes": ["Inventory: a drop in the gap between slots lands in the nearest slot (chest to hotbar drag feedback)"]}
