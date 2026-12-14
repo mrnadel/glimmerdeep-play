@@ -76888,9 +76888,10 @@ A.take = (P, s, want) => { const T = typeOf(P); if (!T) return want; if (resMode
     if ((s.loose[it] || 0) <= 0) { if (!env.remove(it, 1)) break; s.loose[it] = (s.loose[it] || 0) + per(it, P); }
     const t = Math.min(want - got, s.loose[it]); s.loose[it] -= t; got += t; s.type = it; }
   return got; };
-// the ammo types the pack holds for a weapon, in the order they would be fired: [{ id, n (rounds), dmg, sel (the one that fires next) }]
+// the ammo types the pack holds for a weapon, best first (the table's order): [{ id, n (rounds), dmg, sel (the one that fires next) }]
 A.types = (P, s) => { const T = typeOf(P); if (!T) return []; s = s || state(P); const env = E(), L = [];
-  for (const it of A.order(P)) { const n = env.count(it) * per(it, P) + (s.loose[it] || 0); if (n > 0) L.push({ id: it, n, dmg: D.items[it] ? D.items[it].dmg : 1, sel: false }); } if (L.length) L[0].sel = true; return L; };
+  for (const it of T.items) { const n = env.count(it) * per(it, P) + (s.loose[it] || 0); if (n > 0) L.push({ id: it, n, dmg: D.items[it] ? D.items[it].dmg : 1, sel: false }); }   // the table's order, so the tiles never swap places
+  const first = A.order(P).find(q => L.some(r => r.id === q)); for (const q of L) q.sel = q.id === first; return L; };
 // pick the next (or previous) owned type of the held weapon's ammo; returns the item id, or null when there is nothing to choose
 A.cycle = (P, dir) => { if (!P || !A.on) return null; const L = A.types(P); if (L.length < 2) return null; const i = L.findIndex(q => q.sel), j = (i + (dir < 0 ? L.length - 1 : 1)) % L.length; A.pick[P.ammo] = L[j].id; return L[j].id; };
 A.typeMul = s => (s && s.type && D.items[s.type] ? D.items[s.type].dmg : 1);
@@ -77129,12 +77130,54 @@ function drawBar(v, t) { cx.clearRect(0, 0, W, H); const flash = v.cur < 1 && !v
   if (v.perf) { px(cx, 5, 1, '#fff6c8'); px(cx, 5, 2, '#ffd45a'); } }
 const hostEl = () => { if (host && host.isConnected && host.classList.contains('on')) return host; host = document.querySelector('.h2 .hs.on'); return host; };
 let rv = null;
-A.hud = function hud(P, t) { const el = P && A.on ? hostEl() : null; if (!el) { if (cv && cv.parentNode) { cv.remove(); nv.remove(); } rv = null; return; }
-  if (!cv) make(); const v = A.view(P); rv = v; if (!v) return; if (cv.parentNode !== el) { el.appendChild(cv); el.appendChild(nv); }
+A.hud = function hud(P, t) { const el = P && A.on ? hostEl() : null; if (!el) { if (cv && cv.parentNode) { cv.remove(); nv.remove(); } chipHide(); rv = null; return; }
+  if (!cv) make(); const v = A.view(P); rv = v; if (!v) return; if (cv.parentNode !== el) { el.appendChild(cv); el.appendChild(nv); } A.chip(P, v, el);
   const key = [v.id, v.cur.toFixed(2), v.reserve, v.heat.toFixed(2), v.rl ? (v.rl.u * 24 | 0) + (v.rl.tapped ? 't' : '') : '', v.perf, v.free ? 1 : 0, (v.cur < 1 && !v.rl) ? ((t * 6) | 0) % 2 : ''].join('|');
   if (key === last) return; last = key; drawBar(v, t);
   drawNum(v.mode === 'direct' || v.mode === 'clip' ? (v.free ? 'inf' : v.reserve > 999 ? '999' : v.reserve) : null, v.reserve === 0 && !v.free ? '#ff7a5a' : '#fff0d0'); };
 A.rv = () => rv;
+// ---- the AMMO CHIP: what is loaded, and the way to change it. A tile row floating over the selected hotbar slot: one tile per ammo type the pack holds (the real item icon,
+//   the rounds under it, a pip for every +10% damage). The tile that fires next is raised and ringed in gold; the others wait dimmed. With a magazine weapon a dot marks the
+//   tile that is in the chamber now (a pick made mid-clip loads at the next reload). Tap a tile to pick that ammo, tap the chip or press the key (Z) for the next one;
+//   the picked tile pops. One type only: a single tile, nothing to pick. Nothing owned: a red, empty tile of the best ammo. Endless quiver: an infinity sign for the rounds.
+const chipCss = () => { const st = document.createElement('style'); st.textContent = '.ammo-chip{position:absolute;left:50%;bottom:calc(100% + var(--u,2px)*5);transform:translateX(-50%);display:flex;gap:var(--u,2px);align-items:flex-end;pointer-events:auto;cursor:pointer;z-index:4;touch-action:none}'
+  + '.ammo-chip .at{position:relative;width:calc(var(--u,2px)*13);height:calc(var(--u,2px)*16);background:#2a1830;box-shadow:0 0 0 var(--u,2px) #4a3358;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;opacity:.55;transition:none;overflow:visible}'
+  + '.ammo-chip .at img{width:calc(var(--u,2px)*12);height:calc(var(--u,2px)*12);image-rendering:pixelated;margin-top:var(--u,2px);filter:saturate(.6)}'
+  + '.ammo-chip .at .q{position:absolute;left:0;right:0;bottom:calc(var(--u,2px)*-1);font:700 calc(var(--u,2px)*5)/calc(var(--u,2px)*5) Silkscreen,monospace;text-align:center;color:#fff0d0;text-shadow:var(--u,2px) var(--u,2px) 0 #2a1830,calc(var(--u,2px)*-1) 0 0 #2a1830,var(--u,2px) 0 0 #2a1830,0 var(--u,2px) 0 #2a1830;pointer-events:none}'
+  + '.ammo-chip .at.sel{opacity:1;transform:translateY(calc(var(--u,2px)*-3));box-shadow:0 0 0 var(--u,2px) #ffd47e,0 calc(var(--u,2px)*2) 0 var(--u,2px) #1e1418}.ammo-chip .at.sel img{filter:none}'
+  + '.ammo-chip .at.none{opacity:1;box-shadow:0 0 0 var(--u,2px) #ff5a4a}.ammo-chip .at.none img{filter:grayscale(1) brightness(.8)}.ammo-chip .at.none .q{color:#ff7a5a}'
+  + '.ammo-chip .at .p{position:absolute;top:calc(var(--u,2px)*-2);right:calc(var(--u,2px)*-1);display:flex;flex-direction:column-reverse;gap:var(--u,2px);pointer-events:none}.ammo-chip .at .p i{display:block;width:calc(var(--u,2px)*2);height:calc(var(--u,2px)*2);background:#ffd45a}'
+  + '.ammo-chip .at .c{position:absolute;left:calc(var(--u,2px)*-2);top:calc(var(--u,2px)*-2);width:calc(var(--u,2px)*3);height:calc(var(--u,2px)*3);background:#9ae0ff;box-shadow:0 0 0 var(--u,2px) #2a1830;pointer-events:none}'
+  + '.ammo-chip .at.pop{animation:ammopop .22s steps(4)}@keyframes ammopop{0%{transform:translateY(calc(var(--u,2px)*-8)) scale(1.25)}100%{transform:translateY(calc(var(--u,2px)*-3))}}'; document.head.appendChild(st); };
+let chip = null, chipKey = '', chipP = null, popId = null;
+const iconOf = id => { try { return window.Items && Items.def(id) ? Items.iconURL(id) : ''; } catch (e) { return ''; } };
+const nameOf = id => { try { const d = window.Items && Items.def(id); return d && d.name || id; } catch (e) { return id; } };
+function chipHide() { if (chip && chip.parentNode) chip.remove(); chipKey = ''; }
+function pickType(P, id) { if (!P || !id) return; const was = A.types(P).find(q => q.sel); if (was && was.id === id) return; A.pick[P.ammo] = id; popId = id; chipKey = '';
+  try { snd('tick', .5, player.x, player.y, { pitch: 1.4 }); } catch (e) { globalThis.softFail?.(e); } }
+A.cycleUI = P => { const id = A.cycle(P, 1); if (!id) return false; popId = id; chipKey = ''; try { snd('tick', .5, player.x, player.y, { pitch: 1.4 }); } catch (e) { globalThis.softFail?.(e); } return true; };
+function drawChip(P, v, el) {
+  if (!chip) { chipCss(); chip = document.createElement('div'); chip.className = 'ammo-chip';
+    const stop = e => { e.stopPropagation(); }; for (const t of ['pointerup', 'mousedown', 'mouseup', 'click', 'touchstart', 'contextmenu']) chip.addEventListener(t, stop);
+    chip.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); const tl = e.target.closest && e.target.closest('.at'); if (tl && tl.dataset.id && chipP && A.types(chipP).length > 1) { const cur = A.types(chipP).find(q => q.sel); if (cur && cur.id === tl.dataset.id) A.cycleUI(chipP); else pickType(chipP, tl.dataset.id); } else if (chipP) A.cycleUI(chipP); }); }
+  chipP = P; if (chip.parentNode !== el) el.appendChild(chip);
+  const tiles = v.types.length ? v.types : (v.order[0] ? [{ id: v.order[0], n: 0, dmg: D.items[v.order[0]] ? D.items[v.order[0]].dmg : 1, sel: true, none: true }] : []);
+  const dire = v.mode === 'direct', chamber = !dire && v.cur >= 1 ? v.loaded : null;
+  const key = tiles.map(q => q.id + ':' + (v.free ? 'i' : q.n > 99 ? 99 : q.n) + (q.sel ? 's' : '') + (q.none ? 'x' : '')).join(',') + '|' + chamber + '|' + popId; if (key === chipKey) return; chipKey = key;
+  chip.textContent = ''; chip.title = tiles.length > 1 ? 'Ammo: tap, or press ' + (window.Keys && Keys.label ? Keys.label('ammoType') : 'Z') + ' for the next' : '';
+  for (const q of tiles) { const t = document.createElement('div'); t.className = 'at' + (q.sel ? ' sel' : '') + (q.none ? ' none' : '') + (q.id === popId && q.sel ? ' pop' : ''); t.dataset.id = q.id; t.title = nameOf(q.id) + (q.dmg > 1 ? ' (+' + Math.round((q.dmg - 1) * 100) + '% damage)' : '');
+    const im = document.createElement('img'); im.src = iconOf(q.id); im.draggable = false; t.appendChild(im);
+    const c = document.createElement('div'); c.className = 'q'; c.textContent = v.free ? '∞' : q.n > 99 ? '99+' : String(q.n); t.appendChild(c);
+    const pips = Math.round((q.dmg - 1) * 10); if (pips > 0) { const p = document.createElement('div'); p.className = 'p'; for (let i = 0; i < pips; i++) p.appendChild(document.createElement('i')); t.appendChild(p); }
+    if (chamber && q.id === chamber) { const d = document.createElement('div'); d.className = 'c'; t.appendChild(d); }
+    chip.appendChild(t); }
+  popId = null; }
+A.chip = (P, v, el) => { if (!P || !v || !el || !(P.ammo && (P.mode === 'direct' || P.mode === 'clip'))) { chipHide(); return; } drawChip(P, v, el); };
+A.chipEl = () => chip;
+// the key: the next ammo of the held weapon
+try { if (typeof Keys !== 'undefined' && Keys.define && !(Keys.has && Keys.has('ammoType'))) Keys.define('ammoType', ['KeyZ'], 'Next ammo (bow, gun)', 'Actions'); } catch (e) { globalThis.softFail?.(e); }
+addEventListener('keydown', e => { try { if (e.repeat || typeof Keys === 'undefined' || !Keys.is('ammoType', e.code) || (typeof paused !== 'undefined' && paused)) return;
+  const st = typeof itSel === 'function' && ITM ? itSel() : null, P = st && A.profOf ? A.profOf(st) : null; if (P && P.ammo) A.cycleUI(P); } catch (er) { globalThis.softFail?.(er); } }, true);
 // ---- the reload pose, in whole art pixels over the held weapon
 const POSE = { crossbow: 'crank', flintlock: 'ram', flare_caster: 'can', nanite_sprayer: 'can', bola: 'cord' };
 function pose(Sd) { const st = typeof itSel === 'function' && ITM ? itSel() : null, P = st && A.profOf ? A.profOf(st) : null; if (!P) return; const s = A.S[P.id]; if (!s || !s.rl) return;
@@ -79852,7 +79895,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="fe20ecfbe50f";
+<script>window.GD_BUILD="a2fd5468dbed";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
