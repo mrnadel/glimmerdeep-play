@@ -1,1 +1,1 @@
-{"build": "d0b7cfa403f5", "commit": "feefcde55f568848f64926a1cfe2d1aa43dcfdfe", "changes": ["Spear tooltips: the two effect lines follow the wording rule (itemaudit 0 again)"]}
+{"build": "652d1345849e", "commit": "a62ae601b500c64bcc7dfb4b2bda0db558424f84", "changes": ["Off-hand slot no longer flickers with a two-handed weapon: one owner for its dim state (feedback 20261214-2122"]}

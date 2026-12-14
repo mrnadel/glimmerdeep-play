@@ -56039,17 +56039,12 @@ function thrGauge(a,Sd){ const c=thrCharge(a), p=thrIsPerfect(a), tired=a.t>=THR
     thrDash(gx-r,gy,r*2+1,1,'#fff8e0',Sd); thrDash(gx,gy-r,1,r*2+1,'#fff8e0',Sd); } }
 { cbDraw=extendFn(cbDraw,o=>function(Sd,VT,WT){ o(Sd,VT,WT); const a=THR.aim; if(!a||a.t<THR_TAP) return; thrPath(a,Sd); thrGauge(a,Sd); }); }
 window.__throw=()=>({aim:THR.aim&&{k:THR.aim.k,t:+THR.aim.t.toFixed(2),perfect:thrIsPerfect(THR.aim)},list:THR.list.map(o=>({k:o.k,st:o.st,x:o.x|0,y:o.y|0,hk:o.st==='body'?o.hk:undefined,keep:!!o.it})),on:!!THR.on,stats:THR.stats});
-// ---- the gear panel: the weapon in hand gets its slot, and a two-handed one (the throwing spear, axe, bow, sling: right click is the throw) puts the shield slot to rest
-// (dim; its item card gets a red line at the bottom, data-warn read by tip.js) (feedback 20261209-062313). The slots are DOM from invpoe.js / gear.js; the state is read here, ten times a second, only while the pack is open.
+// ---- the gear panel: the weapon in hand gets its slot. Read here, ten times a second, only while the pack is open. The slots are DOM from
+// invpoe.js / gear.js. The off-hand slot's rest under a two-handed weapon has ONE owner, twohanded_game.js (its twoHanded() counts the throw
+// kinds): a second writer here made the slot flicker with twin blades (feedback 20261214-212214)
 function thrHandUI(){
   if(typeof Inventory==='undefined'||!Inventory.isOpen||!Inventory.isOpen()) return;
-  const st=itSel(), k=thrKind(st), wp=!!(k||ffWeapon()), h=Inventory.handEl;
-  if(h) h.classList.toggle('on',wp);
-  const g=Inventory.gear, e=g&&g.els&&typeof Shields!=='undefined'&&Shields.slot>=0?g.els[Shields.slot]:null; if(!e) return;
-  const two=!!k;
-  e.classList.toggle('off',two);
-  if(two) e.dataset.warn="Can't use with a two-handed weapon";
-  else delete e.dataset.warn;
+  const h=Inventory.handEl; if(h) h.classList.toggle('on',!!(thrKind(itSel())||ffWeapon()));
 }
 setInterval(thrHandUI,100);
 // ---------- Time to kill: the ONE place that says how long a fight lasts (docs/ttk-targets.md; user 2026-12-14: "damage in general is too strong") ----------
@@ -74337,7 +74332,8 @@ if (typeof shClaims === 'function') shClaims = extendFn(shClaims, base => functi
 if (Inventory.gearSwap) Inventory.gearSwap = extendFn(Inventory.gearSwap, base => function (i, k) {
   if (k === Shields.slot && locked()) { try { HUD2.toast && HUD2.toast(WHY); } catch (e) { globalThis.softFail?.(e); } return false; }
   return base.apply(this, arguments); });
-// the gear panel: the slot rests (dim, with the reason); throw_game.js does this for its own kinds, this covers the rest and wins on a tie
+// the gear panel: the slot rests (dim; its item card gets the reason in red, data-warn read by tip.js, feedback 20261209-062313). The only writer of
+// the off-hand slot's `off` / `warn`: a second one makes it flicker
 setInterval(() => {
   if (!Inventory.isOpen || !Inventory.isOpen() || Shields.slot < 0) return;
   const g = Inventory.gear, e = g && g.els && g.els[Shields.slot]; if (!e) return;
@@ -81089,7 +81085,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="d0b7cfa403f5";
+<script>window.GD_BUILD="652d1345849e";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
