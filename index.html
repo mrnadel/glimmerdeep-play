@@ -75803,7 +75803,19 @@ const PILOT = {
   drone_rack: { g: G([".....hhhh.....", "....hlaah.....", "...hhhllhhhh..", "hhhh.hllh.hhhh", "hlaah.mmm.hlaah", "hlllh.mmm.hllmh", ".mmm..mmm..mmm.", "wwwwwwwwwwwwww", "wmmmmmmmmmmmmw", "wmmmmaaaammmmw", "wmmddacccaddmw", "wmmddacccaddmw", ".mddddddddddm.", ".yydddddddddyy.", ".yy..........yy."]), k0: 0, s0: 0 },
 };
 // a slim dagger (twin blades): blade, guard, grip; hand on the grip (column 2)
-const DAGGER = { g: G([".....whhhhh...", "wyuywwllllllhh", ".....wmmmmd..."]), k0: 1, s0: -2, nr: 1 };   // from the /pixel concept (previews/gpt_icons/concept/twin_dagger_body.png): a thin blade, 2 px at the root (bright top edge, lit face, own dark underside, no ring) running to a one-pixel needle; tiny brass guard, wrapped grip, pommel
+// one blade per hand, a different design for every type (the icons share one silhouette; in the hand each reads on its own): stubby leaf (copper), swelling leaf (bronze), straight blade with a wide guard (iron), long stiletto (glimmer), crescent sickle (moonsilver), bone fang with teeth (wolf-fang), serrated crystal with a gold guard (glass).
+// Each is drawn without the outline ring (its own dark underside), 2-3 px at the thick, a one-pixel point; hand row k0, hand column 2 (s0 -2); len = hand to point in px (the trails); pal = its own palette (bone, glass), else the tier's metal.
+const TWIN_V = {
+  cop: { g: G(["......hhhhh.....", ".....whhhhhhl...", "wyuywwlllllllm..", ".....wmmmmmmmd..", "......ddddd....."]), k0: 2, s0: -2, nr: 1, len: 11 },
+  bro: { g: G([".........hh.....", ".....w.hhhhhhl..", "wyuywwlllllllllm", ".....w.mmmmmmd..", ".........dd....."]), k0: 2, s0: -2, nr: 1, len: 14 },
+  iron: { g: G(["....uw..........", "....uwhhhhhhhhh.", "wyuyuwlllllllllmd", "....uwmmmmmmmmd.", "....uw.........."]), k0: 2, s0: -2, nr: 1, len: 14 },
+  gli: { g: G([".....w.hhhhhhhh.........", "hyuywwlllllllllllllllhh", ".....w.dmmmmmmm........."]), k0: 1, s0: -2, nr: 1, len: 18 },
+  moo: { g: G(["..............hh", ".............hhl.", "wyuywwlllllllm..", ".....wlllllm....", ".....wmmmd......"]), k0: 2, s0: -2, nr: 1, len: 13 },
+  fang: { g: G(["...........hh...", "......hhhhhhhl..", "wyuywhlllllllm..", "......mmmmmmd...", "......dd.d......"]), k0: 2, s0: -2, nr: 1, len: 11, pal: {h: [255, 246, 226], l: [236, 218, 188], m: [200, 172, 138], d: [126, 96, 72], w: [190, 150, 104], u: [150, 112, 78], y: [104, 76, 58]} },
+  glass: { g: G([".......h.h.h....", ".....whhhhhhhhh.", "wyuywwlllllllllm", ".....wmmmmmmmmd.", ".......d.d.d...."]), k0: 2, s0: -2, nr: 1, len: 14, pal: {h: [246, 252, 255], l: [190, 222, 246], m: [134, 176, 224], d: [78, 118, 176], w: [232, 176, 56], u: [188, 128, 40]} },
+};
+const DAGGER = TWIN_V.iron;
+const TWIN_OF = { copper_twin_blades: 'cop', bronze_twin_blades: 'bro', iron_twin_blades: 'iron', glimmer_twin_blades: 'gli', moonsilver_twin_blades: 'moo', wolf_fang_twins: 'fang', glass_twins: 'glass' };
 
 // ---- builds: grid + palette -> rows of colours with the dark own-hue edge added around the shape
 const cache = {};
@@ -75881,13 +75893,14 @@ const LOOK = {
     for (const [x, y] of [[0, -4], [0, 4], [4, 0], [-4, 0]]) px1(put, cx + x, cy + y, P.h); },
   // two short blades, one per hand: where each goes comes from attackkinds_twin_game.js (AttackKinds.twin.pose: the near hand's blade, the far hand's blade at its own anchor);
   // with no pose (icons, previews) the second blade rides lower and a little behind, at its own angle, so there are still two.
-  twin_blades(c) { const { put, hx, hy, dx, dy } = c, T = window.AttackKinds && window.AttackKinds.twin, B1 = build(DAGGER.g, c.P, c.key + 'd', DAGGER.nr), z = T && T.pose ? T.pose(c) : null;
+  twin_blades(c) { const { put, hx, hy, dx, dy } = c, T = window.AttackKinds && window.AttackKinds.twin, V = TWIN_V[TWIN_OF[c.d && c.d.id] || 'iron'], vk = TWIN_OF[c.d && c.d.id] || 'iron',
+      B1 = build(V.g, V.pal ? Object.assign({}, c.P, V.pal) : c.P, c.key + 'd' + vk, V.nr), z = T && T.pose ? T.pose(c) : null; if (T) T.bladeLen = V.len;
     if (T) T.farDraw = null;
-    if (z) { stamp(put, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); stamp(put, z.nx, z.ny, z.ndx, z.ndy, B1, DAGGER.k0, DAGGER.s0, z.next);
-      T.farDraw = p => stamp(p, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); return; }   // the far blade is drawn again over the body (Gear.drawFront, attackkinds_twin_game.js): the body would hide most of it
+    if (z) { stamp(put, z.fx, z.fy, z.fdx, z.fdy, B1, V.k0, V.s0, z.fext); stamp(put, z.nx, z.ny, z.ndx, z.ndy, B1, V.k0, V.s0, z.next);
+      T.farDraw = p => stamp(p, z.fx, z.fy, z.fdx, z.fdy, B1, V.k0, V.s0, z.fext); return; }   // the far blade is drawn again over the body (Gear.drawFront, attackkinds_twin_game.js): the body would hide most of it
     const dy2 = Math.max(-.9, Math.min(.9, dy * .5 + .5)), dx2 = (dx < 0 ? -1 : 1) * Math.sqrt(1 - dy2 * dy2);
-    stamp(put, hx - (dx < 0 ? -2 : 2), hy + 4, dx2, dy2, B1, DAGGER.k0, DAGGER.s0, c.ext);
-    stamp(put, hx, hy, dx, dy, B1, DAGGER.k0, DAGGER.s0, c.ext); },
+    stamp(put, hx - (dx < 0 ? -2 : 2), hy + 4, dx2, dy2, B1, V.k0, V.s0, c.ext);
+    stamp(put, hx, hy, dx, dy, B1, V.k0, V.s0, c.ext); },
 };
 // guns and tech: one static grid in the hand; a small recoil and a muzzle spark when it fires
 const GUN = { crossbow: 'S', flintlock: 'S', grav_tether: 'S', cryo_thrower: 'S', thermal_lance: 'S', prism: 'S', mine_layer: 'P', sonic_emitter: 'P', flare_caster: 'P', nanite_sprayer: 'P', beam_cutter: 'P' };
@@ -76376,7 +76389,7 @@ if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () 
 
 // ---------- the trails: a bright streak behind each striking blade ----------
 // the tips as last drawn (TW.pose keeps the last pair): the blade is 11 px from its hand to the point
-function tips() { const z = TW.pz; if (!z || typeof L2W !== 'function') return null; return [L2W(z.nx + z.ndx * (11 + z.next), z.ny + z.ndy * (11 + z.next)), L2W(z.fx + z.fdx * (11 + z.fext), z.fy + z.fdy * (11 + z.fext))]; }
+function tips() { const z = TW.pz; if (!z || typeof L2W !== 'function') return null; return [L2W(z.nx + z.ndx * ((TW.bladeLen || 12) - 1 + z.next), z.ny + z.ndy * ((TW.bladeLen || 12) - 1 + z.next)), L2W(z.fx + z.fdx * ((TW.bladeLen || 12) - 1 + z.fext), z.fy + z.fdy * ((TW.bladeLen || 12) - 1 + z.fext))]; }
 Mobs.hooks.tick.push(dt => { try { if (!held() || !rig || !rig.trail || busy()) return; const a = curAtk(), fl = flurry(); if (!twinAtk(a) && !fl) { TW.last2 = null; return; }
   const R = reach(twinAtk(a) ? a : null, fl), T = tips(); if (!T) return;
   for (let i = 0; i < 2; i++) { const striking = a && a.twFin ? R[2] > 0 : R[i] > .25; if (!striking) { if (TW.last2) TW.last2[i] = null; continue; }
@@ -80169,7 +80182,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="fe296ff14ae1";
+<script>window.GD_BUILD="296b274ddd2f";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
