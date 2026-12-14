@@ -1,1 +1,1 @@
-{"build": "be01bfd08a6d", "commit": "4a28c96d648a0d05b4ac18da5f1c7671df6f3ddc", "changes": ["Weapons all together: whip reaches 110 px (no 41 px dead zone), weapon tests fixed (quake crit, rail hitscan, "]}
+{"build": "c94e606dbcf2", "commit": "a6dc29f903d8247c2e410756dde7aa86a836c026", "changes": ["Antler: item-meta rules (forage + drop from deer, antler no longer a quest item)", "Antler: files of the previous commit (sheds, first stag, drop rate, story grant removed)", "Antler: found in the world (sheds, first stag, drop rate), story grant removed"]}
