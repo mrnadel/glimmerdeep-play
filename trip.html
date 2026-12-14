@@ -9845,7 +9845,7 @@ function dxGlue(){ if(typeof Debug==='undefined'||dxGlue.done) return; dxGlue.do
       items:()=>{ const L=Items.list().map((d,i)=>{ const t=itTop(d), n=Items.name(d.id)||d.name; return {id:d.id,name:n,top:TOPS[t],g:itSub(d,t)===TOPS[t]?TOPS[t]:TOPS[t]+' · '+itSub(d,t),t,age:itAge(d),i,rare:d.rarity&&d.type!=='blueprint'?Items.RARITY[d.rarity].col:''}; });
         const SO=Object.values(SN), so=g=>{ const k=SO.indexOf(g.split(' · ')[1]); return k<0?99:k; };   // gear slots in body order, every other group by name
         return L.sort((a,b)=>a.t-b.t||(a.t===2?so(a.g)-so(b.g):0)||(a.g<b.g?-1:a.g>b.g?1:0)||a.age-b.age||(a.name<b.name?-1:a.name>b.name?1:0)||a.i-b.i); },
-      icon:(id,set,img)=>{ const e=id.startsWith('bp:')&&CR.byKey[id.slice(3)]; if(e) clLazy(e,set,true); else set(Items.iconURL(id)); },
+      icon:(id,set,img)=>{ const e=id.startsWith('bp:')&&CR.byKey[id.slice(3)]; if(e) clLazy(e,set,true,null,null,true); else set(Items.iconURL(id)); },
       pick:(id,e)=>give(id,e&&e.shiftKey), drag:mk, tip:id=>Tip.item(id),
       tabs:[['Tools',ic('pickaxe_iron')],['Weapons',ic('sword_iron')],['Gear',ic('leather_cap')],['Food & potions',ic('tonic')],['Blocks',ic('stone')],['Materials',ic('iron_bar')],['Furniture',ic('chest')],['Blueprints',ic('brush_worn')]],
       foot:[{type:'toggle',label:'Tools at max level',get:()=>max,set:v=>{ max=v; }}]}); }
@@ -51161,7 +51161,7 @@ function clNeed(e,pri){ const T=clT(); if(e.url) return;
   if(clFlying(e)) return;
   T.qs.add(e.key); if(pri) T.q.splice(T.hiN++,0,e); else T.q.push(e); }
 function clBump(e){ const T=clT(), i=T.q.indexOf(e); if(i<=0) return; T.q.splice(i,1); T.q.unshift(e); if(i>=T.hiN) T.hiN++; }
-function clLazy(e,set,pri,img,root){ if(!e) return; if(e.url){ set(e.url); return; } const T=clT(); set(clPh());
+function clLazy(e,set,pri,img,root,force){ if(!e) return; if(e.url){ set(e.url); return; } const T=clT(); set(clPh()); if(force) e._clForce=1;   // force: asked by a panel that is open now (debug picker), so main-thread builds are not held back for the Create browser
   let L=T.wait.get(e.key); if(!L) T.wait.set(e.key,L=[]); L.push(set); clNeed(e,pri);
   if(img&&root&&typeof IntersectionObserver!=='undefined'){ let io=T.io.get(root);
     if(!io){ io=new IntersectionObserver(es=>{ const vis=[]; for(const q of es){ io.unobserve(q.target); const en=q.isIntersecting&&CR.byKey[q.target._clk]; if(en&&!en.url) vis.push(en); }
@@ -51239,14 +51239,14 @@ function clPump(budget){ const T=clT(), t0=performance.now(); let n=0;
         try{ w.postMessage(j); }catch(err){ e._clMain=1; continue; }
         e._clT0=performance.now(); T.fly.set(j.id,e); T.q.splice(i,1); T.qs.delete(e.key); if(i<T.hiN) T.hiN--; continue; }
       e._clMain=1; }
-    if(e.mat==null&&!(CR.open||CR.exp)){ e._clMain=1; i++; continue; }                  // @@SMOOTHSTART 40-105 ms each: not during play
+    if(e.mat==null&&!(CR.open||CR.exp||e._clForce)){ e._clMain=1; i++; continue; }                  // @@SMOOTHSTART 40-105 ms each: not during play
     if(n>0&&left()<=0){ i++; continue; }                                              // out of time: only hand out worker jobs
     T.q.splice(i,1); T.qs.delete(e.key); if(i<T.hiN) T.hiN--; crThumb(e); T.st.main++; n++; }
   const dt=performance.now()-t0; T.st.slices++; if(dt>T.st.maxSlice) T.st.maxSlice=dt; if(T.st.sl.length<4000) T.st.sl.push(+dt.toFixed(2));
   if(!T.q.length&&!T.fly.size&&!T.done.length&&T.w){ try{ T.w.terminate(); }catch(_){ globalThis.softFail?.(_); } T.w=null; T.wState=0; }   // all built: free the worker (made again if needed)
   return n; }
 function clKick(){ const T=clT(); if(!(T.q.length||T.done.length)) return;
-  if(CR.open||CR.exp){ if(!T.raf) T.raf=requestAnimationFrame(()=>{ T.raf=0; clPump(5); clKick(); }); return; }
+  if(CR.open||CR.exp||T.q.some(q=>q._clForce)){ if(!T.raf) T.raf=requestAnimationFrame(()=>{ T.raf=0; clPump(5); clKick(); }); return; }
   if(T.ric) return;
   const ric=typeof requestIdleCallback==='function'?f=>requestIdleCallback(f,{timeout:1000}):f=>setTimeout(()=>f({timeRemaining:()=>4,didTimeout:false}),100);
   T.ric=ric(d=>{ T.ric=0; const L=d.timeRemaining(); clPump(d.didTimeout?1:Math.max(1,Math.min(6,L-1)));
@@ -77726,7 +77726,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="d855923907e1";
+<script>window.GD_BUILD="ab596982c98e";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
