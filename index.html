@@ -74173,7 +74173,7 @@ const KIND = {
   sonic_emitter: ['sling', 'Sonic emitter', 'A horn of {m} that hums.', STONE, STONE_H],
   flare_caster: ['sling', 'Flare caster', 'A tube of {m} that holds flares.', STONE, STONE_H],
   nanite_sprayer: ['sling', 'Nanite sprayer', 'A canister of {m} with a fine nozzle.', STONE, STONE_H],
-  twin_blades: ['dagger', 'Twin blades', 'Two short blades of {m}, one for each hand.', 'Click for quick stabs. Keep clicking for a three-hit combo.', 'click · quick stabs (combo of 3)'],
+  twin_blades: ['dagger', 'Twin blades', 'Two short blades of {m}, one for each hand.', 'Click for quick stabs, one blade per hand. Keep clicking: five stabs, then a spinning cross-cut.', 'click · five stabs, then a spin'],
   crossbow: ['bow', 'Crossbow', 'A stout bow of {m} across a wooden stock.', 'Click to shoot an arrow toward the cursor. Never runs out.', 'click · arrow'],
   flintlock: ['sling', 'Flintlock', 'A barrel of {m} on a wooden grip, with a flint to strike.', STONE, STONE_H],
   beam_cutter: ['sling', 'Beam cutter', 'A handle of {m} with a beam heart set in its tip.', STONE, STONE_H],
@@ -74389,11 +74389,10 @@ Mobs.hooks.tick.push(tick);
     // the halberd's hook: a long curved steel swipe along the aim
     for (const q of KM.swipes || []) { const u = (T - q.t0) / .3; if (u > 1) continue; const C = ramp(q.c); ctx.globalAlpha = 1 - u; for (let i = 6; i <= NUM.unseat.reach; i += 2) { const bend = Math.sin(i / NUM.unseat.reach * 3.14) * 9 * (1 - u); put(q.x + q.ux * i - q.uy * bend, q.y + q.uy * i + q.ux * bend, i > NUM.unseat.reach - 12 ? '#ffffff' : C[i % 4 < 2 ? 1 : 2]); } ctx.globalAlpha = 1; }
     // the flurry: each stab is a short bright blade ahead of the body, the two hands in turn (the off-hand one is drawn here: the second blade's look is not approved art)
-    for (const q of KM.stabs || []) { const u = (T - q.t0) / .12; if (u > 1) continue; const C = ramp(q.c); ctx.globalAlpha = 1 - u; for (let i = 0; i < 7; i++) put(q.x + q.f * (i + u * 3), q.y, i > 4 ? '#ffffff' : C[q.hand ? 1 : 2]); put(q.x + q.f * 9, q.y - 1 + q.hand, q.hit ? '#ffe0a0' : C[2]); ctx.globalAlpha = 1; }
+    for (const q of KM.stabs || []) { const u = (T - q.t0) / .14; if (u > 1) continue; const C = ramp(q.c), y0 = q.y + (q.hand ? 1 : -1), len = 10 + (q.hit ? 3 : 0);   // a speed streak from the hand that stabbed: bright core, tier-coloured fringe, a spark at the point
+      ctx.globalAlpha = (1 - u) * .9; for (let i = 0; i < len; i++) { const x = q.x + q.f * (i + u * 5); put(x, y0, i > len - 4 ? '#ffffff' : i > 3 ? C[2] : C[1]); if (i > 2 && i < len - 2 && i % 2 === 0) put(x, y0 + (q.hand ? 1 : -1), C[1]); }
+      put(q.x + q.f * (len + u * 5), y0 - 1, q.hit ? '#fff0b8' : '#ffffff', 1); put(q.x + q.f * (len + 1 + u * 5), y0, q.hit ? '#ffe0a0' : C[2]); ctx.globalAlpha = 1; }
     ctx.restore(); }); }
-// Twin blades in the hand: the second blade is the same dagger drawn again behind the first, mirrored (placeholder until the second-hand art is approved).
-if (window.Combat && Combat.drawHeld) Combat.drawHeld = extendFn(Combat.drawHeld, o => function (put, hx, hy, dx, dy, inst, opt) { const r = o.apply(this, arguments), d = inst && Items.def(inst);
-  if (r && d && d.kind === 'twin_blades') o.call(this, put, hx - 2, hy + 3, dx, -Math.abs(dy) * .4 - .3, inst, opt); return r; });
 })();
 // Weapon-kind moves, part 3 (docs/combat.md "Weapon moves", docs/weapon-kinds-status.md): Chain flail (Tether spin), Prism (Split), Return disc (Ricochet storm),
 // Tether whip (Slingshot), Sentry orb (Recall blast). Same pattern as kindmoves_game.js: a `WMV.K` row (slot, cooldown, tooltip), a `WM_DO` function (the press), one pose
@@ -75787,8 +75786,8 @@ const PILOT = {
   beam_cutter: shiftGrip({ g: G(["....hhhh.........", "..hhllllhhhhhhhh.", "..lllmmmlllllllbh", "..mmmmmmmmmmmmaag", "..mmmddmmmmmmmbh.", "..dddddddmmdddd..", "..wwy...ddd......", "..wwy............", "..wwy............"]), k0: 6, s0: -1 }),
   drone_rack: { g: G([".....hhhh.....", "....hlaah.....", "...hhhllhhhh..", "hhhh.hllh.hhhh", "hlaah.mmm.hlaah", "hlllh.mmm.hllmh", ".mmm..mmm..mmm.", "wwwwwwwwwwwwww", "wmmmmmmmmmmmmw", "wmmmmaaaammmmw", "wmmddacccaddmw", "wmmddacccaddmw", ".mddddddddddm.", ".yydddddddddyy.", ".yy..........yy."]), k0: 0, s0: 0 },
 };
-// a short dagger (twin blades): blade, guard, grip; hand on the grip
-const DAGGER = { g: G([".....d.........", ".yw.dhhhhhhhh..", "yyw.dllllllmmh.", ".yw.dmmmmmdd...", ".....d........."]), k0: 2, s0: -3 };
+// a slim dagger (twin blades): blade, guard, grip; hand on the grip (column 2)
+const DAGGER = { g: G(["................", ".....w..........", ".....whhhhhhhl..", "wyuywwllllllllmd", ".....wmmmmmmmd..", ".....w..........", "................"]), k0: 3, s0: -2 };   // Dead Cells line: slim blade, bright top edge, darker lower bevel, pointed tip, brass guard, wrapped grip, pommel
 
 // ---- builds: grid + palette -> rows of colours with the dark own-hue edge added around the shape
 const cache = {};
@@ -75864,13 +75863,15 @@ const LOOK = {
     for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const d = Math.abs(x) + Math.abs(y); if (d > 4) continue; let col = d === 4 ? P.d : d === 3 ? (x + y < 0 ? P.h : P.m) : (x + y < 0 ? P.l : P.m);
       if (d <= 1) col = d === 0 ? P.f : P.b; if (col) px1(put, cx + x, cy + y, col); }
     for (const [x, y] of [[0, -4], [0, 4], [4, 0], [-4, 0]]) px1(put, cx + x, cy + y, P.h); },
-  twin_blades(c) { const { put, hx, hy, dx, dy } = c, ext = c.ext, a = curAtk(), fr = frameNo();
-    const B1 = build(DAGGER.g, c.P, c.key + 'd');
-    // the off hand blade rides lower and a little behind; the pair trade the stab (the far one leads on odd hits)
-    const odd = a && ((CB.combo | 0) % 2), e1 = a && !odd ? 2 : 0, e2 = a && odd ? 2 : 0;
-    const dy2 = Math.max(-.9, Math.min(.9, dy * .5 + .3)), dx2 = (dx < 0 ? -1 : 1) * Math.sqrt(1 - dy2 * dy2);
-    stamp(put, hx - (dx < 0 ? -2 : 2), hy + 4, dx2, dy2, B1, DAGGER.k0, DAGGER.s0, ext + e2);
-    stamp(put, hx, hy, dx, dy, B1, DAGGER.k0, DAGGER.s0, ext + e1); },
+  // two short blades, one per hand: where each goes comes from attackkinds_twin_game.js (AttackKinds.twin.pose: the near hand's blade, the far hand's blade at its own anchor);
+  // with no pose (icons, previews) the second blade rides lower and a little behind, at its own angle, so there are still two.
+  twin_blades(c) { const { put, hx, hy, dx, dy } = c, T = window.AttackKinds && window.AttackKinds.twin, B1 = build(DAGGER.g, c.P, c.key + 'd'), z = T && T.pose ? T.pose(c) : null;
+    if (T) T.farDraw = null;
+    if (z) { stamp(put, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); stamp(put, z.nx, z.ny, z.ndx, z.ndy, B1, DAGGER.k0, DAGGER.s0, z.next);
+      T.farDraw = p => stamp(p, z.fx, z.fy, z.fdx, z.fdy, B1, DAGGER.k0, DAGGER.s0, z.fext); return; }   // the far blade is drawn again over the body (Gear.drawFront, attackkinds_twin_game.js): the body would hide most of it
+    const dy2 = Math.max(-.9, Math.min(.9, dy * .5 + .5)), dx2 = (dx < 0 ? -1 : 1) * Math.sqrt(1 - dy2 * dy2);
+    stamp(put, hx - (dx < 0 ? -2 : 2), hy + 4, dx2, dy2, B1, DAGGER.k0, DAGGER.s0, c.ext);
+    stamp(put, hx, hy, dx, dy, B1, DAGGER.k0, DAGGER.s0, c.ext); },
 };
 // guns and tech: one static grid in the hand; a small recoil and a muzzle spark when it fires
 const GUN = { crossbow: 'S', flintlock: 'S', grav_tether: 'S', cryo_thrower: 'S', thermal_lance: 'S', prism: 'S', mine_layer: 'P', sonic_emitter: 'P', flare_caster: 'P', nanite_sprayer: 'P', beam_cutter: 'P' };
@@ -76254,54 +76255,124 @@ M('chain_flail', { pose: 'whirl', snd: 'whirl', arc: [-3.5, 2.9], rm: 2.3, w: .3
 M('tether_whip', { pose: 'back', snd: 'slash', arc: [.13, -.13], rm: 3.4, w: .3, sw: .12, tip: .58 });                                // a long line; only the tip, where the crack is, hits
 AKS.cfg = { M };
 })();
-// Twin blades as a real dual wield (owner 2026-12-14: "two small knives, one in each hand, each moving with its own hand"). The old held look drew one
-// dagger plus a copy behind it, both on the near hand. Here the pair is split: the near hand holds the first blade (the held look's own, so the look is
-// kept), the far hand the second, drawn at the rig's own far-hand anchor (`Rig3D` frame anchors.handF) with the far arm posed to follow it. The two hands
-// take turns (a stab per hand, high / low), each blade has its own stroke (`AttackKinds.twin.hands[0|1].ext`), and the Flurry's stabs alternate the same way.
-// The off-hand slot is the second blade's: while twin blades are held no shield is raised (shClaims is refused) and the slot reads as taken.
-// Loads after heldlooks_game.js. Plain data; no randomness.
+// Twin blades: a real dual wield (owner 2026-12-14: "a blade for each hand ... the body should do amazing animations, fun and fast, like Dead Cells").
+// What it does, all on top of the old layers (no old file's logic is changed; Loads after heldlooks_game.js and attackkinds_game.js):
+//  - TWO blades, each at its own hand: the near blade at the aimed hand (R3D.hand), the far blade at the far hand's own rig anchor (frame anchors.handF), at its own angle
+//    (HeldLooks.twin_blades asks `AttackKinds.twin.pose(c)` where to put each). Ready, the far blade is tilted down like a guard; in a stab it points down the aim.
+//  - Every stab of the chain is one hand's move of the whole body: stab 1 near hand (shoulder forward, near leg steps in), stab 2 far hand (the body turns the other
+//    way, the other leg steps in), and so on; the 6th hit, the cross-cut, coils the body and spins it through a turn with both blades sweeping across each other (an X).
+//    The far arm is posed here to follow its blade (guard tucked at the chest, or straight along the aim in its stab).
+//  - The Flurry (kindmoves_game.js) runs leaning in with the shoulders snapping with each stab, the blades in turn.
+//  - Each striking blade leaves a short bright trail (rig.trail, drawn by juice_game).
+//  - The off-hand slot is the second blade's: while twin blades are held no shield is raised.
+// Plain data; no randomness; the body weights are stepped so the rig frame cache holds.
 (function () {
 'use strict';
 const AKS = window.AttackKinds, HL = window.HeldLooks;
 if (!AKS || !HL || !HL.look || !HL.look.twin_blades || typeof Combat === 'undefined' || !Combat.drawHeld) return;
-const TW = AKS.twin = { hands: [{ ext: 0, ang: 0, draws: 0 }, { ext: 0, ang: 0, draws: 0 }], log: [], frames: 0, off: false };
+const TW = AKS.twin = { hands: [{ ext: 0, ang: 0, draws: 0 }, { ext: 0, ang: 0, draws: 0 }], log: [], frames: 0, off: false, last: null, spin: 0, stat: { stabs: [0, 0], cross: 0, trails: 0, err: 0 } };
 const isTwin = inst => { const d = inst && Items.def(inst); return !!d && d.kind === 'twin_blades'; };
+const held = () => { try { const st = typeof itSel === 'function' ? itSel() : null; return st && isTwin(st) ? st : null; } catch (e) { return null; } };
 const curAtk = () => { try { return CB.atk; } catch (e) { return null; } };
-// which hand strikes this attack: the attack's own flag (attackkinds_game.js alternates AKS.alt) or the flurry's stab counter
-const handOf = a => (a && a.ak && a.ak.alt ? (a.akHand == null ? (a.akHand = AKS.alt & 1) : a.akHand) : 0);
-// each hand's stroke over the attack: the striking hand lunges (sine over the strike share), the other one draws back a little (a guard), 0..1 -> px
-function strokes(a) { const h0 = TW.hands[0], h1 = TW.hands[1]; if (!a || !a.ak || a.kind === 'x') { h0.ext = h1.ext = 0; return; }
-  const k = a.t / a.T, A = a.ak, u = Math.max(0, Math.min(1, (k - A.w) / Math.max(.01, A.sw))), st = Math.sin(u * Math.PI) * 6, back = -1.6 * Math.sin(u * Math.PI), s = handOf(a);
-  h0.ext = s === 0 ? st : back; h1.ext = s === 1 ? st : back; }
-// the flurry (kindmoves_game.js) strikes with `KM.stabs`: each carries a `hand`; mirror that to the two blades' strokes while it runs
-function flurry() { const K = window.KindMoves; if (!K || !K.stabs || !K.stabs.length) return null; const T = time; let e0 = 0, e1 = 0;
-  for (const q of K.stabs) { const u = (T - q.t0) / .12; if (u < 0 || u > 1) continue; const v = Math.sin(u * Math.PI) * 6; if (q.hand) e1 = Math.max(e1, v); else e0 = Math.max(e0, v); }
-  return e0 || e1 ? [e0, e1] : null; }
-// the held look: record what the old look draws (its second blade first, then the main one: the scan restarts at the top) and split the two
-const base = HL.look.twin_blades;
-HL.look.twin_blades = function (c) { TW.frames++; const rec = []; const put = (x, y, col) => rec.push([x, y, col]);
-  base(Object.assign({}, c, { put })); let cut = rec.length; for (let i = 1; i < rec.length; i++) if (rec[i][1] < rec[i - 1][1]) { cut = i; break; }
-  const A = (typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors) || null, a = curAtk(), fl = flurry();
-  strokes(a && isTwin(a.it) ? a : null); if (fl) { TW.hands[0].ext = fl[0]; TW.hands[1].ext = fl[1]; }
-  const face = c.dx < 0 ? -1 : 1, h0 = TW.hands[0], h1 = TW.hands[1];
-  // the main blade (second recorded segment) rides the near hand with its own stroke
-  const main = rec.slice(cut), off = rec.slice(0, cut), ux = c.dx, uy = c.dy;
-  for (const [x, y, col] of main) c.put(x + ux * h0.ext, y + uy * h0.ext, col);
-  // the off-hand blade: moved from where the old look put it (2 px behind, 4 px low) to the far hand, and given its own stroke
-  let sx = -2 * (-face) * -1, sy = 4; sx = face > 0 ? -2 : 2; let mx0 = 0, my0 = 0;
-  if (A && A.hand && A.handF) { mx0 = (A.handF[0] - A.hand[0]) * face * (c.flipX ? -1 : 1); my0 = A.handF[1] - A.hand[1]; } else { mx0 = 0; my0 = 0; }
-  const ox = Math.max(-6, Math.min(6, mx0)) - sx, oy = Math.max(-8, Math.min(8, my0)) - sy;
-  for (const [x, y, col] of off) c.put(x + ox + ux * h1.ext, y + oy + uy * h1.ext, col);
-  h0.draws++; h1.draws++; TW.last = { face, hand: [h0.ext, h1.ext], off: [ox, oy], n: [main.length, off.length] };
-  if (TW.log.length < 400) TW.log.push([+h0.ext.toFixed(2), +h1.ext.toFixed(2)]); };
-// the far arm follows the second blade while twin blades are in the hands: it is lifted toward the aim, and it pushes out when it is its stab
-if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); const st = typeof itSel === 'function' ? itSel() : null;
-  if (!r || !st || !isTwin(st) || typeof rig === 'undefined') return r; const a = curAtk(); if (!a || !a.ak) return r;
-  const k = a.t / a.T, s = handOf(a), push = s === 1 ? Math.sin(Math.max(0, Math.min(1, (k - a.ak.w) / Math.max(.01, a.ak.sw))) * Math.PI) : 0;
-  r.aF = Math.max(-.5, Math.min(2.9, rig.a - .55)); r.eF = .9 - .65 * push; return r; });
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EO = t => 1 - (1 - t) * (1 - t), EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const twinAtk = a => !!(a && a.ak && a.ak.dag && a.ak.alt && a.twh != null && isTwin(a.it));
+
+// ---------- the moves of the body (WM_MOVES rows: w = the wind-up pose, s = the strike pose; keys are rig pose keys, see weaponmoves_game.js) ----------
+// the near hand's stab: shoulder forward, near leg steps in; the far hand's stab the other way round
+const STAB = [
+  { n: 'jab2', T: 1, wind: .1, strike: .2, hold: 0, step: 38, drive: 2.2,
+    w: { x: -1.2, lean: -.06, twist: -.5, head: -.03, hN: .3, kN: .95, hF: -.55, kF: .75, y: -2.25, sq: .93 },
+    s: { x: 2.2, lean: .5, twist: .5, head: .12, hN: 1.05, kN: .3, hF: -.85, kF: .1, y: -2.1, sq: 1.05 } },
+  { n: 'jab2', T: 1, wind: .1, strike: .2, hold: 0, step: 38, drive: 2.2,
+    w: { x: -1.2, lean: -.06, twist: .5, head: -.03, hN: -.55, kN: .75, hF: .3, kF: .95, y: -2.25, sq: .93 },
+    s: { x: 2.2, lean: .5, twist: -.55, head: .12, hN: -.85, kN: .1, hF: 1.05, kF: .3, y: -2.1, sq: 1.05 } }];
+// the cross-cut: a deep coil, then a spinning leap-cut through a full turn (twist/yaw are driven in twPose)
+const CROSS = { n: 'whirl', T: 1, wind: .3, strike: .4, hold: 0, step: 70, drive: 3, big: 1,
+  w: { x: -2, lean: -.25, chest: -.12, twist: -.9, head: -.1, hN: .15, kN: 1.15, hF: -.35, kF: 1.1, y: -3.5, sq: .87 },
+  s: { x: 2.2, lean: .5, chest: .08, twist: 1, head: .14, hN: 1.05, kN: .8, hF: -.9, kF: .55, y: -1.5, sq: 1.04 } };
+
+// ---------- a twin attack starts: the hand of this stab, its body move ----------
+cbStart = extendFn(cbStart, o => function (w) { const r = o.apply(this, arguments); try { twBegin(); } catch (e) { TW.stat.err++; globalThis.softFail?.(e); } return r; });
+function twBegin() { const a = curAtk(); if (!a || !a.ak || !a.ak.dag || !a.ak.alt || !isTwin(a.it)) return;
+  const A = a.ak, c = A.cc || a.cc, fin = A.pose === 'whirl' || !!(c && c.S && c.S.fin === 'cross');
+  a.twFin = fin; a.twh = fin ? 0 : (c ? (c.i | 0) : (AKS.alt | 0)) & 1;
+  if (!fin) { const off = a.twh ? -A.alt : A.alt; a.a0 = a.aim + A.arc[0] + off; a.a1 = a.aim + A.arc[1] + off; }   // near hand high, far hand low
+  if (typeof WM !== 'undefined' && WM.on) { const M = fin ? CROSS : STAB[a.twh]; a.wm = Object.assign({}, M, { keys: null }); a.wmS = false; }
+  if (fin) TW.stat.cross++; else TW.stat.stabs[a.twh]++; }
+
+// ---------- what each blade does now: ext (px along its line), rot (rad, + lifts the tip), per hand; from the attack, the flurry, or the ready pose ----------
+const REST = [0, -.4];                       // the far blade rests tilted down: a V with the near blade, so both read at once; the near one follows the aim
+function flurry() { const K = window.KindMoves; if (!K || !K.stabs || !K.stabs.length || !K.flurry) return null; const T = time; let e0 = 0, e1 = 0;
+  for (const q of K.stabs) { const u = (T - q.t0) / .12; if (u < 0 || u > 1) continue; const v = Math.sin(u * Math.PI) * 7; if (q.hand) e1 = Math.max(e1, v); else e0 = Math.max(e0, v); }
+  return [e0, e1]; }
+// 0..1 how far each hand is into its strike (the wind-up counts negative), for the body layer too
+function reach(a, fl) { const out = TW.reach || (TW.reach = [0, 0, 0]);   // [near, far, spin 0..1 (the cross-cut)]
+  out[0] = out[1] = out[2] = 0;
+  if (fl) { out[0] = fl[0] / 7; out[1] = fl[1] / 7; return out; }
+  if (!twinAtk(a) || typeof wmPhase !== 'function') return out;
+  const ph = wmPhase(a); let u = ph.p === 0 ? -EO(ph.k) * .45 : ph.p === 1 ? -.45 + 1.45 * EO(ph.k) : ph.p === 2 ? 1 : 1 - EI(ph.k);
+  if (a.twFin) { out[2] = ph.p === 0 ? 0 : ph.p === 1 ? ph.k : 1; out[0] = out[1] = u; } else out[a.twh] = u;
+  return out; }
+function hands(c) { const a = curAtk(), fl = held() ? flurry() : null, R = reach(twinAtk(a) ? a : null, fl), H = TW.hands, spin = R[2];
+  for (let i = 0; i < 2; i++) { const u = R[i], h = H[i];
+    if (spin > 0 || (twinAtk(a) && a.twFin)) {   // the cross-cut: the blades come down over the shoulders and sweep across each other
+      const k = a ? clamp(spin, 0, 1) : 0, wind = a && wmPhase(a).p === 0, sgn = i ? -1 : 1;
+      h.rot = wind ? L(EO(clamp(u / -.45, 0, 1)), REST[i], sgn * 1.25) : sgn * (1.25 - 2.7 * EI(k)); h.ext = wind ? -1.5 * clamp(u / -.45, 0, 1) : 4 * Math.sin(k * Math.PI);
+    } else if (u > 0) { h.ext = 7.5 * EO(Math.min(1, u)); h.rot = L(Math.min(1, u), .3 + REST[i], 0); }                 // the stab: out straight along the aim
+    else if (u < 0) { h.ext = -2.5 * -u / .45; h.rot = L(-u / .45, REST[i], .5 + REST[i] * .3); }                   // the wind-up: drawn back, the tip cocked up
+    else { h.ext = 0; h.rot = REST[i]; }
+    if (a && twinAtk(a) && !a.twFin && i !== a.twh && !fl) { h.rot = L(Math.abs(R[a.twh]), REST[i], REST[i] + .25); h.ext = -1 * Math.max(0, R[a.twh]); }   // the other hand guards
+    h.ang = h.rot; }
+  return R; }
+const rotv = (dx, dy, r) => { const s = dx < 0 ? -1 : 1, c = Math.cos(r * s), q = Math.sin(r * s); return [dx * c + dy * q, dy * c - dx * q]; };
+// the held look asks where each blade goes: hand positions in the rig's own space, direction and stroke. null = not the hero's own frame (icons, previews): the look falls back.
+TW.pose = function (c) { TW.frames++; hands(c);
+  const A = typeof R3D !== 'undefined' && R3D.frame && R3D.frame.anchors, own = !!(A && A.handF && R3D.hand && Math.abs(R3D.hand.x - c.hx) < .01 && Math.abs(R3D.hand.y - c.hy) < .01), H = TW.hands;
+  if (!own) return null;
+  const n = rotv(c.dx, c.dy, H[0].rot), f = rotv(c.dx, c.dy, H[1].rot), fx = A.handF[0], fy = A.handF[1];
+  // a far-hand stab reaches as far as the near hand's: the far hand sits nearer the body, so its stroke is lengthened by the gap along the line (the tips meet at the full stroke)
+  const gap = ((c.hx - fx) * f[0] + (c.hy - fy) * f[1]), go = Math.max(0, H[1].ext) / 7.5, fext = H[1].ext + Math.max(0, gap) * .85 * go;
+  H[0].draws++; H[1].draws++; TW.last = { face: c.dx < 0 ? -1 : 1, hand: [H[0].ext, H[1].ext], off: [fx - c.hx, fy - c.hy], rot: [H[0].rot, H[1].rot] };
+  if (TW.log.length < 400) TW.log.push([+H[0].ext.toFixed(2), +H[1].ext.toFixed(2)]);
+  return TW.pz = { nx: c.hx, ny: c.hy, ndx: n[0], ndy: n[1], next: H[0].ext, fx, fy, fdx: f[0], fdy: f[1], fext }; };
+
+// ---------- the body: the far arm follows its blade, the cross-cut turns him round, the flurry leans in with a snap of the shoulders ----------
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof FF !== 'undefined' && typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const fa = () => (typeof rig !== 'undefined' && isFinite(rig.a) ? rig.a : 1.4);
+function twPose(s, dt) { if (!held() || busy()) return null;
+  const a = curAtk(), fl = flurry() && window.KindMoves && window.KindMoves.flurry ? flurry() : null, R = reach(twinAtk(a) ? a : null, fl), aim = clamp(fa(), -.4, 2.9), P = Object.assign({}, s), p = player;
+  const farOut = clamp(R[1], 0, 1), guard = 1 - farOut;
+  // the far arm: tucked at the chest in a guard, straight along the aim in its own stab (the wind-up cocks it back)
+  const cock = R[1] < 0 ? -R[1] / .45 : 0;
+  P.aF = L(farOut, aim - .85 - .3 * cock, aim + .02); P.eF = L(farOut, 1.55 + .2 * cock, .12);
+  if (fl) { const e = TW.reach, t = e[0] - e[1];                                     // the flurry: lean in, the shoulders snap with each stab
+    P.lean = (s.lean || 0) * .3 + .52; P.head = (s.head || 0) + .12; P.twist = L(clamp(.5 + t * .5, 0, 1), -.55, .55); P.y = (s.y || 0) - 1.4; P.sq = .96; }
+  else if (twinAtk(a) && a.twFin) { const k = R[2], turn = k > 0 ? 1 : 0;           // the cross-cut: a full turn (yaw), the arms thrown wide then crossed
+    if (turn) { const mid = 1 - Math.sin(k * Math.PI); P.lean = (s.lean || 0) * mid; P.twist = (P.twist || 0) * mid; P.chest = (P.chest || 0) * mid; P.yaw = (P.yaw || 0) + EI(k) * Math.PI * 2; TW.spin = k; P.y = (P.y || 0) - 1.2 * Math.sin(k * Math.PI); P.aF = L(k, 2.2, aim - .3); P.eF = L(k, .35, .3); }
+    else TW.spin = 0; }
+  else if (!twinAtk(a)) { TW.spin = 0; if (R[0] === 0 && R[1] === 0) { P.aF = aim - .85; P.eF = 1.55; } }   // ready: the far blade guards at the chest
+  for (const k of ['aF', 'eF', 'twist', 'lean', 'chest', 'head', 'y', 'sq', 'yaw']) if (P[k] != null && P[k] !== s[k]) P[k] = Q(P[k]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (pose, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = twPose(r || pose, dt); return q || r; } catch (e) { TW.stat.err++; globalThis.softFail?.(e); return r; } });
+// the ready stance (feet apart, leaning in) while a foe is near, like the spear and the club (weaponmoves_game.js)
+if (typeof wmArmed === 'function') wmArmed = extendFn(wmArmed, o => function () { const r = o.apply(this, arguments); return r || (held() ? 'sword' : null); });
+
+// ---------- the trails: a bright streak behind each striking blade ----------
+// the tips as last drawn (TW.pose keeps the last pair): the blade is 13 px from its hand to the point
+function tips() { const z = TW.pz; if (!z || typeof L2W !== 'function') return null; return [L2W(z.nx + z.ndx * (13 + z.next), z.ny + z.ndy * (13 + z.next)), L2W(z.fx + z.fdx * (13 + z.fext), z.fy + z.fdy * (13 + z.fext))]; }
+Mobs.hooks.tick.push(dt => { try { if (!held() || !rig || !rig.trail || busy()) return; const a = curAtk(), fl = flurry(); if (!twinAtk(a) && !fl) { TW.last2 = null; return; }
+  const R = reach(twinAtk(a) ? a : null, fl), T = tips(); if (!T) return;
+  for (let i = 0; i < 2; i++) { const striking = a && a.twFin ? R[2] > 0 : R[i] > .25; if (!striking) { if (TW.last2) TW.last2[i] = null; continue; }
+    const w = T[i], q = TW.last2 && TW.last2[i], d = q ? Math.hypot(w.x - q.x, w.y - q.y) : 0, n = q ? Math.min(12, Math.max(1, Math.ceil(d))) : 1;
+    for (let j = 1; j <= n; j++) { const u = j / n; rig.trail.push({ x: q ? q.x + (w.x - q.x) * u : w.x, y: q ? q.y + (w.y - q.y) * u : w.y, t: a && a.twFin ? .2 : .13, wd: a && a.twFin ? 2 : 1 }); TW.stat.trails++; }
+    (TW.last2 || (TW.last2 = [null, null]))[i] = w; } } catch (e) { TW.stat.err++; } });
+
+// the far blade again, over the body (layer 5): behind the torso it would hide; its hand and arm are drawn by the rig under it
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments); try { const f = TW.farDraw; if (f && G && G.rput && held()) f(G.rput); } catch (e) { TW.stat.err++; } return r; });
 // the off-hand slot is the second blade's: no shield while twin blades are held (the Gear slot itself is not touched: it is read-only here)
-if (typeof shClaims === 'function') shClaims = extendFn(shClaims, o => function () { try { const st = typeof itSel === 'function' ? itSel() : null; if (st && isTwin(st)) return false; } catch (e) { globalThis.softFail?.(e); } return o.apply(this, arguments); });
-TW.offhandTaken = () => { try { return isTwin(itSel()); } catch (e) { return false; } };
+if (typeof shClaims === 'function') shClaims = extendFn(shClaims, o => function () { try { if (held()) return false; } catch (e) { globalThis.softFail?.(e); } return o.apply(this, arguments); });
+TW.offhandTaken = () => !!held();
 })();
 // Attack kinds, part 2: bows, guns and the thrown kinds (docs/weapon-attacks.md). Same engine as attackkinds_game.js: a row per kind with `cls: 'shot'`, the shot as data
 // (speed px/s, gravity as a share of the world's, life s, pierce, spread rad, width px for a fat shot), `fire` = the share of the plan's cooldown spent winding up before
@@ -79986,7 +80057,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="9616d20e84f9";
+<script>window.GD_BUILD="3e313d5a590a";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

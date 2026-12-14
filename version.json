@@ -1,1 +1,1 @@
-{"build": "9616d20e84f9", "commit": "b24d13a176edd656a568f2842c4de0c956f0ac95", "changes": ["Damage numbers: impact-frame timing, hang and pop, dithered fade, colour and size by what the hit was (crit, k", "Dedupe: hostile rows, defences, greats and ore helpers (mkDef, mkSlots, mkBank, mkTick, placeUse, OreShare, .."]}
+{"build": "3e313d5a590a", "commit": "4863467fdf1d67fc929fb4b25ed2f7438d112452", "changes": ["Twin blades: a real blade per hand (far blade at the far-hand anchor, drawn over the body), slim Dead Cells da"]}
