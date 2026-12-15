@@ -1,1 +1,1 @@
-{"build": "e9823b377770", "commit": "3437377c8ac42c917b07c81a94289b5994b4d014", "changes": ["Dead mammoth: head tucks back onto the shoulders instead of floating off the neck"]}
+{"build": "5063bc61b8be", "commit": "56ef90a576ced7591e838cd4357aafce64d46355", "changes": ["Houses place plain furniture kinds, not kinds made from house pixels; add player-parity audit", "docs: placeables goal (built defence, not weak mobs)"]}
