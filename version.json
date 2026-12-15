@@ -1,1 +1,1 @@
-{"build": "c06c061751f2", "commit": "0abecb121e8cba2aaa281d03c882ec01bd81befe", "changes": ["Cave back wall: faceted planes, strata ledges, veins and pits so it reads calm but not flat"]}
+{"build": "5ed2d8eb8f41", "commit": "08cc93db56760e080cc47b2468fbd2e93826d29f", "changes": ["Fix syntax error in creative_2.js (comment swallowed the rest of the line)", "Blueprints: chest lid frames (_o1.._o3) are not listed as pieces"]}
