@@ -6318,7 +6318,7 @@ function dbgInit(){
     if(b.dataset.ws){ const [w,h]=b.dataset.ws.split('x').map(Number); setWorldSize(w,h); b.blur(); return; } if(a==='map'){ setMap(true); b.blur(); return; } if((a==='flood'||a==='lavarain'||a==='dry')&&typeof Fluids2!=='undefined'){ Fluids2.debug(a,fluidView()); try{ for(const q of document.querySelectorAll('#dbg button[data-a="flood"],#dbg button[data-a="lavarain"]')) q.classList.toggle('on',!!(Fluids2.isOn&&Fluids2.isOn(q.dataset.a))); }catch(_){ globalThis.softFail?.(_); } b.blur(); }
     if(b.dataset.sh){ TG.shape=b.dataset.sh; regen(); }
     if(a==='bigcaves'){ TG.bigCaves=!TG.bigCaves; regen(); } if(a==='houses'){ TG.houses=!TG.houses; regen(); } if(a==='ruins'){ TG.ruins=!TG.ruins; regen(); } if(a==='lock') TG.lock=!TG.lock; if(a==='regen') regen();
-    if(b.dataset.z!==undefined){ try{ localStorage.setItem(portV()?'gd_zoomp':'gd_zoom',b.dataset.z); }catch(_){ globalThis.softFail?.(_); } if(typeof HUD2!=='undefined') HUD2.toast('Zoom '+(b.dataset.z==='0'?'auto':'x'+b.dataset.z)); dispatchEvent(new Event('resize')); return; }
+    if(b.dataset.z!==undefined){ zoomSet(b.dataset.z); return; }
     if(a==='fast') DBG.fast=!DBG.fast; if(a==='fly') DBG.fly=!DBG.fly; if(a==='bright') DBG.bright=!DBG.bright; if(a==='inf') DBG.infTorch=!DBG.infTorch;
     if(a==='new') setup(); if(a==='refresh'){ TG.keepPlayer=true; regen(); TG.keepPlayer=false; } if(a==='clearhouses') removeHouses(); if(a==='spawnmobs'&&typeof Mobs!=='undefined') Mobs.spawnAround(mobWorld,player,4); if(a==='mobsoff'){ DBG.mobs=DBG.mobs===false?true:false; if(DBG.mobs===false&&typeof Mobs!=='undefined') Mobs.clear(); } if(a==='fireall'){ for(let y=SY0;y<SY0+SWH;y++) for(let x=SX0;x<SX0+SWW;x++){ const i=y*W+x; if(mask[i]===TRUNK&&Math.random()<.02) ignite(i); } }
     b.blur(); syncDbg(); });
@@ -6326,6 +6326,7 @@ function dbgInit(){
 }
 function syncDbg(){ const d=document.getElementById('dbg'); if(!d) return; d.hidden=!DBG.open; tgSync();
   for(const b of d.querySelectorAll('button.t')){ const a=b.dataset.a; b.classList.toggle('on',a==='fast'?DBG.fast:a==='fly'?DBG.fly:a==='bright'?DBG.bright:a==='bigcaves'?TG.bigCaves:a==='houses'?TG.houses:a==='ruins'?TG.ruins:a==='lock'?TG.lock:DBG.infTorch); }
+  { let zs=0; try{ zs=+localStorage.getItem(portV()?'gd_zoomp':'gd_zoom')||0; }catch(_){ globalThis.softFail?.(_); } for(const b of d.querySelectorAll('button[data-z]')) b.classList.toggle('on',+b.dataset.z===zs); }   // the current zoom, same setting as Ctrl +/-
   for(const b of d.querySelectorAll('button[data-sh]')) b.classList.toggle('on',b.dataset.sh===TG.shape); }
 const dbgChord=e=>DBG.open&&e.altKey&&/^Key[BLXGP]$/.test(e.code);   // debug tools at the cursor: Alt + key, so they never take a game key
 function dbgTyping(e){ if(e&&dbgChord(e)) return true; const t=e&&e.target, g=t&&t.tagName; return !!t&&(g==='INPUT'||g==='TEXTAREA'||g==='SELECT'||t.isContentEditable); }
@@ -9929,7 +9930,7 @@ function dxGlue(){ if(typeof Debug==='undefined'||dxGlue.done) return; dxGlue.do
   Debug.add('Weather & Time',{id:'dxRainAmt',type:'slider',label:'Rain amount',min:0,max:1,step:.05,get:()=>weather.target,
     set:v=>{ window.__wxMine=true; window.__forceSnow=0; weather.target=v; weather.timer=1e9; const w=W2(); if(w) w.set({rain:v},true); }});
   if(typeof DS!=='undefined') Debug.add('Weather & Time',{id:'dxSand',type:'toggle',label:'Sandstorm (desert)',get:()=>!!DS.dbgStorm,set:v=>{ DS.dbgStorm=v; }});
-  Debug.add('World',{id:'dxZoom',type:'info',text:()=>{ let z='auto'; try{ z=+localStorage.getItem('gd_zoom')||'auto'; }catch(_){ globalThis.softFail?.(_); } return `zoom ${z} · ${typeof S!=='undefined'?(+S).toFixed(2)+' css px per art px':''}`; }});
+  Debug.add('World',{id:'dxZoom',type:'info',text:()=>{ let z='auto'; try{ z=+localStorage.getItem('gd_zoom')||'auto'; }catch(_){ globalThis.softFail?.(_); } return `zoom ${z==='auto'?'auto ('+SZ+')':z} · ${typeof S!=='undefined'?(+S).toFixed(2)+' css px per art px':''}`; }});
   // items: every item with its thumbnail; click puts it in the pack, drag puts it in a slot or on the ground
   if(typeof Items!=='undefined'&&typeof Inventory!=='undefined'){ let max=false;
     const IT_G=['Tools','Weapons','Gear','Food & potions','Blocks','Materials','Furniture','Blueprints'];
@@ -52250,7 +52251,7 @@ function setup(){
   const t0=performance.now(); tgRoll(1); cmpTG(); /* @@CAMPAIGN story island parameters */ tod=.30; /* @@ONRAMP a new world starts in the morning (a save restores its own time) */
   dpr=Math.min(2,window.devicePixelRatio||1,window.Settings&&Settings.dprCap?Settings.dprCap():2);
   const prt=portV(), iw0=innerWidth||document.documentElement.clientWidth||1280, ih0=innerHeight||document.documentElement.clientHeight||720, iw=prt?ih0:iw0, ih=prt?iw0:ih0; /*@@PORTRAIT worlds are always made in landscape*/
-  const zAuto=(window.Touch2&&Touch2.on)?Touch2.autoZoom():5; /* @@TOUCH-Z */ let zO=0; try{ const q=new URLSearchParams(location.search).get('zoom'); zO=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){ globalThis.softFail?.(_); }
+  const zAuto=zoomAuto(); /* @@TOUCH-Z */ let zO=0; try{ const q=new URLSearchParams(location.search).get('zoom'); zO=q!==null?+q:(+localStorage.getItem('gd_zoom')||0); }catch(_){ globalThis.softFail?.(_); }
   SZ=zO>=1&&zO<=8?Math.round(zO):zAuto; const vbQ=vbScale(SZ); S=vbQ.S; dpr=vbQ.d; window.__zoomAuto=zAuto; VW=Math.ceil(iw/S); VH=Math.ceil(ih/S); GVW=VW; GVH=VH; VFIT=prt; viewResize.p=false; if(!(window.SaveSys&&SaveSys.dims)||TG.skyH===undefined){ TG.skyH=window.SaveSys&&SaveSys.dims||window.MobPerf&&MobPerf.mobile||cmpOn()?2:9; /* screens of sky: asked again for every new world */ try{ const q=new URLSearchParams(location.search).get('sky'); if(q!==null) TG.skyH=clamp(+q|0,0,12); }catch(_){ globalThis.softFail?.(_); } }
   cyWide(); const skyEff=(TG.worldW>1||TG.worldH>1)?TG.skyH:0; W=VW*TG.worldW;   /* cyWide first: it may change the world (and Home and Roads sets the sky there) */ H=VH*(TG.worldH+skyEff); if(!(window.SaveSys&&SaveSys.dims)) H=dpNewH(H,skyEff); /* @@DEPTHBANDS deep worlds */ cmpDims(); /* @@HEARTHISLE fixed island size */
   if(window.SaveSys&&SaveSys.dims){ W=SaveSys.dims[0]; H=SaveSys.dims[1]; TG.worldW=clamp(Math.round(W/VW),1,48); TG.worldH=clamp(Math.round(H/VH)-skyEff,1,6); } // a save restores its exact world size
@@ -52319,7 +52320,14 @@ cv.addEventListener('wheel',e=>{ e.preventDefault(); if(ITM){ itemsWheel(e); ret
   setWand((wand+(e.deltaY>0?1:3))%4); },{passive:false});
 // @@PORTRAIT the phone is held upright (touch only). zoomTarget(0 / 1): the zoom for landscape / portrait
 function portV(){ return !!(window.Touch2&&Touch2.portrait&&Touch2.portrait()); }
-function zoomTarget(o){ const P=o===undefined?portV():!!o; let z=0; try{ const q=new URLSearchParams(location.search).get('zoom'); z=q!==null?+q:(+localStorage.getItem(P?'gd_zoomp':'gd_zoom')||0); }catch(_){ globalThis.softFail?.(_); } return z>=1&&z<=8?Math.round(z):((window.Touch2&&Touch2.on)?Touch2.autoZoom(P):5); }
+function zoomTarget(o){ const P=o===undefined?portV():!!o; let z=0; try{ const q=new URLSearchParams(location.search).get('zoom'); z=q!==null?+q:(+localStorage.getItem(P?'gd_zoomp':'gd_zoom')||0); }catch(_){ globalThis.softFail?.(_); } return z>=1&&z<=8?Math.round(z):zoomAuto(P); }
+// one zoom system: the default (desktop 3; phones their own), what Ctrl +/- and the debug Zoom buttons set, what is highlighted
+function zoomAuto(P){ return (window.Touch2&&Touch2.on)?Touch2.autoZoom(P):3; }
+function zoomSet(z,P){ z=+z||0; try{ localStorage.setItem((P===undefined?portV():P)?'gd_zoomp':'gd_zoom',String(z)); }catch(_){ globalThis.softFail?.(_); } if(typeof HUD2!=='undefined') HUD2.toast('Zoom '+(z?'x'+z:'auto')); try{ syncDbg(); }catch(_){ globalThis.softFail?.(_); } dispatchEvent(new Event('resize')); }
+function zoomStep(d){ zoomSet(Math.max(2,Math.min(7,zoomTarget()+d))); }
+// Ctrl +/- (and Ctrl 0 = auto) change the game zoom, not the browser page zoom
+addEventListener('keydown',e=>{ if(!(e.ctrlKey||e.metaKey)||e.altKey) return; const c=e.code, t=e.target; if(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable)) return;
+  const up=c==='Equal'||c==='NumpadAdd', dn=c==='Minus'||c==='NumpadSubtract', z0=c==='Digit0'||c==='Numpad0'; if(!up&&!dn&&!z0) return; e.preventDefault(); if(e.repeat) return; if(z0) zoomSet(0); else zoomStep(up?1:-1); },{capture:true});
 // the largest view of the two directions (a phone that may turn), else the view itself
 var BDR=null, BDT=false; // the view the scenery was made for; the view changed since
 function viewAlt(){ viewAlt.on=!!(window.Touch2&&Touch2.canPortrait&&Touch2.canPortrait()); if(!viewAlt.on) return [VW,VH]; const L=Math.max(innerWidth,innerHeight); return [Math.max(VW,Math.ceil(L/vbScale(zoomTarget(0)).S)),Math.max(VH,Math.ceil(L/vbScale(zoomTarget(1)).S))]; }
@@ -56148,7 +56156,7 @@ Senses.src.wind=(x,y)=>typeof wndAir==='function'?wndAir(x,y):(typeof Wind!=='un
 // Chrome never lets a page cancel Ctrl+W, Ctrl+T, Ctrl+N or Ctrl+Tab (not even in fullscreen without Keyboard Lock): those stay.
 addEventListener('keydown',e=>{
   const c=e.code, t=e.target; if(t&&(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)||t.isContentEditable)) return;
-  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&c!=='KeyR'&&/^(Key[A-Z]|Digit\d|Minus|Equal|Comma|Period|Slash|Semicolon|Quote|Backslash|BracketLeft|BracketRight)$/.test(c)){ if(c!=='Minus'&&c!=='Equal') e.preventDefault(); return; }   // zoom (Ctrl +/-) is left to the person
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&c!=='KeyR'&&/^(Key[A-Z]|Digit\d|Minus|Equal|Comma|Period|Slash|Semicolon|Quote|Backslash|BracketLeft|BracketRight)$/.test(c)){ e.preventDefault(); return; }   // Ctrl +/-/0 is the game zoom (input.js zoomStep), never the browser's
   if(c==='F3'||c==='F7') e.preventDefault();   // find next, caret browsing
 },{capture:true});
 // ---------- Both hands are busy on an animal's back (docs/bones.md "Riding") ----------
@@ -86556,7 +86564,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="31d1758c7fc2";
+<script>window.GD_BUILD="7246dc075445";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
