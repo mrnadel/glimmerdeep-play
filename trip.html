@@ -83105,6 +83105,340 @@ for (const id in DESIGN) { const d = Items.def(id); if (!d) continue;
   d.desc = SL.TEXT[id] = (lore + DOES).trim(); }
 if (Items.KINDS && Items.KINDS.staff) Items.KINDS.staff.hint = 'hold · bolt';
 })();
+// Elements (owner 2026-12-15, the ELEMENTS PASS; docs/elements.md): what a weapon emits (fire, frost, later heat rays, sonic, nanites, blasts, shock) is a stream of PARTICLES that meets the WORLD like the
+// element would, not a drawn cone. One fixed pool (<= 200 live particles, no allocation per frame) of particles with an element, a velocity, gravity / buoyancy and a life; they collide with `solid`,
+// and the element decides what the contact does:
+//   fire   a hot, buoyant, wind-pushed stream. A floor makes it run along the ground (low, spreading, splitting both ways); a wall makes it lick UP the wall; a ceiling makes it roll sideways along it and
+//          curl over the lip. It scorches stone (a soot decal), lights what burns by DWELL (heat builds on a pixel / plant while flames touch it: a flick does nothing, a sustained jet sets it alight, wet
+//          weather needs longer), lights grass, bushes and vines (Foliage), sheds burning drips from lit leaves (a canopy burns from the leaves down) and embers the wind carries to a second patch. Water kills it
+//          in a steam puff; frost, rain and bare soil / stone put it out; it melts frost, snow and the ice it finds.
+//   frost  a cold, heavy spray. It freezes the surface of water (ice cells, tracked, capped, thawed by fire), coats foliage in rime (melts after a while or near fire), puts fires out, and creeps along the
+//          wall / floor / ceiling it hits as a spreading rime decal.
+// A weapon only EMITS: Elements.spray / ray / burst. The system does the physics, the drawing (in the glow pass, with real lights) and every world response, each through the owner's own API (Fire2.ignite,
+// markDirty, Fluids.add / remove, Foliage layers). No damage number lives here: the hurt a foe takes stays the weapon's own hit shape and the existing foe-burn rules.
+// Cost: <= 200 particles + <= 160 burning plants, bounded work per frame, nothing at all when idle. Randomness is a counter-based hash (never Math.random), so a run repeats.
+(function () {
+'use strict';
+if (typeof extendFn !== 'function' || typeof Mobs === 'undefined' || !Mobs.hooks || typeof mvfGlow !== 'function' || typeof solid !== 'function') return;
+const MAX = 200, MAXB = 160, MAXF = 300, MAXICE = 600, MAXDEC = 1400;
+const EL = window.Elements = { on: true, MAX, defs: {}, rows: [null], stat: { emitted: 0, dropped: 0, ignites: 0, plantsLit: 0, plantsGone: 0, frosted: 0, ice: 0, melted: 0, steam: 0, snow: 0, scorch: 0, rime: 0, doused: 0, killed: 0, drips: 0, embers: 0, err: 0, ms: 0, msMax: 0, frames: 0, peak: 0 } };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (r, t) => r[0] + (r[1] - r[0]) * t;
+// ---- counter-based randomness: the same calls in the same order give the same run
+let SEQ = 90210;
+const rnd = () => { let h = (SEQ = (SEQ + 0x6D2B79F5) | 0); h = Math.imul(h ^ (h >>> 15), h | 1); h ^= h + Math.imul(h ^ (h >>> 7), h | 61); return ((h ^ (h >>> 14)) >>> 0) / 4294967296; };
+const hcell = i => { let h = Math.imul(i | 0, 0x27d4eb2d); h ^= h >>> 15; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+// ---- the elements: rows are data. kind picks the built-in contact rules ('fire' 'frost' 'steam' 'ember'); another pass adds a row with its own `onSolid(i, nx, ny, cx, cy)` / `onWater(i, x, y)` / `draw(i, put)`
+const DEF = EL.rows;
+EL.def = (name, row) => { const old = EL.defs[name]; const id = old ? old.id : DEF.length; const r = Object.assign({ kind: 'fire', grav: 0, buoy: 0, drag: 1, wind: 0, v: [40, 80], spread: .3, life: [.4, .8], size: 1, split: 0, heat: 1, light: null, fall: 0 }, row, { id, name });
+  EL.defs[name] = r; DEF[id] = r; return r; };
+EL.def('fire', { kind: 'fire', grav: 0, buoy: 72, drag: 2.1, wind: 34, v: [150, 205], spread: .15, life: [.3, .46], size: 2, split: 1, heat: 1, light: [1.5, .78, .32] });
+EL.def('frost', { kind: 'frost', grav: 52, buoy: 0, drag: 1.7, wind: 14, v: [180, 245], spread: .19, life: [.5, .8], size: 1, split: 1, heat: 1, light: [.3, .75, 1.05] });
+EL.def('steam', { kind: 'steam', grav: 0, buoy: 30, drag: 1, wind: 30, v: [6, 22], spread: 3.14, life: [.8, 1.5], size: 2 });
+EL.def('smoke', { kind: 'steam', dark: 1, grav: 0, buoy: 20, drag: 1, wind: 34, v: [4, 14], spread: 1.2, life: [1, 2], size: 2 });
+EL.def('ember', { kind: 'ember', grav: 0, buoy: 70, drag: .8, wind: 60, v: [14, 40], spread: 1, life: [1.2, 2.4], size: 1, light: [1.2, .55, .2] });
+const FIRE = EL.defs.fire.id, FROST = EL.defs.frost.id, STEAM = EL.defs.steam.id, SMOKE = EL.defs.smoke.id, EMBER = EL.defs.ember.id;
+// ---- the pool (struct of arrays)
+const X = new Float32Array(MAX), Y = new Float32Array(MAX), VX = new Float32Array(MAX), VY = new Float32Array(MAX), LF = new Float32Array(MAX), LM = new Float32Array(MAX), SZ = new Float32Array(MAX), SP = new Float32Array(MAX),
+  AC = new Float32Array(MAX), SD = new Float32Array(MAX), GR = new Float32Array(MAX), BU = new Float32Array(MAX), DW = new Float32Array(MAX), PW = new Float32Array(MAX);
+const E = new Uint8Array(MAX), MD = new Uint8Array(MAX), BG = new Uint8Array(MAX), FZ = new Uint8Array(MAX), NX = new Int8Array(MAX), NY = new Int8Array(MAX), TX = new Int8Array(MAX), TY = new Int8Array(MAX);
+let n = 0, nEmber = 0;
+EL.count = () => n;
+const alloc = () => { if (n >= MAX) { EL.stat.dropped++; return -1; } const i = n++; MD[i] = 0; BG[i] = 0; FZ[i] = 0; AC[i] = 0; DW[i] = 0; SP[i] = 0; PW[i] = 1; return i; };
+const kill = i => { const l = --n; if (E[i] === EMBER) nEmber--; if (i !== l) { X[i] = X[l]; Y[i] = Y[l]; VX[i] = VX[l]; VY[i] = VY[l]; LF[i] = LF[l]; LM[i] = LM[l]; SZ[i] = SZ[l]; SP[i] = SP[l]; AC[i] = AC[l]; SD[i] = SD[l]; GR[i] = GR[l]; BU[i] = BU[l]; DW[i] = DW[l]; PW[i] = PW[l];
+  E[i] = E[l]; MD[i] = MD[l]; BG[i] = BG[l]; FZ[i] = FZ[l]; NX[i] = NX[l]; NY[i] = NY[l]; TX[i] = TX[l]; TY[i] = TY[l]; } };
+// ---- the world, read through the game's own functions
+const sol = (x, y) => solid(x, y);
+const wet = (x, y) => typeof Fluids !== 'undefined' && Fluids.at && x >= 0 && y >= 0 && x < W && y < H && Fluids.at(x, y) > 0;
+const SNOWID = () => (typeof SNOW !== 'undefined' ? SNOW : 42), ICEID = () => (typeof ICE !== 'undefined' ? ICE : 43);
+const F2 = () => typeof Fire2 !== 'undefined' && Fire2.ignite;
+const flmC = new Float32Array(512).fill(-1);
+const matF = m => { if (m <= 0 || m >= 512) return 0; let v = flmC[m]; if (v < 0) { try { v = +fireWorld().flammability(m) || 0; } catch (e) { v = 0; } flmC[m] = v < 0 ? 0 : v; } return flmC[m]; };
+const rainNow = () => (typeof weather !== 'undefined' && weather.rain) || 0;
+// open to the sky: nothing solid over it for 40 px (rain falls on it); only asked when it rains
+const exposed = (x, y) => { if (rainNow() < .05) return true; x |= 0; for (let k = 1; k < 40; k++) if (sol(x, (y | 0) - k)) return false; return true; };
+const windAt = x => { try { return Wind.at(x | 0) || 0; } catch (e) { return 0; } };
+const sndT = {};
+function snd(name, vol, x, y, pitch) { const t = time; if (sndT[name + (pitch | 0)] > t - .22) return; sndT[name + (pitch | 0)] = t; try { if (typeof cbSnd === 'function') cbSnd(name, vol, x, y, { pitch }); } catch (e) { EL.stat.err++; } }
+const KM3 = () => window.KindMoves3 || null;
+// ---- decals: soot on stone, rime on anything. Pixels on 64 px canvases made on demand; drawn under the particles; a bounded map remembers them so they can melt / fade
+const DM = new Map(), DC = new Map(); let decN = 0;
+const SOOT = ['rgba(16,11,11,.58)', 'rgba(30,22,20,.5)', 'rgba(8,6,8,.66)', 'rgba(44,32,26,.42)'], RIME = ['rgba(238,251,255,.86)', 'rgba(196,232,248,.8)', 'rgba(152,206,238,.74)', 'rgba(255,255,255,.9)'];
+const mkc = () => { if (typeof document !== 'undefined') { const c = document.createElement('canvas'); c.width = c.height = 64; return c; } return new OffscreenCanvas(64, 64); };
+function chunkOf(x, y, make) { const k = (y >> 6) * 4096 + (x >> 6); let c = DC.get(k); if (!c && make) { if (DC.size >= 220) return null; const cv = mkc(); c = { cv, g: cv.getContext('2d'), cx: x >> 6, cy: y >> 6 }; DC.set(k, c); } return c; }
+function decal(x, y, kind) { if (x < 0 || y < 0 || x >= W || y >= H) return; const k = y * W + x, d = DM.get(k);
+  if (d && d.k === kind) { if (kind === 1) { if (d.l >= 3) return; d.l++; } else { d.t = time; return; } } else if (d && d.k !== kind) { DM.delete(k); }
+  const c = chunkOf(x, y, true); if (!c) return; const lx = x & 63, ly = y & 63, h = hcell(k * 3 + kind);
+  if (kind === 1) { if (!d) { DM.set(k, { k: 1, l: 1, t: time }); decN++; EL.stat.scorch++; } c.g.fillStyle = SOOT[(h * 4) | 0]; c.g.fillRect(lx, ly, 1, 1); }
+  else { c.g.clearRect(lx, ly, 1, 1); c.g.fillStyle = RIME[(h * 4) | 0]; c.g.fillRect(lx, ly, 1, 1); DM.delete(k); DM.set(k, { k: 2, l: 1, t: time }); if (!d) { decN++; EL.stat.rime++; } }
+  if (DM.size > MAXDEC) dropOldest(); }
+function undecal(k, why) { const d = DM.get(k); if (!d) return; DM.delete(k); const x = k % W, y = (k / W) | 0, c = chunkOf(x, y, false); if (c) c.g.clearRect(x & 63, y & 63, 1, 1); }
+function dropOldest() { for (const k of DM.keys()) { undecal(k); break; } }
+// rime melts: from a heat source near (x, y)
+function thawDecals(x, y, r) { if (!decN) return; for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) { const k = yy * W + xx, d = DM.get(k); if (d && d.k === 2) undecal(k); } }
+EL.decal = decal; EL.thawDecals = thawDecals;
+// ---- BLAZES: every fire this system starts belongs to a blaze with a fuel budget (units: one tuft = 1, one lit tree pixel = 6) and a spread radius from where it began. Left alone a blaze stays small: its
+// spread thins with distance and with the time since it was last FED (a flame jet / flares landing in it), then it burns down (patchy die-off with smoke). Feeding tops the budget and radius up to a high
+// ceiling, so a determined player can burn a meadow, never the world. docs/elements.md has the table.
+const BZ = [], BZ0 = { cap: 34, rad: 64 }, BZMAX = { cap: 1400, rad: 250 }, NBZ = 16, GAIN = { cap: 70, rad: 11 };
+EL.blazes = BZ; EL.BZ0 = BZ0; EL.BZMAX = BZMAX;
+function newBlaze(x, y, o) { if (BZ.length >= NBZ) { const b = BZ.shift(); b.fed = -99; } const b = { x, y, t0: time, fed: time, cap: (o && o.cap) || BZ0.cap, rad: (o && o.rad) || BZ0.rad, used: 0, id: ++bzN }; BZ.push(b); return b; }
+let bzN = 0;
+function blazeNear(x, y, r) { let best = null, bd = r * r; for (const b of BZ) { const dx = b.x - x, dy = b.y - y, d = dx * dx + dy * dy, jr = Math.min(r, 25 + b.rad * .3); if (d < bd && d <= jr * jr) { bd = d; best = b; } } return best; }
+const vigor = b => { const s = time - b.fed; return s < 4 ? 1 : clamp(1 - (s - 4) / 10, 0, 1); };
+// how well the blaze b can spread to (x, y): 0 when it has used its fuel, outgrown its radius or burnt down
+function reach(b, x, y) { if (!b || b.used >= b.cap) return 0; const d = Math.hypot(x - b.x, y - b.y); if (d >= b.rad) return 0; const t = 1 - d / b.rad; return vigor(b) * Math.sqrt(t); }
+function blazeFor(x, y, small) { let b = blazeNear(x, y, 60); if (!b) b = newBlaze(x, y, small ? { cap: 14, rad: 36 } : null); return b; }
+// the player keeps feeding it: top up the budget and the radius (to the ceiling) and keep it vigorous
+function feedAt(x, y, dt) { for (const b of BZ) { const dx = b.x - x, dy = b.y - y; if (dx * dx + dy * dy > 2500 + b.rad * b.rad * .25) continue; b.fed = time; if (b.ff === frameN) continue; b.ff = frameN; dt = 1 / 60; if (b.cap < BZMAX.cap) b.cap = Math.min(BZMAX.cap, b.cap + GAIN.cap * dt); if (b.rad < BZMAX.rad) b.rad = Math.min(BZMAX.rad, b.rad + GAIN.rad * dt); } }
+let ignBudget = 8;
+const overLeash = () => (BP.length >= MAXB) || (F2() && Fire2.count() > 2200);
+// a blaze that has used up its fuel or lost its feeding dies back: patches go out with a puff of smoke, the rim first
+function stepBlazes(dt) { BZ._t = (BZ._t || 0) + dt; if (BZ._t < .35) return; BZ._t = 0;
+  for (let i = BZ.length - 1; i >= 0; i--) { const b = BZ[i], v = vigor(b), spent = b.used >= b.cap; if (time - b.fed > 26) { BZ.splice(i, 1); continue; }
+    if (!F2() || Fire2.count() === 0) continue;
+    const dying = spent || v < 1 || b.fed < -50; if (!dying) continue; const k = b.fed < -50 ? 1 : spent ? Math.max(.35, 1 - v) : 1 - v;
+    for (let j = 0; j < 14; j++) { const a = rnd() * 6.2832, r = (spent || b.fed < -50 ? Math.sqrt(rnd()) : .4 + .6 * Math.sqrt(rnd())) * (b.rad + 4), x = Math.round(b.x + Math.cos(a) * r), y = Math.round(b.y + Math.sin(a) * r * .8);
+      if (rnd() < k && Fire2.burning(x, y)) { EL.stat.killed++; Fire2.extinguish(x, y, 2); if (rnd() < .5) puff(SMOKE, x + .5, y - 1, 1); } }
+    for (let j = 0; j < 8; j++) { const a = rnd() * 6.2832, r = b.rad + 2 + rnd() * 8, x = Math.round(b.x + Math.cos(a) * r), y = Math.round(b.y + Math.sin(a) * r * .8); if (Fire2.burning(x, y)) { EL.stat.killed++; Fire2.extinguish(x, y, 3); puff(SMOKE, x + .5, y - 1, 1); } } } }
+// ---- heat that builds on a world pixel while flames touch it (seconds of contact; decays), the dwell that separates a flick from a sustained jet
+const HT = new Map(); let htT = 0;
+const thr = (f, k) => (.1 + (1 - f) * 1.5) * (.7 + .6 * hcell(k));
+const HS = [];     // hot sites: [{x, y, t0, leaf}] places this system lit: they shed burning drips while they burn
+// heat a pixel: returns true when it caught
+function heatCell(sx, sy, amt, el) {
+  if (sx < 0 || sy < 0 || sx >= W || sy >= H) return false; const k = sy * W + sx, m = mask[k]; if (!m) return false; const f = matF(m);
+  if (m === ICEID()) { if (isMine(k)) { const h = (HT.get(k) || 0) + amt; if (h >= .12) { HT.delete(k); meltCell(k); } else HT.set(k, h); } return false; }
+  if (m === SNOWID()) { const h = (HT.get(k) || 0) + amt; if (h >= .22 && snowBudget > 0) { HT.delete(k); snowBudget--; mask[k] = 0; treeCol[k] = 0; markDirty(sx, sy, sx, sy); EL.stat.snow++; puff(STEAM, sx + .5, sy - .5, 1); } else HT.set(k, h); return false; }
+  if (f <= 0) { if (rnd() < amt * 7) decal(sx, sy, 1); thawDecals(sx, sy, 1); return false; }
+  if (F2() && Fire2.burning(sx, sy)) return false;
+  if (rainNow() > .3 && exposed(sx, sy)) amt *= 1 - .85 * rainNow();
+  const h = (HT.get(k) || 0) + amt;
+  if (h >= thr(f, k) * moistF(sx, sy)) { HT.delete(k); const b0 = blazeNear(sx, sy, 60); if (overLeash() || ignBudget < 1 || (b0 && reach(b0, sx, sy) <= 0 && !feedNow)) { HT.set(k, h * .5); return false; } ignBudget--; const b = b0 || blazeFor(sx, sy, !feedNow); b.used += 6; Fire2.ignite(sx, sy, 1); EL.stat.ignites++; if (HS.length < 28) HS.push({ x: sx, y: sy, t0: time, leaf: f > .85, nx: 0, b }); snd('whoosh', .22, sx, sy, 1.4); return true; }
+  HT.set(k, h); if (HT.size > 360) HT.clear(); return false; }
+let snowBudget = 30, feedNow = false;
+// moisture: wet weather, water beside it, snow under it make it harder to light (fuel quality)
+function moistF(x, y) { let m = 1 + 3 * (exposed(x, y) ? rainNow() : 0); if (wet(x + 3, y) || wet(x - 3, y) || wet(x, y + 2) || wet(x + 1, y + 3)) m *= 2.6; const s = SNOWID(); if (y + 1 < H && (mask[(y + 1) * W + x] === s || (y > 0 && mask[(y - 1) * W + x] === s))) m *= 3; return m; }
+// ---- ice made from water (tracked so fire and the Thaw burst melt it again)
+const IL = []; const isMine = k => IL.indexOf(k) >= 0; let iceBudget = 60;
+function freezeCell(x, y) { if (iceBudget <= 0 || !wet(x, y)) return false; const k = y * W + x; if (mask[k]) return false; if (IL.length >= MAXICE) meltCell(IL[0]);
+  Fluids.remove(x, y, 0); mask[k] = ICEID(); treeCol[k] = 0; if (typeof STLNI !== 'undefined') STLNI = true; /* the water carries it: the rule that drops loose pieces leaves it alone (weather_extreme.js) */ markDirty(x, y, x, y); IL.push(k); iceBudget--; EL.stat.ice++;
+  const K = KM3(); if (K && K.floes) { K.floes.push(k); if (K.floes.length > 400) K.floes.splice(0, K.floes.length - 400); } return true; }
+function meltCell(k) { const j = IL.indexOf(k); if (j >= 0) IL.splice(j, 1); if (mask[k] !== ICEID()) return; const x = k % W, y = (k / W) | 0; mask[k] = 0; treeCol[k] = 0; if (typeof Fluids !== 'undefined' && Fluids.add) Fluids.add(x, y, 0); markDirty(x, y, x, y); EL.stat.melted++; puff(STEAM, x + .5, y - .5, 1); }
+EL.meltCell = meltCell; EL.heatCell = (x, y, a) => heatCell(x, y, a, FIRE);
+// ---- plants (Foliage): their own heat, a burn that spreads (downwind first), a rime coat
+const LAYS = () => (typeof Foliage !== 'undefined' && Foliage.layers ? Foliage.layers() : null);
+function plantsNear(x0, x1, y0, y1, fn) { const L = LAYS(); if (!L) return; for (let l = 0; l < L.length; l++) { const a = L[l]; let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].dx < x0) lo = m + 1; else hi = m; }
+    for (let j = lo; j < a.length; j++) { const p = a[j]; if (p.dx > x1) break; const T = p.T, top = p.hang ? p.dy : p.dy - T.h, bot = p.hang ? p.dy + T.h : p.dy + 1; if (bot < y0 || top > y1) continue; fn(p); } } }
+EL.plantsNear = plantsNear;
+const DRY = { straw: 1.6, amber: 1.5, rust: 1.5, olive: 1.2, reed: .9, swamp: .55, frost: .25, lush: 1, spring: .9, teal: .95, bush: 1 };
+const flamP = p => { const g = p.c && p.c.g, f = DRY[g] != null ? DRY[g] : 1; return f * (p.kind === 'bush' ? .75 : 1) * (1 / (1 + 4 * rainNow())); };
+const BP = [], FP = [];
+const q8 = c => [c & 255, (c >> 8) & 255, (c >> 16) & 255], hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), pk = c => (0xFF000000 | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;
+const mixp = (src, tg, f) => { const o = new Uint32Array(src.length); for (let i = 0; i < src.length; i++) { const a = q8(src[i]), b = hx(tg[Math.min(i, tg.length - 1)]); o[i] = pk([0, 1, 2].map(j => Math.round(a[j] + (b[j] - a[j]) * f))); } return o; };
+const FROSTT = ['#243444', '#4c6e82', '#8fb8cc', '#d9eef8', '#ffffff', '#d0e8f4', '#7aa4bc', '#ffffff', '#4c6e82'], CHART = ['#120c0a', '#1e1512', '#2a1f1a', '#3a2c24', '#54453a', '#2a1f1a', '#1a1210', '#3a2c24', '#1e1512'];
+const palC = new WeakMap();
+const palOf = (p0, kind) => { let m = palC.get(p0); if (!m) { m = {}; palC.set(p0, m); } return m[kind] || (m[kind] = kind === 'f' ? mixp(p0, FROSTT, .72) : mixp(p0, CHART, .88)); };
+function igniteP(p, from) { if (p._eb > 0 || overLeash()) return false; if (p._ef) unfrostP(p);
+  let b = from; if (!b) { b = blazeNear(p.dx, p.dy, 60); if (b && reach(b, p.dx, p.dy) <= 0 && !feedNow) return false; if (!b) b = blazeFor(p.dx, p.dy, !feedNow); } b.used += 1; p._bz = b; p._eb = .001; p._p0 = p.pal; p._tr0 = p.tr; BP.push(p); EL.stat.plantsLit++; return true; }
+let pTmp = 0, pEl = 0, pDt = 0;
+function plantHeat(p, amt) { if (p._eb > 0) return; const t = time, h = Math.max(0, (p._eh || 0) - (t - (p._et || t)) * 1.1) + amt; p._eh = h; p._et = t;
+  const f = flamP(p) / moistF(p.dx | 0, p.dy | 0); if (h >= .2 / Math.max(.08, f) * (.8 + .4 * hcell(p.key | 0))) { if (!igniteP(p)) { p._eh = h * .5; return false; } snd('whoosh', .18, p.dx, p.dy, 1.6); return true; } return false; }
+const heatFn = p => { if (pEl === FIRE || pEl === EMBER) { if (plantHeat(p, pDt * (pEl === EMBER ? 3 : 1))) pTmp++; } else if (pEl === FROST) { if (p._eb > 0) { dousePlant(p); } else if (!p._ef) frostP(p); } };
+function frostP(p) { if (p._ef || p._eb > 0 || FP.length >= MAXF) { if (FP.length >= MAXF) unfrostP(FP[0]); if (p._ef || p._eb > 0) return; } p._ef = time; p._fp0 = p.pal; p._fx0 = p.flex; p.pal = palOf(p.pal, 'f'); p.flex *= .22; FP.push(p); EL.stat.frosted++; }
+function unfrostP(p) { if (!p._ef) return; p._ef = 0; p.pal = p._fp0; p.flex = p._fx0; const j = FP.indexOf(p); if (j >= 0) FP.splice(j, 1); }
+function dousePlant(p) { const j = BP.indexOf(p); if (j < 0) return; BP.splice(j, 1); p._eb = 0; p.pal = p._p0; p.tr = p._tr0 || 0; EL.stat.doused++; puff(STEAM, p.dx + .5, p.dy - 1, 1); }
+EL.heatPlant = (p, s) => plantHeat(p, s); EL.igniteP = igniteP; EL.frostP = frostP; EL.burning = () => BP.length;
+// burnt plants are taken out of the layers; the ground they stood on grows them back after a long while (GROW s), a tuft at a time, from nothing (the plant's own growth)
+const GL = [], GROW = 150;
+function removePlant(p) { const L = LAYS(); if (!L) return; const a = L[p.L]; const j = a.indexOf(p); if (j >= 0) a.splice(j, 1); EL.stat.plantsGone++; if (GL.length < 900) GL.push({ p, t: time }); }
+function regrow(p) { const L = LAYS(); if (!L) return false; const a = L[p.L]; if (a.indexOf(p) >= 0) return false; if (!(p.hang ? sol(p.x, p.y) && !sol(p.x, p.y + 1) : sol(p.x, p.y) && !sol(p.x, p.y - 1))) return false;
+  p._eb = 0; p._eh = 0; if (p._p0) p.pal = p._p0; p.tr = 0; p.g = 0; let lo = 0, hi = a.length; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m].dx < p.dx) lo = m + 1; else hi = m; } a.splice(lo, 0, p); return true; }
+EL.regrowAll = () => { let n = 0; for (const g of GL.splice(0)) if (regrow(g.p)) n++; return n; };
+// a patch of plants lit / frosted at once (a flare lands, a burst, a blast)
+function areaPlants(x, y, r, el, chance) { pEl = el; pDt = .4; pTmp = 0; const r0 = r; plantsNear(x - r0, x + r0, y - r0, y + 4, p => { const dx = p.dx - x, dy = p.dy - y; if (dx * dx + dy * dy > r0 * r0 + 9) return; if (el === FROST) { if (p._eb > 0) dousePlant(p); else frostP(p); } else if (rnd() < chance) { feedNow = true; if (igniteP(p)) pTmp++; feedNow = false; } }); return pTmp; }
+function stepBurning(dt) { const wind = windAt(camX + VW / 2), aw = Math.abs(wind), rain = rainNow(); let spreadNow = false; BP._st = (BP._st || 0) + dt; if (BP._st >= .1) { BP._st -= .1; spreadNow = true; }
+  for (let i = BP.length - 1; i >= 0; i--) { const p = BP[i]; const dur = (p.kind === 'bush' ? 1.7 : .65) + .09 * p.T.h; p._eb += dt / dur * (1 + (p._bz && vigor(p._bz) < 1 ? 1.2 * (1 - vigor(p._bz)) : 0));
+    if (rain > .45 && exposed(p.dx, p.dy) && rnd() < rain * dt * .8) { dousePlant(p); continue; }
+    if (p._eb > .45 && p.pal === p._p0) p.pal = palOf(p._p0, 'c');
+    if (p._eb > .3) p.tr = Math.max(p.tr, Math.min(.85, .25 + p._eb * .6));
+    if (p._eb >= 1) { BP.splice(i, 1); removePlant(p); decal(p.dx | 0, (p.dy + 1) | 0, 1); if (p.dy + 2 < H) decal((p.dx + (rnd() < .5 ? -1 : 1)) | 0, (p.dy + 1) | 0, 1); if (rnd() < .5) puff(SMOKE, p.dx + .5, p.dy - 1, 1); continue; }
+    if (spreadNow) { const dir = wind >= 0 ? 1 : -1, R = 3 + Math.min(6, aw * 5), x = p.dx, ph = p.T.h;
+      pTmp = 0; plantsNear(x - (R * .6 | 0) - 1, x + R, p.dy - 2, p.dy + 3, q => { if (q === p || q._eb > 0 || q._ef) return; const d = q.dx - x, ad = Math.abs(d); if (ad > R + 1) return;
+        const down = d * dir > 0, wb = down ? 1 + 1.3 * aw : Math.max(.35, 1 - .4 * aw), pr = 1 - Math.exp(-(9 * (1 - ad / (R + 2)) * flamP(q) * wb / moistF(q.dx | 0, q.dy | 0)) * .1 * (1 + ph * .06)) ; const cf = reach(p._bz, q.dx, q.dy); if (cf > 0 && rnd() < pr * cf) igniteP(q, p._bz); });
+      // a lit tuft warms the trunk, post or plank beside it
+      if (rnd() < .22) { const sx = p.dx + ((rnd() * 5) | 0) - 2, sy = p.dy - ((rnd() * 4) | 0); heatCell(sx, sy, .1 * (1 + ph * .1)); heatCell(sx, sy - 1, .06); }
+      // the wind carries an ember off a burning tuft: it may light a second patch
+      if (nEmber < 24 && reach(p._bz, p.dx, p.dy) > 0 && rnd() < (.05 + .16 * aw) * (p.kind === 'bush' ? 2 : 1) * vigor(p._bz)) { const e = alloc(); if (e >= 0) initP(e, EMBER, p.dx + .5, p.dy - ph * .6, -1.2, 1, 1, clamp(wind * 30, -46, 46), -30, .35 + rnd() * .5); } } } }
+// ---- hot sites: a burning leaf or beam sheds burning drips that fall and light what they land on (a canopy burns from the leaves down)
+function stepSites(dt) { for (let i = HS.length - 1; i >= 0; i--) { const s = HS[i], age = time - s.t0; if (age > 9 || (age > .4 && (s.nx -= dt) < 0 && (s.nx = .3, !(F2() && Fire2.burning(s.x, s.y))))) { HS.splice(i, 1); continue; }
+    if (nEmber < 24 && s.b && reach(s.b, s.x, s.y) > 0 && rnd() < dt * (s.leaf ? 2.4 : 1.1) * vigor(s.b)) { const e = alloc(); if (e >= 0) { initP(e, EMBER, s.x + .5 + (rnd() - .5) * 2, s.y + 1.5, -1, 1, 1, windAt(s.x) * 16, 4, 1.4); GR[e] = 210; BU[e] = 0; EL.stat.drips++; } } } }
+// ---- particles
+function initP(i, id, x, y, ang, sp, size, vx, vy, life) { const D = DEF[id]; E[i] = id; X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy; SZ[i] = size; SD[i] = rnd(); GR[i] = D.grav; BU[i] = D.buoy; LM[i] = LF[i] = life; if (id === EMBER) nEmber++; }
+function puff(id, x, y, c) { for (let k = 0; k < c; k++) { const i = alloc(); if (i < 0) return; const D = DEF[id], a = rnd() * 6.2832, v = lerp(D.v, rnd()); initP(i, id, x + (rnd() - .5) * 2, y, a, v, D.size, Math.cos(a) * v * .4, -Math.abs(Math.sin(a)) * v - 6, lerp(D.life, rnd())); if (id === STEAM) EL.stat.steam++; } }
+// spray(elem, x, y, ang, spec): a stream. ang is a plain angle (0 = +x, y grows down). spec: n (count, fractional ok), v [min,max], spread (rad), life [min,max] | number, size, buoy, grav, split (how many times a splash may fork), power (heat multiplier)
+EL.spray = function (el, x, y, ang, S) { const D = typeof el === 'number' ? DEF[el] : EL.defs[el]; if (!D || !EL.on) return 0; S = S || {}; let c = S.n == null ? 1 : S.n; c = Math.floor(c) + (rnd() < c - Math.floor(c) ? 1 : 0); let k = 0;
+  for (let q = 0; q < c; q++) { const i = alloc(); if (i < 0) break; const sp = S.spread == null ? D.spread : S.spread, a = ang + (rnd() * 2 - 1) * sp, v = lerp(S.v || D.v, rnd()), lf = S.life == null ? D.life : S.life, L = typeof lf === 'number' ? lf : lerp(lf, rnd()), j = (rnd() - .5) * (S.jitter == null ? 1.2 : S.jitter);
+    initP(i, D.id, x + Math.cos(a + 1.57) * j, y + Math.sin(a + 1.57) * j, a, v, S.size || D.size, Math.cos(a) * v + (S.vx || 0), Math.sin(a) * v + (S.vy || 0), L); if (S.buoy != null) BU[i] = S.buoy; if (S.grav != null) GR[i] = S.grav; BG[i] = S.split == null ? D.split : S.split; PW[i] = S.power == null ? 1 : S.power; k++; }
+  EL.stat.emitted += k; return k; };
+// burst(elem, x, y, spec): a ring of particles out from a point (a landing flare, a blast). spec.R = how far it throws, spec.up = lean upward (fire rises)
+EL.burst = function (el, x, y, S) { S = S || {}; const D = typeof el === 'number' ? DEF[el] : EL.defs[el]; if (!D || !EL.on) return 0; const c = S.n == null ? 12 : S.n, R = S.R || 24, up = S.up == null ? .5 : S.up; let k = 0;
+  for (let q = 0; q < c; q++) { const a = (q / c) * 6.2832 + rnd() * .5, v = (R * 2.4) * (.45 + .55 * rnd()), i = alloc(); if (i < 0) break; initP(i, D.id, x, y, a, v, S.size || D.size, Math.cos(a) * v, Math.sin(a) * v - R * up * 2, lerp(S.life || D.life, rnd())); BG[i] = S.split == null ? 1 : S.split; if (S.grav != null) GR[i] = S.grav; if (S.buoy != null) BU[i] = S.buoy; k++; }
+  EL.stat.emitted += k; return k; };
+// ray(elem, x, y, ang, spec): a straight line that stops at the first solid; applies the element where it ends and along its path. returns { x, y, nx, ny, d, hit }. spec: range, step, power (heat/s the ray puts on what it meets), dt (the seconds this call stands for), cut (cut foliage along the path)
+EL.ray = function (el, x, y, ang, S) { const D = typeof el === 'number' ? DEF[el] : EL.defs[el]; S = S || {}; const R = S.range || 60, ux = Math.cos(ang), uy = Math.sin(ang), dt = S.dt == null ? 1 / 60 : S.dt, pw = (S.power == null ? 1 : S.power) * dt; let px = x, py = y, d = 0, hit = false, nx = 0, ny = 0, cx = 0, cy = 0;
+  for (; d < R; d += 1) { const qx = x + ux * d, qy = y + uy * d, ix = Math.floor(qx), iy = Math.floor(qy); if (sol(ix, iy)) { hit = true; cx = ix; cy = iy; const dx = Math.floor(px) - ix, dy = Math.floor(py) - iy; nx = dx; ny = dy; if (nx && ny) { if (Math.abs(ux) > Math.abs(uy)) ny = 0; else nx = 0; } if (!nx && !ny) ny = -1; break; }
+    if (wet(ix, iy)) { hit = true; cx = ix; cy = iy; ny = -1; break; } px = qx; py = qy; }
+  feedNow = !!D && D.kind === 'fire'; if (feedNow && BZ.length) feedAt(px, py, dt);
+  if (hit && D) { if (D.kind === 'fire') { if (wet(cx, cy)) boilWater(cx, cy); else heatCell(cx, cy, pw, FIRE); } else if (D.kind === 'frost') frostCell(cx, cy, nx, ny, pw, null); }
+  if (S.cut && typeof Foliage !== 'undefined') { const x1 = px, y1 = py; pEl = D ? D.id : FIRE; pDt = pw; plantsNear(Math.min(x, x1) - 1, Math.max(x, x1) + 1, Math.min(y, y1) - 3, Math.max(y, y1) + 2, p => { const dx = p.dx - x, dy = p.dy - y, t = dx * ux + dy * uy; if (t < 0 || t > d) return; const off = Math.abs(dx * uy - dy * ux); if (off < 3) heatFn(p); }); }
+  feedNow = false; return { x: px, y: py, nx, ny, cx, cy, d, hit }; };
+// ---- the contact rules
+function boilWater(x, y) { puff(STEAM, x + .5, y - .5, 2); if (typeof Fluids !== 'undefined' && Fluids.remove && steamBudget > 0 && rnd() < .12) { steamBudget--; Fluids.remove(x, y, 0); } if (F2()) Fire2.extinguish(x, y - 1, 2); snd('hiss', .2, x, y, 1.6); }
+let steamBudget = 14;
+function frostCell(sx, sy, nx, ny, amt, i) { if (sx < 0 || sy < 0 || sx >= W || sy >= H) return false; const k = sy * W + sx, m = mask[k];
+  if (!m) { if (wet(sx, sy)) { const ok = freezeCell(sx, sy); if (ok && i != null) FZ[i]++; return ok; } return false; }
+  if (F2() && Fire2.burning(sx, sy)) { Fire2.extinguish(sx, sy, 2); EL.stat.doused++; puff(STEAM, sx + .5, sy - .5, 2); }
+  if (rnd() < amt * 22) { decal(sx, sy, 2); if (rnd() < .5 && !sol(sx + nx, sy + ny)) decal(sx + nx, sy + ny, 2); if (rnd() < .35) { const t1 = nx ? 0 : 1, t2 = nx ? 1 : 0; decal(sx + t1, sy + t2, 2); } } return false; }
+function touch(i, sx, sy, nx, ny, dtc) { const D = DEF[E[i]], pw = dtc * PW[i]; if (D.kind === 'fire') { if (wet(sx, sy)) boilWater(sx, sy); else heatCell(sx, sy, pw * D.heat, E[i]); } else if (D.kind === 'frost') frostCell(sx, sy, nx, ny, pw, i); else if (D.kind === 'ember') { heatCell(sx, sy, pw * 1.4, E[i]); } else if (D.touch) D.touch(i, sx, sy, nx, ny, dtc); }
+// a particle meets the ground: the element decides what it does
+function crawl(i, nx, ny, tx, ty, sp) { MD[i] = 1; NX[i] = nx; NY[i] = ny; TX[i] = tx; TY[i] = ty; SP[i] = sp; AC[i] = 0; X[i] = Math.floor(X[i]) + .5; Y[i] = Math.floor(Y[i]) + .5; VX[i] = VY[i] = 0; }
+function child(i, tx, ty) { const j = alloc(); if (j < 0) return; E[j] = E[i]; X[j] = X[i]; Y[j] = Y[i]; VX[j] = VY[j] = 0; LF[j] = LM[j] = LF[i]; SZ[j] = SZ[i]; SD[j] = rnd(); GR[j] = GR[i]; BU[j] = BU[i]; PW[j] = PW[i] * .8; MD[j] = 1; NX[j] = NX[i]; NY[j] = NY[i]; TX[j] = tx; TY[j] = ty; SP[j] = SP[i] * .85; BG[j] = 0; FZ[j] = 0; AC[j] = 0; }
+function land(i, nx, ny, cx, cy) { const D = DEF[E[i]], v = Math.hypot(VX[i], VY[i]); if (D.onSolid) { D.onSolid(i, nx, ny, cx, cy); return; }
+  if (D.kind === 'fire') { touch(i, cx, cy, nx, ny, .06);
+    if (ny !== 0) { const d = Math.abs(VX[i]) > 8 ? Math.sign(VX[i]) : (rnd() < .5 ? -1 : 1); LF[i] = Math.min(LF[i] + .25, .75 + rnd() * .4); LM[i] = Math.max(LM[i], LF[i]); const sp = clamp(v * .42, 24, 70); crawl(i, nx, ny, d, 0, sp); if (BG[i] > 0) { BG[i]--; child(i, -d, 0); } }
+    else { LF[i] = Math.min(LF[i] + .4, .9 + rnd() * .5); LM[i] = Math.max(LM[i], LF[i]); crawl(i, nx, ny, 0, -1, clamp(v * .5, 30, 86)); } }
+  else if (D.kind === 'frost') { touch(i, cx, cy, nx, ny, .08); LF[i] = Math.min(LF[i] + .5, 1.3 + rnd() * .7); LM[i] = Math.max(LM[i], LF[i]); const sp = clamp(v * .12, 12, 26);
+    if (ny !== 0) { const d = Math.abs(VX[i]) > 8 ? Math.sign(VX[i]) : (rnd() < .5 ? -1 : 1); crawl(i, nx, ny, d, 0, sp); if (BG[i] > 0) { BG[i]--; child(i, -d, 0); } }
+    else { crawl(i, nx, ny, 0, ny, sp); if (BG[i] > 0) { BG[i]--; child(i, 0, -ny); } } }
+  else if (D.kind === 'ember') { touch(i, cx, cy, nx, ny, .5); plantsAround(i); LF[i] = 0; }
+  else { if (ny) { VY[i] = 0; VX[i] += (rnd() < .5 ? -1 : 1) * 22; } else VX[i] = -VX[i] * .3; } }
+function plantsAround(i) { pEl = E[i]; pDt = .35; plantsNear(X[i] - 2.5, X[i] + 2.5, Y[i] - 3, Y[i] + 2, heatFn); }
+// the surface-following step (a fire climbing a wall, a flame rolling a ceiling, frost creeping)
+function detach(i, vx, vy) { MD[i] = 0; VX[i] = vx; VY[i] = vy; }
+function supp(x, y, fire) { return sol(x, y) || (!fire && wet(x, y)); }
+function crawlStep(i) { const D = DEF[E[i]], fire = D.kind === 'fire', ix = Math.floor(X[i]), iy = Math.floor(Y[i]); let nx = NX[i], ny = NY[i], tx = TX[i], ty = TY[i];
+  const sx = ix - nx, sy = iy - ny; if (!supp(sx, sy, fire)) { detach(i, tx * SP[i], ty * SP[i] - 10); return; }
+  touch(i, sx, sy, nx, ny, 1 / Math.max(10, SP[i]));
+  if (fire && rnd() < .16 && n < MAX - 20) { const j = alloc(); if (j >= 0) { initP(j, FIRE, X[i] + nx * .6, Y[i] + ny * .6, 0, 0, 1, (rnd() - .5) * 10 + windAt(X[i]) * 18, -18 - rnd() * 22, .22 + rnd() * .2); BG[j] = 0; PW[j] = .5; } }
+  const cx = ix + tx, cy = iy + ty;
+  if (sol(cx, cy)) { touch(i, cx, cy, -tx, -ty, .05); const wallAhead = tx !== 0;
+    if (fire) { if (!wallAhead) { NX[i] = 0; NY[i] = 1; TX[i] = nx; TY[i] = 0; if (TX[i] === 0) TX[i] = rnd() < .5 ? -1 : 1; }   /* a climb meets the ceiling: roll out along it, away from the wall */
+      else if (ny < 0) { NX[i] = -tx; NY[i] = 0; TX[i] = 0; TY[i] = -1; }                                                                                   /* the pool meets a wall: climb it */
+      else { LF[i] = 0; return; } }                                                                                                                       /* a ceiling roll meets a wall: it dies in the corner */
+    else { if (wallAhead) { NX[i] = -tx; NY[i] = 0; TX[i] = 0; TY[i] = ny; } else { NX[i] = 0; NY[i] = -ty; TX[i] = nx || (rnd() < .5 ? -1 : 1); TY[i] = 0; } } }
+  else if (supp(cx - nx, cy - ny, fire)) { X[i] = cx + .5; Y[i] = cy + .5; }
+  else if (fire) { X[i] = cx + .5; Y[i] = cy + .5; detach(i, tx * SP[i] * .9 + nx * 6, ty * SP[i] * .9 + (ny > 0 ? 26 : ny < 0 ? -6 : -14)); }   /* over a lip: it curls off (a roof edge: down, then the heat lifts it back) */
+  else { X[i] = cx - nx + .5; Y[i] = cy - ny + .5; NX[i] = tx; NY[i] = ty; TX[i] = -nx; TY[i] = -ny; } }
+// ---- one particle, one frame
+function stepP(i, dt) { const f = DEF[E[i]].kind === 'fire'; feedNow = f; if (f && BZ.length && PW[i] >= .9) feedAt(X[i], Y[i], dt); try { return stepP0(i, dt); } finally { feedNow = false; } }
+function stepP0(i, dt) { const D = DEF[E[i]], u = 1 - LF[i] / LM[i]; LF[i] -= dt; if (LF[i] <= 0) return false; const k = D.kind;
+  if (MD[i] === 1) { SP[i] *= Math.exp(-(k === 'fire' ? .9 : .5) * dt); AC[i] += SP[i] * dt; let g = 0; while (AC[i] >= 1 && g++ < 4) { AC[i] -= 1; crawlStep(i); if (LF[i] <= 0) return false; if (MD[i] !== 1) break; } if (MD[i] === 1 && SP[i] < 3.5) LF[i] -= dt * 2; return true; }
+  const w = windAt(X[i]), rain = rainNow();
+  if (D.fall != null && k !== 'ember') { /* nothing */ }
+  VX[i] += w * D.wind * dt; VY[i] += (GR[i] - (k === 'ember' ? BU[i] * (1 - u * 1.6) : BU[i])) * dt; const dr = Math.exp(-D.drag * dt); VX[i] *= dr; VY[i] *= dr;
+  if (k === 'fire' && rain > .4 && exposed(X[i], Y[i]) && rnd() < rain * dt * 2.2) { LF[i] -= dt * 4; }
+  const mx_ = Math.max(Math.abs(VX[i]), Math.abs(VY[i])) * dt, ns = Math.max(1, Math.ceil(mx_ / 1.1)), sdt = dt / ns;
+  for (let s = 0; s < ns; s++) { let nx = X[i] + VX[i] * sdt, ny = Y[i] + VY[i] * sdt; const ix = Math.floor(X[i]), iy = Math.floor(Y[i]);
+    if (Math.floor(nx) !== ix && sol(Math.floor(nx), iy)) { if (k === 'steam') { VX[i] = -VX[i] * .3; nx = X[i]; } else { land(i, -Math.sign(VX[i]), 0, Math.floor(nx), iy); return LF[i] > 0; } }
+    if (Math.floor(ny) !== iy && sol(Math.floor(nx), Math.floor(ny))) { if (k === 'steam') { VY[i] = 0; VX[i] += (rnd() < .5 ? -1 : 1) * 16; ny = Y[i]; } else { X[i] = nx; land(i, 0, -Math.sign(VY[i]), Math.floor(nx), Math.floor(ny)); return LF[i] > 0; } }
+    X[i] = nx; Y[i] = ny; if (ny < -80) return false;
+    // leaves and other flammable pixels the body can walk through: flames pass through them and heat them, a spent flame is slowed
+    if (k === 'fire' || k === 'ember') { const ix2 = Math.floor(nx), iy2 = Math.floor(ny); if (ix2 >= 0 && iy2 >= 0 && ix2 < W && iy2 < H && mask[iy2 * W + ix2]) { heatCell(ix2, iy2, sdt * (k === 'ember' ? 6 : 2.4) * PW[i], E[i]); if (k === 'fire') { VX[i] *= .97; VY[i] *= .97; LF[i] -= sdt * .6; } } }
+    if (k !== 'steam' && wet(Math.floor(nx), Math.floor(ny))) { if (D.onWater) { D.onWater(i, Math.floor(nx), Math.floor(ny)); return LF[i] > 0; }
+      if (k === 'frost') { const x0 = Math.floor(nx), y0 = Math.floor(ny); if (!wet(x0, y0 - 1)) { freezeCell(x0, y0); FZ[i]++; crawl(i, 0, -1, rnd() < .5 ? -1 : 1, 0, 18); Y[i] = y0 - .5; X[i] = x0 + .5; MD[i] = 1; LF[i] = Math.max(LF[i], .9); LM[i] = Math.max(LM[i], LF[i]); if (BG[i] > 0) { BG[i]--; child(i, -TX[i], 0); } return true; } return true; }
+      boilWater(Math.floor(nx), Math.floor(ny)); return false; } }
+  // flames passing over the grass light it; rime coats it; an ember or a drip lights what it lands among
+  if ((k === 'fire' || k === 'frost' || k === 'ember') && ((i + frameN) & 1) === 0) { pEl = E[i]; pDt = dt * 2 * PW[i] * (k === 'fire' ? 1.1 - u * .7 : 1); plantsNear(X[i] - 2, X[i] + 2, Y[i] - 2, Y[i] + 3, heatFn); }
+  return true; }
+// ---- the per-frame tick
+let frameN = 0, lastSec = 0, LT = [], lastIce = 0;
+function tick(dt) { if (!EL.on) return; const idle = !n && !BP.length && !FP.length && !HS.length && !IL.length && !DM.size && !BZ.length && !(GL.length && time - GL[0].t > GROW); if (idle) return; const t0 = performance.now(); frameN++; dt = Math.min(dt || 1 / 60, .05);
+  iceBudget = Math.min(60, iceBudget + 80 * dt); snowBudget = Math.min(30, snowBudget + 20 * dt); steamBudget = Math.min(14, steamBudget + 10 * dt);
+  for (let i = 0; i < n;) { if (stepP(i, dt)) i++; else kill(i); }
+  const tA = performance.now();
+  if (GL.length && time - GL[0].t > GROW) regrow(GL.shift().p);
+  if (BZ.length) stepBlazes(dt); ignBudget = Math.min(8, ignBudget + 6 * dt);
+  if (BP.length) stepBurning(dt); if (HS.length) stepSites(dt);
+  // frosted plants melt after a while; fire thaws what it touches
+  if (time - lastSec > 1) { lastSec = time; htT++; for (let i = FP.length - 1; i >= 0; i--) { const p = FP[i]; if (time - p._ef > 55 + (hcell(p.key | 0) * 25)) unfrostP(p); }
+    if (HT.size) for (const [k, h] of HT) { if (h < .05) HT.delete(k); else HT.set(k, h * .6); }
+    if (IL.length && F2() && Fire2.count() > 0) { for (let j = IL.length - 1; j >= 0 && j > IL.length - 40; j--) { const k = IL[j], x = k % W, y = (k / W) | 0; if (Fire2.burning(x, y - 1) || Fire2.burning(x - 1, y) || Fire2.burning(x + 1, y) || Fire2.burning(x, y - 2)) meltCell(k); } } }
+  // the oldest decals fade: rime melts after a while, soot stays (it only gives way to a newer mark)
+  { let c = 0; for (const [k, d] of DM) { if (c++ > 2) break; if (d.k === 2 && time - d.t > 70) undecal(k); } }
+  // lights: the hottest places
+  LT.length = 0; if (n) { const cell = new Map(); for (let i = 0; i < n; i++) { const D = DEF[E[i]]; if (!D.light) continue; const gx = (X[i] / 18) | 0, gy = (Y[i] / 18) | 0, key = E[i] * 1e6 + gy * 1000 + gx; let c = cell.get(key); if (!c) { c = { x: 0, y: 0, w: 0, D }; cell.set(key, c); } c.x += X[i]; c.y += Y[i]; c.w++; }
+    const arr = [...cell.values()].sort((a, b) => b.w - a.w).slice(0, 5); for (const c of arr) { const f = .85 + .12 * Math.sin(time * 19 + c.x) + .08 * Math.sin(time * 41 + c.y), s = Math.min(1.6, .5 + Math.sqrt(c.w) * .25) * f; LT.push({ x: Math.round(c.x / c.w), y: Math.round(c.y / c.w), r: c.D.light[0] * s, g: c.D.light[1] * s, b: c.D.light[2] * s, radius: 16 + Math.sqrt(c.w) * 9 }); } }
+  for (const p of BP) if (LT.length < 8 && frameN % 3 === 0 && p._eb < .8 && ((p.key | 0) % 9 === 0)) LT.push({ x: p.dx | 0, y: (p.dy - 2) | 0, r: 1.1, g: .55, b: .22, radius: 22 });
+  const ms = performance.now() - t0; if (ms > EL.stat.msMax) { EL.stat.msParts = tA - t0; EL.stat.msRest = ms - (tA - t0); } EL.stat.ms += ms; EL.stat.frames++; if (ms > EL.stat.msMax) EL.stat.msMax = ms; if (n > EL.stat.peak) EL.stat.peak = n; }
+Mobs.hooks.tick.push(dt => { try { tick(dt); } catch (e) { EL.stat.err++; globalThis.softFail?.(e); } });
+// the foes burning (the Thaw burst's burn): they light the grass they run through (only reads that list)
+Mobs.hooks.tick.push(dt => { try { const K = KM3(); if (!EL.on || !K || !K.burns || !K.burns.length || ((frameN) & 3)) return; pEl = FIRE; pDt = dt * 4 * .6; for (const b of K.burns) { const m = b.m; if (!m || m.dead || !(b.until > time) || !m.onGround) continue; plantsNear(m.x, m.x + m.w, m.y + m.h - 6, m.y + m.h + 2, heatFn); } } catch (e) { EL.stat.err++; } });
+// ---- drawing
+const FPAL = ['#fffbe0', '#ffe27a', '#ffb43c', '#ff8a26', '#e8561a', '#b8300e', '#7a2412'], CPAL = ['#ffffff', '#e8f8ff', '#bfe8fa', '#86c4ec'], EPAL = ['#fff0a0', '#ffc048', '#ff8424', '#d24410'];
+let SDd = 1, C2 = null;
+const px = (x, y, c, a, w, h) => { C2.globalAlpha = a; C2.fillStyle = c; C2.fillRect(Math.floor(x) * SDd, Math.floor(y) * SDd, (w || 1) * SDd, (h || w || 1) * SDd); };
+function drawDecals() { if (!DM.size) return; const vx0 = (camX | 0) - 4, vy0 = (camY | 0) - 4, vx1 = vx0 + VW + 8, vy1 = vy0 + VH + 8; C2.globalAlpha = 1;
+  for (const c of DC.values()) { const x0 = c.cx * 64, y0 = c.cy * 64; if (x0 > vx1 || x0 + 64 < vx0 || y0 > vy1 || y0 + 64 < vy0) continue; C2.drawImage(c.cv, 0, 0, 64, 64, x0 * SDd, y0 * SDd, 64 * SDd, 64 * SDd); } }
+function drawP(i) { const D = DEF[E[i]], k = D.kind, u = 1 - LF[i] / LM[i], x = X[i], y = Y[i], h = hcell(((i * 7 + (time * 22 | 0)) | 0) + SD[i] * 1000);
+  if (D.draw) { D.draw(i, px, u); return; }
+  if (k === 'fire') { const ci = Math.min(6, (u * 7.4) | 0), a = u > .82 ? (1 - u) * 5.5 : 1, c = FPAL[ci];
+    if (MD[i] === 1) { const nx = NX[i], ny = NY[i], fl = h < .55 ? 1 : 2, vert = nx !== 0;
+      if (vert) { px(x, y - 2, c, a, 1, 4); px(x + nx, y - 1 - (h < .5 ? 0 : 1), FPAL[Math.min(6, ci + 1)], a * .85, 1, 2 + fl); px(x, y - 1, FPAL[Math.max(0, ci - 2)], a, 1, 2); if (h < .3) px(x + 2 * nx, y - 2, FPAL[Math.min(6, ci + 2)], a * .7, 1, 1); }
+      else if (ny > 0) { px(x - 1, y, c, a, 3, 1); px(x, y + 1, FPAL[Math.min(6, ci + 1)], a * .85, 1, fl); px(x, y, FPAL[Math.max(0, ci - 2)], a, 1, 1); }
+      else { px(x - 1, y, c, a, 3, 1); px(x - (h < .5 ? 0 : 1), y - fl, FPAL[Math.min(6, ci + 1)], a * .9, 1 + (h < .3 ? 1 : 0), fl); px(x, y, FPAL[Math.max(0, ci - 2)], a, 1, 1); } }
+    else { if (u > .5 && h < .22) return; const w = SZ[i] > 1.5 && u < .6 ? 2 : 1; px(x - (w > 1 ? 1 : 0), y - (w > 1 ? 1 : 0), c, a, w, w); if (w > 1 && u < .3) px(x - .5, y - .5, FPAL[0], a, 1, 1); } }
+  else if (k === 'frost') { const ci = Math.min(3, (u * 4.2) | 0), a = u > .75 ? (1 - u) * 4 : 1;
+    if (MD[i] === 1) { px(x, y, CPAL[ci], a, 1, 1); if (h < .18) { px(x + NX[i], y + NY[i], CPAL[0], a * .8, 1, 1); } }
+    else { px(x, y, CPAL[ci], a, SZ[i] > 1 && u < .5 ? 2 : 1, SZ[i] > 1 && u < .5 ? 2 : 1); if (h < .1) { px(x - 1, y, CPAL[0], a * .7, 3, 1); px(x, y - 1, CPAL[0], a * .7, 1, 3); } } }
+  else if (k === 'steam') { const r = 1 + u * 2 | 0, a = (D.dark ? .5 : .42) * (u < .15 ? u / .15 : 1) * (1 - u); px(x - r, y - r, D.dark ? '#4a4448' : '#e4eaf0', a, r * 2 + 1, r * 2 + 1); if (!D.dark && r > 1) px(x - r + 1, y - r, '#ffffff', a * .8, 1, 1); }
+  else if (k === 'ember') { if (u > .45 && h < .3) return; px(x, y, EPAL[Math.min(3, (u * 4) | 0)], 1 - u * u, 1, 1); } }
+function drawBurning() { const hmax = 90; let drawn = 0; const vx0 = camX - 8, vx1 = camX + VW + 8;
+  for (let q = 0; q < BP.length && drawn < hmax; q++) { const p = BP[q]; if (p.dx < vx0 || p.dx > vx1) continue; drawn++; const u = p._eb, hw = Math.max(0, Math.min(3, p.T.hw | 0)), ph = p.T.h, base = p.hang ? p.dy + 1 : p.dy, dir = p.hang ? 1 : -1, tk = time * 13 | 0, key = p.key | 0,
+      vg = p._bz ? .45 + .55 * vigor(p._bz) : 1, ramp = u < .12 ? u / .12 : u > .6 ? Math.max(0, 1 - (u - .6) * 1.9) : 1, x0 = p.dx - hw + Math.round(p.b || 0) * (u < .5 ? 1 : 0);
+    for (let c = 0; c <= hw * 2; c++) { const hh = hcell(key * 5 + c * 131 + tk * 7), edge = c === 0 || c === hw * 2 ? .7 : 1, fh = Math.round((ph * .8 * ramp * vg + 2) * (.5 + .6 * hh) * edge), x = x0 + c;
+      if (u > .72) { if (hh < .55) px(x, base - (dir < 0 ? 1 : 0), hh < .2 ? '#ff8a26' : '#7a2412', .85, 1, 1); continue; }
+      if (fh < 1) continue; const y1 = dir < 0 ? base - fh : base; px(x, y1, '#b8300e', .9, 1, fh); const f2 = Math.max(1, Math.round(fh * .72)); px(x, dir < 0 ? base - f2 : base, '#ff8a26', 1, 1, f2); const f3 = Math.max(1, Math.round(fh * .4)); px(x, dir < 0 ? base - f3 : base, '#ffdc6a', 1, 1, f3); } } }
+function draw(Sd, C) { C = C || (typeof ctx !== 'undefined' ? ctx : null); if (!C || !EL.on) return; if (!n && !BP.length && !DM.size) return; SDd = Sd; C2 = C; C.save(); C.imageSmoothingEnabled = false;
+  try { drawDecals(); for (let i = 0; i < n; i++) if (DEF[E[i]].kind === 'steam') drawP(i); if (BP.length) drawBurning(); for (let i = 0; i < n; i++) if (DEF[E[i]].kind !== 'steam') drawP(i); } finally { C.restore(); } }
+EL.drawTo = draw; EL.tick = tick;
+mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { draw(Sd); } catch (e) { EL.stat.err++; globalThis.softFail?.(e); } });
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (L) { o.apply(this, arguments); if (EL.on) for (const l of LT) L.push(l); });
+// a new map: nothing of the old one burns, freezes or marks
+const clearAll = () => { for (const p of BP.slice()) { p._eb = 0; if (p._p0) p.pal = p._p0; p.tr = p._tr0 || 0; } for (const p of FP.slice()) unfrostP(p); BZ.length = 0; n = 0; nEmber = 0; BP.length = 0; FP.length = 0; HS.length = 0; HT.clear(); IL.length = 0; DM.clear(); DC.clear(); decN = 0; LT.length = 0; };
+EL.reset = clearAll; EL.decals = DM;
+if (Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(clearAll);
+
+// ================= the weapons only EMIT =================
+const muz = a => { try { if (window.Muzzle && Muzzle.on) { const m = Muzzle.at(player, a.it, { face: a.face }); if (m) return { x: m.x, y: m.y }; } } catch (e) { EL.stat.err++; } const h = rig.hand || { x: player.x + 3, y: player.y + 6 }; return { x: h.x, y: h.y }; };
+// the aim of an attack (the engine measures it from straight down): a plain angle
+const aimAng = a => Math.atan2(Math.cos(a.aim), a.face * Math.sin(a.aim));
+// thermal lance: a flame jet (110 / s) over the cone's whole life; the cryo thrower: a frost spray (82 / s). The cone sweep that hurts is untouched.
+const JETS = { thermal_lance: { el: 'fire', hot: 190, idle: 70, v: [150, 205], spread: .15, life: [.3, .46] }, cryo_thrower: { el: 'frost', hot: 150, idle: 55, v: [205, 270], spread: .21, life: [.55, .8] } };
+const acc = { thermal_lance: 0, cryo_thrower: 0 };
+// the jet runs for as long as the weapon is held (the attack chain restarts every 0.22 s): thick while the cone's hit window is open, thinner between
+if (typeof cbAttack === 'function') cbAttack = extendFn(cbAttack, o => function (dt) { const r = o.apply(this, arguments); try { const a = CB.atk, J = a && a.ak && JETS[a.ak.id];
+    if (J && EL.on && a.akCone && a.t / a.T < 1) { const hot = a.t / a.T < a.akFire + (a.akCone.dur || 0), m = muz(a), k = acc[a.ak.id] += (hot ? J.hot : J.idle) * (dt || 1 / 60); const c = Math.floor(k); acc[a.ak.id] = k - c; if (c) EL.spray(J.el, m.x, m.y, aimAng(a), { n: c, v: J.v, spread: J.spread, life: J.life }); } } catch (e) { EL.stat.err++; } return r; });
+// the cone's drawn sprays are replaced by the stream (the hits are the cone's, the picture is the particles')
+if (window.AttackKinds && AttackKinds.P && AttackKinds.P.fx_cone) { const f0 = AttackKinds.P.fx_cone; AttackKinds.P.fx_cone = function (f, u, put) { if (EL.on && (f.c1 === '#ff9438' || f.c1 === '#8ad8e8')) return; return f0.apply(this, arguments); }; }
+// flares / meteors: a spark trail while they fly, and where one comes down it bursts into flame that lights dry grass and what burns
+const FLY = new Map();
+Mobs.hooks.tick.push(dt => { try { if (!EL.on) return; const seen = new Set(); for (const p of CB.proj) { if (p.k !== 'meteor' || !isFinite(p.x)) continue; seen.add(p); let r = FLY.get(p); if (!r) { r = { x: p.x, y: p.y, boom: (p.o && p.o.boom) || 12 }; FLY.set(p, r); }
+      if (p.life > 0) { r.x = p.x; r.y = p.y; if (n < MAX - 30) EL.spray('fire', p.x, p.y, Math.atan2(-p.vy, -p.vx), { n: 70 * dt, v: [10, 40], spread: .9, life: [.2, .4], size: 1, split: 0, power: .5, buoy: 30 }); } }
+    for (const [p, r] of FLY) { if (seen.has(p) && p.life > 0) continue; FLY.delete(p); landFire(r.x, r.y, r.boom); } } catch (e) { EL.stat.err++; } });
+function landFire(x, y, boom) { const R = clamp(boom || 12, 8, 40); EL.burst('fire', x, y - 1, { n: 6 + Math.round(R * .4), R: R * .5, up: .8, life: [.35, .7], split: 1 }); areaPlants(x, y, R * .45, FIRE, .7);
+  if (F2()) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { if (dx * dx + dy * dy > 10) continue; const cx = Math.floor(x) + dx, cy = Math.floor(y) + dy; if (cx < 0 || cy < 0 || cx >= W || cy >= H) continue; const m = mask[cy * W + cx]; if (m && matF(m) > 0 && rnd() < .5) heatCell(cx, cy, 9); }
+  snd('whoosh', .5, x, y, .9); }
+EL.landFire = landFire; EL.areaPlants = areaPlants;
+// the frost staff's blast: the burst of rime where the bolt bursts
+const SEEN = [0, 0, 0, 0, 0, 0, 0, 0];
+Mobs.hooks.tick.push(() => { try { const SL = window.StaffLooks || window.SL; const B = SL && SL.booms; if (!EL.on || !B) return; for (let i = 0; i < B.length && i < 8; i++) { const q = B[i]; if (!q.d || q.n === SEEN[i]) continue; SEEN[i] = q.n; if (q.d.bolt === 'frost') { EL.burst('frost', q.x, q.y, { n: 16, R: q.R * .6, up: -.1, life: [.45, .8] }); areaPlants(q.x, q.y, q.R * .6, FROST, 1); } } } catch (e) { EL.stat.err++; } });
+// the special moves: Flash freeze throws a wide frost fan, Thaw burst a ball of fire at the aim (their own hits, water and ice numbers are theirs)
+if (typeof WM_DO !== 'undefined') {
+  if (WM_DO.cryo_thrower) WM_DO.cryo_thrower = extendFn(WM_DO.cryo_thrower, o => function () { const r = o.apply(this, arguments); try { if (r && EL.on) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, c = [player.x + player.w / 2, player.y + player.h / 2 - 2], ang = Math.atan2(my - c[1], mx - c[0]); EL.spray('frost', h.x, h.y, ang, { n: 38, v: [170, 300], spread: .5, life: [.45, .75], split: 2 }); } } catch (e) { EL.stat.err++; } return r; });
+  if (WM_DO.thermal_lance) WM_DO.thermal_lance = extendFn(WM_DO.thermal_lance, o => function () { const r = o.apply(this, arguments); try { if (r && EL.on) { const c = [player.x + player.w / 2, player.y + player.h / 2 - 2], dx = mx - c[0], dy = my - c[1], d = Math.hypot(dx, dy) || 1, rr = Math.min(d, 110), px_ = c[0] + dx / d * rr, py_ = c[1] + dy / d * rr; EL.burst('fire', px_, py_, { n: 26, R: 22, up: .7, life: [.35, .7], split: 1 }); areaPlants(px_, py_, 16, FIRE, .55); if (F2()) Fire2.ignite(Math.round(px_), Math.round(py_), 0); } } catch (e) { EL.stat.err++; } return r; });
+}
+})();
 // How raising, blocking and parrying look and sound (docs/animation.md "Shields"). Looks only: the window, the block share and
 // every timing stay in shields_game.js / fastfeel_game.js. ShieldFx.off = true turns it off.
 (() => {
@@ -84955,7 +85289,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="7aa2f3b46cbd";
+<script>window.GD_BUILD="a3568712e939";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
