@@ -27511,7 +27511,7 @@ function bfxStep(dt){ const B=BFX, p=player; if(!B.on||!(dt>0)||typeof paused!==
   if(typeof MN!=='undefined'&&MN.xf&&MN.xf!==B.xf){ B.hard=1; B.stat.hard++; if(rig.sw.phase>=3) rig.sw.impA+=.5*p.face; bfxFx(MN.xf.x,MN.xf.y,3,'#ffd27a',-30); snd('cr_ting',.45,MN.xf.x,MN.xf.y,{pitch:.7}); }
   B.xf=typeof MN!=='undefined'?MN.xf:null; B.hard=Math.max(0,B.hard-dt/.4);
   // at the edge of a drop, standing still: he teeters, arms going round
-  let e=bfxF('tee')?p.face||1:B.stillT>.3&&idle?bfxEdge(p):0; if(e&&!bfxF('tee')&&typeof aimFace==='function'){ const af=aimFace(p); if(af&&af!==e) e=0; }   /* the cursor owns his facing: an edge behind him is no teeter (it flipped him every few frames against aimFace: fb 20261209-105612) */ if(e&&!B.tee){ B.teeS=e; B.stat.tee++; } if(e&&!(typeof KNW!=='undefined'&&KNW.rest)) p.face=e; B.tee=bfxEase(B.tee,e?1:0,dt,4,8);
+  let e=bfxF('tee')?p.face||1:B.stillT>.3&&idle?bfxEdge(p):0; if(e&&!bfxF('tee')&&typeof aimFace==='function'){ const af=aimFace(p); if(af&&af!==e) e=0; }   /* the cursor owns his facing: an edge behind him is no teeter (it flipped him every few frames against aimFace: fb 20261209-105612) */ if(e&&!bfxF('tee')&&typeof AIM!=='undefined'&&AIM.mT>0&&!AIM.touch&&(mx-(p.x+p.w/2))*e<0) e=0;   /* a mouse lying still on the other side still holds his facing (the teeter turned him round a moment after a shot) */ if(e&&!B.tee){ B.teeS=e; B.stat.tee++; } if(e&&!(typeof KNW!=='undefined'&&KNW.rest)) p.face=e; B.tee=bfxEase(B.tee,e?1:0,dt,4,8);
   // turning round at a run: feet planted, leaning into the new way (the dust is polish.js)
   const sk=bfxF('skid')||p.onGround&&ax&&ax!==Math.sign(p.vx)&&Math.abs(p.vx)>45&&!busy; if(sk&&B.skid<.1) B.stat.skid++; B.skid=bfxEase(B.skid,sk?1:0,dt,10,5);
   // hurt badly: hunched, a hand on his side, a limp
@@ -29431,7 +29431,7 @@ function shGuard(D){ const S=SHD, p=player, f=p.face||1, x0=f>0?p.x+2:p.x-11, x1
 function shAt(){ const P=Shields.pose, w=L2W(P?P.x+2:10,P?-P.up:-9); return w; }
 function shParry(D,m){ const S=SHD, p=player, at=shAt(), f=p.face||1; S.n.parry++; S.flash=.09; S.push=5; S.cd=0; FF.riposte=1.2; CB.cd=0;
   hitstop=Math.max(hitstop,.12); shake=Math.max(shake,2.6); ffZoomPunch(.045); ffKick(f,2.5); FF.impact=1; Mobs.playerIframes(.3); S.calmT=.35;
-  FF.ring.push({x:at.x,y:at.y,t:0,r:14,c:'#ffffff'}); ffSnd('ff_parry',.85); VFX.emit('hit_spark',at.x,at.y,{dir:f>0?0:Math.PI,power:1.6,color:'#ffffff'});
+  FF.ring.push({x:at.x,y:at.y,t:0,r:14,c:'#ffffff'}); ffSnd('ff_parry',.85); VFX.emit('hit_spark',at.x,at.y,{dir:f>0?0:Math.PI,power:.8,color:'#ffd860'});
   const st=itSel(), s=ffWeapon()?Items.stats(st):null, dmg=D.dmg*(s&&s.dmg||1);
   const hit=(q,k)=>{ const d=Math.sign(q.x+q.w/2-p.x-p.w/2)||f; Mobs.hitMob(q,dmg*k,d,1.2,{src:'shield',iframe:.1,ang:d>0?0:Math.PI}); if(!q.dead){ ffStun(q,D.stun); if(!(q.mass>2.5)) q.vx=d*110; } };
   if(m){ if(S.dash) S.dash.hit.add(m.id); hit(m,1); }
@@ -82052,6 +82052,289 @@ if (typeof GearLook !== 'undefined' && GearLook.wire) GearLook.wire = extendFn(G
 { let tries = 0; const iv = setInterval(() => { if (install() || ++tries > 40) clearInterval(iv); }, 500); }
 window.GearLooks2.back = { SH, CLK, WINGS: WINGS.map(w => w.id), install };
 })();
+// Held tools: pickaxe, axe and torch looks, the swing's trail, and the feel of the blow (docs/animation.md "Digging and chopping").
+// Looks only: no swing time, damage, dig speed or reach is read or changed. ToolLooks.off = true falls back to the old art.
+(() => {
+if (typeof tlAxeHeld !== 'function' || typeof Items === 'undefined' || typeof strikeUpdate !== 'function') return;
+const ToolLooks = window.ToolLooks = { off: false, stat: { hits: 0, last: '' } };
+
+// ---------- heads: rows run across the haft (top = back side, bottom = the side that strikes), columns along it (left = toward the hand)
+// H highlight, L light, M mid, D dark underside, A accent, r lashing
+const HEADS = {
+  // pickaxes
+  stone:  ['.L...', 'HMD..', '.DMr.', '..rLH', '..rML', '.DMr.', 'DMD..', '.D...'],
+  copper: ['..DH.', '..MLH', '..MLH', '..DLH', '..DLH', '.DLH.', '.DL..', 'DH...'],
+  iron:   ['H....', 'DL...', '.DLH.', '..MLH', '..MLH', '.DLH.', 'DL...', 'H....'],
+  crystal:['H....', 'LH...', '.LHL.', '..MLH', '..MLLH', '.DLHH.', '.LD..', 'HD...', 'H....'],
+  ancient:['H....', 'LH...', 'DLHH.', '.DMLH', '.MALH', '.DMLH', 'DLHH.', 'LH...', 'H....'],
+  honey:  ['LH...', 'MLH..', '.MLH.', '.MLLH', '.MLLH', '.MLH.', 'MLH..', 'LH...'],
+  heavy:  ['.DMMH', '.MLLH', '.MLLH', '..MLH', '..MLH', '.DLH.', '.DH..', 'DH...'],
+  star:   ['H....', '.L...', '..LH.', '..MLHH', '..MLHH', '..LH.', '.L...', 'H....'],
+  frost:  ['H....', 'LHH..', '.HMLH', 'H.MLH', '..MLH', 'H.MLH', '.HMLH', 'LHH..', 'H....'],
+  relic:  ['H....', 'DL...', '.DMH.', '.DALH', '.DAMH', '.DMH.', 'DL...', 'H....'],
+  biter:  ['.HLLH', '.LMMH', '.DMH.', '..MLH', '..MLH', '.DLH.', '.DL..', 'DH...'],
+  claw:   ['..DH.', '..MLH', '..MLH', '.DLLH', '.DLH.', 'DLH..', 'LH...', 'H....'],
+  laser:  ['.DMMD', '.DLLD', '..MM.', '..ML.', '.DLLD', '.DAAD', '..AA.', '..HH.'],
+  // axes: the blade hangs toward the striking side, a small poll behind
+  a_stone:  ['.DM..', '.rrr.', '.rML.', '.DMLH', '.DLLH', '..DH.'],
+  a_copper: ['..DM.', '..ML.', '..MLH', '.DMLH', 'DMMLH', '.LLLH'],
+  a_iron:   ['..DM.', '..ML.', '..MLH', '.MMLH', 'DMLLH', '.DHHH'],
+  a_crystal:['..LH.', '..ML.', '..MLH', '.MLHL', 'DMLLH', 'L.DLH', '...H.'],
+  a_ancient:['.DLH.', '..A..', '..ML.', '.DLHH', 'DLLLH', 'H..LH'],
+  a_bronze: ['..DM.', '..ML.', '..ML.', '.DMLH', 'DMLLH', '.DLH.', '..H..'],
+  a_broad:  ['.DMH.', '..MLH', '.MMLH', 'DMLLH', 'DMLLH', 'DLLLH', '.HHH.'],
+  a_double: ['DMLLH', '.MMLH', '..ML.', '..ML.', '.MMLH', 'DMLLH'],
+  a_star:   ['..H..', '..L..', '..M..', '.ML..', 'DLLH.', 'H.LLH', '....H'],
+  a_plasma: ['.DDD.', '.DMMD', '.DAAD', '.DMMD', '..HH.', 'AHHHA', '.AAA.'],
+};
+const FAMILY = {
+  pickaxe_worn: 'stone', pickaxe_copper: 'copper', pickaxe_iron: 'iron', pickaxe_glimmer: 'crystal', pickaxe_ancient: 'ancient',
+  relic_pick: 'relic', copper_pick: 'copper', honey_gold_pick: 'honey', black_iron_pick: 'heavy', star_pick: 'star', frost_pick: 'frost',
+  twin_tool: 'biter', bronze_biter: 'biter', vein_pick: 'biter', deep_biter: 'biter', stone_biter: 'biter', claw_grip_pick: 'claw', fang_pick: 'claw',
+  axe_worn: 'a_stone', axe_copper: 'a_copper', axe_iron: 'a_iron', axe_glimmer: 'a_crystal', axe_ancient: 'a_ancient', bronze_axe: 'a_bronze',
+  honey_gold_axe: 'a_broad', black_iron_axe: 'a_double', star_axe: 'a_star',
+};
+const PICK_TIER = ['stone', 'copper', 'iron', 'crystal', 'ancient'], AXE_TIER = ['a_stone', 'a_copper', 'a_iron', 'a_crystal', 'a_ancient'];
+const familyOf = d => FAMILY[d.id] || (/_mining_laser$/.test(d.id) ? 'laser' : /_plasma_cutter$/.test(d.id) ? 'a_plasma' : (d.kind === 'axe' ? AXE_TIER : PICK_TIER)[Math.max(0, Math.min(4, d.tier | 0))]);
+
+// ---------- colours: read off the item's own icon (head = the upper right of it, haft = the lower left), so each item matches its picture
+const PAL = {};
+const hx = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const luma = c => c[0] * .3 + c[1] * .59 + c[2] * .11;
+const mixW = (c, k) => c.map(v => v + (255 - v) * k);
+const rgbOf = s => { const n = parseInt(String(s || '#a8b0bc').slice(1), 16) || 0xa8b0bc; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+function iconPal(d) {
+  let p = PAL[d.id]; if (p) return p;
+  const head = [], haft = [];
+  try { const c = Items.iconCanvas(d.id), cv2 = c && c.getContext ? c : c && c.canvas, px = cv2.getContext('2d').getImageData(0, 0, 16, 16).data;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const i = (y * 16 + x) * 4; if (px[i + 3] < 200) continue; const q = [px[i], px[i + 1], px[i + 2]]; if (luma(q) < 48) continue;
+      if (x >= 8 && y <= 7) head.push(q); else if (x <= 6 && y >= 9) haft.push(q); } } catch (e) { globalThis.softFail?.(e); }
+  const q = (L, k) => L[Math.min(L.length - 1, Math.floor(L.length * k))];
+  head.sort((a, b) => luma(a) - luma(b)); haft.sort((a, b) => luma(a) - luma(b));
+  const base = rgbOf(d.color), ramp = head.length >= 6 ? [q(head, .08), q(head, .4), q(head, .72), q(head, .94)] : [base.map(v => v * .55), base, mixW(base, .3), mixW(base, .65)];
+  const wood = haft.length >= 4 ? [q(haft, .2), q(haft, .75)] : [[86, 50, 30], [154, 100, 56]];
+  const acc = d.id === 'pickaxe_ancient' || d.id === 'axe_ancient' ? [170, 96, 240] : d.id === 'relic_pick' ? [255, 154, 48] : mixW(base, .25);
+  return (p = PAL[d.id] = { e: hx(ramp[0].map(v => v * .5)), D: hx(ramp[0]), M: hx(ramp[1]), L: hx(ramp[2]), H: hx(mixW(ramp[3], .25)), A: hx(acc), r: '#d8b47a', w: hx(wood[1]), y: hx(wood[0]) });
+}
+
+// ---------- drawing: straight into the rig buffer, so no black ring is put round a thin shape (charsheet commit() rings everything it commits)
+const PACK = {};
+const packed = c => PACK[c] || (PACK[c] = packc(hex(c)));
+function tput(x, y, c) { const X = rigF > 0 ? RCX + x : RCX - x - 1, Y = RCY + y; if (X < 0 || Y < 0 || X >= RIGW || Y >= RIGH) return; const i = Y * RIGW + X; rig32[i] = packed(c); rigL[i] = 2; }
+const head = new Set(), body = new Set();
+const HEAD_AT = 8.6;   // px from the fist to the head's middle column
+// one tool along the angle ta: the haft 2 px (light over dark), the head's grid turned with it. Sampled at five points a pixel so 1 px arms stay whole.
+function toolPixels(d, fx, fy, ta, emit) {
+  const fam = familyOf(d), rows = HEADS[fam], P = iconPal(d), dx = Math.sin(ta), dy = Math.cos(ta), n = rows.length, axe = fam[0] === 'a' && fam[1] === '_';
+  // an axe head sits mostly in front of the haft, a pick's arms reach both ways
+  const top = axe ? 2 : (n - 1) / 2 - .5, s0 = HEAD_AT - 3;
+  const at = (s, k) => { const r = Math.round(top - k), c = Math.round(s - s0);
+    if (r >= 0 && r < n && c >= 0 && c < rows[r].length) { const ch = rows[r][c]; if (ch !== '.') return ch; }
+    if (s >= -1.6 && s <= HEAD_AT + .4) { const row = Math.round(-k); if (row === 0) return s < -.6 ? 'y' : 'w'; if (row === 1 && s < HEAD_AT - 1.5) return 'y'; }
+    return null; };
+  const R = 15, ox = Math.round(fx), oy = Math.round(fy), shimmer = (typeof time === 'number' ? time : 0) * 8 | 0;
+  head.clear(); body.clear();
+  for (let Y = oy - R; Y <= oy + R; Y++) for (let X = ox - R; X <= ox + R; X++) {
+    const rx = X - fx, ry = Y - fy, s = rx * dx + ry * dy, k = rx * dy - ry * dx;
+    if (s < -2.5 || s > HEAD_AT + 4 || k > 7 || k < -8) continue;
+    let ch = at(s, k);
+    if (!ch) { let hit = 0, last = null; for (let j = 0; j < 4; j++) { const c = at(s + (j & 1 ? .34 : -.34), k + (j & 2 ? .34 : -.34)); if (c && c !== 'w' && c !== 'y') { hit++; last = c; } } if (hit >= 3) ch = last; }
+    if (!ch) continue;
+    const key = (Y + 512) * 2048 + X + 512; body.add(key); if (ch !== 'w' && ch !== 'y') head.add(key);
+    emit(X, Y, ch === 'A' && (shimmer & 3) === 0 ? P.H : P[ch]); }
+  // the head's soft edge in dark shades of its own metal, never black: darkest on the sides away from the light (top left),
+  // a mid-dark on the lit sides, so a pale head still reads against a bright sky
+  const away = typeof rigF === 'number' && rigF < 0 ? -1 : 1;
+  for (const key of head) for (const [step, col] of [[2048, P.e], [away, P.e], [-2048, P.D], [-away, P.D]]) { const n = key + step; if (body.has(n)) continue; body.add(n); emit(n % 2048 - 512, (n / 2048 | 0) - 512, col); }
+  return P;
+}
+ToolLooks.pixels = toolPixels;
+ToolLooks.family = familyOf;
+const held = () => { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && (d.kind === 'pickaxe' || d.kind === 'axe') && d.id !== 'antler_pick' ? st : null; };
+tlAxeHeld = extendFn(tlAxeHeld, base => function (put, fhx, fhy, ta) {
+  const st = !ToolLooks.off && held();
+  if (!st || (typeof THR !== 'undefined' && THR.list.length && thrOut(st))) return base.apply(this, arguments);
+  const d = Items.def(st);
+  toolPixels(d, fhx, fhy, ta, put === rput ? tput : (x, y, c) => put(x, y, hex(c)));
+  // the moment at the top of the swing: the head catches the light (anticipation; better metals glint)
+  const S = rig.sw;
+  if (put === rput && S.phase === 1 && S.t > SWT.lift && S.t < SWT.lift + .07 && (d.tier | 0) >= 1) { const gx = Math.round(fhx + Math.sin(ta) * (HEAD_AT + 1)), gy = Math.round(fhy + Math.cos(ta) * (HEAD_AT + 1));
+    tput(gx, gy, '#ffffff'); tput(gx + 1, gy, '#fff0c0'); tput(gx - 1, gy, '#fff0c0'); tput(gx, gy - 1, '#fff0c0'); tput(gx, gy + 1, '#fff0c0'); }
+  return true; });
+
+// ---------- the held torch: a wrapped head and a flame that moves, no ring round the fire
+const FLAME = [['.f.', 'foa', 'oya', '.o.'], ['f..', '.of', 'aya', '.o.'], ['..f', 'fo.', 'oyo', '.a.']], FC = { f: '#e8531f', o: '#ff8a2d', a: '#ffb640', y: '#fff3b4' };
+if (typeof itemsHeld === 'function') itemsHeld = extendFn(itemsHeld, base => function (put, fhx, fhy, tdx, tdy) {
+  const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st);
+  if (ToolLooks.off || !d || d.kind !== 'torch' || put !== rput) return base.apply(this, arguments);
+  const cx = Math.floor(fhx + tdx * 2.2 + .5), cy = Math.floor(fhy + tdy * 2.2 + .5), F = FLAME[((typeof time === 'number' ? time : 0) * 9 | 0) % 3];
+  for (let k = -1; k < 4; k++) { tput(cx, cy - k + 1, k < 1 ? '#6b4429' : '#9a6438'); tput(cx - 1, cy - k + 1, '#4a2c1a'); }
+  tput(cx - 1, cy - 3, '#7a2f1c'); tput(cx, cy - 3, '#a8481f'); tput(cx + 1, cy - 3, '#7a2f1c');
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) if (F[r][c] !== '.') tput(cx - 1 + c, cy - 7 + r, FC[F[r][c]]); });
+
+// ---------- the swing's trail: a thin crescent in the metal's light (the old one was a white band over the whole hero)
+const seen = new Set();
+drawTrail = extendFn(drawTrail, base => function (Sd, dt) {
+  const st = !ToolLooks.off && wand === 0 && held(); if (!st) return base.apply(this, arguments);
+  const T = rig.trail; for (const p of T) p.t -= dt; while (T.length && T[0].t <= 0) T.shift();
+  if (T.length < 2) return;
+  const P = iconPal(Items.def(st)), sh = L2W(rig.shL.x, rig.shL.y); seen.clear(); ctx.save();
+  for (let i = T.length - 1; i > 0; i--) { const a = T[i - 1], b = T[i], k = Math.max(0, Math.min(1, b.t / .12)); if (k < .25) continue;
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * 1.3)); if (n > 40) continue;
+    for (let j = 0; j <= n; j++) { const x = a.x + (b.x - a.x) * j / n, y = a.y + (b.y - a.y) * j / n, ux = sh.x - x, uy = sh.y - y, ul = Math.hypot(ux, uy) || 1;
+      for (let w = 0; w < 3; w++) { if (w === 2 && k < .7) break; const X = Math.floor(x + ux / ul * w), Y = Math.floor(y + uy / ul * w), key = Y * 8192 + X; if (seen.has(key)) continue; seen.add(key);
+        ctx.globalAlpha = (w === 0 ? .9 : w === 1 ? .45 : .2) * k; ctx.fillStyle = w === 0 ? P.H : P.L; ctx.fillRect(X * Sd, Y * Sd, Sd, Sd); } } }
+  ctx.restore(); });
+
+// ---------- the blow: chips, splinters and dust by what was struck, a flash at the point, a jolt, and sounds under the game's own
+let seed = 1;
+const vr = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+const FLASH = [], HIT = { rec: 0, kind: '' };
+const kindOf = m => { if (!m) return 'wood'; const M = MAT[m] || {}; if (m === TRUNK || m === BRANCH || m === LOG || M.splinter) return 'wood'; if (M.leafy || m === LEAF) return 'leaf'; if (m === CRYS || M.shatter) return 'crystal'; if (m === DIRT || M.soft) return 'dirt'; return 'stone'; };
+const css = a => Array.isArray(a) ? hx(a) : typeof a === 'number' ? hx([a & 255, a >> 8 & 255, a >> 16 & 255]) : String(a);
+// the first solid pixel the head passes on this stretch of the swing
+function probe(a0, a1) { const shx = rig.shL.x, shy = rig.shL.y;
+  for (let j = 0; j <= 4; j++) { const a = a0 + (a1 - a0) * j / 4, dx = Math.sin(a), dy = Math.cos(a);
+    for (let r = 13; r >= 7; r -= 2) { const w = L2W(shx + dx * r, shy + dy * r), x = Math.floor(w.x), y = Math.floor(w.y); if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue; const m = mask[y * W + x]; if (m) return { x, y, m }; } }
+  return null; }
+function chipsFor(x, y, m, kind) {
+  const M = MAT[m] || {}, T = M.tones || [[154, 120, 84], [176, 138, 96], [200, 164, 116], [220, 190, 140]], f = player.face;
+  const tone = () => css(T[Math.min(T.length - 1, 1 + (vr() * (T.length - 1) | 0))]);
+  const add = (vx, vy, life, c, glow) => { if (parts.length < 3500) parts.push({ x: x + .5 + (vr() - .5) * 2, y: y + .5 + (vr() - .5) * 2, vx, vy, life, max: life, c, settle: false, glow: !!glow, bounce: !glow }); };
+  // thrown back toward him and up, out of the face of what was struck
+  const n = kind === 'dirt' ? 7 : kind === 'leaf' ? 5 : 8;
+  for (let i = 0; i < n; i++) { const c = kind === 'wood' && vr() < .5 ? '#e8c890' : tone(), vx = -f * (15 + vr() * 75), vy = -30 - vr() * 85, life = .3 + vr() * .35; add(vx, vy, life, c);
+    // a chip two pixels long
+    if (i < 3 && parts.length) { const q = parts[parts.length - 1]; add(q.vx, q.vy, life, c); const b = parts[parts.length - 1]; b.x = q.x + (kind === 'wood' ? 0 : 1); b.y = q.y + (kind === 'wood' ? 1 : 0); } }
+  if (kind === 'stone' || kind === 'crystal') for (let i = 0; i < 5; i++) add((vr() - .6 * f) * 150, -20 - vr() * 120, .1 + vr() * .14, i & 1 ? '#fff6d0' : kind === 'crystal' ? '#9ff2ff' : '#ffc860', true);
+  if (typeof VFX !== 'undefined' && kind !== 'leaf' && kind !== 'crystal') VFX.emit('land_dust', x - f, y + 1, { power: kind === 'dirt' ? .8 : .4, color: css(T[Math.min(2, T.length - 1)]) });
+}
+function blow(hit, a1) {
+  const kind = hit ? kindOf(hit.m) : 'wood', x = hit ? hit.x : Math.floor(rig.tip.x), y = hit ? hit.y : Math.floor(rig.tip.y), m = hit ? hit.m : 0;
+  ToolLooks.stat.hits++; ToolLooks.stat.last = kind;
+  chipsFor(x, y, m, kind);
+  if (FLASH.length < 6) FLASH.push({ x, y, t: 0, big: kind === 'stone' || kind === 'crystal' });
+  HIT.rec = .1; HIT.kind = kind;
+  if (kind === 'stone' || kind === 'crystal') { snd('thud', .25, x, y, { pitch: .72 }); snd('cb_hit', .16, x, y, { pitch: 1.7 }); if (window.Shake) Shake.add(.12, player.face, .7); }
+  else if (kind === 'wood') { snd('thud', .3, x, y, { pitch: 1.1 }); if (window.Shake) Shake.add(.08, player.face, .2); }
+  else if (kind === 'dirt') snd('thud', .22, x, y, { pitch: .55 });
+}
+carveArc = extendFn(carveArc, base => function (a0, a1) {
+  const S = rig.sw;
+  if (ToolLooks.off || !held()) return base.apply(this, arguments);
+  // the slam starts: the heavy head is heard cutting the air
+  if (a0 === S.raise) snd('whoosh', .12, player.x + player.w / 2, player.y + 4, { pitch: .62 });
+  const was = S.hit, hit = was ? null : probe(a0, a1);
+  const r = base.apply(this, arguments);
+  if (!was && S.hit) blow(hit, a1);
+  return r; });
+// the jolt up the arms: he is pushed back off stone and wood for a moment (in quarter steps, so drawn frames are reused)
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, base => function (pose, dt) {
+  const r = base.apply(this, arguments);
+  if (!(HIT.rec > 0)) return r;
+  HIT.rec -= dt || 1 / 60;
+  if (ToolLooks.off || !rig.sw.phase || HIT.kind === 'leaf') return r;
+  const k = HIT.rec > .05 ? 1 : .5, hard = HIT.kind === 'dirt' ? .5 : 1, p = Object.assign({}, r || pose);
+  p.lean = (p.lean || 0) - .1 * k * hard; p.head = (p.head || 0) + .08 * k * hard; p.sq = Math.round(((p.sq || 1) - .05 * k * hard) * 40) / 40;
+  return p; });
+
+// the flash where the point went in: a small four-armed star for a few frames
+function drawFlashes(Sd) {
+  const dt = Math.min(.05, typeof lastDt === 'number' && lastDt > 0 ? lastDt : 1 / 60);
+  ctx.save(); ctx.globalCompositeOperation = 'source-over';
+  for (let i = FLASH.length - 1; i >= 0; i--) { const q = FLASH[i]; q.t += dt; if (q.t > .12) { FLASH.splice(i, 1); continue; }
+    const put = (x, y) => ctx.fillRect((q.x + x) * Sd, (q.y + y) * Sd, Sd, Sd), early = q.t < .05, L = q.big ? 3 : 2;
+    ctx.globalAlpha = early ? 1 : .75; ctx.fillStyle = early ? '#ffffff' : '#ffe08a';
+    if (early) { put(0, 0); for (let j = 1; j <= L; j++) { put(j, 0); put(-j, 0); put(0, j); put(0, -j); } if (q.big) { put(1, 1); put(-1, -1); put(1, -1); put(-1, 1); } }
+    else { const a = q.big ? 3 : 2; put(a, a); put(-a, a); put(a, -a); put(-a, -a); put(a + 1, 0); put(-a - 1, 0); } }
+  ctx.restore();
+}
+mvfGlow = extendFn(mvfGlow, base => function (Sd) { base.apply(this, arguments); if (FLASH.length) drawFlashes(Sd); });
+})();
+// How raising, blocking and parrying look and sound (docs/animation.md "Shields"). Looks only: the window, the block share and
+// every timing stay in shields_game.js / fastfeel_game.js. ShieldFx.off = true turns it off.
+(() => {
+if (typeof SHD === 'undefined' || typeof shParry !== 'function' || typeof shPose !== 'function') return;
+const ShieldFx = window.ShieldFx = { off: false, stat: { block: 0, parry: 0, rimFrames: 0 } };
+const BURST = [], ST = { rec: 0, up: false, lastT: 0 };
+let seed = 7;
+const vr = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+const spark = (x, y, vx, vy, life, c) => { if (parts.length < 3500) parts.push({ x, y, vx, vy, life, max: life, c, settle: false, glow: true }); };
+
+// the raise snaps: from low and close, a pixel past the guard, then home (three steps, ~0.07 s; the block itself is up at once)
+shPose = extendFn(shPose, base => function () {
+  const P = base.apply(this, arguments);
+  if (ShieldFx.off || P.ride || SHD.dash) return P;
+  if (SHD.t < .034) { P.x -= 2; P.up -= 3; } else if (SHD.t < .068) { P.x += 1; P.up += 1; }
+  return P; });
+
+// a parry: a star of thin rays where the blow was turned, gold sparks, and a high ring over the game's own clang
+function parryBurst(x, y, f) {
+  ShieldFx.stat.parry++;
+  if (BURST.length < 4) BURST.push({ x: Math.floor(x), y: Math.floor(y), t: 0, T: .2, f, big: true });
+  for (let i = 0; i < 12; i++) { const a = (f > 0 ? 0 : Math.PI) + (vr() - .5) * 2.4, v = 60 + vr() * 130; spark(x, y, Math.cos(a) * v, Math.sin(a) * v - 20, .18 + vr() * .22, i % 3 ? '#ffd860' : '#ffffff'); }
+  snd('ff_parry', .3, x, y, { pitch: 1.55 }); snd('chime', .18, x, y, { pitch: 1.9 });
+}
+shParry = extendFn(shParry, base => function (D, m) {
+  const r = base.apply(this, arguments);
+  if (!ShieldFx.off) { const at = shAt(); parryBurst(at.x, at.y, player.face || 1); }
+  return r; });
+// the sword and dagger parry gets the same star (fastfeel_game.js)
+if (typeof ffParryOk === 'function') ffParryOk = extendFn(ffParryOk, base => function (m, q) {
+  const r = base.apply(this, arguments);
+  if (!ShieldFx.off) parryBurst(rig.tip ? rig.tip.x : player.x + player.w / 2 + player.face * 6, rig.tip ? rig.tip.y : player.y + 6, player.face || 1);
+  return r; });
+
+// a block: he is driven back on his heels, sparks off the face of the shield, dust from under his feet
+cbEvent = extendFn(cbEvent, base => function (e) {
+  const n = SHD.n.block, r = base.apply(this, arguments);
+  if (ShieldFx.off || SHD.n.block === n) return r;
+  ShieldFx.stat.block++; ST.rec = .16;
+  const at = shAt(), f = player.face || 1;
+  if (BURST.length < 4) BURST.push({ x: Math.floor(at.x) + f * 2, y: Math.floor(at.y), t: 0, T: .11, f, big: false });
+  for (let i = 0; i < 6; i++) spark(at.x + f * 2, at.y + (vr() - .5) * 6, f * (30 + vr() * 90), -30 - vr() * 70, .14 + vr() * .16, i & 1 ? '#ffc860' : '#fff0c0');
+  if (player.onGround && typeof VFX !== 'undefined') VFX.emit('dust_step', player.x + player.w / 2 - f * 3, player.y + player.h, { dir: f > 0 ? Math.PI : 0, power: 1.1 });
+  snd('thud', .3, at.x, at.y, { pitch: .7 }); snd('cb_hit', .18, at.x, at.y, { pitch: 1.8 });
+  return r; });
+
+// the body: braced behind a raised shield, rocked back by what it stops (quantised, so drawn frames are reused)
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, base => function (pose, dt) {
+  const r = base.apply(this, arguments);
+  if (typeof paused !== 'undefined' && paused) return r;
+  if (ST.rec > 0) ST.rec -= dt || 1 / 60;
+  if (ShieldFx.off || !SHD.up || SHD.ride) return r;
+  const k = ST.rec > .09 ? 1 : ST.rec > 0 ? .5 : 0, p = Object.assign({}, r || pose);
+  p.lean = Math.round(((p.lean || 0) + .1 - .34 * k) * 24) / 24; p.head = (p.head || 0) - .06 + .12 * k; p.sq = Math.round(((p.sq || 1) - .03 - .04 * k) * 40) / 40;
+  return p; });
+
+// the parry window: while a hit would still be turned, the shield's top and front edge shine white; when it closes the shine is gone
+function drawRim(Sd) {
+  const D = shDef(), P = Shields.pose;
+  if (!D || !P || P.ride || !SHD.up || !SHD.fresh || SHD.t > D.win) return;
+  ShieldFx.stat.rimFrames++;
+  const rows = D.rows, x0 = Math.round(P.x + 1 - 3.5), y0 = Math.round(-P.up - D.h / 2), solidAt = (c, r) => r >= 0 && r < rows.length && c >= 0 && c < rows[r].length && rows[r][c] !== '.';
+  const left = Math.max(0, 1 - SHD.t / D.win), cell = (x, y, col, a) => { const w = L2W(x, y); ctx.globalAlpha = a; ctx.fillStyle = col; ctx.fillRect(Math.floor(w.x) * Sd, Math.floor(w.y) * Sd, Sd, Sd); };
+  for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) {
+    if (!solidAt(c, r)) continue;
+    if (!solidAt(c, r - 1)) cell(x0 + c, y0 + r - 1, '#ffffff', .55 + .45 * left);
+    if (!solidAt(c + 1, r)) cell(x0 + c + 1, y0 + r, '#ffe9a0', .55 + .45 * left); }
+  // a glint that runs down the front edge as the window runs out
+  const g = Math.min(rows.length - 1, Math.floor((1 - left) * rows.length)); let c = rows[g].length - 1; while (c > 0 && !solidAt(c, g)) c--;
+  cell(x0 + c + 1, y0 + g, '#ffffff', 1); cell(x0 + c + 2, y0 + g, '#ffffff', .6); cell(x0 + c + 1, y0 + g - 1, '#ffffff', .6);
+}
+function drawBursts(Sd) {
+  const dt = Math.min(.05, typeof lastDt === 'number' && lastDt > 0 ? lastDt : 1 / 60);
+  for (let i = BURST.length - 1; i >= 0; i--) { const q = BURST[i]; q.t += dt; const k = q.t / q.T; if (k >= 1) { BURST.splice(i, 1); continue; }
+    const put = (x, y) => ctx.fillRect((q.x + x) * Sd, (q.y + y) * Sd, Sd, Sd);
+    ctx.globalAlpha = 1 - k * k;
+    if (q.big) { const out = 3 + Math.round(9 * (1 - (1 - k) * (1 - k))), len = Math.max(1, Math.round(5 * (1 - k)));
+      for (let a = 0; a < 8; a++) { const dx = [1, 1, 0, -1, -1, -1, 0, 1][a], dy = [0, 1, 1, 1, 0, -1, -1, -1][a], R = a & 1 ? Math.round(out * .55) : out;
+        ctx.fillStyle = k < .35 ? '#ffffff' : '#ffd860'; for (let j = Math.max(1, R - len); j <= R; j++) put(dx * j, dy * j); }
+      if (k < .3) { ctx.fillStyle = '#ffffff'; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) if (!(x && y)) put(x, y); } }
+    else { ctx.fillStyle = k < .4 ? '#ffffff' : '#ffd860'; const R = 2 + Math.round(3 * k); for (let y = -R; y <= R; y++) put(q.f * Math.round(Math.sqrt(Math.max(0, R * R - y * y)) * .6), y); } }
+}
+mvfGlow = extendFn(mvfGlow, base => function (Sd) { base.apply(this, arguments); if (ShieldFx.off) return; ctx.save(); ctx.globalCompositeOperation = 'source-over'; drawRim(Sd); if (BURST.length) drawBursts(Sd); ctx.restore(); });
+})();
 // ---------- S14 great gear of the stone and bronze great ones, and the two things the bronze ones leave (living-world plan S14) ----------
 // The great gear is a weapon, a tool or a shield tied to the great one's part at a fire: Horn-tip spear (a Spear and a Rhino horn), Claw-grip pick (a Pickaxe and a
 // Bear claw), Scute shield (an Oak shield and a Croc scute), Quill bow (a Wood bow and a Sky quill), Ember spear and Beak spear (a Copper spear and an Ember gland or
@@ -83818,7 +84101,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="7d6d31843d78";
+<script>window.GD_BUILD="f689e0a4bc7c";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
