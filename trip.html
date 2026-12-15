@@ -4091,6 +4091,13 @@ function bgShown(x,y,ds){
     return L&&R&&U; }
   return true;
 }
+// Cast shadow of the foreground rock on the back wall (user, 2026-12-15, Kyora comparison: "that nice shadow of stuff over the bg
+// materials"). Baked by shade() into the back-wall pixels, so it costs nothing per frame. The shadow of the solid mask is the mask
+// seen from (-sx,-sy) away (light from the top left, shadow falls down-right), softened by the distance to that rock.
+// Reach is R + max(sx,sy) = 16 px, inside the 18 px margin processDirty re-shades around an edit (biomeid_game.js).
+const WSH={cfg:{on:true,K:.66,R:12,sx:3,sy:4,gamma:1.7}};
+// dist2: chamfer distance (2 per px) to the rock from the cell the shadow comes from. Returns a light factor 1 (none) .. 1-K (under the rock).
+function wsF(dist2){ const c=WSH.cfg; if(!c.on) return 1; const t=(dist2>>1)/c.R; return t>=1?1:1-c.K*Math.pow(1-t,c.gamma); }
 // ---------- terrain shading (dirty region only) ----------
 function chamfer(d,w,h){
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const i=y*w+x; let v=d[i]; if(!v) continue;
@@ -4099,6 +4106,8 @@ function chamfer(d,w,h){
     if(x<w-1&&d[i+1]+2<v) v=d[i+1]+2; if(y<h-1){ if(d[i+w]+2<v) v=d[i+w]+2; if(x<w-1&&d[i+w+1]+3<v) v=d[i+w+1]+3; if(x>0&&d[i+w-1]+3<v) v=d[i+w-1]+3; } d[i]=v>250?250:v; }
 }
 const TI={}, WI={}; let SHP4=null;
+function wsi(li,ew,lx,ly){ const c=WSH.cfg, sx=c.sx, sy=c.sy; return lx>=sx&&ly>=sy?li-sy*ew-sx:li; } // the cell the shadow comes from (wallshadow_game.js); the 24 px margin holds it
+
 function shade(rx0,ry0,rx1,ry1){
   rx0=Math.max(0,rx0|0); ry0=Math.max(0,ry0|0); rx1=Math.min(W-1,rx1|0); ry1=Math.min(H-1,ry1|0); if(rx1<rx0||ry1<ry0) return;
   const M=24, ex0=Math.max(0,rx0-M), ey0=Math.max(0,ry0-M), ex1=Math.min(W-1,rx1+M), ey1=Math.min(H-1,ry1+M), ew=ex1-ex0+1, eh=ey1-ey0+1;
@@ -4138,9 +4147,9 @@ function shade(rx0,ry0,rx1,ry1){
       E32[ri]=(m===CRYS&&da<=(CLAR.on?CLAR.cfg.crysEmisD:5))?packc(P.tones[Math.min(3,Math.floor(tx*4))],CLAR.on?CLAR.cfg.crysEmisA*(1-da/(CLAR.cfg.crysEmisD+2)):.55*(1-da/7)):(P.emis?P.emis(x,y,da,tx):0);
     } else {
       E32[ri]=0; if(BKF&&BKF[i]) BKF[i]=0;
-      if(bg[i]&&bg[i]<=3&&typeof caveWallPixel!=='undefined'){ const ds=dS[li]>>1; WI.x=x; WI.y=y; WI.ds=ds; WI.kind=bg[i]; WI.depth=y-surf[x]; let c=caveWallPixel(WI,hash2,noise,bayer), f=(solid(x-2,y-3)||solid(x-1,y-2))?.7:1; T32[ri]=packc(c,f); }
+      if(bg[i]&&bg[i]<=3&&typeof caveWallPixel!=='undefined'){ const ds=dS[li]>>1; WI.x=x; WI.y=y; WI.ds=ds; WI.kind=bg[i]; WI.depth=y-surf[x]; let c=caveWallPixel(WI,hash2,noise,bayer), f=((solid(x-2,y-3)||solid(x-1,y-2))?.7:1)*wsF(dS[wsi(li,ew,x-ex0,y-ey0)]); T32[ri]=packc(c,f); }
       else if(bg[i]&&bgShown(x,y,dS[li]>>1)){ const ds=dS[li]>>1; let f=ds<=1?.4:ds===2?.56:ds===3?.72:ds===4?.86:1;
-        if(solid(x-2,y-3)||solid(x-1,y-2)) f*=.7; T32[ri]=mulp(bgCol[i],f); if(bg[i]>=CY_BG0&&bg[i]<=CY_BG1) E32[ri]=cyBgEmis(x,y,bg[i]); else if(bg[i]===6&&(bgCol[i]>>>24)===254) E32[ri]=cyBgEmis(x,y,141); }
+        if(solid(x-2,y-3)||solid(x-1,y-2)) f*=.7; f*=wsF(dS[wsi(li,ew,x-ex0,y-ey0)]); T32[ri]=mulp(bgCol[i],f); if(bg[i]>=CY_BG0&&bg[i]<=CY_BG1) E32[ri]=cyBgEmis(x,y,bg[i]); else if(bg[i]===6&&(bgCol[i]>>>24)===254) E32[ri]=cyBgEmis(x,y,141); }
       else T32[ri]=0;
     }
   } }
@@ -48002,7 +48011,7 @@ function processDirty(){ if(!PD.on) pdDrain();
   const ax0=camX-VW, ay0=camY-VH, ax1=camX+2*VW, ay1=camY+2*VH;
   for(const r of L){ let e=r; PF5I=0; PF5IR=[];
     if(r[4]){ lfLogCut(r[0],r[1],r[2],r[3]); const c=[Math.max(r[0],ax0),Math.max(r[1],ay0),Math.min(r[2],ax1),Math.min(r[3],ay1)]; if(c[2]>=c[0]&&c[3]>=c[1]){ const q=cleanupIslands(c[0],c[1],c[2],c[3]); e=[Math.min(r[0],q[0]),Math.min(r[1],q[1]),Math.max(r[2],q[2]),Math.max(r[3],q[3])]; } }
-    const x0=e[0]-14, y0=e[1]-14, x1=e[2]+14, y1=e[3]+14;
+    const x0=e[0]-18, y0=e[1]-18, x1=e[2]+18, y1=e[3]+18; /*18: wall shadow reach 16 px, wallshadow_game.js*/
     if(r[6]){ for(const q of PF5IR) r[6].f.push(q); pf5Shade(r[6],r[4]?24:14); pf5Leaf(x0,y0,x1,y1); } else shadeResident(x0,y0,x1,y1); /*perf5b*/
     const cx0=Math.max(x0,ax0), cy0=Math.max(y0,ay0), cx1=Math.min(x1,ax1), cy1=Math.min(y1,ay1);
     if(cx1>=cx0&&cy1>=cy0){ if(PD.on) pdPlants(cx0,cy0,cx1,cy1); else pdPlantsNow([cx0,cy0,cx1,cy1]); }
@@ -86513,7 +86522,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="34f669eeec14";
+<script>window.GD_BUILD="173c28e241d3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

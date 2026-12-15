@@ -1,1 +1,1 @@
-{"build": "34f669eeec14", "commit": "62305a16b471adf808b9a5cfc8c0cbc48c5200e6", "changes": ["Feedback: Supabase cloud pipeline (edge functions, report-back helper, game default URL, docs)"]}
+{"build": "173c28e241d3", "commit": "3e87d7d03a22ad5f85ac4ae4a06ed01a79a31cee", "changes": ["Cast shadow of foreground rock on cave back walls (baked in shade, no per-frame cost); QA harness runs on Linu"]}
