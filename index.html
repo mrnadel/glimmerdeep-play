@@ -26540,24 +26540,27 @@ window.__FBG.render=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefi
 })();
 // Close guard: Ctrl+W (or a stray click on the tab's X) must not throw a run away.
 // 1) Fullscreen: Keyboard Lock hands Ctrl+W to the page (Chrome/Edge only), where it does nothing.
-// 2) Everywhere else: a "leave site?" prompt, only while a run is open (not on the title/menu) and never on test pages.
+// 2) Reload keys (F5, Ctrl+R): our popup, only while a run is open (not on the title/menu) and never on test pages.
 // 3) Our own popup (HUD2.popup) asks instead, wherever the page gets the keypress (fullscreen lock) or the game's Quit runs.
 // Browsers reserve Ctrl+W and the tab's X: the native "leave site?" box can't be restyled, so the popup is used where a page can reach it.
 (function () {
   'use strict';
   if (window.__AUTOMATED) return;
   const inMenu = () => !!(window.Campaign && Campaign.menu && Campaign.menu.isOpen());   // read per call: Campaign loads later
-  let leaving = false;
-  addEventListener('beforeunload', e => {
-    if (window.__AUTOMATED || inMenu() || leaving) return;
-    e.preventDefault(); e.returnValue = '';   // Chrome shows its own text; it also needs a click or key on the page first
-  });
-  // "Leave the game?": keep playing (safe), save and leave, leave. Shared by Ctrl+W and any in-game quit
-  const bye = () => { leaving = true; try { window.close(); } catch (e) { globalThis.softFail?.(e); } setTimeout(() => { leaving = false; }, 1500); };
-  window.askLeave = () => !!(window.HUD2 && HUD2.popup && HUD2.popup({ title: 'Leave game?', sub: 'autosaves every minute', buttons: [
+  // No beforeunload: the browser's own "Leave site?" box can't be styled, so it is never used. Keys a page can see (F5, Ctrl+R,
+  // Ctrl+W under fullscreen lock) ask with our popup; the tab's X cannot be caught, autosave covers it.
+  const bye = (reload) => { try { if (reload) location.reload(); else window.close(); } catch (e) { globalThis.softFail?.(e); } };
+  const saveThen = (fn) => { const s = window.SaveSys && SaveSys.save ? SaveSys.save('manual') : null; Promise.resolve(s).catch(() => {}).then(fn); };
+  window.askLeave = (reload) => !!(window.HUD2 && HUD2.popup && HUD2.popup({ title: reload ? 'Reload the game?' : 'Leave game?', sub: 'autosaves every minute', buttons: [
     { label: 'Keep playing', hint: 'Esc', safe: true },
-    { label: 'Save and leave', fn: () => { const s = window.SaveSys && SaveSys.save ? SaveSys.save('manual') : null; Promise.resolve(s).catch(() => {}).then(bye); } },
-    { label: 'Leave without saving', fn: bye }] }));
+    { label: reload ? 'Save and reload' : 'Save and leave', fn: () => saveThen(() => bye(reload)) },
+    { label: reload ? 'Reload without saving' : 'Leave without saving', fn: () => bye(reload) }] }));
+  const popupOpen = () => !!(window.HUD2 && HUD2.popupOpen && HUD2.popupOpen());
+  addEventListener('keydown', e => {
+    const reload = e.code === 'F5' || (e.code === 'KeyR' && (e.ctrlKey || e.metaKey) && !e.altKey);
+    if (!reload || inMenu() || popupOpen()) return;
+    if (askLeave(true)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
   const kb = navigator.keyboard;
   if (!kb || !kb.lock) return;
   const sync = () => {
@@ -26568,7 +26571,7 @@ window.__FBG.render=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefi
   document.addEventListener('fullscreenchange', sync);
   // locked, Ctrl+W arrives as a plain key: swallow it so the hero does not also walk up
   addEventListener('keydown', e => {
-    if (document.fullscreenElement && e.code === 'KeyW' && e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); if (!inMenu() && !(window.HUD2 && HUD2.popupOpen && HUD2.popupOpen())) askLeave(); }
+    if (document.fullscreenElement && e.code === 'KeyW' && e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); if (!inMenu() && !popupOpen()) askLeave(); }
   }, true);
   sync();
 })();
@@ -86482,7 +86485,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="8bff9e8fffbb";
+<script>window.GD_BUILD="ad439b5bf0c3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
