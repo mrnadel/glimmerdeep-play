@@ -7320,7 +7320,7 @@ function svPlacePlayer(st){ if(!st.samePlace&&st.spawn){ player.x=st.spawn[0]; p
 function svTG(src){ const o={}, t=src||TG; for(const k of Object.keys(t).sort()) if(k!=='lock'&&k!=='liveNow'&&k!=='keepPlayer'&&k!=='seed'&&k!=='worldW'&&k!=='worldH') o[k]=t[k]; return JSON.stringify(o); }
 SaveSys.register('world',{order:0,
   save:()=>({W,H,seed:WSEED,wid:svWid(),fp:svFp(),TG:SaveSys.plain(TG),
-    mats:svMatKeys(), mask,bg,bgCol,treeCol,surf,surf0,treeOwn,treeClu,treeBk,treeLeaf,
+    mats:svMatKeys(), bkuv:(typeof bkuvSave==='function'?bkuvSave():null), mask,bg,bgCol,treeCol,surf,surf0,treeOwn,treeClu,treeBk,treeLeaf,
     trees:SaveSys.plain(trees).map(t=>{ delete t.wres; delete t.wreq; delete t.eb; return t; }),torches:SaveSys.plain(torches.filter(t=>!t.flare)),chests:SaveSys.plain(chests),stations:SaveSys.plain(stations),
     furnitureLamps:SaveSys.plain(furnitureLamps),house:SaveSys.plain(house),shrooms:SaveSys.plain(shrooms),gflowers:SaveSys.plain(gflowers),
     fallers:fallers.map(f=>({gen:f.gen||0,x:svXY(f.pix.map(p=>p.x)),y:svXY(f.pix.map(p=>p.y)),m:Uint8Array.from(f.pix.map(p=>p.m)),c:Uint32Array.from(f.pix.map(p=>p.c))}))}),
@@ -7354,7 +7354,7 @@ SaveSys.register('world',{order:0,
     // 3. the saved pixels
     mask.set(d.mask); bg.set(d.bg); OVM=null; bgCol.set(d.bgCol); treeCol.set(d.treeCol); surf.set(d.surf); surf0=d.surf0?Int16Array.from(d.surf0):Int16Array.from(surf);
     if(d.treeOwn) treeOwn.set(d.treeOwn); if(d.treeClu) treeClu.set(d.treeClu); if(d.treeBk) treeBk.set(d.treeBk); if(d.treeLeaf&&treeLeaf) treeLeaf.set(d.treeLeaf);
-    svFixMats(d.mats);
+    svFixMats(d.mats); if(typeof bkuvLoad==='function') bkuvLoad(d.bkuv);   // shape-space texture coordinates of built cells (buildkit_game.js)
     // saves from before the collapse fix: houses marked as fallen that still stand (back wall in place) come down now
     for(const t of trees) if(t.bb&&!t.ruin&&t.alive===false){ let n=0; for(let y=Math.max(0,t.bb[2]);y<t.y;y++) for(let x=Math.max(0,t.bb[0]);x<=Math.min(W-1,t.bb[1]);x++) if(bg[y*W+x]===6) n++; if(n>400) t.alive=true; }
     torches=d.torches||[]; chests=d.chests||[]; stations=d.stations||[]; furnitureLamps=d.furnitureLamps||[]; if(d.house) house=d.house;
@@ -54082,9 +54082,27 @@ const BKIT=(()=>{
   return K;
 })();
 { const taken=BKIT.list.filter(e=>MAT[e.id]); if(taken.length) console.warn('buildkit: material ids already taken',taken.map(e=>e.id)); }
+// ---- shape-space texture coordinates (docs/build-shapes.md "Texture follows the shape"). A sparse layer: 64x64 tiles of Int32 (u in the low 16
+// bits, v in the high 16, 0 = none) allocated on the first write, so a world with no shaped build holds nothing. A kit stone pattern reads the cell's
+// (u,v) in place of its world (x,y): arch joints point at the centre, a tower's stones narrow toward its edges, a wall's courses bend with it.
+// Written only through BuildKit (put/paint/paintUV) and cleared by every kit write; saved with the world as one sparse list; a cell with no uv
+// (an old save, a mined and rebuilt cell) simply uses the world grid.
+var BKUV={T:null,tx:0,w:0,n:0};
+function bkuvClear(){ BKUV.T=null; BKUV.n=0; }
+function bkuvSet(x,y,u,v){ let T=BKUV.T; if(!T||BKUV.w!==W){ BKUV.w=W; BKUV.tx=(W+63)>>6; T=BKUV.T=new Array(BKUV.tx*((H+63)>>6)).fill(null); BKUV.n=0; }
+  const ti=(y>>6)*BKUV.tx+(x>>6); let tl=T[ti]; if(!tl){ tl=T[ti]=new Int32Array(4096); BKUV.n++; } let p=(u&65535)|((v&65535)<<16); if(!p) p=512; tl[((y&63)<<6)|(x&63)]=p; }   // 512 keeps every pattern table's period: same look as 0
+function bkuvClr(x,y){ const T=BKUV.T; if(!T) return; const tl=T[(y>>6)*BKUV.tx+(x>>6)]; if(tl) tl[((y&63)<<6)|(x&63)]=0; }
+function bkuvAt(x,y){ const T=BKUV.T; if(!T) return null; const tl=T[(y>>6)*BKUV.tx+(x>>6)]; if(!tl) return null; const p=tl[((y&63)<<6)|(x&63)]; return p?[(p<<16)>>16,p>>16]:null; }
+function bkuvSave(){ const T=BKUV.T; if(!T) return null; const ids=[]; for(let i=0;i<T.length;i++) if(T[i]&&T[i].some(q=>q)) ids.push(i); if(!ids.length) return null;
+  const data=new Int32Array(ids.length*4096); ids.forEach((t,j)=>data.set(T[t],j*4096)); return {tx:BKUV.tx,ids:Int32Array.from(ids),data}; }
+function bkuvLoad(d){ bkuvClear(); if(!d||!d.ids||!d.data||d.tx!==(W+63)>>6) return; BKUV.w=W; BKUV.tx=d.tx; BKUV.T=new Array(d.tx*((H+63)>>6)).fill(null);
+  for(let j=0;j<d.ids.length;j++){ if(d.ids[j]<BKUV.T.length){ BKUV.T[d.ids[j]]=Int32Array.from(d.data.subarray(j*4096,(j+1)*4096)); BKUV.n++; } } }
+if(typeof setup==='function') setup=extendFn(setup,b=>function(...a){ bkuvClear(); return b.apply(this,a); });
+// a pattern that reads the cell's own coordinates when it has them: the cost for a cell without is one array read and a null check
+const bkuvWrap=f=>(x,y,da,t,tx)=>{ const T=BKUV.T; if(T!==null){ const tl=T[(y>>6)*BKUV.tx+(x>>6)]; if(tl!==null){ const p=tl[((y&63)<<6)|(x&63)]; if(p!==0) return f((p<<16)>>16,p>>16,da,t,tx); } } return f(x,y,da,t,tx); };
 BKIT_P=new Uint8Array(256);
 for(const e of BKIT.list){ const T=BKIT.ramp[e.key], solid=e.kind==='solid';
-  MAT[e.id]=Object.assign({tones:T.slice(1,5),out:T[0],rim:T[5],hard:e.hard,name:e.key},e.fl,solid?{fcol:BKIT.P[e.key]}:{});
+  MAT[e.id]=Object.assign({tones:T.slice(1,5),out:T[0],rim:T[5],hard:e.hard,name:e.key},e.fl,solid?{fcol:bkuvWrap(BKIT.P[e.key])}:{});
   if(!solid){ PASS[e.id]=1; BKIT_P[e.id]=1; }
   PRI[e.id]=6; }
 if(typeof HF_KEEP!=='undefined'){ HF_KEEP[32]=1; HF_KEEP[59]=1; HF_KEEP[60]=1; }
@@ -54109,7 +54127,7 @@ function bkitBackApply(idx,e){ let n=0, x0=W,y0=H,x1=0,y1=0; const v=BKIT_BG+e.k
   for(const k of idx){ if(bg[k]===v) continue; bg[k]=v; n++; const x=k%W, y=(k/W)|0; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
   if(n){ bkitBgRecolor(x0-1,y0-1,x1+1,y1+1); markDirty(x0-2,y0-2,x1+2,y1+2); } return n; }
 // one front pixel (generation and tools): mask + no per-pixel colour, so the pattern shows
-function bkitPut(x,y,m){ const i=y*W+x; mask[i]=m; treeCol[i]=0; if(typeof fire!=='undefined'&&fire) fire[i]=0; }
+function bkitPut(x,y,m){ const i=y*W+x; bkuvClr(x,y); mask[i]=m; treeCol[i]=0; if(typeof fire!=='undefined'&&fire) fire[i]=0; }
 function bkitBack(x,y,e){ const i=y*W+x; bg[i]=BKIT_BG+e.k; }
 
 // ---- items, recipes, picker
@@ -54312,7 +54330,7 @@ function bkitCommit(set,m,force){ const e=BKIT.byId[m], back=BKL.back&&!!e, pass
     bkSpend(st,b.need,px.length,per); }
   if(back) bkitBackApply(px,e);
   else if(pass) bkitPassApply(px,e);
-  else { const F=bkArr(); let x0=W,y0=H,x1=0,y1=0; for(const k of px){ bkitLog(k); mask[k]=m; treeCol[k]=0; fire[k]=0; F[k]=1; const x=k%W, y=(k/W)|0; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
+  else { const F=bkArr(); let x0=W,y0=H,x1=0,y1=0; for(const k of px){ bkitLog(k); mask[k]=m; treeCol[k]=0; fire[k]=0; F[k]=1; const x=k%W, y=(k/W)|0; bkuvClr(x,y); if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; }
     markDirty(x0-2,y0-2,x1+2,y1+2); }
   BKT.n+=px.length; return {n:px.length}; }
 function bkitFarSet(px){ let x0=1e9,y0=1e9,x1=-1,y1=-1; for(const k of px){ const x=k%W, y=(k/W)|0; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y; } return x1>=0&&bkitFarBox(x0,y0,x1,y1); }
@@ -54737,14 +54755,16 @@ window.BuildKit={version:1,
   mats:()=>BKIT.list.map(e=>({key:e.key,id:e.id,name:e.name,kind:e.kind,item:e.item})),
   id:key=>BKIT.byKey[key]?BKIT.byKey[key].id:(PLACE_MAT[key]||0),   // a placeable block that is not a kit material (leaf, dirt, stone ...) answers too
   keyOf:m=>BKIT.byId[m]?BKIT.byId[m].key:(Object.keys(PLACE_MAT).find(k=>PLACE_MAT[k]===m)||null),
-  put:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitPut(x,y,e.id); markDirty(x-2,y-2,x+2,y+2); window.TerrainVer++; /* @@TV */ return true; },
+  put:(x,y,key,u,v)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitPut(x,y,e.id); if(u!=null&&e.kind==='solid') bkuvSet(x,y,u|0,v|0); markDirty(x-2,y-2,x+2,y+2); window.TerrainVer++; /* @@TV */ return true; },
   back:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitBack(x,y,e); markDirty(x-2,y-2,x+2,y+2); window.TerrainVer++; /* @@TV */ return true; },
   backRecolor:(x0,y0,x1,y1)=>bkitBgRecolor(x0,y0,x1,y1),
   shape:(sh,a,b,th,key)=>[...bkitShape(sh,a,b,th||2,BuildKit.id(key)||26)],            // world indices; mirror off
-  paint:(idx,key,layer)=>{ const e=BKIT.byKey[key]; if(!e){ const pm=PLACE_MAT[key]; if(!pm||layer==='back'||layer==='pass') return 0; window.TerrainVer++; let n=0; for(const k of idx){ if(mask[k]===BED) continue; mask[k]=pm; treeCol[k]=0; n++; } return n; } window.TerrainVer++; /* @@TV */ if(layer==='back') return bkitBackApply(idx,e); if(layer==='pass') return bkitPassApply(idx,e); let n=0; for(const k of idx){ if(mask[k]===BED) continue; mask[k]=e.id; treeCol[k]=0; n++; } return n; },
+  paint:(idx,key,layer,uv)=>{ const e=BKIT.byKey[key]; if(!e){ const pm=PLACE_MAT[key]; if(!pm||layer==='back'||layer==='pass') return 0; window.TerrainVer++; let n=0; for(const k of idx){ if(mask[k]===BED) continue; mask[k]=pm; treeCol[k]=0; n++; } return n; } window.TerrainVer++; /* @@TV */ if(layer==='back') return bkitBackApply(idx,e); if(layer==='pass') return bkitPassApply(idx,e); let n=0, U=uv&&e.kind==='solid'; for(let j=0;j<idx.length;j++){ const k=idx[j]; if(mask[k]===BED) continue; mask[k]=e.id; treeCol[k]=0; n++; const x=k%W, y=(k/W)|0; if(U&&(uv[2*j]|uv[2*j+1])) bkuvSet(x,y,uv[2*j]|0,uv[2*j+1]|0); else bkuvClr(x,y); } return n; },   // uv: [u,v,u,v...] parallel to idx (shape-space texture coordinates), none = the world grid
+  paintUV:(idx,key,uv)=>BuildKit.paint(idx,key,'front',uv),
+  uvAt:(x,y)=>bkuvAt(x,y), uvTiles:()=>BKUV.n,
   pieces:()=>Object.keys(BKP),
   plan:(name,a,b,o)=>BKP[name]?BKP[name].build(a,b||a,(o&&o.seed)||1,o):null,              // Map index -> [material, colour]
-  apply:(plan)=>{ if(!plan) return 0; window.TerrainVer++; /* @@TV */ let n=0; for(const [k,v] of plan){ if(mask[k]===BED) continue; mask[k]=v[0]; treeCol[k]=v[1]; n++; } if(plan.spring) BKSP.list.push({x:plan.spring[0],y:plan.spring[1],b:3000}); return n; },
+  apply:(plan)=>{ if(!plan) return 0; window.TerrainVer++; /* @@TV */ let n=0; for(const [k,v] of plan){ if(mask[k]===BED) continue; mask[k]=v[0]; treeCol[k]=v[1]; n++; bkuvClr(k%W,(k/W)|0); } if(plan.spring) BKSP.list.push({x:plan.spring[0],y:plan.spring[1],b:3000}); return n; },
   piece:(name,a,b,o)=>BuildKit.apply(BuildKit.plan(name,a,b,o)),
   decor:(kind,x,yb)=>{ if(!PROPS[kind]) return null; const P=PROPS[kind]; return stampProp(kind,Math.round(x-(P.w>>1)),Math.round(yb)); },   // floor: yb = floor row; ceiling: yb = top + h
   decorKinds:()=>Object.keys(FU_K).filter(k=>/^(brazier|plate_|crystal_cluster|glow_mushroom|minecart|banner)/.test(k)),
@@ -87746,7 +87766,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="675dd78042f9";
+<script>window.GD_BUILD="5bc6e0c806b3";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
