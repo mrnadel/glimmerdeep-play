@@ -1,1 +1,1 @@
-{"build": "af318da3a342", "commit": "d25d1ce8cf15f07c0e0b5075b2610936963d63b5", "changes": ["Crisper silhouette: flat dark rock body behind the outline, short wall AO, docs rule cleanup", "Cave light round 2: readable far back wall (wall colour minimum + stronger cool floor)"]}
+{"build": "a6812cc86429", "commit": "52e062fdbdad1ca07d1951ebba2579e412a7da27", "changes": ["Mammoth: the ship comes the moment it falls (or he does); dead head rests on the ground instead of tilting up ", "Play bots run only in the cloud; remove the on/off switch"]}
