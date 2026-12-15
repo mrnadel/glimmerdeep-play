@@ -1,1 +1,1 @@
-{"build": "b217cba31f83", "commit": "c18ff43fc9116f8110bf7f07ab86cc6f42f92946", "changes": ["Explicit masonry for library shapes: uv cells become brick lattices (courses, staggered bricks, joints), uv-le"]}
+{"build": "5c4340259d3d", "commit": "d7c4084e2a478465c731b8c00da0bfe973bf5697", "changes": ["Build mode: wheel size reaches the slider's max (it was stepping BKT.size, not the brush size); share the 8-di"]}
