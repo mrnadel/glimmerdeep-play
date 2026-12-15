@@ -13367,7 +13367,7 @@ if(typeof SaveSys!=='undefined') SaveSys.register('doors',{order:115,
   reset(){ drReset(); } });
 // ---- probes
 window.__doors=()=>DR.list.map(e=>({id:e.id,k:e.k,x:e.x,y:e.y,w:e.w,h:e.h,top:e.top,a:+e.a.toFixed(2),want:e.want,held:e.held,hp:+(+e.hp).toFixed(1),broken:e.broken,house:e.house,side:e.side,why:e.why}));
-window.__dr={DR,blocksMob:(x,y)=>blocksMob(x,y),solid:(x,y)=>solid(x,y),plan:(k,x,y)=>drPlan(k,x,y,true),place:(k,x,y)=>{ const p=drPlan(k,x,y,true); if(!p.ok) return p; const e=drPlace(p); return e&&e.id?{id:e.id,...p}:p; },
+window.__dr={DR,blocksMob:(x,y)=>blocksMob(x,y),solid:(x,y)=>solid(x,y),plan:(k,x,y)=>drPlan(k,x,y,true),place:(k,x,y)=>{ const p=drPlan(k,x,y,true); if(!p.ok) return p; const e=drPlace(p); return e&&e.id?{id:e.id,...p}:e===true?p:{...p,ok:false,why:p.why||'cannot be set here'}; },
   toggle:id=>{ const e=DR.list.find(o=>o.id===id); if(e) drToggle(e,e.want>=.5?0:1); return e&&e.want; }, get:id=>DR.list.find(o=>o.id===id), use:id=>{ const e=DR.list.find(o=>o.id===id); return e?drUse(e):false; }, interact:()=>drInteract(), prompt:()=>drPrompt(),
   player:()=>({x:player.x,y:player.y,w:player.w,h:player.h,vx:player.vx}), cam:()=>[camX,camY], stats:DR.stats, scan:()=>drScanHouses(), stampHouse:(key,x)=>{ const b=crBuild(key); if(!b||!b.obj) return null; artInit(); const r=stampHouse2(b.obj,x); drScanHouses(); return r; },
   dump:(x0,y0,x1,y1)=>{ const C={0:'.',24:'W',22:'F',20:'R',21:'P',23:'S',14:'U',18:'G',15:'w',16:'s',17:'c',19:'L',13:'l',12:'T',25:'B',1:'d',2:'o',6:'p',7:'g',11:'D',10:'b'}; const o=[]; for(let y=y0;y<=y1;y++){ let r=''; for(let x=x0;x<=x1;x++){ const i=y*W+x, m=mask[i]; let ch=C[m]!=null?C[m]:'?'; if(m===0&&bg[i]===6) ch=':'; if(DRB&&DRM===mask&&DRB[i]) ch=DRB[i]===1?'#':'+'; r+=ch; } o.push(y+' '+r); } return o.join(String.fromCharCode(10)); },
@@ -27376,7 +27376,7 @@ function plPiece(st){ const d=Items.def(st), t=target();
   if(d.kind==='camp'){ const q=campPlaceQ(st.id); return q&&isFinite(q.yb)?{ok:q.ok,why:q.why,drop:1,x:q.x0,y:q.yb-q.P.h,w:q.P.w,h:q.P.h,img:ckSpr(st.id,''),dx:0,dy:0}:null; }
   if(d.fuKind){ const K=fuK(d.fuKind); const p=fuPlan(d.fuKind,t.x,t.y), S=fuSprite(d.fuKind,K.plat); return S&&{ok:p.ok,why:p.why,drop:K.place!=='wall'&&K.place!=='ceiling',x:p.x,y:p.y,w:p.w,h:p.h,img:S.frames[0],dx:S.dx|0,dy:S.dy|0}; }
   if(d.kind==='kingdom'&&typeof Kingdom!=='undefined'&&Kingdom.now&&Kingdom.now.plan){ const r=Kingdom.now.plan(st.id,t.x,t.y), gh=r&&window.PlacedArt&&PlacedArt.ghost(st.id,r);
-    return gh&&{ok:r.ok&&!t.far,why:r.ok&&t.far?'too far':r.why,drop:0,x:gh.x,y:gh.y,w:gh.w,h:gh.h,img:gh.img,dx:0,dy:0}; }
+    return gh&&{ok:r.ok&&!t.far,why:r.ok&&t.far?'too far':r.why,at:r.ok?null:r.at,drop:0,x:gh.x,y:gh.y,w:gh.w,h:gh.h,img:gh.img,dx:0,dy:0}; }
   if(d.kind==='defence'&&window.PlacedArt&&PlacedArt.ghostDef&&typeof Defences!=='undefined'&&Defences.now&&Defences.now.plan){ const r=Defences.now.plan(st.id,t.x), WHY={slots:'no free slot',ground:'no ground','no banner':'needs a home banner',clan:'not allied'};
     const at=r.ok?r:{x:Math.round(player.x+player.w/2),y:Math.round(player.y+player.h)-1}, gh=PlacedArt.ghostDef(st.id,at);
     return gh&&{ok:r.ok&&!t.far,why:r.ok&&t.far?'too far':WHY[r.why]||r.why,drop:0,x:gh.x,y:gh.y,w:gh.w,h:gh.h,img:gh.img,dx:0,dy:0}; }
@@ -27397,6 +27397,9 @@ function plTick(){ const n=Inventory.count(PL.id); if(n>=PL.n){ PL.n=n; return; 
   if(n<=0||!PL.on||(PL.grab&&PL.grab.drag===0)) plEnd(); else HUD2.showLabel(Items.def(PL.id).name,n+' left',null); }
 const PL_RED=new WeakMap();   // sprite -> the same in red
 function plRed(im){ let c=PL_RED.get(im); if(!c){ c=document.createElement('canvas'); c.width=im.width; c.height=im.height; const g=c.getContext('2d'); g.drawImage(im,0,0); g.globalCompositeOperation='source-atop'; g.globalAlpha=.6; g.fillStyle='#ff5c50'; g.fillRect(0,0,c.width,c.height); PL_RED.set(im,c); } return c; }
+// a small red X on the spot that stops a piece (the plan's `at`): a refusal you can see, not only read
+function plMark(Sd,x,y){ ctx.globalAlpha=.7+.3*Math.sin(time*9); ctx.fillStyle='#4a0c0c'; for(let i=-3;i<=3;i++){ ctx.fillRect((x+i-1)*Sd,(y+i)*Sd,3*Sd,Sd); ctx.fillRect((x-i-1)*Sd,(y+i)*Sd,3*Sd,Sd); }
+  ctx.fillStyle='#ff4a3c'; for(let i=-2;i<=2;i++){ ctx.fillRect((x+i)*Sd,(y+i)*Sd,Sd,Sd); ctx.fillRect((x-i)*Sd,(y+i)*Sd,Sd,Sd); } ctx.globalAlpha=1; }
 // the ghost, from the pack and from the hotbar: the piece itself hovering over its landing spot (called by itemsDraw)
 function plDraw(Sd,st,d){ const f=PL.fall, put=(p,im,up)=>ctx.drawImage(im,(p.x+p.dx)*Sd,(p.y+p.dy-up)*Sd,im.width*Sd,im.height*Sd);
   if(f){ const u=Math.min(1,f.t/f.dur); ctx.globalAlpha=1; put(f,f.img,Math.round(8*(1-u*u))); }
@@ -27404,7 +27407,7 @@ function plDraw(Sd,st,d){ const f=PL.fall, put=(p,im,up)=>ctx.drawImage(im,(p.x+
     if(p){ const up=p.ok&&p.drop?3+(Math.sin(time*5)>0?1:0):0;
       if(up){ ctx.globalAlpha=.4; ctx.fillStyle='#07060c'; ctx.fillRect((p.x+1)*Sd,(p.y+p.h-1)*Sd,(p.w-2)*Sd,Sd); }
       ctx.globalAlpha=p.ok?.95:.6; put(p,p.ok?p.img:plRed(p.img),up);
-      ckBrackets(Sd,p.x-1,p.y-up-1,p.x+p.w+1,p.y+p.h+1,p.ok?'#ffe9a8':'#ff6a5a',.9); if(!p.ok&&p.why) ckLabel(Sd,p.x+p.w/2,p.y+p.h+4,p.why,'#ff9a82'); ctx.globalAlpha=1; } }
+      ckBrackets(Sd,p.x-1,p.y-up-1,p.x+p.w+1,p.y+p.h+1,p.ok?'#ffe9a8':'#ff6a5a',.9); if(!p.ok&&p.why) ckLabel(Sd,p.x+p.w/2,p.y+p.h+4,p.why,'#ff9a82'); if(!p.ok&&p.at) plMark(Sd,p.at.x,p.at.y); ctx.globalAlpha=1; } }
   const q=PL.fx; if(q){ const u=(time-q.t)/.28; if(u>=1||u<0) PL.fx=null; else { const g=Math.round(u*5); ckBrackets(Sd,q.x-g,q.y-g,q.x+q.w+g,q.y+q.h+g,'#ffe9a8',1-u); ctx.globalAlpha=1; } } }
 // pointer: grab = {drag:1} button held, {drag:0} let go (one piece, then done), {drag:null} a stack carried without a button
 addEventListener('pointermove',e=>{ if(!PL.on) return; const g=PL.grab; if(!g) return;
@@ -33709,6 +33712,7 @@ drDigTick = extendFn(drDigTick, base => function(dt){ try{ const t = target(); i
 // nothing is built where the ship will grow (user's builds would be buried): said once a session, by the stakes
 const shipNoBuild = () => { if(!RDG.toldGrow){ RDG.toldGrow = 1; HUD2.say('The ship will grow here'); } };
 if(typeof Crafting !== 'undefined' && Crafting.canPlace) Crafting.canPlace = extendFn(Crafting.canPlace, base => function(id, x, y){ if(shipInBox(Math.round(x), Math.round(y))){ shipNoBuild(); return { ok: false, reason: 'The ship will grow here' }; } return base.apply(this, arguments); });
+drPlan = extendFn(drPlan, base => function(){ const p = base.apply(this, arguments); return p && p.ok && shipInBox(p.x, p.y) ? Object.assign({}, p, { ok: false, why: 'the ship will grow here' }) : p; });          // the ghost goes red and says why, instead of green then nothing
 drPlace = extendFn(drPlace, base => function(p){ if(p && shipInBox(p.x, p.y)){ shipNoBuild(); return false; } return base.apply(this, arguments); });
 // waking: at home a fall wakes you in your bunk while the cabin is a Home, else by the core
 // (wrapped after rdWrap's own respawn rule, which runs at the first arrival and would win otherwise)
@@ -53871,8 +53875,8 @@ bkRegisterPieces();
 window.BuildKit={version:1,
   mats:()=>BKIT.list.map(e=>({key:e.key,id:e.id,name:e.name,kind:e.kind,item:e.item})),
   id:key=>BKIT.byKey[key]?BKIT.byKey[key].id:0,
-  put:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitPut(x,y,e.id); window.TerrainVer++; /* @@TV */ return true; },
-  back:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitBack(x,y,e); window.TerrainVer++; /* @@TV */ return true; },
+  put:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitPut(x,y,e.id); markDirty(x-2,y-2,x+2,y+2); window.TerrainVer++; /* @@TV */ return true; },
+  back:(x,y,key)=>{ const e=BKIT.byKey[key]; if(!e||x<1||y<1||x>=W-1||y>=H-3) return false; bkitBack(x,y,e); markDirty(x-2,y-2,x+2,y+2); window.TerrainVer++; /* @@TV */ return true; },
   backRecolor:(x0,y0,x1,y1)=>bkitBgRecolor(x0,y0,x1,y1),
   shape:(sh,a,b,th,key)=>[...bkitShape(sh,a,b,th||2,BuildKit.id(key)||26)],            // world indices; mirror off
   paint:(idx,key,layer)=>{ const e=BKIT.byKey[key]; if(!e) return 0; window.TerrainVer++; /* @@TV */ if(layer==='back') return bkitBackApply(idx,e); if(layer==='pass') return bkitPassApply(idx,e); let n=0; for(const k of idx){ if(mask[k]===BED) continue; mask[k]=e.id; treeCol[k]=0; n++; } return n; },
@@ -72724,15 +72728,17 @@ const Kingdom = (() => {
       default: for (const [o, w, up] of K.TOPS[d.id] || []) out.push([r.x0 + o, Math.min(r.x1, r.x0 + o + w), r.y1 - up]); }
     return out; };
   K.overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  // a refusal that names what is in the way, with the middle of the overlap (`at`) for the ghost's red marker
+  K.taken = (o, r) => { const f = K.foot(o); return { ok: false, why: 'taken by ' + String(K.DEFS[o.def].name || o.def).toLowerCase(), by: o.id, at: { x: Math.max(r.x0, f.x0) + Math.min(r.x1, f.x1) >> 1, y: Math.max(r.y0, f.y0) + Math.min(r.y1, f.y1) >> 1 } }; };
   // can a piece stand with its left edge at x and feet at y? ctx: { solid(x, y), pieces: [rec], hero: { x0, y0, x1, y1 } | null }
   K.canPlace = (def, x, y, ctx, dir) => { const d = K.DEFS[def], rec = K.make(def, x, y, 0); rec.dir = dir || 1; const r = K.foot(rec), yEnd = d.role === 'foundation' ? r.y1 : Math.min(r.y1, y);
     for (let yy = r.y0; yy < yEnd; yy += 3) for (let xx = r.x0; xx < r.x1; xx += 3) { let s = ctx.solid(xx, yy); if (s && d.role === 'roof' && ctx.pieces.some(o => { if (!K.block(o)) return false; const q = K.body(o); return xx >= q.x0 && xx < q.x1 && yy >= q.y0 && yy < q.y1; })) s = false;          // a roof lies over the walls and doors of its room
-      if (d.role === 'foundation' ? !s : s) return { ok: false, why: d.role === 'foundation' ? 'no ground' : 'blocked' }; }
-    if (d.at === 'g') { const rr = K.rect(rec), pts = d.role === 'bridge' || d.role === 'zip' ? [rr.x0 + 1] : [rr.x0 + 1, rr.x1 - 2, rr.x0 + (rr.x1 - rr.x0 >> 1)]; for (const px of pts) if (!ctx.solid(px, y)) return { ok: false, why: 'ground' }; }
+      if (d.role === 'foundation' ? !s : s) return { ok: false, why: d.role === 'foundation' ? 'no floor here' : 'wall in the way', at: { x: xx, y: yy } }; }          // `at` = the spot that stops it (the ghost marks it)
+    if (d.at === 'g') { const rr = K.rect(rec), pts = d.role === 'bridge' || d.role === 'zip' ? [rr.x0 + 1] : [rr.x0 + 1, rr.x1 - 2, rr.x0 + (rr.x1 - rr.x0 >> 1)], gr = ctx.ground || ctx.solid; for (const px of pts) if (!gr(px, y)) return { ok: false, why: 'no floor here', at: { x: px, y } }; }
     for (const o of ctx.pieces) { const od = K.DEFS[o.def]; if ((d.role === 'roof') !== (od.role === 'roof')) continue;          // a roof is a ceiling: it lies over walls, doors and what stands under it (only another roof is in its way)
-      if (od.role === 'foundation' || od.role === 'plate' || d.role === 'foundation' || d.role === 'plate') { if (od.role === d.role && K.overlap(r, K.foot(o))) return { ok: false, why: 'taken' }; continue; }
-      if (K.overlap(d.role === 'roof' ? K.body(rec) : r, od.role === 'roof' ? K.body(o) : K.foot(o))) return { ok: false, why: 'taken' }; }
-    if (ctx.hero && K.block(Object.assign(rec, { rubble: false, open: false })) && K.overlap(K.body(rec), ctx.hero)) return { ok: false, why: 'hero' };
+      if (od.role === 'foundation' || od.role === 'plate' || d.role === 'foundation' || d.role === 'plate') { if (od.role === d.role && K.overlap(r, K.foot(o))) return K.taken(o, r); continue; }
+      if (K.overlap(d.role === 'roof' ? K.body(rec) : r, od.role === 'roof' ? K.body(o) : K.foot(o))) return K.taken(o, r); }
+    if (ctx.hero && K.block(Object.assign(rec, { rubble: false, open: false })) && K.overlap(K.body(rec), ctx.hero)) return { ok: false, why: 'you are in the way', at: { x: ctx.hero.x0 + ctx.hero.x1 >> 1, y: ctx.hero.y0 + ctx.hero.y1 >> 1 } };
     return { ok: true, x: rec.x, y: rec.y }; };
   // hurt a piece: returns what happened. A foundation stone cannot be targeted. At 0 a piece is rubble (it never vanishes, and a refund is always there).
   K.hurt = (rec, dmg) => { const d = K.DEFS[rec.def]; if (d.role === 'foundation' || d.role === 'furn' || rec.rubble || !(dmg > 0)) return { hurt: false }; rec.hp = Math.max(0, rec.hp - dmg); if (rec.hp > 0) return { hurt: true, broke: false };
@@ -72757,8 +72763,10 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Roo
   const live = () => S.list.filter(r => r.place === where());
   KG.list = live; KG.find = id => S.list.find(r => r.id === id) || null;
   const heroBox = () => ({ x0: player.x, x1: player.x + player.w, y0: player.y, y1: player.y + player.h });
-  const ctx = () => ({ solid: (x, y) => solid(x | 0, y | 0), pieces: live(), hero: heroBox() });
-  const groundAt = (x, y0) => { x = Math.round(x); for (let y = Math.max(1, Math.round(y0) - 40); y < Math.min(H - 2, y0 + 60); y++) if (solid(x, y + 1) && !solid(x, y)) return y; return null; };
+  // ground = what a foot stands on: solid earth or block, or a floor the player built from one-way platform blocks (planks, decks), seen from above like a walker does
+  const standOn = (x, y) => { x |= 0; y |= 0; return solid(x, y) || (typeof platTop === 'function' && x > 0 && x < W && y > 1 && y < H && platTop(x, y)); };
+  const ctx = () => ({ solid: (x, y) => solid(x | 0, y | 0), ground: standOn, pieces: live(), hero: heroBox() });
+  const groundAt = (x, y0) => { x = Math.round(x); for (let y = Math.max(1, Math.round(y0) - 40); y < Math.min(H - 2, y0 + 60); y++) if (standOn(x, y + 1) && !solid(x, y)) return y; return null; };
   const touch = rec => { const r = Kingdom.foot(rec); try { RM.touch(r.x0 - 8, r.y0 - 8, r.x1 + 8, r.y1 + 8); } catch (e) { globalThis.softFail?.(e); } };
   // ---- the two layers: DRB (who is stopped) and the walkable tops (platTop). Both are rebuilt from the list, never edited by hand.
   let paintedB = [], tops = null, topsMask = null, dirtyL = true, lastMask = null;
@@ -72789,7 +72797,7 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Roo
   // ---- placing and taking up
   // plan(): where the piece would stand and whether it fits, changing nothing (the ghost draws from it; place() commits it)
   const plan = (defId, tx, ty) => { const d = D[defId]; if (!d) return { ok: false, why: 'unknown' }; const dir = tx >= player.x + player.w / 2 ? 1 : -1; let x = Math.round((tx - d.w / 2) / Kingdom.TILE) * Kingdom.TILE, y;
-    if (d.at === 'a') { const g = groundAt(tx, ty); y = g == null ? Math.round((ty + d.h / 2) / Kingdom.TILE) * Kingdom.TILE : g + 1 - Kingdom.TILE * Math.round((g + 1 - (ty + d.h / 2)) / Kingdom.TILE); } else { y = groundAt(tx, ty); if (y == null) return { ok: false, why: 'ground' }; y++; if (d.role === 'bridge') x = Math.round(tx / Kingdom.TILE) * Kingdom.TILE; }
+    if (d.at === 'a') { const g = groundAt(tx, ty); y = g == null ? Math.round((ty + d.h / 2) / Kingdom.TILE) * Kingdom.TILE : g + 1 - Kingdom.TILE * Math.round((g + 1 - (ty + d.h / 2)) / Kingdom.TILE); } else { y = groundAt(tx, ty); if (y == null) return { ok: false, why: 'no floor here', at: { x: Math.round(tx), y: Math.round(ty) } }; y++; if (d.role === 'bridge') x = Math.round(tx / Kingdom.TILE) * Kingdom.TILE; }
     const r = Kingdom.canPlace(defId, x, y, ctx(), dir); r.dir = dir; r.px = x; r.py = y; return r; };
   KG.plan = plan;
   const place = (defId, tx, ty) => { const d = D[defId], r = plan(defId, tx, ty); if (!r.ok) return r; const dir = r.dir;
@@ -72837,7 +72845,7 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Roo
     const c = Items.iconCanvas(rec.def); if (c && !(d.role === 'roof' || d.role === 'trapdoor' || d.role === 'plate' || d.role === 'bridge' && !rec.open)) nctx.drawImage(c, Math.round(x + w / 2 - 8), Math.round(y + h / 2 - 8 > y + h - 16 ? y + h - 16 : Math.max(y, y + h / 2 - 8)));
     if (rec.lost > 0) { nctx.fillStyle = shade(d.color, .45); for (let i = 0; i < 3; i++) nctx.fillRect(x + (i * 6) % Math.max(4, w - 4), y + h - 2 - (i % 2) * 2, 4, 2); }
     if (d.hp > 0 && d.hp < 1e8 && rec.hp < Kingdom.maxHp(rec)) { nctx.fillStyle = '#2a2420'; nctx.fillRect(x, y - 4, w, 2); nctx.fillStyle = '#d8c070'; nctx.fillRect(x, y - 4, Math.max(1, Math.round(w * rec.hp / Kingdom.maxHp(rec))), 2); } };
-  if (typeof drDraw === 'function') drDraw = extendFn(drDraw, base => function () { base(); try { for (const rec of live()) { const r = Kingdom.foot(rec); if (r.x1 < camX - 20 || r.x0 > camX + VW + 20) continue; KG.drawOne(rec); } } catch (e) { globalThis.softFail?.(e); } });
+  if (typeof drDraw === 'function') drDraw = extendFn(drDraw, base => function () { try { for (const rec of live()) { const r = Kingdom.foot(rec); if (r.x1 < camX - 20 || r.x0 > camX + VW + 20) continue; KG.drawOne(rec); } } catch (e) { globalThis.softFail?.(e); } base(); });          // pieces first, then doors and defences over them: a curtain wall never hides the defence row
   cbUpdate = extendFn(cbUpdate, base => function (dt) { base(dt); try { if (dirtyL || lastMask !== mask) KG.repaint(); } catch (e) { globalThis.softFail?.(e); } });
   if (typeof SaveSys !== 'undefined') SaveSys.register('kingdom', { order: 139, v: 1, defaults: { list: [], nid: 0, flags: {} },
     save: () => ({ list: S.list.map(r => JSON.parse(JSON.stringify(r))), nid: S.nid, flags: Object.assign({}, S.flags), x: KG.saveExtra ? KG.saveExtra() : {} }),
@@ -86558,7 +86566,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="5063bc61b8be";
+<script>window.GD_BUILD="a75d79e31927";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

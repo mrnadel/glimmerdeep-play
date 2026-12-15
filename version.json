@@ -1,1 +1,1 @@
-{"build": "5063bc61b8be", "commit": "56ef90a576ced7591e838cd4357aafce64d46355", "changes": ["Houses place plain furniture kinds, not kinds made from house pixels; add player-parity audit", "docs: placeables goal (built defence, not weak mobs)"]}
+{"build": "a75d79e31927", "commit": "bdaaef507ac2a74bd82eba9450ce9bb61d8558fb", "changes": ["Kingdom building feel: specific refusal reasons with red marker, built floors count as ground, BuildKit put/ba"]}
