@@ -1,1 +1,1 @@
-{"build": "5298b36c4cc8", "commit": "2cd8b1dead908a5795a3abef078f04c1939e64a4", "changes": ["Dark by default: no self-lit stray pixels in unlit caves (random Hollows/Ember/Ancient rock flecks, glow-moss "]}
+{"build": "93791abc611f", "commit": "79113557f5209d222fdb3aa1b91f69b8f30d251b", "changes": ["Build rail: one build mode (K), tool rail grouped Draw/Structure/Pieces, 3-way layer switch with world tint, m", "Undo/redo give back the exact texture: one journal of every uv change (stroke + auto pass neighbours) per undo"]}
