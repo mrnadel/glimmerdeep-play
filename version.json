@@ -1,1 +1,1 @@
-{"build": "13cecb51adfe", "commit": "fceb99ac8c02c824eefb395ae6e34410627c7539", "changes": ["Placeables: kingdom/defence pieces are placeables, kingdom ghost with error look, side-on bound door, docs/pla"]}
+{"build": "509a2436d7a1", "commit": "d6acc7ba023cd6726795554b5d0fb960970d5676", "changes": ["Doors: side-view Terraria-style leaves (discrete swing frames) and real-sprite placement ghost", "Defence sprite ghost with red error look; retire stairs and roof as crafted items"]}
