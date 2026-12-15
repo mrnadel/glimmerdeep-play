@@ -78358,6 +78358,7 @@ function pose(Sd) { const st = typeof itSel === 'function' && ITM ? itSel() : nu
   // the crossbow's crank, bolt and window are drawn on the weapon itself (xbowlooks_game.js)
   if (P.kind === 'crossbow' && window.CrossbowLooks && CrossbowLooks.on) return;
   if (window.GunLooks && GunLooks.owns()) return;
+  if (window.BeamLooks && BeamLooks.owns()) return;
   ctx.save(); ctx.imageSmoothingEnabled = false; const Q = [], q = (x, y, c, a) => Q.push([Math.floor(x), Math.floor(y), c, a == null ? 1 : a]);
   const col = (D.types[P.ammo] || {}).col || '#cfd8e0', k = r ? (r.heat ? 'vent' : POSE[P.kind] || (P.mode === 'clip' ? 'ram' : 'vent')) : dn.k;
   const sq = (x, y, c, a) => { q(x, y, c, a); q(x + 1, y, c, a); q(x, y + 1, c, a); q(x + 1, y + 1, c, a); };   // a 2 x 2 dot
@@ -79793,6 +79794,515 @@ GL.TEXT = TEXT;
 for (const id in TEXT) { const d = Items.def(id); if (d) d.desc = TEXT[id]; }
 // a gun has no throw: its shot's speed and reach are the gun's own, so the sling body's "Throw speed" line goes
 { const K = Items.KINDS && Items.KINDS.flintlock; if (K && K.rows) { const rows0 = K.rows; K.rows = function (s) { const r = rows0.apply(this, arguments); return Array.isArray(r) ? r.filter(q => !(q && q[0] === 'Throw speed')) : r; }; K.hint = 'click · shoot'; } }
+})();
+// The beam and cone tech weapons (owner 2026-12-14: "same process for every weapon: animations, visuals and feel"): beam cutter, thermal lance, cryo thrower,
+// flare caster, nanite sprayer, sonic emitter. Looks only: no damage, heat, ammo, cooldown or hit shape is here.
+//  - HELD, one design per item, 1 px strokes, drawn over the body with both hands on it. The weapon carries its own state (never words): vent cells that go
+//    from cool to red as it heats, the liquid level in a sprayer's glass, the cartridges left in a flare drum.
+//  - BODY: a two-handed brace that leans into the push and shivers with the emitter while it fires, a kick per sound pulse and per flare, a blast pose for the
+//    R move, the weapon tipped up and vented while it overheats, a drum or canister changed by hand while it reloads.
+//  - IN THE AIR: a hard beam that sparks where it bites, a flame tongue cone with embers and shimmer, a frost spray with crystals, rolling pressure arcs,
+//    a flare that lights the cave and burns out where it lands, a green swarm. Real light from all of them (campLights). Frost, embers, motes and ripples
+//    stay on what was hit.
+// Cost: everything in the air is drawn from the clock and a hash (no particle lists), the light records and the marks on foes are fixed pools.
+(function () {
+'use strict';
+const HL = window.HeldLooks, AKS = window.AttackKinds;
+if (!HL || !HL.look || !AKS || typeof Items === 'undefined' || typeof extendFn !== 'function') return;
+const BL = window.BeamLooks = { on: true, shot: -9, start: -9, special: -9, seated: -9, last: null, live: 0, stat: { drawn: 0, fx: 0, marks: 0, err: 0 } };
+const now = () => typeof time === 'number' ? time : 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const seg = (u, a, b) => clamp((u - a) / (b - a), 0, 1), frac = v => v - Math.floor(v), hash = (i, k) => frac(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453);
+const err = e => { BL.stat.err++; globalThis.softFail?.(e); };
+const KINDS = { beam_cutter: 1, thermal_lance: 1, cryo_thrower: 1, flare_caster: 1, nanite_sprayer: 1, sonic_emitter: 1 };
+
+// ---------- the designs (data) ----------
+// g: the grid, muzzle to the right. h l m d e = the item's metal from light to deep, w u y = wood, K = gold cord and bands, A a b c = the kind's glow (light to dark),
+// O = heat cell (colour by heat), F = liquid (fills by ammo, bottom row first), P = cartridge (lit by ammo, in order), G = glass, k = dark hole.
+// grip [col,row] of the trigger hand, fg [col,row] of the second hand, tip [col,row] of the muzzle.
+const DESIGN = {
+  // beam cutter: a wrapped wooden handle and two claw prongs that hold the cyan heart
+  beam_cutter: { k: 'beam_cutter', grip: [2, 3], fg: [8, 4], tip: [17, 3], g: [
+    '..........hhhhhh.',
+    '.........hmm...l.',
+    '........Ohm.aAa..',
+    'wKwKwhhhhmm.AAb..',
+    'uKuKummmmmm.abc..',
+    '.y.y....Odm...d..',
+    '..yy......dddddd.'] },
+  // thermal lance: a long thin rod, a finned collar and a ribbed glowing tip
+  emberite_thermal_lance: { k: 'thermal_lance', grip: [2, 3], fg: [10, 4], tip: [25, 3], g: [
+    '................h.h........',
+    '................l.l........',
+    'wKwKwmm........hlhl.OOOOa..',
+    'uKuKummhhhhhhhhhmlmmOcOcOaA',
+    '.y.y.mm........dmdm.OOOOa..',
+    '..yy............d.d........'] },
+  // vent lance: short and thick, a slotted shroud that glows through
+  vent_lance: { k: 'thermal_lance', grip: [2, 3], fg: [10, 4], tip: [21, 2], g: [
+    '......hhhhhhhhhhhh.....',
+    '.....hlOmOmOmOmOlhhh...',
+    'wKwKwmlOmOmOmOmOmmmOa..',
+    'uKuKummOmOmOmOmOmddOaA.',
+    '.y.y.dddddddddddddd....',
+    '..yy...................'] },
+  // caldera lance: a trident of three hot prongs
+  caldera_lance: { k: 'thermal_lance', grip: [2, 3], fg: [10, 4], tip: [24, 3], g: [
+    '................hhOOOOa..',
+    '...............hm........',
+    'wKwKwm....m...mh.........',
+    'uKuKuhhhhhmhhhmhhhhOOOOaA',
+    '.y.y.m....d...ml.........',
+    '..yy...........dm........',
+    '................ddOOOOa..'] },
+  // cryo thrower: a round frosted bottle, a pipe and a flared trumpet hung with ice
+  rimesteel_cryo_thrower: { k: 'cryo_thrower', grip: [2, 5], fg: [13, 6], tip: [21, 5], g: [
+    '......yy..............',
+    '.....AAaab..mm........',
+    '....AAaaabb...m.....h.',
+    '....aaaabbc...m....hm.',
+    '....abbbccc...m..hhlm.',
+    'wKwKwKKKKKmmhhhhhlllmk',
+    'uKuKummmmmmmmmmmmlmmmk',
+    '.y.y.............ddmmk',
+    '..yy..............A.dd',
+    '..................a...'] },
+  // floe thrower: two bottles in a gold cradle over a wide mouth
+  floe_thrower: { k: 'cryo_thrower', grip: [2, 5], fg: [13, 6], tip: [21, 5], g: [
+    '......yy..yy..........',
+    '......Aa..Aa..........',
+    '.....Aaab.Aaab......h.',
+    '.....abbc.abbc.....hm.',
+    '.....KKKKKKKKK..hhhlm.',
+    'wKwKwmmmmmmmmmhhllllmk',
+    'uKuKu.ddddddd...ddddmk',
+    '.y.y.............A..dk',
+    '..yy.............a....'] },
+  // rime sprayer: a long wand fed by a bulb, icicles under it
+  rime_sprayer: { k: 'cryo_thrower', grip: [2, 4], fg: [12, 5], tip: [23, 4], g: [
+    '....yy.................',
+    '...AAab................',
+    '..Aaaabc..........A....',
+    '..abbbcc.........hmh...',
+    'wKwKwKmhhhhhhhhhhmmmhaA',
+    'uKuKummmmmmmmmmmmmmmm..',
+    '.y.y......A..A...A.....',
+    '..yy......a......a.....'] },
+  // sonic emitter: a tuning fork over stacked rings and a dish with a cyan heart
+  nightsteel_sonic_emitter: { k: 'sonic_emitter', grip: [2, 4], fg: [9, 5], tip: [19, 4], g: [
+    '..............hm...',
+    '.....K.K....h.hmm..',
+    '.....K.K...hm.hmd..',
+    '.....KKK..hmm.hmdAa',
+    'wKwKw.K.hhhmmmhmdAa',
+    'uKuKummmmmmmmmhmdbb',
+    '.y.y......hmm.hmd..',
+    '..yy.......dm.hmd..',
+    '...........d..hmd..',
+    '..............dd...'] },
+  // pool emitter: a wide deep bowl of sound
+  pool_emitter: { k: 'sonic_emitter', grip: [2, 3], fg: [8, 4], tip: [18, 3], g: [
+    '............hhhhm.',
+    '..........hhlllmd.',
+    '.........hlmbbbmA.',
+    'wKwKwmmmhlmbaaabA.',
+    'uKuKummmmmmbaAAbA.',
+    '.y.y....dmmbaaabA.',
+    '..yy.....ddmbbbmd.',
+    '..........dddddmd.'] },
+  // echo emitter: a long tuning fork wound with a coil
+  echo_emitter: { k: 'sonic_emitter', grip: [2, 3], fg: [10, 4], tip: [22, 3], g: [
+    '.............hhhhhhhhA',
+    '...........hhm.......a',
+    'wKwKwbAbAbhm..........',
+    'uKuKuaKaKamm....AA....',
+    '.y.y.bAbAbhm..........',
+    '..yy.......mmm.......a',
+    '.............ddddddddA'] },
+  // flare caster: a heavy stock, a striker and a row of flares in its back
+  nightsteel_flare_caster: { k: 'flare_caster', grip: [2, 3], fg: [10, 4], tip: [19, 3], g: [
+    '.mh................',
+    '..mm.PPPPPPPP..hm..',
+    '...m.KKKKKKKK.hhlm.',
+    'wKwKwwwwwwwwwhlllmk',
+    'uKuKuuuuuuuuuhmmmmk',
+    '.y.y.....yyy..mdddk',
+    '..yy..........dd...'] },
+  // moonsilver caster: slim and long with a crescent mouth, the flares slung under
+  moonsilver_flare_caster: { k: 'flare_caster', grip: [2, 2], fg: [12, 3], tip: [22, 2], g: [
+    '...................hh.',
+    '..mm..............hm..',
+    'wKwKwhhhhhhhhhhhhhlmOa',
+    'uKuKummmmmmmmmmmmmmmaA',
+    '.y.y..PPPPPPPP....hm..',
+    '..yy...............dd.'] },
+  // lure caster: a hooked nose with a little lantern swinging from it
+  lure_caster: { k: 'flare_caster', grip: [2, 2], fg: [10, 3], tip: [18, 3], g: [
+    '...............hhhh...',
+    '..mm.PPPPPPPP.hm..h...',
+    'wKwKwwwwwwwwwhhm...h..',
+    'uKuKuuuuuuuuummmk.KKK.',
+    '.y.y..........dd..aAa.',
+    '..yy..............bab.',
+    '..................ccc.'] },
+  // glow caster: a jar of light over a bell mouth
+  glow_caster: { k: 'flare_caster', grip: [2, 4], fg: [12, 5], tip: [21, 4], g: [
+    '.......KKK............',
+    '......AaaAb.......hh..',
+    '......aAaab......hhm..',
+    '......abbbc....hhhlmk.',
+    'wKwKwwKKKKKwwhhllllmkO',
+    'uKuKuPPPPPPPPmmmmmmmk.',
+    '.y.y...........dddmmk.',
+    '..yy.............ddd..'] },
+  // nanite sprayer: a banded glass tank over a fine needle
+  emberite_nanite_sprayer: { k: 'nanite_sprayer', grip: [2, 4], fg: [11, 5], tip: [22, 4], g: [
+    '......KGGGGK..........',
+    '..mm.GKFFFFKG.........',
+    '..m..GKFFFFKG.........',
+    'wKwKwhKhhhhKhhh...hm..',
+    'uKuKummmmmmmmmmhhhmhha',
+    '.y.y.............dm...',
+    '..yy..................'] },
+  // gravite sprayer: a round vial slung under, a forked needle
+  gravite_nanite_sprayer: { k: 'nanite_sprayer', grip: [2, 1], fg: [12, 2], tip: [22, 1], g: [
+    '..................hhha',
+    'wKwKwhhhhhhhhhhhhhm...',
+    'uKuKummmmmmmmmmmmhm...',
+    '.y.y....KK.......dddda',
+    '..yy..GFFFFG..........',
+    '.....GFFFFFFG.........',
+    '.....GFFFFFFG.........',
+    '......GGGGGG..........'] },
+  // slag sprayer: a boxy hopper on the back and a heavy snout
+  slag_sprayer: { k: 'nanite_sprayer', grip: [2, 4], fg: [12, 5], tip: [21, 4], g: [
+    'KKKKKKK..............',
+    'GFFFFFG..............',
+    'GFFFFFG.........hhm..',
+    'GFFFFFGhhhhhhhhhllmk.',
+    'wKwKwmmmmmmmmmmmmmmka',
+    'uKuKu.......mm..ddmk.',
+    '.y.y.................'] },
+  // rust sprayer: a long wand wound with a feed hose, a jar by the grip
+  rust_sprayer: { k: 'nanite_sprayer', grip: [2, 1], fg: [11, 2], tip: [23, 1], g: [
+    '......b..b..b..b......h.',
+    'wKwKwhbhhbhhbhhbhhhhhhma',
+    'uKuKumbmmbmmbmmbmmmm..d.',
+    '.y.y...KK...............',
+    '..yy..GFFG..............',
+    '......GFFG..............',
+    '......GFFG..............',
+    '......GGGG..............'] } };
+BL.DESIGN = DESIGN;
+const heldSt = () => { try { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && DESIGN[d.id] ? st : null; } catch (e) { return null; } };
+const heldD = () => { const st = heldSt(); return st ? DESIGN[Items.def(st).id] : null; };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+BL.owns = () => BL.on && !!heldSt();
+
+// ---------- the state: heat 0..1, rl progress or null, vent (cooling from overheat), fill 0..1, shots left ----------
+const ST = { heat: 0, rl: null, vent: false, fill: 1, cur: 8, n: 8 };
+function state() { ST.heat = 0; ST.rl = null; ST.vent = false; ST.fill = 1; ST.cur = ST.n = 8; const st = heldSt(); if (!st) return ST;
+  try { const A = window.Ammo, P = A && A.on && !A.sandbox() && A.profOf ? A.profOf(st) : null, s = P && A.S[P.id];
+    if (s) { ST.n = P.n; ST.cur = Math.max(0, Math.floor(s.cur)); if (s.rl) { ST.rl = clamp(s.rl.t / s.rl.dur, 0, 1); ST.vent = !!s.rl.heat; }
+      if (P.mode === 'heat') ST.heat = ST.vent ? 1 - ST.rl : clamp(1 - s.cur / P.n, 0, 1); else ST.fill = clamp(s.cur / P.n, 0, 1); } } catch (e) { err(e); }
+  return ST; }
+BL.state = state;
+// how hard it is running: ramps up over the first .1 s of a stream, dies .15 s after the last shot's effect
+const runK = () => { const t = now(); if (t >= BL.live) return 0; return Math.min(1, (t - BL.start) / .1 + .25, (BL.live - t) / .15 + .3); };
+const since = () => now() - BL.shot;
+
+// ---------- the palettes ----------
+// the plan's metals mixed into one grey steel, so a tool keeps its own tint without turning all one colour
+const metalOf = item => { const c = HL.util.hex(item.color || '#9aa4b0'), g = [168, 172, 190]; return '#' + c.map((v, i) => Math.round(v * .42 + g[i] * .58).toString(16).padStart(2, '0')).join(''); };
+const hex = HL.util.hex, shade = c => [Math.round(c[0] * .42), Math.round(c[1] * .36), Math.round(c[2] * .44) + 10];
+const GLOWS = { beam_cutter: ['#ffffff', '#5af9fe', '#2fb8d8', '#1c6a8c'], thermal_lance: ['#fff6d0', '#ffc858', '#ff7a30', '#b8402a'], cryo_thrower: ['#ffffff', '#c8f4ff', '#7ac8e8', '#3f78b0'],
+  flare_caster: ['#fff6d0', '#ffb84a', '#f9702f', '#b03a24'], nanite_sprayer: ['#eaffd8', '#8cf66a', '#3cc44c', '#1f7a3c'], sonic_emitter: ['#ffffff', '#8ff0f8', '#40c0d8', '#236888'] };
+const HEATRAMP = { beam_cutter: ['#2a5a70', '#5af9fe'], thermal_lance: ['#e8702a', '#ffb84a'], cryo_thrower: ['#3f78b0', '#c8f4ff'], sonic_emitter: ['#236888', '#40c0d8'] };
+const SKIN = [hex('#ffd2a6'), hex('#e8a072'), hex('#a85f46')];
+const WOOD = { w: hex('#c8703a'), u: hex('#984a2c'), y: hex('#643024') };
+// the vent cells at heat level 0..6: cool colour, then orange, then red, the last step blinks (bl)
+function heatCol(k, lv, bl) { const R = HEATRAMP[k] || ['#984a2c', '#ffc858']; return hex(lv >= 6 ? (bl ? '#fff4d0' : '#ff3a2a') : lv >= 5 ? '#ff4a2a' : lv >= 4 ? '#ff7a2a' : lv >= 3 ? '#ffa838' : lv >= 2 ? R[1] : R[0]); }
+const BUILT = new Map();
+// the built shape of one design in one state; the states are few (7 heat x 2 blink, the liquid rows, the drum) so they are kept
+function shapeOf(id, d, item, lv, bl, fill, cur) {
+  const key = id + '|' + lv + bl + '|' + fill + '|' + cur; let B = BUILT.get(key); if (B) return B;
+  const M = HL.util.rampColor(metalOf(item)), W = GLOWS[d.k], P = Object.assign({}, M, WOOD, { A: hex(W[0]), a: hex(W[1]), b: hex(W[2]), c: hex(W[3]), G: hex('#d8ecf0'), K: hex('#f2c04a'), k: hex('#2a1c38') });
+  const g = d.g.map(r => r.split(''));
+  // liquid fills from the bottom row up; cartridges light in reading order
+  const F = [], Ps = []; for (let r = g.length - 1; r >= 0; r--) for (let c = 0; c < g[r].length; c++) if (g[r][c] === 'F') F.push([r, c]);
+  for (let r = 0; r < g.length; r++) for (let c = 0; c < g[r].length; c++) if (g[r][c] === 'P') Ps.push([r, c]);
+  P.O = heatCol(d.k, lv, bl); P['1'] = hex(W[2]); P['2'] = hex('#4a5066'); P['3'] = hex('#ff6a4a'); P['4'] = hex('#3a3450'); P['5'] = hex(W[1]);
+  F.forEach(([r, c], i) => { g[r][c] = i < Math.round(fill * F.length / 8) ? (i >= Math.round(fill * F.length / 8) - 4 && fill < 8 ? '5' : '1') : '2'; });
+  Ps.forEach(([r, c], i) => { g[r][c] = i < cur ? '3' : '4'; });
+  const w = Math.max(...g.map(r => r.length));
+  B = HL.util.build(g.map(r => r.concat(Array(w - r.length).fill('.'))), P, 'bl|' + key, true); BUILT.set(key, B); return B; }
+
+// ---------- painting the weapon (a map of pixels, then a soft dark underside, then the hands) ----------
+// this frame's pixels in fixed arrays (the map only finds a neighbour): nothing is made per pixel
+const CELLS = new Map(), CX = new Int32Array(512), CY = new Int32Array(512), CC = new Array(512);
+const cellKey = (x, y) => x * 4096 + y;
+let cn = 0;
+const keep = (x, y, c) => { const k = cellKey(x, y), at = CELLS.get(k); if (at !== undefined) { CC[at] = c; return; } if (cn >= 512) return; CELLS.set(k, cn); CX[cn] = x; CY[cn] = y; CC[cn++] = c; };
+const SHADES = new WeakMap(), under = c => { let v = SHADES.get(c); if (!v) SHADES.set(c, v = shade(c)); return v; };
+function paint(out, hx, hy, dx, dy, ext, id, item, S, over) {
+  const d = DESIGN[id]; if (!d) return;
+  const t = now(), lv = Math.min(6, Math.floor(S.heat * 6.6)), bl = lv >= 6 ? Math.floor(t * 10) & 1 : 0, B = shapeOf(id, d, item, lv, bl, Math.round(S.fill * 8), Math.min(8, Math.round(S.cur * 8 / (S.n || 8))));
+  CELLS.clear(); cn = 0;
+  HL.util.stamp(keep, hx, hy, dx, dy, B, d.grip[1], -d.grip[0], ext);
+  if (over) for (let i = 0; i < cn; i++) if (!CELLS.has(cellKey(CX[i], CY[i] + 1))) out(CX[i], CY[i] + 1, under(CC[i]));
+  for (let i = 0; i < cn; i++) out(CX[i], CY[i], CC[i]);
+  if (!over) return;
+  const nx = dx < 0 ? dy : -dy, ny = dx < 0 ? -dx : dx, at = (c, r, s, k) => out(Math.floor(hx + dx * (c - d.grip[0] + ext + s) + nx * (r - d.grip[1] + k) + .5), Math.floor(hy + dy * (c - d.grip[0] + ext + s) + ny * (r - d.grip[1] + k) + .5), SKIN[s ? (k ? 2 : 1) : (k ? 1 : 0)]);
+  const hand = (c, r) => { at(c, r, 0, 0); at(c, r, 1, 0); at(c, r, 0, 1); at(c, r, 1, 1); };
+  hand(d.grip[0], d.grip[1]);
+  if (S.rl == null || S.vent) hand(d.fg[0], d.fg[1]); }
+BL.paint = paint;
+const REST = { heat: 0, rl: null, vent: false, fill: 1, cur: 8, n: 8 };
+for (const kind in KINDS) { const look0 = HL.look[kind]; if (!look0) continue;
+  HL.look[kind] = function (c) { const id = c.d && c.d.id, d = DESIGN[id]; if (!BL.on || !d) return look0.apply(this, arguments);
+    BL.stat.drawn++;
+    // the hero's own frame: nothing at the held layer, it is drawn over the body below (Gear.drawFront)
+    if (typeof rput === 'function' && c.put === rput && typeof gearOk === 'function' && gearOk()) { BL.last = { hx: c.hx, hy: c.hy, dx: c.dx, dy: c.dy, ext: c.ext || 0, item: c.d, id }; return; }
+    paint(c.put, c.hx, c.hy, c.dx, c.dy, c.ext || 0, id, c.d, REST, false); }; }
+// the weapon's direction and place: kicked by a pulse or a launch, tipped while it vents or loads, shivering while it streams
+function posed(q, S) {
+  const d = DESIGN[q.id], k = d.k, t = now(), K = kickK(k); let a = Math.atan2(q.dy, q.dx), ext = q.ext, ox = 0, oy = 0;
+  const side = q.dx < 0 ? -1 : 1;
+  if (S.rl != null) { const w = EI(Math.min(1, S.rl / .15, (1 - S.rl) / .15)); const up = S.vent ? -1 : -.55; a = L(w, a, side > 0 ? up : Math.PI - up); }
+  else if (K > 0) { a -= side * K * (k === 'flare_caster' ? .4 : .08); ext -= Math.round(K * (k === 'flare_caster' ? 3 : 2)); }
+  const r = runK(); if (r > .4 && (k === 'thermal_lance' || k === 'cryo_thrower' || k === 'beam_cutter' || k === 'sonic_emitter')) { const j = Math.floor(t * 30) & 3; ext -= j === 1 ? 1 : 0; oy += j === 3 ? 1 : 0; }
+  return { hx: q.hx + ox, hy: q.hy + oy, dx: Math.cos(a), dy: Math.sin(a), ext }; }
+const KICK = { flare_caster: .32, sonic_emitter: .16, beam_cutter: .12, nanite_sprayer: .1 };
+const kickK = k => { const len = KICK[k]; if (!len) return 0; const t = since() / len; return t >= 0 && t < 1 ? (1 - t * t) * Math.min(1, t * 4 + .5) : 0; };
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments); try { const q = BL.last; BL.last = null; if (BL.on && q && G && G.rraw && heldSt()) { const S = state(), p = posed(q, S);
+  paint((x, y, c) => G.rraw(x, y, c, 9), p.hx, p.hy, p.dx, p.dy, p.ext, q.id, q.item, S, true);
+  if (S.rl != null && !S.vent) loading(G, p, q.id, S); } } catch (e) { err(e); } return r; });
+// a drum or canister changed by hand: the old one drops, a new one comes from the hip and is pushed home
+const EDGE = hex('#2a1830');
+function loading(G, p, id, S) {
+  const d = DESIGN[id], u = S.rl, W = GLOWS[d.k], cA = hex(W[1]), cB = hex(W[2]), m = hex('#c8ced8'), dk = hex('#5a6072');
+  const bx = p.hx + p.dx * 5, by = p.hy + p.dy * 5 + 1, side = p.dx < 0 ? -1 : 1;
+  const can = (x, y) => { x = Math.round(x); y = Math.round(y); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) G.rraw(x + i, y + j, j === 0 ? m : j === 3 ? dk : i < 2 ? cA : cB, 9); for (let j = 0; j < 4; j++) { G.rraw(x - 1, y + j, EDGE, 9); G.rraw(x + 4, y + j, EDGE, 9); } };
+  const hand = (x, y) => { x = Math.round(x); y = Math.round(y); G.rraw(x, y, SKIN[0], 9); G.rraw(x + 1, y, SKIN[1], 9); G.rraw(x, y + 1, SKIN[1], 9); G.rraw(x + 1, y + 1, SKIN[2], 9); };
+  if (u < .3) { const f = seg(u, .08, .3); if (u >= .08) can(bx - side * f * 3, by + f * f * 14); hand(bx + 1, by + 1); }
+  else if (u < .68) { const f = EI(seg(u, .3, .68)), x = L(f, p.hx - side * 7, bx), y = L(f, p.hy + 9, by + 1) + Math.sin(f * Math.PI) * 2; can(x, y); hand(x + 1, y + 3); }
+  else if (u < .9) { const tw = Math.floor(u * 40) & 1; can(bx, by - 1 + tw); hand(bx + 1 + tw, by + 3); } }
+
+// ---------- the body ----------
+const HEAVY = { thermal_lance: 1, cryo_thrower: .8, beam_cutter: .7, sonic_emitter: .6, nanite_sprayer: .45, flare_caster: .5 };
+const specialK = () => { const t = (now() - BL.special) / .45; return t >= 0 && t < 1 ? (t < .2 ? t / .2 : 1 - EI(seg(t, .5, 1))) : 0; };
+function pose(s) {
+  const d = heldD(); if (!BL.on || !d || busy()) return null;
+  const S = state(), k = d.k, t = now(), P = Object.assign({}, s), aim = isFinite(rig.a) ? rig.a : 1.4, still = Math.abs(player.vx || 0) < 8 && player.onGround;
+  const run = runK() * HEAVY[k], K = kickK(k), sp = specialK();
+  const stance = (hN, kN, hF, kF, y) => { if (still) { P.hN = hN; P.kN = kN; P.hF = hF; P.kF = kF; P.y = (s.y || 0) + y; P.ik = 0; } };
+  // both hands on it at rest
+  P.aF = aim - .1; P.eF = .28;
+  if (run > 0) {
+    // into the push: the front knee gives, the back leg is driven straight, the head comes down behind the weapon
+    P.lean = (s.lean || 0) + .36 * run; P.head = (s.head || 0) + .16 * run; P.chest = (s.chest || 0) + .1 * run; P.twist = (s.twist || 0) + .08 * run;
+    stance(.3 + .35 * run, .2 + .45 * run, -.3 - .35 * run, .14, -1.3 * run);
+    // and he shivers with the emitter
+    const j = Math.floor(t * 24) & 1; if (k === 'nanite_sprayer') P.aF = aim - .1 + Math.sin(t * 9) * .12; else if (j) { P.lean -= .07 * run; P.y = (P.y || 0) - .5 * run; P.head -= .05 * run; } }
+  else stance(.3, .2, -.3, .14, -.3);
+  if (K > 0) { const m = k === 'flare_caster' ? 1 : .55; P.lean = (P.lean || 0) - .45 * K * m; P.head = (P.head || 0) - .2 * K * m; P.twist = (P.twist || 0) - .18 * K * m;
+    if (still) { P.hF = (P.hF || 0) - .35 * K * m; P.kF = (P.kF || 0) + .5 * K * m; P.y = (P.y || 0) - .9 * K * m; } }
+  if (sp > 0) { P.lean = (P.lean || 0) + .3 * sp; P.head = (P.head || 0) - .1 * sp; P.chest = (P.chest || 0) + .15 * sp; stance(.3 + .45 * sp, .2 + .55 * sp, -.3 - .45 * sp, .14 + .2 * sp, -2.2 * sp); }
+  if (S.rl != null) { const w = EI(Math.min(1, S.rl / .15, (1 - S.rl) / .15)); if (S.vent) {
+      // too hot: he holds it away, turns his face from the steam and flaps his free hand
+      P.head = (s.head || 0) - .28 * w; P.lean = (s.lean || 0) - .18 * w; P.aF = L(w, P.aF, 1.6 + Math.sin(t * 17) * .7); P.eF = L(w, P.eF, 1.0); stance(.34, .3, -.34, .2, -.5); }
+    else { const u = S.rl; P.head = (s.head || 0) + .2 * w; P.lean = (s.lean || 0) + .16 * w; stance(.4, .5, -.34, .3, -1.3 * w);
+      if (u < .3) { P.aF = 1.1; P.eF = .8; } else if (u < .68) { const f = EI(seg(u, .3, .68)); P.aF = L(f, .15, aim - .2); P.eF = L(f, 1.3, .5); } else { P.aF = aim - .15; P.eF = (Math.floor(t * 20) & 1) ? .25 : .65; } } }
+  for (const key of ['twist', 'lean', 'chest', 'head', 'y', 'hN', 'kN', 'hF', 'kF', 'aF', 'eF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = pose(r || p); return q || r; } catch (e) { err(e); return r; } });
+
+// ---------- foes that were hit keep the mark of what hit them ----------
+const MARKS = []; for (let i = 0; i < 8; i++) MARKS.push({ m: null, k: null, t0: -9, life: 1 });
+const MLIFE = { cryo_thrower: 1.3, thermal_lance: .9, nanite_sprayer: 1.1, sonic_emitter: .35, beam_cutter: .22, flare_caster: .7 };
+function mark(m, k) { if (!m || !MLIFE[k]) return; const t = now(); let q = null, old = null;
+  for (const e of MARKS) { if (e.m === m && e.k === k) { q = e; break; } if (!old || e.t0 + e.life < old.t0 + old.life) old = e; }
+  q = q || old; q.m = m; q.k = k; q.t0 = t; q.life = MLIFE[k]; BL.stat.marks++; }
+if (typeof cbStrike === 'function') cbStrike = extendFn(cbStrike, o => function (m) { const r = o.apply(this, arguments);
+  try { const a = CB.atk; if (r && BL.on && a && a.ak && KINDS[a.ak.id]) mark(m, a.ak.id); } catch (e) { err(e); } return r; });
+for (const k of ['flare_caster', 'nanite_sprayer']) if (AKS.P[k]) { const h0 = AKS.P[k].hit; AKS.P[k].hit = function (p, m) { if (h0) h0.apply(this, arguments); try { mark(m, k); } catch (e) { err(e); } }; }
+
+// ---------- drawing in the air ----------
+// all in world pixels on the glow pass; `dot` sets alpha, colour and a square
+let SD = 1, C2 = null;
+const dot = (x, y, c, a, w) => { C2.globalAlpha = a > 1 ? 1 : a; C2.fillStyle = c; C2.fillRect(Math.floor(x) * SD, Math.floor(y) * SD, (w || 1) * SD, (w || 1) * SD); };
+const solidAt = (x, y) => { try { return !!solid(Math.floor(x), Math.floor(y)); } catch (e) { return false; } };
+const reach = (x, y, ux, uy, R) => { for (let r = 2; r <= R; r += 2) if (solidAt(x + ux * r, y + uy * r)) return r; return R; };
+const WHITE = '#ffffff', HOT = ['#ffffff', '#ffe27a', '#ff8a30'], FIRE = ['#fff6d0', '#ffb84a', '#f9702f'];
+// sparks thrown back off a bite point
+function sparks(x, y, ux, uy, n, cols, spread, a) { const t = now(); for (let i = 0; i < n; i++) { const p = frac(t * (2.2 + hash(i, 1)) + hash(i, 2)), g = (hash(i, 3) - .5) * spread + Math.atan2(-uy, -ux), v = p * (6 + hash(i, 4) * 9);
+    const sx = x + Math.cos(g) * v, sy = y + Math.sin(g) * v + p * p * 7; dot(sx, sy, cols[p < .3 ? 0 : p < .65 ? 1 : 2], (1 - p) * a * 1.4); if (p < .35) dot(sx - Math.cos(g), sy - Math.sin(g), cols[1], (1 - p) * a * .7); } }
+const DRAW = {
+  // a hard bright beam: a white core, a cyan sheath, beads running out, a lens flare at the mouth, sparks where it bites
+  beam_cutter(x, y, ang, R, hw, u, a) { const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux, t = now(), end = reach(x, y, ux, uy, R), wide = u < .3 ? 2 : 1, sh = Math.floor(t * 40);
+    for (let r = 0; r <= end; r += 1) { const px = x + ux * r, py = y + uy * r, bead = ((r - sh * 3) % 11 + 11) % 11 < 3;
+      dot(px + nx * (1 + (wide > 1 ? 1 : 0)), py + ny * (1 + (wide > 1 ? 1 : 0)), '#1c8ab8', a * .5); dot(px - nx * (1 + (wide > 1 ? 1 : 0)), py - ny * (1 + (wide > 1 ? 1 : 0)), '#1c8ab8', a * .5);
+      if (wide > 1) { dot(px + nx, py + ny, '#5af9fe', a); dot(px - nx, py - ny, '#5af9fe', a); }
+      dot(px, py, bead ? '#c8ffff' : WHITE, a); if (bead) { dot(px + nx, py + ny, '#5af9fe', a * .9); dot(px - nx, py - ny, '#5af9fe', a * .9); } }
+    const ex = x + ux * end, ey = y + uy * end, f = 2 + (sh & 1);
+    for (let i = -f; i <= f; i++) { dot(ex + i, ey, i ? '#5af9fe' : WHITE, a * (1 - Math.abs(i) / (f + 1))); dot(ex, ey + i, i ? '#5af9fe' : WHITE, a * (1 - Math.abs(i) / (f + 1))); }
+    dot(ex - 1, ey - 1, '#c8ffff', a * .8, 2);
+    sparks(ex, ey, ux, uy, end < R ? 14 : 7, HOT, end < R ? 2.6 : 1.8, a);
+    for (let i = -2; i <= 2; i++) { dot(x + nx * i, y + ny * i, '#c8ffff', a * (1 - Math.abs(i) / 3)); } },
+  // tongues of flame in a narrow cone, embers lifting off it, the air above it wavering
+  thermal_lance(x, y, ang, R, hw, u, a) { const t = now(), front = R * Math.min(1, u * 5 + .35);
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    for (let r = 2; r < front; r += 2) { const half = Math.max(1.5, Math.tan(hw) * r * 1.25 * (r > R * .8 ? .75 : 1)); for (let k = -half; k <= half; k += 1) dot(x + ca * r - sa * k, y + sa * r + ca * k, r < R * .5 ? '#ff9a30' : '#d8481e', a * .5 * (1 - Math.abs(k) / (half + 1)), 2); }
+    for (let i = 0; i < 56; i++) { const p = frac(t * (2.4 + hash(i, 5) * .8) + i * .618), r = p * front, g = ang + (hash(i, 6) - .5) * 2 * hw * (.5 + p * 1.1) + Math.sin(t * 19 + i) * .03, px = x + Math.cos(g) * r, py = y + Math.sin(g) * r - p * p * 2;
+      dot(px, py, p < .18 ? '#ffffff' : p < .38 ? '#ffe68a' : p < .62 ? '#ffa030' : p < .84 ? '#ee5a20' : '#8c2c20', a * (1 - p * p * .55), p > .15 && p < .8 ? 2 : 1); }
+    for (let r = 1; r < front * .65; r += 1) { const c = r < R * .3 ? '#ffffff' : '#ffe68a'; dot(x + ca * r, y + sa * r, c, a); dot(x + ca * r - sa, y + sa * r + ca, c, a * .8); if (r < R * .25) dot(x + ca * r + sa, y + sa * r - ca, c, a * .8); }
+    for (let i = 0; i < 10; i++) { const p = frac(t * (.9 + hash(i, 7) * .5) + hash(i, 8)), r = R * (.35 + hash(i, 9) * .75); dot(x + ca * r + Math.sin(t * 7 + i * 2) * 2 * p, y + sa * r - p * 14, p < .4 ? '#ffd060' : '#ff6a28', a * (1 - p)); }
+    for (let j = 0; j < 3; j++) { const up = 6 + j * 3; for (let r = 8 + j * 5; r < front; r += 1) if (Math.sin(r * .55 - t * 16 + j * 2) > .35) dot(x + ca * r, y + sa * r - up - Math.sin(r * .3 - t * 11 + j) * 1.6, '#ffe8c8', a * .16); }
+    dot(x - 1, y - 1, '#ffffff', a, 2); },
+  // a spray of frost: a pale mist wedge, snow streaming out, small crystals turning in it
+  cryo_thrower(x, y, ang, R, hw, u, a) { const t = now(), front = R * Math.min(1, u * 4 + .3), ca = Math.cos(ang), sa = Math.sin(ang);
+    for (let r = 3; r < front; r += 3) { const half = Math.tan(hw) * r; for (let k = -half; k <= half; k += 2) { if (hash(Math.floor(r + k * 13), Math.floor(t * 14)) > .7) continue; dot(x + ca * r - sa * k, y + sa * r + ca * k, r < R * .55 ? '#d8f6ff' : '#8ac8ea', a * .42 * (1 - r / (R * 1.25)), 2); } }
+    for (let i = 0; i < 58; i++) { const p = frac(t * (1.7 + hash(i, 11) * .9) + i * .618), r = p * front, g = ang + (hash(i, 12) - .5) * 2 * hw * (.25 + p * .85);
+      const px = x + Math.cos(g) * r, py = y + Math.sin(g) * r + p * p * 3 + Math.sin(t * 9 + i) * p * 1.5; dot(px, py, p < .3 ? '#ffffff' : p < .7 ? '#c8f4ff' : '#7ac0e8', a * (1 - p * .5), p > .5 && i % 3 === 0 ? 2 : 1);
+      if (i % 3 === 1) dot(px - Math.cos(g) * 2, py - Math.sin(g) * 2, '#9ad8f0', a * .55 * (1 - p)); }
+    for (let i = 0; i < 6; i++) { const p = frac(t * 1.3 + i / 6), r = 6 + p * (front - 6), g = ang + (hash(i, 13) - .5) * 1.7 * hw, px = x + Math.cos(g) * r, py = y + Math.sin(g) * r, al = a * (1 - p * p), rot = (Math.floor(t * 12) + i) & 1, s = p < .2 ? 1 : 2;
+      dot(px, py, '#ffffff', al); for (let q = 1; q <= s; q++) { const c = q === 2 ? '#8ad0f0' : '#e8fcff'; if (rot) { dot(px + q, py, c, al); dot(px - q, py, c, al); dot(px, py + q, c, al); dot(px, py - q, c, al); } else { dot(px + q, py + q, c, al); dot(px - q, py - q, c, al); dot(px + q, py - q, c, al); dot(px - q, py + q, c, al); } } }
+    dot(x - 1, y - 1, '#ffffff', a, 2); },
+  // pressure arcs rolling out, thick at the front, dust thrown off them
+  sonic_emitter(x, y, ang, R, hw, u, a) { const t = now();
+    for (let k = 0; k < 4; k++) { const p = u * 1.7 - k * .2; if (p < 0 || p > 1.25) continue; const r = 7 + (R - 7) * Math.min(1, p), al = a * (1 - Math.max(0, p - .7) * 1.7) * (1 - k * .12), step = .9 / r;
+      for (let g = -hw; g <= hw; g += step) { const q = ang + g, edge = 1 - Math.abs(g) / (hw * 1.25), cx = Math.cos(q), sy = Math.sin(q), wob = k % 2 ? Math.sin(g * 34 + t * 30) * .6 : 0;
+        dot(x + cx * (r + wob), y + sy * (r + wob), k ? '#8ff0f8' : WHITE, al * (.55 + edge * .6)); if (!k) dot(x + cx * (r + 1), y + sy * (r + 1), '#c8f8ff', al * edge); if (edge > .35) dot(x + cx * (r - 1 + wob), y + sy * (r - 1 + wob), '#40c0d8', al * edge * .8); if (!k && edge > .6) dot(x + cx * (r - 2), y + sy * (r - 2), '#236888', al * .55); } }
+    for (let i = 0; i < 12; i++) { const p = frac(t * 2.6 + hash(i, 21)), g = ang + (hash(i, 22) - .5) * 2 * hw, r = 6 + p * (R - 6) * Math.min(1, u * 3); dot(x + Math.cos(g) * r, y + Math.sin(g) * r, '#c8f8ff', a * (1 - p) * .8); }
+    const b = u < .25 ? 3 : 2; for (let q = 0; q < 12; q++) { const g = q / 12 * 6.2832; dot(x + Math.cos(g) * b * .6, y + Math.sin(g) * b, '#c8f8ff', a * (1 - u)); } } };
+// the lights of this frame (a fixed pool: nothing is made per frame)
+const LP = []; for (let i = 0; i < 6; i++) LP.push({ x: 0, y: 0, r: 0, g: 0, b: 0, radius: 0, until: -9 });
+function lamp(i, x, y, r, g, b, radius, life) { const l = LP[i]; l.x = Math.round(x); l.y = Math.round(y); l.r = r; l.g = g; l.b = b; l.radius = radius; l.until = now() + (life || .09); }
+const BEAMLIGHT = { beam_cutter: [.35, 1.05, 1.15, 46], thermal_lance: [1.5, .75, .28, 62], cryo_thrower: [.45, .8, 1.15, 56], sonic_emitter: [.35, .75, .85, 40] };
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (Ls) { o.apply(this, arguments); if (!BL.on) return; const t = now(); for (const l of LP) if (t < l.until) Ls.push(l); });
+
+// the cone drawn by the attack (attackkinds3_game.js adds one per shot): mine are tagged with their kind and drawn here, from the muzzle
+const addFx0 = AKS.fxAdd;
+AKS.fxAdd = f => { try { if (BL.on && f && (f.k === 'cone' || f.k === 'cut')) { const d = heldD(); if (d) { f.wk = d.k; if (f.k === 'cone') fired(d.k, f.ttl); } } } catch (e) { err(e); } return addFx0(f); };
+const cone0 = AKS.P.fx_cone;
+AKS.P.fx_cone = function (f, u, put) { const D = f.wk && DRAW[f.wk]; if (!BL.on || !D) return cone0.apply(this, arguments);
+  let m = null; try { m = window.Muzzle && f.follow && heldSt() ? Muzzle.at(player, itSel(), { face: f.f }) : null; } catch (e) { err(e); }
+  const x = m ? m.x : f.sx, y = m ? m.y : f.sy, ang = Math.atan2(Math.cos(f.ang), f.f * Math.sin(f.ang)), a = Math.min(1, (1 - u) * 3.2);
+  C2 = ctx; D(x, y, ang, f.R, f.hw, u, a); BL.stat.fx++;
+  const c = BEAMLIGHT[f.wk], fl = .9 + .1 * Math.sin(now() * 47), far = Math.min(f.R * .6, reach(x, y, Math.cos(ang), Math.sin(ang), f.R));
+  lamp(0, x + Math.cos(ang) * 4, y + Math.sin(ang) * 4, c[0] * fl * a, c[1] * fl * a, c[2] * fl * a, c[3]); lamp(1, x + Math.cos(ang) * far, y + Math.sin(ang) * far, c[0] * .7 * a, c[1] * .7 * a, c[2] * .7 * a, c[3] * .8);
+  ctx.globalAlpha = 1; };
+// Overcut: the long cut, a fat white flash that thins to a burning seam
+const cut0 = AKS.P.fx_cut;
+AKS.P.fx_cut = function (f, u, put) { if (!BL.on || f.wk !== 'beam_cutter') return cut0 && cut0.apply(this, arguments);
+  C2 = ctx; const nx = -f.uy, ny = f.ux, a = Math.min(1, (1 - u) * 1.8), w = u < .2 ? 3 : u < .45 ? 2 : 1, e = Math.min(f.R, f.R * u * 5 + 8), t = now();
+  for (let r = 3; r <= e; r += 1) { const x = f.sx + f.ux * r, y = f.sy + f.uy * r;
+    for (let k = -w; k <= w; k++) dot(x + nx * k, y + ny * k, Math.abs(k) === w && w > 1 ? '#1c8ab8' : Math.abs(k) > 0 && w > 1 ? '#5af9fe' : WHITE, a * (Math.abs(k) === w && w > 1 ? .6 : 1));
+    if (u > .3 && hash(r, 3) < .12) dot(x + nx * 2 * (hash(r, 4) - .5), y - (u - .3) * 14 * hash(r, 5), hash(r, 6) < .5 ? '#ffe27a' : '#ff8a30', a); }
+  sparks(f.sx + f.ux * e, f.sy + f.uy * e, f.ux, f.uy, 14, HOT, 3, a);
+  for (let i = 0; i < 3; i++) lamp(i, f.sx + f.ux * e * (i + .5) / 3, f.sy + f.uy * e * (i + .5) / 3, .4 * a, 1.2 * a, 1.3 * a, 52);
+  ctx.globalAlpha = 1; };
+
+// the flare in flight: a white heart, a burning star, sparks and smoke behind (its ember trail is ProjTrail's)
+const FLARES = []; for (let i = 0; i < 3; i++) FLARES.push({ x: 0, y: 0, t0: -9 });
+let flareN = 0;
+BL.flares = FLARES; BL.marks = MARKS; BL.lamps = LP;
+if (AKS.P.flare_caster) AKS.P.flare_caster.draw = function (p) { C2 = ctx; const v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v, x = p.x, y = p.y, t = now(), f = 3 + (Math.floor(t * 30) & 1) * 2;
+  for (let i = 1; i <= 7; i++) dot(x - ux * i * 3 + Math.sin(t * 21 + i * 2) * i * .35, y - uy * i * 3 - i * .3, i < 3 ? '#ffd060' : i < 5 ? '#f9702f' : '#8a6a62', (1 - i / 8) * .9, i > 3 ? 2 : 1);
+  sparks(x, y, ux, uy, 8, FIRE, 1.4, 1);
+  for (let i = -f; i <= f; i++) { const al = 1 - Math.abs(i) / (f + 1); dot(x + i, y, '#ffb84a', al); dot(x, y + i, '#ffb84a', al); }
+  dot(x - 2, y - 1, '#ffc850', 1, 4); dot(x - 1, y - 2, '#ffc850', 1, 2); dot(x - 1, y - 1, WHITE, 1, 2); ctx.globalAlpha = 1; };
+// the swarm: green motes boiling round a core, a few joined by threads, the older cloud looser
+function swarm(x, y, age, n, r0, alpha) { const t = now(), u = Math.min(1, age / 1.9); let lx = 0, ly = 0;
+  for (let i = 0; i < n; i++) { const sp = 2.4 + hash(i, 31) * 4, g = i * 2.399 + t * sp * (i & 1 ? 1 : -1), r = r0 * (.2 + hash(i, 32) * .85) * (1 + u * .45) * (.85 + .15 * Math.sin(t * 7 + i)), px = x + Math.cos(g) * r, py = y + Math.sin(g * 1.3) * r * .72;
+    if (u > .7 && hash(i, 33) < (u - .7) * 3) continue;
+    const c = i % 7 === 0 ? '#eaffd8' : i % 3 === 0 ? '#3cc44c' : i % 2 ? '#8cf66a' : '#1f7a3c'; dot(px, py, c, alpha, i % 7 === 0 ? 2 : 1); dot(px - Math.cos(g + 1.57) * (i & 1 ? 1.5 : -1.5), py - Math.sin(g * 1.3 + 1.57), c, alpha * .45);
+    if (i % 6 === 1) { lx = px; ly = py; } else if (i % 6 === 2 && lx) for (let k = 1; k < 4; k++) dot(lx + (px - lx) * k / 4, ly + (py - ly) * k / 4, '#8cf66a', alpha * .3); } }
+if (AKS.P.nanite_sprayer) { AKS.P.nanite_sprayer.noTrail = true;
+  AKS.P.nanite_sprayer.draw = function (p) { C2 = ctx; const r = 7 + Math.min(1, p.akT / .5) * 3; for (let i = 0; i < 10; i++) dot(p.x + (hash(i, 34) - .5) * r * 1.6 - 1, p.y + (hash(i, 35) - .5) * r - 1, '#2e9a48', .16, 3); swarm(p.x, p.y, p.akT, 46, r, 1); ctx.globalAlpha = 1; }; }
+const MARK = {
+  cryo_thrower(B, u, t) { const a = 1 - u * u, w = B[2] - B[0], h = B[3] - B[1];
+    for (let i = 0; i < 9; i++) { const x = B[0] + hash(i, 41) * w, y = i < 4 ? B[1] + hash(i, 42) * 2 : B[1] + hash(i, 43) * h, s = i < 4 ? 2 : 1;
+      dot(x, y, '#ffffff', a); for (let q = 1; q <= s; q++) { dot(x + q, y, '#8ad0f0', a * .9); dot(x - q, y, '#8ad0f0', a * .9); dot(x, y - q, '#c8f4ff', a); dot(x, y + q, '#c8f4ff', a * .7); } }
+    for (let i = 0; i < 12; i++) dot(B[0] + hash(i, 49) * w, B[3] - 1 - (i % 3 === 0 ? 1 : 0), i & 1 ? '#c8f4ff' : '#ffffff', a * .8); },
+  thermal_lance(B, u, t) { const a = 1 - u; for (let i = 0; i < 9; i++) { const p = frac(t * 1.8 + hash(i, 44)), x = B[0] + hash(i, 45) * (B[2] - B[0]); dot(x + Math.sin(t * 9 + i) * p * 2, B[3] - 2 - hash(i, 46) * (B[3] - B[1]) * .7 - p * 9, p < .35 ? '#ffe68a' : p < .7 ? '#ff8a30' : '#8c2c20', a * (1 - p), p < .4 && i & 1 ? 2 : 1); } },
+  nanite_sprayer(B, u, t) { const a = 1 - u * u, w = B[2] - B[0], h = B[3] - B[1]; for (let i = 0; i < 14; i++) { const x = B[0] + frac(hash(i, 47) + Math.sin(t * 3 + i) * .12) * w, y = B[1] + frac(hash(i, 48) + t * .35 * (i & 1 ? 1 : -1)) * h; dot(x, y, i % 3 ? '#8cf66a' : '#eaffd8', a); } },
+  sonic_emitter(B, u, t) { const a = 1 - u, cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, r = (B[2] - B[0]) / 2 + 2 + u * 7; for (let g = -.9; g <= .9; g += 1.2 / r) { dot(cx + Math.cos(g) * r, cy + Math.sin(g) * r, '#c8f8ff', a); dot(cx - Math.cos(g) * r, cy + Math.sin(g) * r, '#8ff0f8', a * .8); } },
+  beam_cutter(B, u, t) { const cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2; dot(cx - 1, cy - 1, WHITE, 1 - u, 3); sparks(cx, cy, player.face || 1, 0, 10, HOT, 3.2, 1 - u); },
+  flare_caster(B, u, t) { const cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2; sparks(cx, cy, 0, 1, 12, FIRE, 5, 1 - u); } };
+// over the shots: marks on foes, burnt flares on the ground, the swarm move's green, the vents' steam
+function overlay(Sd) { if (!BL.on) return; const t = now(); SD = Sd; C2 = ctx; ctx.save(); ctx.imageSmoothingEnabled = false;
+  for (const q of MARKS) { if (!q.m) continue; const u = (t - q.t0) / q.life; if (u < 0 || u >= 1 || q.m.dead) { q.m = null; continue; } const B = Mobs.box ? Mobs.box(q.m) : [q.m.x, q.m.y, q.m.x + q.m.w, q.m.y + q.m.h]; MARK[q.k](B, u, t); }
+  for (const f of FLARES) { const u = (t - f.t0) / 2.4; if (u < 0 || u >= 1) continue; const a = 1 - u * u, fl = 2 + Math.round(2 * a * (.6 + .4 * Math.sin(t * 31 + f.x)));
+    dot(f.x - 2, f.y, '#4a3840', 1, 4); dot(f.x - 1, f.y - 1, u < .7 ? '#ffc850' : '#c8482e', 1, 2); for (let i = 1; i <= fl; i++) dot(f.x + Math.sin(t * 17 + i) * .8, f.y - 1 - i, i < 2 ? WHITE : i < 3 ? '#ffd060' : '#f9702f', a);
+    for (let i = 0; i < 6; i++) { const p = frac(t * .8 + i / 6); dot(f.x + Math.sin(t * 3 + i) * p * 4, f.y - 4 - p * 18, p < .25 ? '#ffb84a' : '#8a7a78', a * (1 - p) * .8, p > .4 ? 2 : 1); } }
+  const K3 = window.KindMoves3, cl = K3 && K3.cloud; if (cl) { swarm(cl.x, cl.y, 0, 30, cl.on ? 9 : 6, 1); lamp(5, cl.x, cl.y, .25, .95, .35, 34); }
+  const d = heldD(); if (d) { const S = state(); if (S.vent) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, f = player.face || 1;
+      for (let i = 0; i < 14; i++) { const p = frac(t * 1.9 + i / 14), x = h.x + f * (1 + hash(i, 51) * 9) + Math.sin(t * 8 + i) * p * 3, y = h.y - 4 - p * 16; dot(x, y, p < .3 ? '#ffffff' : p < .65 ? '#c8d0dc' : '#8a94a6', (1 - p) * S.heat + .15, p > .3 ? 2 : 1); } }
+    else if (S.heat > .6) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, f = player.face || 1; for (let i = 0; i < 4; i++) { const p = frac(t * 1.2 + i / 4); dot(h.x + f * (2 + i * 2), h.y - 5 - p * 9, '#c8d0dc', (1 - p) * (S.heat - .6) * 2); } } }
+  ctx.restore(); }
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { SD = Sd; o.apply(this, arguments); try { overlay(Sd); } catch (e) { err(e); } });
+
+// ---------- shots, sounds, the burnt flare ----------
+const say = (name, vol, pitch) => { try { snd(name, vol, player.x + 3, player.y + 6, { pitch }); } catch (e) { globalThis.softFail?.(e); } };
+// layered over the weapon's own report (weaponfeel): the catch of the thing when a stream starts, a small layer while it runs
+const START = { beam_cutter: [['tick', .5, 2.6], ['thud', .3, 2.1]], thermal_lance: [['tick', .5, 1.4], ['thud', .55, .8], ['whoosh', .4, .55]], cryo_thrower: [['tick', .45, 2.2], ['whoosh', .4, 2.4]],
+  sonic_emitter: [['thud', .55, .55], ['tick', .3, .7]], flare_caster: [['thud', .5, .9], ['tick', .5, 1.2]], nanite_sprayer: [['tick', .35, 3], ['whoosh', .2, 2.8]] };
+const STOP = { beam_cutter: ['tick', .25, .8], thermal_lance: ['whoosh', .3, 1.5], cryo_thrower: ['whoosh', .25, 2.8] };
+let streaming = null, beat = 0;
+function fired(k, ttl) { const t = now(); if (t - BL.shot > .4 || t >= BL.live) { BL.start = t; for (const s of START[k] || []) say(s[0], s[1], s[2]); }
+  else if (++beat % 2 === 0) { if (k === 'thermal_lance') say('tick', .18, .7 + hash(beat, 61) * .5); else if (k === 'cryo_thrower') say('tick', .14, 2.8 + hash(beat, 62)); else if (k === 'sonic_emitter') say('thud', .2, .65); }
+  BL.shot = t; BL.live = Math.max(BL.live, t + (ttl || .15)); streaming = k; }
+if (typeof fireShots === 'function') fireShots = extendFn(fireShots, o => function (p) { const d = p === player && BL.on ? heldD() : null, n0 = CB.proj.length, r = o.apply(this, arguments);
+  // the flares are followed from the moment they leave (one that bursts in the same frame still leaves its ember)
+  try { for (let i = n0; i < CB.proj.length && d; i++) if (CB.proj[i].o && CB.proj[i].o.ak === 'flare_caster' && flying.length < 6) flying.push(CB.proj[i]); } catch (e) { err(e); }
+  try { if (d && (d.k === 'flare_caster' || d.k === 'nanite_sprayer')) { const t = now(); if (d.k === 'flare_caster' || t - BL.shot > .4) for (const s of START[d.k]) say(s[0], s[1], s[2]); else say('tick', .16, 2.6 + hash(beat++, 63)); BL.shot = t; if (d.k === 'nanite_sprayer') { if (t >= BL.live) BL.start = t; BL.live = t + .25; } } } catch (e) { err(e); } return r; });
+if (typeof WM_DO !== 'undefined') for (const k in KINDS) if (WM_DO[k]) { const f0 = WM_DO[k]; WM_DO[k] = function () { const r = f0.apply(this, arguments); if (r) BL.special = now(); return r; }; }
+let was = { vent: false, rl: null }, flying = [];
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try {
+  const t = now();
+  // a flare that has just burst stays burning where it was
+  for (let i = flying.length - 1; i >= 0; i--) { const p = flying[i]; if (p.life > 0 && CB.proj.indexOf(p) >= 0) continue; flying.splice(i, 1); const f = FLARES[flareN++ % FLARES.length]; f.x = Math.round(p.x); f.y = Math.round(p.y); for (let k = 0; k < 12 && !solidAt(f.x, f.y + 1); k++) f.y++; f.t0 = t; }
+  let n = 2; for (const p of CB.proj) { if (!p.o || !(p.life > 0)) continue; if (p.o.ak === 'flare_caster') { if (n < 5) lamp(n++, p.x, p.y, 1.8, 1.05, .45, 96); } else if (p.o.ak === 'nanite_sprayer' && n < 5) lamp(n++, p.x, p.y, .2, .85, .3, 30); }
+  const K3 = window.KindMoves3; if (K3 && K3.flare) lamp(5, K3.flare.x, K3.flare.y, 1.9, 1.2, .5, 120);
+  for (const f of FLARES) { const u = (t - f.t0) / 2.4; if (u >= 0 && u < 1 && n < 5) { const k = (1 - u * u) * (.9 + .1 * Math.sin(t * 23 + f.x)); lamp(n++, f.x, f.y - 3, 1.7 * k, .85 * k, .32 * k, 84); } }
+  const d = heldD(); if (!d) { was.rl = null; was.vent = false; streaming = null; return; }
+  if (streaming && t > BL.live + .12) { const s = STOP[streaming]; if (s) say(s[0], s[1], s[2]); streaming = null; }
+  const S = state(), u = S.rl;
+  if (S.vent && !was.vent) { say('whoosh', .6, .7); say('tick', .5, .6); say('thud', .35, 1.5); }
+  if (!S.vent && was.vent) { say('tick', .45, 1.9); BL.seated = t; }
+  if (!S.vent && was.rl != null && u != null) { if (was.rl < .08 && u >= .08) say('tick', .4, .8); if (was.rl < .68 && u >= .68) { say('thud', .4, 1.5); say('tick', .4, 1.7); } }
+  was.rl = u; was.vent = S.vent; } catch (e) { err(e); } });
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { for (const q of MARKS) q.m = null; for (const f of FLARES) f.t0 = -9; for (const l of LP) l.until = -9; flying.length = 0; BL.live = -9; });
+
+// ---------- the launch points ----------
+if (window.Muzzle && Muzzle.PER_ITEM) for (const id in DESIGN) { const d = DESIGN[id]; Muzzle.PER_ITEM[id] = { mode: 'tip', s: d.tip[0] - d.grip[0] + .5, y: d.tip[1] - d.grip[1] + .5 }; }
+
+// ---------- the text: what they do (they were written as stone throwers) ----------
+const TEXT = {
+  beam_cutter: 'Claws around a beam heart. Hold click for a short hard beam; on power cells it cuts rock too. It heats up and must cool. Its move cuts a long line and stuns.',
+  rimesteel_cryo_thrower: 'A frosted bottle and a trumpet. Hold click to spray frost on every foe in a cone. It heats up and must cool. Its move freezes foes and water.',
+  floe_thrower: 'Two bottles over a wide mouth. Hold click to spray frost on every foe in a cone. It heats up and must cool. Its move freezes foes and water.',
+  rime_sprayer: 'A long wand hung with ice. Hold click to spray frost on every foe in a cone. It heats up and must cool. Its move freezes foes and water.',
+  emberite_thermal_lance: 'A long lance with a hot tip. Hold click for a short, narrow flame. It heats up and must cool. Its move bursts fire: frozen foes shatter.',
+  vent_lance: 'A thick lance with glowing slots. Hold click for a short, narrow flame. It heats up and must cool. Its move bursts fire: frozen foes shatter.',
+  caldera_lance: 'A lance with three hot prongs. Hold click for a short, narrow flame. It heats up and must cool. Its move bursts fire: frozen foes shatter.',
+  nightsteel_sonic_emitter: 'A horn with a ringed dish. Hold click for pulses that hit every foe in a fan. It heats up and must cool. Its move makes a ping that draws foes.',
+  pool_emitter: 'A wide bowl of a horn. Hold click for pulses that hit every foe in a fan. It heats up and must cool. Its move makes a ping that draws foes.',
+  echo_emitter: 'A long tuning fork in a coil. Hold click for pulses that hit every foe in a fan. It heats up and must cool. Its move makes a ping that draws foes.',
+  nightsteel_flare_caster: 'A heavy tube of flares. Hold click to lob flares that burst and light the dark. Burns fuel. Its move is a small sun.',
+  moonsilver_flare_caster: 'A slim tube with a crescent mouth. Hold click to lob flares that burst and light the dark. Burns fuel. Its move is a small sun.',
+  lure_caster: 'A tube with a hooked lantern. Hold click to lob flares that burst and light the dark. Burns fuel. Its move is a small sun.',
+  glow_caster: 'A bell mouth under a jar of light. Hold click to lob flares that burst and light the dark. Burns fuel. Its move is a small sun.',
+  emberite_nanite_sprayer: 'A glass tank on a thin wand. Hold click for swarms that drift through foes. Burns fuel. Its move eats a foe\'s shield.',
+  gravite_nanite_sprayer: 'A wand with a vial under it. Hold click for swarms that drift through foes. Burns fuel. Its move eats a foe\'s shield.',
+  slag_sprayer: 'A square hopper and a heavy snout. Hold click for swarms that drift through foes. Burns fuel. Its move eats a foe\'s shield.',
+  rust_sprayer: 'A long wand wound with a hose. Hold click for swarms that drift through foes. Burns fuel. Its move eats a foe\'s shield.' };
+BL.TEXT = TEXT;
+for (const id in TEXT) { const d = Items.def(id); if (d) d.desc = TEXT[id]; }
+// none of them throws anything: the sling body's "Throw speed" line and "click · stone" go
+const HINT = { beam_cutter: 'click · beam', thermal_lance: 'click · flame', cryo_thrower: 'click · frost', sonic_emitter: 'click · sound', flare_caster: 'click · flare', nanite_sprayer: 'click · swarm' };
+for (const k in HINT) { const K = Items.KINDS && Items.KINDS[k]; if (!K) continue; K.hint = HINT[k]; if (K.rows) { const rows0 = K.rows; K.rows = function () { const r = rows0.apply(this, arguments); return Array.isArray(r) ? r.filter(q => !(q && q[0] === 'Throw speed')) : r; }; } }
 })();
 // Facing left the hero's idle arm angle is stored negated, and a swing starts from it (CB.atk.from = rig.a): the wind-up then ran the long way round, under his feet,
 // for every melee weapon (sword, dagger, spear, hammer, halberd). Mirrored back once, here, for all of them. Looks only: the hit sweep runs a0..a1.
@@ -82721,7 +83231,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="5ee17e2d5759";
+<script>window.GD_BUILD="c46948e883f4";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
