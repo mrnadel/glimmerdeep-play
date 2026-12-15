@@ -80573,6 +80573,593 @@ function text() { for (const id in DESIGN) { const d = Items.def(id); if (!d || 
     else if (d.kind === 'return_disc') d.desc = d.desc.replace(/Click to throw a stone.*$/, 'Click to throw it: it bounces off walls, cuts through 2 foes and flies back, hitting again. 3 throws that refill.'); } }
 text(); if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) { let t = 0; Mobs.hooks.tick.push(dt => { if (t < 3 && (t += dt) >= 3) text(); }); }
 })();
+// The gadget tech weapons (weapon pass 2026-12-15): prism, tether whip, grav tether, sentry orb, drone rack, mine layer. Looks only: no damage, speed, cooldown, ammo,
+// count or hit shape is read for anything but drawing, and none is changed. Concepts: previews/gpt_icons/concept/gadget_types_a.png, gadget_types_b.png.
+//  - HELD, one design per item, 1 px strokes, no outline ring, drawn over the body with his hands on it; the weapon carries its own state (never words): the prism's crystal drains
+//    from the tip as charges are spent, the orb cradle stands empty with no orb ready, the rack's docks show the drones ready, the mine layer's lamps the mines ready, the
+//    tether's reel glows with heat.
+//  - BODY: a braced aim that focuses then kicks (prism), a wind behind the head and a stepping lash (whip), a lean against the pull (grav tether), a raised summon and push (orb),
+//    a point-and-tap (rack), a dip and lob (mines).
+//  - IN THE AIR: a white needle with a rainbow edge, a chain lash that unrolls and cracks at its tip, a twisting beam with pulses running home and brackets on what it holds, an
+//    eye orb that looks at its prey and charges before it fires, drones with spinning rotors, armed mines that blink.
+// Cost: all drawing is from the clock; the light records are a fixed pool.
+(function () {
+'use strict';
+const HL = window.HeldLooks, AKS = window.AttackKinds;
+if (!HL || !HL.look || !AKS || typeof Items === 'undefined' || typeof extendFn !== 'function') return;
+const GX = window.GadgetLooks = { on: true, shot: -9, special: -9, live: 0, start: -9, last: null, crack: null, stat: { drawn: 0, fx: 0, err: 0 } };
+const now = () => typeof time === 'number' ? time : 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const seg = (u, a, b) => clamp((u - a) / (b - a), 0, 1), frac = v => v - Math.floor(v), TAU = Math.PI * 2;
+const err = e => { GX.stat.err++; globalThis.softFail?.(e); };
+const hex = HL.util.hex, css = c => '#' + c.map(v => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+
+// ---------- the designs (data) ----------
+// g: the grid, muzzle to the right: h l m d e = the item's metal light to deep, w u y = wood, K k = gold and its shade, A a b c = the glow (light to dark), R r = rope, X = rubber,
+// 1..5 = a charge lamp. grip [col,row] the trigger hand, fg the second hand, tip the muzzle. glow: the four glow colours. tint: the metal (else the item's colour).
+const DESIGN = {
+  // ----- prisms: a cut crystal held in claws -----
+  glimmer_prism: { k: 'prism', glow: ['#ffffff', '#a8f4ff', '#3fc2de', '#1c6a8c'], tint: '#d8a84c', grip: [2, 3], fg: [7, 4], tip: [19, 3], cryst: [9, 19], g: [
+    '.........KK.........',
+    '........Kk.AAAa.....',
+    '.......Kk.AaaaaaAa..',
+    'wKwKwwwKKAaaAAaaaaAA',
+    'uKuKuuukKbbbbbaaab..',
+    '.y.y....kk.ccccbb...',
+    '.........kk.........'] },
+  ancient_prism: { k: 'prism', glow: ['#fff8d0', '#ffd860', '#d9921c', '#7c4a14'], tint: '#84a888', grip: [2, 3], fg: [7, 4], tip: [19, 3], cryst: [9, 19], g: [
+    '.......hllll........',
+    '......lm..AAAAAa....',
+    '......ld.AaaaAaaaA..',
+    'wKwKwwlmmAaAAaaaaaAA',
+    'uKuKuumdmbbbbbbbbbb.',
+    '.y.y..md..cccccccb..',
+    '.......ddddd........'] },
+  cave_glass_prism: { k: 'prism', glow: ['#ffffff', '#e4c4ff', '#a878d8', '#5c3c90'], tint: '#d8a84c', grip: [2, 3], fg: [7, 4], tip: [19, 3], cryst: [9, 19], g: [
+    '...........AAa......',
+    '.........AAabb......',
+    '......KKAaab........',
+    'wKwKwwwKkAAaaaaaAAAA',
+    'uKuKuuukKbbbaaaabb..',
+    '.y.y..kkKab.........',
+    '..........abbc......'] },
+  // ----- grav tethers: a reel on a gun body with a claw at the mouth (the claw is drawn by code: it opens when it has hold of something) -----
+  moonsilver_grav_tether: { k: 'grav_tether', glow: ['#ffffff', '#e4c8ff', '#a070e0', '#503890'], tint: '#c4cce4', grip: [2, 3], fg: [10, 4], tip: [15, 3], g: [
+    '....hhhhh.......',
+    '...hllOlld......',
+    '...hlAaAmd..hh..',
+    'wKwKhAkAmmhhhmmm',
+    'uKuKmaAamdmmmddd',
+    '.y.y.mmmd..dd...',
+    '..yy..dd........'] },
+  crater_rope_tether: { k: 'grav_tether', glow: ['#ffe8c0', '#ffb048', '#e06a1c', '#8c3418'], tint: '#b8bcc8', grip: [2, 3], fg: [10, 4], tip: [15, 3], g: [
+    '....RRRRR.......',
+    '...RrROrRR......',
+    '..hRrRrRrRr.hh..',
+    'wKwKrRRKRRrhhhmm',
+    'uKuKRrRrRrRmmmdd',
+    '.y.yrRrRrRr.....',
+    '..yy.rrrrr......'] },
+  dust_line_tether: { k: 'grav_tether', glow: ['#fff6c0', '#ffd838', '#d8a418', '#7c5c10'], tint: '#7c7484', grip: [2, 3], fg: [10, 4], tip: [15, 3], g: [
+    '....KKKKK.......',
+    '...XXKOKXX......',
+    '..XKKXXXKKX.hh..',
+    'wKwKXXAKAXXhhhmm',
+    'uKuKKXXXKKXmmmdd',
+    '.y.yXKKXXKX.....',
+    '..yy..XXX.......'] },
+  // ----- mine layers: a launcher with the mines showing in its window, one lamp per mine ready -----
+  gravite_mine_layer: { k: 'mine_layer', glow: ['#ffd8ff', '#e070ff', '#a030d0', '#581c80'], tint: '#8c74b0', grip: [2, 4], fg: [9, 6], tip: [19, 3], g: [
+    '.....hh.............',
+    '...hhllhhhhhhhhhhh..',
+    '..hlllllllllllllllm.',
+    'wKwKlAamm1d2d3d4ddmd',
+    'uKuKmaammhXhXhXhXmmd',
+    '.y.y.mmmdddddddddddd',
+    '..yy................'] },
+  plateau_layer: { k: 'mine_layer', glow: ['#fffad0', '#ffe060', '#e0a820', '#806010'], tint: '#a098b4', grip: [2, 4], fg: [10, 6], tip: [21, 3], g: [
+    '..KK..................',
+    '..hhhhhhhhhhhhhhhhhh..',
+    '.hllAlAlAlAllllllllmm.',
+    'wKwKmmmmmmmmmmmmmmmmd.',
+    'uKuKmm1X2X3X4Xmmddddd.',
+    '.y.ydddhlhlhlhmd......',
+    '..yy...dddddddd.......'] },
+  gorge_layer: { k: 'mine_layer', glow: ['#ffd8c0', '#ff8c48', '#e0501c', '#802c10'], tint: '#88708c', grip: [2, 4], fg: [8, 6], tip: [16, 3], g: [
+    '....KK...........',
+    '...hhhhhhhhhhh...',
+    '..hllAAllllllllh.',
+    'wKwKmAamm1d2dmmmd',
+    'uKuKmmmmm3d4dmmmd',
+    '.y.ymddhXhXhXhddd',
+    '..yy..dddddddd...'] },
+  // ----- sentry orbs: a cradle in the hand, the orb itself floats over it (ORB below) -----
+  star_sentry_orb: { k: 'sentry_orb', glow: ['#ffffff', '#9cf0ff', '#38b8e8', '#1c5c90'], tint: '#c0ccea', grip: [2, 1], orb: 'star', g: [
+    '.......h.h',
+    'wKwKwhhm.m',
+    'uKuKummmmd',
+    '.y.y......'] },
+  moonsilver_sentry_orb: { k: 'sentry_orb', glow: ['#ffffff', '#e8b8ff', '#a858d8', '#582c80'], tint: '#e0d4ee', grip: [2, 1], orb: 'moon', g: [
+    '..........',
+    'wKwKwhh..h',
+    'uKuKummmmm',
+    '.y.y......'] },
+  watcher_orb: { k: 'sentry_orb', glow: ['#e8ffe0', '#70f0a0', '#28b060', '#14603c'], tint: '#7c5c70', grip: [2, 1], orb: 'watch', g: [
+    '.......K.K',
+    'wKwKwKKm.m',
+    'uKuKukkmmd',
+    '.y.y......'] },
+  // ----- drone racks: the pack on his back (PACK below), a little antenna wand in his hand -----
+  star_drone_rack: { k: 'drone_rack', glow: ['#fffbe0', '#ffe088', '#e8a838', '#8c5c18'], tint: '#7c64a4', grip: [1, 2], rack: 'star', g: [
+    '.....A.',
+    '....m..',
+    'wKwhhm.',
+    'uKummd.'] },
+  moonsilver_drone_rack: { k: 'drone_rack', glow: ['#ffffff', '#9cf0ff', '#38b8e8', '#1c5c90'], tint: '#b4bcdc', grip: [1, 2], rack: 'moon', g: [
+    '....AA.',
+    '....m..',
+    'wKwhhhm',
+    'uKummm.'] },
+  hunter_rack: { k: 'drone_rack', glow: ['#fffbd0', '#ffd838', '#d89818', '#80500c'], tint: '#a88468', grip: [1, 2], rack: 'hunter', g: [
+    '...h.h.',
+    '....h..',
+    'wKwwwu.',
+    'uKuuuy.'] },
+  swarm_rack: { k: 'drone_rack', glow: ['#fffbd0', '#ffe038', '#d8a018', '#80580c'], tint: '#605474', grip: [1, 2], rack: 'swarm', g: [
+    '...A.A.',
+    '....m..',
+    'wKwmmd.',
+    'uKuddd.'] },
+  // ----- tether whips: the handle only; the lash is drawn by code -----
+  star_tether_whip: { k: 'tether_whip', glow: ['#ffffff', '#a8f4ff', '#48b8e8', '#2468a0'], tint: '#d0d8f0', lash: ['#f0fbff', '#70d8f4', '#3484c0'], weight: 'star', grip: [3, 1], g: [
+    '...A....',
+    'KAKAKAmh',
+    'KaKaKamm',
+    '........'] },
+  star_cord_whip: { k: 'tether_whip', glow: ['#fffbd0', '#ffd848', '#d89820', '#805010'], tint: '#e8b848', lash: ['#fff0a0', '#f0b830', '#a06c1c'], weight: 'gem', grip: [3, 1], g: [
+    '........',
+    'KXXXXKKh',
+    'KXXXXKkm',
+    '........'] } };
+GX.DESIGN = DESIGN;
+// orbs, seen from the front, upright: h l m d metal, P a k the eye (light, iris, pupil), K k gold
+const ORB = {
+  star: ['....h....', '...hll...', '..hllllm.', '.hlkkkklm', '.hlkPaklm', '.llkaaklm', '..mkkkkm.', '...mmmd..', '....d....'],
+  moon: ['....h....', '..hllll..', '.hllllllm', '.hlkkkklm', 'hhlkPaklm', 'h.lkaaklm', 'h.mkkkkm.', '.dmmmmd..', '...dd....'],
+  watch: ['.K.K.K.K.', '.KKKKKKk.', '..hllllm.', '.hlkkkklm', 'KlmkPakmK', 'KmmkaakmK', '.mmkkkkm.', '..dmmmd..', '...ddd...'] };
+// the pack on the back and the drone it launches (R rotor frames, E eyes)
+const PACK = {
+  star: ['.hhhhhh.', 'hllAllmd', 'hlAAAlmd', 'mllAllmd', 'KmmmmmmK', 'mmmmmmdd', '.dddddd.'],
+  moon: ['.hhhhhh.', 'hlllllmd', 'haaaaamd', 'mlllllmd', 'mmKmmKmd', 'mmmmmmdd', '.dddddd.'],
+  hunter: ['.wwwwww.', 'wllKKlmy', 'wlKmmKmy', 'uuuuuuuy', 'wllllmmy', 'ummmmmdy', '.yyyyyy.'],
+  swarm: ['.hhhhhh.', 'hmmmmmmd', 'hmAmAmmd', 'mmmmmmmd', 'Kmmmmmmk', 'mddddddd', '.dddddd.'] };
+const DRONE = {
+  star: ['.hlm.', 'hAlEd', '.mmd.'], moon: ['.hll.', 'hlaEm', '.mdd.'], hunter: ['o...o', '.ooo.', 'hlEEd', '.mmd.'], swarm: ['.hm..', 'mEmEd', '.dd..'] };
+const ROTOR = ['RRRsRRR', '.RRsRR.', '...s...'];
+
+const heldSt = () => { try { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && DESIGN[d.id] ? st : null; } catch (e) { return null; } };
+const heldD = () => { const st = heldSt(); return st ? DESIGN[Items.def(st).id] : null; };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+GX.owns = () => GX.on && !!heldSt();
+
+// ---------- the state the weapon shows ----------
+const ST = { cur: 8, n: 8, heat: 0, vent: false, rl: null };
+function state() { ST.cur = ST.n = 8; ST.heat = 0; ST.vent = false; ST.rl = null; const st = heldSt(); if (!st) return ST;
+  try { const A = window.Ammo, P = A && A.on && !A.sandbox() && A.profOf ? A.profOf(st) : null, s = P && A.S[P.id];
+    if (s) { ST.n = P.n; ST.cur = Math.max(0, Math.floor(s.cur)); if (s.rl) { ST.rl = clamp(s.rl.t / s.rl.dur, 0, 1); ST.vent = !!s.rl.heat; }
+      if (P.mode === 'heat') ST.heat = ST.vent ? 1 - ST.rl : clamp(1 - s.cur / P.n, 0, 1); } } catch (e) { err(e); }
+  return ST; }
+GX.state = state;
+const since = () => now() - GX.shot;
+const specialK = () => { const t = (now() - GX.special) / .45; return t >= 0 && t < 1 ? (t < .2 ? t / .2 : 1 - EI(seg(t, .5, 1))) : 0; };
+// the drones the Dive strike has out, and the ones in the air from the basic attack
+const dronesOut = () => { const K = window.KindMoves3; return K && K.drones ? K.drones.length : 0; };
+
+// ---------- palettes ----------
+const metalOf = d => { const c = hex(d.tint), g = [168, 172, 190]; return css(c.map((v, i) => v * .72 + g[i] * .28)); };
+const PALS = new Map();
+function palOf(id) { let P = PALS.get(id); if (P) return P; const d = DESIGN[id], M = HL.util.rampColor(metalOf(d)), G = d.glow.map(hex);
+  P = Object.assign({}, M, { w: hex('#c8703a'), u: hex('#984a2c'), y: hex('#643024'), K: hex('#f2c04a'), k: hex('#a06c28'), A: G[0], a: G[1], b: G[2], c: G[3], P: G[0],
+    R: hex('#e89038'), r: hex('#a4541c'), X: hex('#4c4458'), o: hex('#e8d0a8'), E: G[1], O: G[2], s: hex('#3c3448'), v: hex('#ff4a3a') });
+  PALS.set(id, P); return P; }
+// the same colours as css strings, for the world pass
+const CSSP = new Map();
+const cssOf = id => { let q = CSSP.get(id); if (!q) { q = {}; const P = palOf(id); for (const k in P) q[k] = css(P[k]); CSSP.set(id, q); } return q; };
+const under = c => [Math.round(c[0] * .42), Math.round(c[1] * .36), Math.round(c[2] * .44) + 10];
+const UNDER = new WeakMap(), shade = c => { let v = UNDER.get(c); if (!v) UNDER.set(c, v = under(c)); return v; };
+const SKIN = [hex('#ffd2a6'), hex('#e8a072'), hex('#a85f46')];
+// a letter grid stamped with no rotation, `x,y` its top left (rows.mirror: the light stays on the top left when he faces left)
+function sprite(put, rows, x, y, P) { for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) { const ch = rows[r][c]; if (ch !== '.' && P[ch]) put(x + c, y + r, P[ch]); } }
+const spriteUnder = (put, rows, x, y, P) => { for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) { const ch = rows[r][c]; if (ch !== '.' && P[ch] && !(rows[r + 1] && rows[r + 1][c] && rows[r + 1][c] !== '.')) put(x + c, y + r + 1, shade(P[ch])); } sprite(put, rows, x, y, P); };
+
+// ---------- the weapon in the hand ----------
+const BUILT = new Map();
+// the built shape of one design in one state: lamps lit per charge, the prism's crystal dimmed from the tip
+function shapeOf(id, lit, heat) {
+  const key = id + '|' + lit + '|' + heat; let B = BUILT.get(key); if (B) return B;
+  const d = DESIGN[id], P = Object.assign({}, palOf(id)); const g = d.g.map(r => r.split(''));
+  P['1'] = P.A; P['2'] = P.A; P['3'] = P.A; P['4'] = P.A; P['5'] = P.A; P['0'] = hex('#1c1428'); P.O = heat >= 4 ? hex(heat >= 6 ? '#ff3a2a' : '#ff8a30') : P.b;
+  for (let r = 0; r < g.length; r++) for (let c = 0; c < g[r].length; c++) { const ch = g[r][c];
+    if (ch >= '1' && ch <= '5' && +ch > lit) g[r][c] = '0';
+    else if (d.cryst && lit < 5 && c >= d.cryst[1] - Math.round((5 - lit) / 5 * (d.cryst[1] - d.cryst[0]))) g[r][c] = ch === 'A' ? 'b' : ch === 'a' ? 'c' : ch === 'b' ? 'c' : ch; }
+  const w = Math.max(...g.map(r => r.length));
+  B = HL.util.build(g.map(r => r.concat(Array(w - r.length).fill('.'))), P, 'gx|' + key, true); BUILT.set(key, B); return B; }
+const CELLS = new Map(), CX = new Int32Array(512), CY = new Int32Array(512), CC = new Array(512);
+let cn = 0;
+const keep = (x, y, c) => { const k = x * 4096 + y, at = CELLS.get(k); if (at !== undefined) { CC[at] = c; return; } if (cn >= 512) return; CELLS.set(k, cn); CX[cn] = x; CY[cn] = y; CC[cn++] = c; };
+// held: the hero's own frame (hands, state, soft underside), else the plain weapon (icons, previews, the muzzle measure)
+function paint(out, hx, hy, dx, dy, ext, id, S, held) {
+  const d = DESIGN[id]; if (!d) return;
+  const lit = !held ? 5 : d.k === 'prism' ? Math.min(5, Math.round(S.cur * 5 / (S.n || 5))) : d.k === 'mine_layer' ? Math.min(4, S.cur) : 5, heat = held ? Math.min(6, Math.floor(S.heat * 6.6)) : 0;
+  const B = shapeOf(id, lit, heat);
+  CELLS.clear(); cn = 0;
+  HL.util.stamp(keep, hx, hy, dx, dy, B, d.grip[1], -d.grip[0], ext);
+  if (held) for (let i = 0; i < cn; i++) if (!CELLS.has(CX[i] * 4096 + CY[i] + 1)) out(CX[i], CY[i] + 1, shade(CC[i]));
+  for (let i = 0; i < cn; i++) out(CX[i], CY[i], CC[i]);
+  const nx = dx < 0 ? dy : -dy, ny = dx < 0 ? -dx : dx;
+  // the tether's claw, part of the weapon: shut on nothing, spread when it has hold of something
+  if (d.k === 'grav_tether') { const open = held && holding(), P = palOf(id), tx = d.tip[0] - d.grip[0] + ext, pts = open ? [[1, -2, P.h], [2, -3, P.l], [3, -3, P.m], [1, 2, P.l], [2, 3, P.m], [3, 3, P.d]] : [[1, -1, P.h], [2, -2, P.l], [3, -1, P.m], [1, 1, P.l], [2, 2, P.m], [3, 1, P.d]];
+    for (const [s, k, c] of pts) out(Math.floor(hx + dx * (tx + s) + nx * k + .5), Math.floor(hy + dy * (tx + s) + ny * k + .5), c); }
+  if (!held) return;
+  const at = (c, r, s, k) => out(Math.floor(hx + dx * (c - d.grip[0] + ext + s) + nx * (r - d.grip[1] + k) + .5), Math.floor(hy + dy * (c - d.grip[0] + ext + s) + ny * (r - d.grip[1] + k) + .5), SKIN[s ? (k ? 2 : 1) : (k ? 1 : 0)]);
+  const hand = (c, r) => { at(c, r, 0, 0); at(c, r, 1, 0); at(c, r, 0, 1); at(c, r, 1, 1); };
+  hand(d.grip[0], d.grip[1]);
+  if (d.fg && !S.vent) hand(d.fg[0], d.fg[1]);
+  // the orb over its cradle
+  if (d.orb) heldOrb(out, hx, hy, dx, dy, id, S); }
+function holding() { const a = typeof CB !== 'undefined' ? CB.atk : null; if (a && a.ak && a.ak.id === 'grav_tether' && a.hit && a.hit.size) return true; const K = window.KindMoves3; return !!(K && K.rips && K.rips.length); }
+function heldOrb(out, hx, hy, dx, dy, id, S) {
+  const d = DESIGN[id], a = typeof CB !== 'undefined' ? CB.atk : null, t = now(), P = palOf(id);
+  // it is away once thrown (until the arm comes home), and there is none with no charge
+  if ((a && a.akFire && a.t / a.T > a.akFire + .02) || S.cur < 1) { if (S.cur < 1) { const bx = Math.round(hx + dx * 7), by = Math.round(hy + dy * 7) - 3; out(bx, by, Math.floor(t * 4) & 1 ? P.d : P.m); } return; }
+  const wind = a && a.akFire ? clamp(a.t / a.T / a.akFire, 0, 1) : 0, bob = Math.round(Math.sin(t * 4) * (wind ? .4 : 1));
+  const cx = Math.round(hx + dx * 7), cy = Math.round(hy + dy * 7 - 6 - wind * 3) + bob;
+  eyeOrb(out, cx, cy, d.orb, P, 1, 0, t, true);
+  // charging: sparks drawn into it while the arm is raised
+  if (wind > 0) for (let i = 0; i < 6; i++) { const p = frac(t * 2.5 + i / 6), g = i * 1.05 + t * 3, r = 8 * (1 - p); out(Math.round(cx + Math.cos(g) * r), Math.round(cy + Math.sin(g) * r), p > .5 ? P.A : P.b); } }
+// one orb (held or deployed): its centre at cx,cy; the eye looks by lx,ly (-1..1), blinks on the clock, dims as it runs out
+function eyeOrb(put, cx, cy, type, P, lx, ly, t, soft) {
+  const rows = ORB[type], x = cx - 4, y = cy - 4, blink = frac(t / 3.1) < .045;
+  const g = rows.map((r, j) => blink && j >= 3 && j <= 6 ? r.replace(/[kPa]/g, j === 5 ? 'd' : 'm') : r);
+  (soft ? spriteUnder : sprite)(put, g, x, y, P);
+  if (!blink && (lx || ly)) { const ex = cx + Math.round(lx), ey = cy + Math.round(ly); put(ex, ey, P.P); } }
+
+// ---------- the held looks ----------
+const KINDS = ['prism', 'tether_whip', 'grav_tether', 'sentry_orb', 'drone_rack', 'mine_layer'];
+for (const kind of KINDS) { const look0 = HL.look[kind]; if (!look0) continue;
+  HL.look[kind] = function (c) { const id = c.d && c.d.id, d = DESIGN[id]; if (!GX.on || !d) return look0.apply(this, arguments);
+    GX.stat.drawn++;
+    // the hero's own frame: nothing at the held layer, it is drawn over the body below (Gear.drawFront)
+    if (typeof rput === 'function' && c.put === rput && typeof gearOk === 'function' && gearOk()) { GX.last = { hx: c.hx, hy: c.hy, dx: c.dx, dy: c.dy, ext: c.ext || 0, id }; return; }
+    paint(c.put, c.hx, c.hy, c.dx, c.dy, c.ext || 0, id, ST, false);
+    if (d.k === 'drone_rack') rackAt((x, y, col) => c.put(x, y, col), Math.round(c.hx - (c.dx < 0 ? -1 : 1) * 13), Math.round(c.hy - 3), id, 3, false); }; }
+// the pack with its docked drones: (x,y) its middle, `ready` drones on stalks that fan up and back from it (behind his head and shoulders)
+const DOCK = [[-1, -13], [-8, -9], [-10, -2]];
+function rackAt(put, x, y, id, ready, soft) {
+  const d = DESIGN[id], P = palOf(id), t = now(), pk = PACK[d.rack], dr = DRONE[d.rack];
+  for (let i = 0; i < 3; i++) { const [ox, oy] = DOCK[i], px = x + ox, py = y + oy, have = i < ready, n = Math.max(Math.abs(ox + 2), Math.abs(oy + 4));
+    for (let k = 1; k < n; k++) put(Math.round(x - 2 + (ox + 2) * k / n), Math.round(y - 2 + (oy + 4) * k / n), P.s);
+    if (!have) { put(px - 1, py, P.d); put(px - 1, py + 1, P.d); put(px, py + 1, P.d); put(px + 1, py + 1, P.d); put(px + 1, py, P.d); continue; }
+    (soft ? spriteUnder : sprite)(put, dr, px - 2, py, P); put(px, py - 1, P.s);
+    const thin = Math.floor(t * 10 + i) % 3 === 0; for (let k = -2; k <= 2; k++) if (!thin || Math.abs(k) < 2) put(px + k, py - 2, k ? P.h : P.s); }
+  (soft ? spriteUnder : sprite)(put, pk, x - 5, y - 3, P); }
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments); try { const q = GX.last; GX.last = null; if (GX.on && q && G && G.rraw && heldSt()) { const S = state(), p = posed(q, S);
+  if (DESIGN[q.id].k !== 'tether_whip') paint((x, y, c) => G.rraw(x, y, c, 9), p.hx, p.hy, p.dx, p.dy, p.ext, q.id, S, true);
+  else whipHand((x, y, c) => G.rraw(x, y, c, 9), p, q.id); } } catch (e) { err(e); } return r; });
+if (typeof Gear !== 'undefined' && Gear.drawRig) Gear.drawRig = extendFn(Gear.drawRig, o => function (G) { const r = o.apply(this, arguments); try { const d = GX.on && heldD(); if (d && d.k === 'drone_rack' && G && G.rraw && G.A && G.A.back && !G.A.hide) {
+  const id = Items.def(heldSt()).id, S = state(); rackAt((x, y, c) => G.rraw(x, y, c, 1), Math.round(G.A.back[0]) - 1, Math.round(G.A.back[1]) + 2, id, Math.max(0, Math.min(S.cur, 3 - dronesOut())), true); } } catch (e) { err(e); } return r; });
+// the recoil of the weapon itself: a kick on a shot, up for a lob, shivering while the tether pulls
+function posed(q, S) {
+  const d = DESIGN[q.id], k = d.k, t = now(); let a = Math.atan2(q.dy, q.dx), ext = q.ext, oy = 0; const side = q.dx < 0 ? -1 : 1, K = kickK(k);
+  if (S.rl != null && S.vent) { const w = EI(Math.min(1, S.rl / .15, (1 - S.rl) / .15)); a = L(w, a, side > 0 ? -1 : Math.PI + 1); }
+  else if (K > 0) { a -= side * K * (k === 'mine_layer' ? .45 : .1); ext -= Math.round(K * (k === 'mine_layer' ? 3 : 2)); }
+  if (k === 'grav_tether' && now() < GX.live) { const j = Math.floor(t * 30) & 3; ext -= j === 1 ? 1 : 0; oy = j === 3 ? 1 : 0; }
+  return { hx: q.hx, hy: q.hy + oy, dx: Math.cos(a), dy: Math.sin(a), ext }; }
+const KICK = { prism: .2, mine_layer: .28 };
+const kickK = k => { const len = KICK[k]; if (!len) return 0; const t = since() / len; return t >= 0 && t < 1 ? (1 - t * t) * Math.min(1, t * 4 + .5) : 0; };
+// the whip at rest: the grip and two coils of the lash hanging from it with the weight under them; while it is out only the grip is in his hand
+function whipHand(put, p, id) {
+  const d = DESIGN[id], P = palOf(id), la = d.lash.map(hex); paint(put, p.hx, p.hy, p.dx, p.dy, p.ext, id, ST, true);
+  const a = typeof CB !== 'undefined' ? CB.atk : null, K = window.KindMoves2; if (a && a.ak && a.ak.id === 'tether_whip' || K && K.sling) return;
+  const ox = p.hx + p.dx * 4, oy = p.hy + p.dy * 4, swing = Math.sin(now() * 3) * .5;
+  const seen = new Set();
+  for (let loop = 0; loop < 2; loop++) for (let i = 0; i <= 26; i++) { const g = i / 26 * TAU - 1.6, x = Math.floor(ox + Math.sin(g) * (3.4 - loop) + loop + swing), y = Math.floor(oy + 3.4 - Math.cos(g) * (3.4 - loop * .6) + loop); const key = x * 4096 + y; if (seen.has(key)) continue; seen.add(key); put(x, y, la[loop ? 2 : (i & 2 ? 1 : 0)]); }
+  for (let i = 0; i < 4; i++) put(Math.floor(ox + 1 + swing * (1 + i * .3)), Math.floor(oy + 7 + i), la[1]);
+  weightAt(put, Math.floor(ox + 1 + swing * 2), Math.floor(oy + 12), d.weight, la.map(c => c), P.A); }
+// the weight on the end of the lash: a four-point star, or a cut gem
+function weightAt(put, x, y, type, la, white) {
+  if (type === 'star') { put(x, y, white); for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) put(x + ox, y + oy, la[0]); for (const [ox, oy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) put(x + ox, y + oy, la[1]); for (const [ox, oy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) put(x + ox, y + oy, la[2]); }
+  else { for (let ox = -2; ox <= 2; ox++) for (let oy = -2; oy <= 2; oy++) { const m = Math.abs(ox) + Math.abs(oy); if (m > 2) continue; put(x + ox, y + oy, m === 0 ? white : ox + oy < 0 ? la[0] : m === 2 ? la[2] : la[1]); } } }
+
+// ---------- the body ----------
+const atkOf = d => { const a = typeof CB !== 'undefined' ? CB.atk : null; return a && a.ak && d && a.ak.id === d.k ? a : null; };
+// where the near arm points (his own space: 0 down, PI/2 ahead, PI up): the moves that are not an aim along the shot
+function armOf(d, a) {
+  const t = now(), aim = a ? a.aim : null;
+  if (d.k === 'sentry_orb') { if (a) { const w = a.akT[0], u = a.t / a.T; return u < w ? L(EI(u / w), 1.2, 2.7) : L(EI(seg(u, w, w + .12)), 2.7, aim) ; } return 1.25; }
+  if (d.k === 'drone_rack') { if (a) { const w = a.akT[0], u = a.t / a.T; return u < w ? L(EI(u / w), 1.0, 2.45) : L(EI(seg(u, .7, 1)), 2.3, 1.0); } return specialK() > 0 ? L(specialK(), 1.0, 2.4) : 1.0; }
+  if (d.k === 'tether_whip' && a) { const [w, s] = a.akT, u = a.t / a.T;
+    if (u < w) return L(EI(u / w), 1.3, 3.55);
+    if (u < w + s) return L(EI((u - w) / s), 3.55, aim - .1);
+    return L(EI(seg(u, w + s + .15, 1)), aim - .25, 1.1); }
+  return null; }
+if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o.apply(this, arguments); try { if (!GX.on || busy()) return; const d = heldD(); if (!d) return;
+  const v = armOf(d, atkOf(d)); if (v != null) rig.a = rig.ta = Q(v);
+  if (d.k === 'tether_whip' && atkOf(d) && rig.trail) rig.trail.length = 0;   // the lash is drawn whole: the sword's swing wedge is not for it
+} catch (e) { err(e); } });
+function pose(s) {
+  const d = heldD(); if (!GX.on || !d || busy()) return null;
+  const k = d.k, S = state(), t = now(), P = Object.assign({}, s), aim = isFinite(rig.a) ? rig.a : 1.4, a = atkOf(d), still = Math.abs(player.vx || 0) < 8 && player.onGround, sp = specialK();
+  const stance = (hN, kN, hF, kF, y) => { if (still) { P.hN = hN; P.kN = kN; P.hF = hF; P.kF = kF; P.y = (s.y || 0) + y; P.ik = 0; } };
+  const add = (key, v) => { P[key] = (P[key] || 0) + v; };
+  const w = a ? a.akT[0] : 0, u = a ? a.t / a.T : 0, wind = a && u < w ? EI(u / w) : 0, after = a && u >= w ? 1 - EI(seg(u, w, Math.min(1, w + .45))) : 0;
+  if (k === 'prism' || k === 'grav_tether' || k === 'mine_layer') { P.aF = aim - .12; P.eF = k === 'mine_layer' ? .55 : .3; }
+  if (k === 'prism') {
+    stance(.3, .2, -.3, .14, -.3);
+    // the focus: he leans into the crystal and sights along it, then the light throws him back
+    if (wind > 0) { add('lean', .26 * wind); add('head', .18 * wind); add('chest', .08 * wind); stance(.3 + .35 * wind, .2 + .35 * wind, -.3 - .3 * wind, .14, -1.2 * wind); }
+    const K = kickK(k); if (K > 0) { add('lean', -.42 * K); add('head', -.22 * K); add('twist', -.2 * K); if (still) { add('hF', -.3 * K); add('kF', .4 * K); add('y', -.8 * K); } }
+    if (sp > 0) { add('lean', .3 * sp); add('head', -.12 * sp); add('chest', .16 * sp); add('twist', -.28 * sp); stance(.3 + .5 * sp, .2 + .55 * sp, -.3 - .5 * sp, .14 + .2 * sp, -2 * sp); } }
+  else if (k === 'grav_tether') {
+    const pull = t < GX.live ? Math.min(1, (t - GX.start) / .12 + .3, (GX.live - t) / .15 + .3) : 0;
+    stance(.3, .2, -.3, .14, -.3);
+    // hauling against it: heels dug in, weight back over the rear leg
+    if (pull > 0) { add('lean', -.38 * pull); add('head', .16 * pull); add('chest', -.12 * pull); add('twist', -.12 * pull); stance(.3 + .5 * pull, .2 + .1 * pull, -.3 - .1 * pull, .14 + .75 * pull, -1.8 * pull); if (Math.floor(t * 24) & 1) { add('lean', .07 * pull); add('y', -.5 * pull); } }
+    if (sp > 0) { add('lean', -.6 * sp); add('head', -.2 * sp); add('twist', -.35 * sp); P.aF = aim - .5 * sp; stance(.3 + .6 * sp, .2, -.3 - .2 * sp, .14 + .8 * sp, -2 * sp); }
+    if (S.rl != null && S.vent) { const v = EI(Math.min(1, S.rl / .15, (1 - S.rl) / .15)); add('head', -.28 * v); add('lean', -.18 * v); P.aF = L(v, P.aF, 1.6 + Math.sin(t * 17) * .7); P.eF = L(v, P.eF, 1.0); } }
+  else if (k === 'mine_layer') {
+    stance(.32, .25, -.32, .18, -.5);
+    if (wind > 0) { add('lean', -.2 * wind); add('head', -.1 * wind); stance(.32 + .3 * wind, .25 + .5 * wind, -.32 - .3 * wind, .18 + .35 * wind, -2 * wind); }
+    const K = kickK(k); if (K > 0) { add('lean', -.5 * K); add('head', -.2 * K); add('twist', -.24 * K); add('chest', -.14 * K); if (still) { add('hF', -.4 * K); add('kF', .6 * K); add('y', -1.2 * K); } }
+    if (sp > 0) { add('lean', .34 * sp); add('head', .14 * sp); P.aF = L(sp, P.aF, 2.7); P.eF = L(sp, P.eF, .2); stance(.32 + .45 * sp, .25 + .55 * sp, -.32 - .4 * sp, .18 + .2 * sp, -2 * sp); } }
+  else if (k === 'sentry_orb') {
+    P.aF = .35; P.eF = .5; stance(.22, .14, -.22, .1, 0);
+    // the summon: up on his toes with both arms raised, then a step and a push that sends it out
+    if (wind > 0) { P.aF = L(wind, .35, 2.5); P.eF = L(wind, .5, .25); add('chest', -.16 * wind); add('head', -.22 * wind); add('lean', -.16 * wind); stance(.22, .14, -.22, .1, 1.2 * wind); }
+    if (after > 0) { add('lean', .4 * after); add('twist', .26 * after); add('head', .1 * after); P.aF = -.7 * after + .35 * (1 - after); stance(.22 + .55 * after, .14 + .45 * after, -.22 - .5 * after, .1, -1.2 * after); }
+    if (sp > 0) { P.aF = L(sp, .35, 2.2); add('lean', -.22 * sp); add('head', -.15 * sp); add('twist', .25 * sp); stance(.22 + .4 * sp, .14 + .3 * sp, -.22 - .4 * sp, .1, -1 * sp); } }
+  else if (k === 'drone_rack') {
+    P.aF = -.2; P.eF = .5; stance(.2, .12, -.2, .08, 0);
+    // he taps the pack and points them out
+    if (wind > 0) { P.aF = L(wind, -.2, -1.9); P.eF = L(wind, .5, 1.7); add('head', -.16 * wind); add('twist', -.14 * wind); add('chest', -.06 * wind); stance(.2 + .2 * wind, .12 + .4 * wind, -.2 - .2 * wind, .08 + .3 * wind, -1.6 * wind); }
+    if (after > 0) { add('lean', .2 * after); add('head', -.14 * after); if (still) add('y', 1.3 * after); P.aF = -.9 * after - .2 * (1 - after); }
+    if (sp > 0) { add('lean', .24 * sp); add('head', -.1 * sp); P.aF = L(sp, -.2, 2.6); stance(.2 + .5 * sp, .12 + .35 * sp, -.2 - .45 * sp, .08, -1.4 * sp); } }
+  else {
+    // the whip: wound back over the shoulder with the hips turned away, then the whole body goes with the lash
+    P.aF = .4; P.eF = .4; stance(.24, .16, -.24, .12, 0);
+    if (a) { const [wd, st] = a.akT, v = u < wd ? EI(u / wd) : 0, go = u >= wd && u < wd + st ? EI((u - wd) / st) : u >= wd + st ? 1 - EI(seg(u, wd + st + .12, 1)) : 0;
+      if (v > 0) { add('twist', -.42 * v); add('lean', -.3 * v); add('chest', -.14 * v); add('head', .1 * v); P.aF = L(v, .4, 1.9); P.eF = .2; stance(.24 - .1 * v, .16 + .1 * v, -.24 - .2 * v, .12 + .55 * v, -1.2 * v); }
+      if (go > 0) { add('twist', .46 * go); add('lean', .44 * go); add('chest', .16 * go); add('head', -.1 * go); P.aF = -.9 * go + .4 * (1 - go); P.eF = .2; stance(.24 + .7 * go, .16 + .5 * go, -.24 - .65 * go, .12, -1.8 * go); } }
+    if (sp > 0) { add('twist', -.4 * sp); add('lean', -.34 * sp); P.aF = L(sp, P.aF, 2.6); stance(.24 + .35 * sp, .16 + .2 * sp, -.24 - .3 * sp, .12 + .5 * sp, -1.6 * sp); } }
+  for (const key of ['twist', 'lean', 'chest', 'head', 'y', 'hN', 'kN', 'hF', 'kF', 'aF', 'eF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = pose(r || p); return q || r; } catch (e) { err(e); return r; } });
+
+// ---------- drawing in the world (the glow pass, world pixels) ----------
+let SD = 1, C2 = null;
+const dot = (x, y, c, a, w) => { C2.globalAlpha = a > 1 ? 1 : a; C2.fillStyle = c; C2.fillRect(Math.floor(x) * SD, Math.floor(y) * SD, (w || 1) * SD, (w || 1) * SD); };
+const solidAt = (x, y) => { try { return !!solid(Math.floor(x), Math.floor(y)); } catch (e) { return false; } };
+const reach = (x, y, ux, uy, R) => { for (let r = 2; r <= R; r += 2) if (solidAt(x + ux * r, y + uy * r)) return r; return R; };
+const putW = a => (x, y, c) => dot(x, y, c, a);
+const line = (x0, y0, x1, y1, f) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))); for (let i = 0; i <= n; i++) f(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, i, n); };
+const ring = (x, y, r, f) => { const n = Math.max(6, Math.ceil(r * 5)); for (let i = 0; i < n; i++) { const g = i / n * TAU; f(x + Math.cos(g) * r, y + Math.sin(g) * r, i); } };
+const hash = (i, k) => frac(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453);
+const RAINBOW = ['#ff8a8a', '#ffd060', '#c8ff9a', '#80d8ff', '#d0a0ff'];
+// sparks thrown out of a point
+function burstAt(x, y, u, cols, n, r, dir, spread) { for (let i = 0; i < n; i++) { const g = dir + (hash(i, 3) - .5) * spread, v = u * r * (.4 + hash(i, 4)); dot(x + Math.cos(g) * v, y + Math.sin(g) * v + u * u * 5, cols[i % cols.length], (1 - u) * 1.2); if (u < .4) dot(x + Math.cos(g) * (v - 1.5), y + Math.sin(g) * (v - 1.5), '#ffffff', (1 - u) * .8); } }
+// the lights of this frame (a fixed pool)
+const LP = []; for (let i = 0; i < 6; i++) LP.push({ x: 0, y: 0, r: 0, g: 0, b: 0, radius: 0, until: -9 });
+function lamp(i, x, y, r, g, b, radius, life) { const l = LP[i]; l.x = Math.round(x); l.y = Math.round(y); l.r = r; l.g = g; l.b = b; l.radius = radius; l.until = now() + (life || .09); }
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (Ls) { o.apply(this, arguments); if (!GX.on) return; const t = now(); for (const l of LP) if (t < l.until) Ls.push(l); });
+const lit = (i, x, y, col, k, radius, life) => { const c = hex(col); lamp(i, x, y, c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k, radius, life); };
+
+// ----- the prism: a white needle with a split edge; where it lands the light breaks into a fan -----
+const FLASH = []; for (let i = 0; i < 6; i++) FLASH.push({ x: 0, y: 0, ang: 0, t0: -9 });
+let flashN = 0;
+const flashAt = (x, y, ang) => { const f = FLASH[flashN++ % FLASH.length]; f.x = x; f.y = y; f.ang = ang; f.t0 = now(); };
+AKS.P.prism = { draw(p) { C2 = ctx; const v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v, nx = -uy, ny = ux, t = now();
+    for (let i = 0; i < 14; i++) { const x = p.x - ux * i, y = p.y - uy * i, a = 1 - i / 16; dot(x, y, i < 6 ? '#ffffff' : '#c8f8ff', a); if (i > 2) { const off = 1 + (i > 8 ? 1 : 0); dot(x + nx * off, y + ny * off, RAINBOW[0], a * .55); dot(x - nx * off, y - ny * off, RAINBOW[3], a * .55); } }
+    const f = 2 + (Math.floor(t * 30) & 1); for (let i = 1; i <= f; i++) { dot(p.x + i, p.y, '#c8f8ff', 1 - i / 4); dot(p.x - i, p.y, '#c8f8ff', 1 - i / 4); dot(p.x, p.y + i, '#c8f8ff', 1 - i / 4); dot(p.x, p.y - i, '#c8f8ff', 1 - i / 4); } dot(p.x - 1, p.y - 1, '#ffffff', 1, 2); C2.globalAlpha = 1; },
+  hit(p) { flashAt(p.x, p.y, Math.atan2(p.vy, p.vx)); try { snd('crystal', .45, p.x, p.y, { pitch: 1.7 }); } catch (e) { globalThis.softFail?.(e); } } };
+function drawFlashes(t) { for (const f of FLASH) { const u = (t - f.t0) / .28; if (u < 0 || u >= 1) continue; const a = 1 - u * u;
+    for (let i = 0; i < 5; i++) { const g = f.ang + (i - 2) * .38, L0 = 3 + u * 5, L1 = 7 + u * 14; for (let r = L0; r < L1; r++) dot(f.x + Math.cos(g) * r, f.y + Math.sin(g) * r, RAINBOW[i], a * (1 - (r - L0) / (L1 - L0) * .7)); }
+    dot(f.x - 1, f.y - 1, '#ffffff', a, 3); for (let i = 1; i < 5; i++) { dot(f.x + i, f.y, '#ffffff', a * (1 - i / 5)); dot(f.x - i, f.y, '#ffffff', a * (1 - i / 5)); dot(f.x, f.y + i, '#ffffff', a * (1 - i / 5)); dot(f.x, f.y - i, '#ffffff', a * (1 - i / 5)); } } }
+// at the crystal: light drawn in while he focuses, a fan of it when it lets go
+function prismMouth(d, id, t) { const a = atkOf(d); let m = null; try { m = window.Muzzle ? Muzzle.at(player, heldSt(), {}) : null; } catch (e) { err(e); } if (!m) return; const q = cssOf(id);
+  if (a && a.t / a.T < a.akFire) { const u = a.t / a.T / a.akFire; for (let i = 0; i < 9; i++) { const p = frac(t * 2.2 + i / 9), g = i * 2.4 + t * 2, r = 11 * (1 - p); dot(m.x + Math.cos(g) * r, m.y + Math.sin(g) * r, i % 2 ? q.a : RAINBOW[i % 5], p * u * 1.4); }
+    dot(m.x - 1, m.y - 1, q.A, u, 2); for (let i = 1; i < 1 + u * 4; i++) { dot(m.x + i, m.y, q.a, 1 - i / 5); dot(m.x - i, m.y, q.a, 1 - i / 5); dot(m.x, m.y + i, q.a, 1 - i / 5); dot(m.x, m.y - i, q.a, 1 - i / 5); } lit(0, m.x, m.y, d.glow[1], .9 * u, 40); } }
+
+// ----- the whip: a chain lash from the hand; it winds back, unrolls, cracks at the tip, slumps and comes home -----
+const LN = 34, LX = new Float32Array(LN + 1), LY = new Float32Array(LN + 1);
+function drawLash(d, q, t) {
+  const P = cssOf(Items.def(heldSt()).id), la = d.lash;
+  let lx = LX[0], ly = LY[0];
+  for (let i = 1; i <= LN; i++) { const x = LX[i], y = LY[i]; line(lx, ly, x, y, (px, py, j) => { const c = Math.floor((i * 3 + j) / 3) % 2; dot(px, py, c ? la[1] : la[0], 1); dot(px, py + 1, la[2], .9); }); lx = x; ly = y; }
+  weightAt((x, y, c) => dot(x, y, c, 1), Math.round(LX[LN]), Math.round(LY[LN]), d.weight, la, P.A); }
+// the basic lash: the tip goes to the same reach the hit sweeps (a.akR from the shoulder at a.ang)
+function lashOf(a, t) {
+  const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, sh = rig.sh || h, f = a.face, [w, s] = a.akT, u = a.t / a.T, R = a.akR, ang = a.u != null ? a.ang : a.aim;
+  const tx = sh.x + f * Math.sin(a.aim) * R, ty = sh.y + Math.cos(a.aim) * R, dx = tx - h.x, dy = ty - h.y, D = Math.hypot(dx, dy) || 1, ux = dx / D, uy = dy / D;
+  if (u < w) { const v = EI(u / w), cx = h.x - f * (4 + 14 * v), cy = h.y - 6 - 8 * v;
+    for (let i = 0; i <= LN; i++) { const q = i / LN, g = -.4 - q * 5.6, r = 4 + 7 * (1 - q * .55); const lx = cx + f * Math.cos(g) * r, ly = cy + Math.sin(g) * r, m = Math.min(1, q * 3.2); LX[i] = L(m, h.x, lx); LY[i] = L(m, h.y, ly); } }
+  else if (u < w + s) { const v = EI((u - w) / s), front = .2 + .8 * v;
+    for (let i = 0; i <= LN; i++) { const q = i / LN;
+      if (q <= front) { const wv = Math.sin(q * 9 - v * 10) * 3 * (1 - v) * q; LX[i] = h.x + dx * q - uy * wv; LY[i] = h.y + dy * q + ux * wv; }
+      else { const r = Math.max(3, (1 - front) * D * .2), g = (q - front) * D / r; LX[i] = h.x + dx * front + ux * Math.sin(g) * r; LY[i] = h.y + dy * front + uy * Math.sin(g) * r - (1 - Math.cos(g)) * r; } } }
+  else { const v = seg(u, w + s, 1), hold = v < .18, reel = EI(seg(v, .18, 1)), k = 1 - reel * .85;
+    for (let i = 0; i <= LN; i++) { const q = i / LN, sag = hold ? 0 : reel * (1 - reel * .4) * 22 * Math.sin(q * Math.PI * .9), wv = hold ? 0 : Math.sin(q * 11 - t * 24) * 2.6 * (1 - reel) * q; LX[i] = h.x + dx * q * k - uy * wv; LY[i] = h.y + dy * q * k + ux * wv + sag + reel * q * 4; if (solidAt(LX[i], LY[i] + 1)) LY[i] = Math.min(LY[i], h.y + 7); } }
+  return { tx, ty, ux, uy }; }
+function drawWhip(d, t) {
+  const a = atkOf(d), K = window.KindMoves2;
+  if (a) { const q = lashOf(a, t); drawLash(d, q, t);
+    const [w, s] = a.akT, u = a.t / a.T;
+    if (u >= w + s && !a.gxCrack) { a.gxCrack = 1; GX.crack = { x: q.tx, y: q.ty, ang: Math.atan2(q.uy, q.ux), t0: t }; const p = (n, v, k) => { try { snd(n, v, q.tx, q.ty, { pitch: k }); } catch (e) { globalThis.softFail?.(e); } }; p('cb_slash', .75, 2.3); p('tick', .75, 3.2); p('thud', .3, 1.9); shake = Math.max(shake, .9); } }
+  else if (K && K.sling && !K.sling.m.dead) { const S = K.sling, m = cbMid(S.m), h = rig.hand || { x: player.x + 3, y: player.y + 6 };
+    const bend = S.ph === 0 ? 2 : 9;
+    for (let i = 0; i <= LN; i++) { const q = i / LN, wv = Math.sin(q * Math.PI * (S.ph === 0 ? 3 : 1)) * bend * (S.ph === 0 ? Math.sin(t * 28) : 1); LX[i] = h.x + (m[0] - h.x) * q; LY[i] = h.y + (m[1] - h.y) * q + wv * (S.ph === 0 ? 1 : -1); }
+    drawLash(d, null, t); ring(m[0], m[1], Math.max(4, (S.m.w || 6) * .6), (x, y, i) => dot(x, y, i % 3 ? d.lash[1] : d.lash[0], .9));
+    if (S.ph === 1) for (let k = 1; k <= 3; k++) for (let i = 4; i < 12; i++) dot(m[0] - S.ux * (i + k * 3) - S.uy * (k - 2) * 5, m[1] - S.uy * (i + k * 3) + S.ux * (k - 2) * 5, d.lash[0], .6 - k * .14);
+    lit(1, m[0], m[1], d.lash[1], .8, 36); }
+  const c = GX.crack; if (c) { const u = (t - c.t0) / .22; if (u >= 1 || u < 0) GX.crack = null; else { const a0 = 1 - u * u; burstAt(c.x, c.y, u, [d.lash[0], d.lash[1], '#ffffff'], 16, 16, c.ang, 4);
+      const r = 2 + u * 9; ring(c.x, c.y, r, (x, y, i) => dot(x, y, i % 2 ? d.lash[1] : '#ffffff', a0 * .8)); for (let i = 1; i < 7 * (1 - u) + 1; i++) { dot(c.x + i, c.y, '#ffffff', a0); dot(c.x - i, c.y, '#ffffff', a0); dot(c.x, c.y + i, '#ffffff', a0); dot(c.x, c.y - i, '#ffffff', a0); } lit(2, c.x, c.y, d.lash[1], 1.6 * a0, 54, .03); } } }
+
+// ----- the grav tether's beam: two strands twisting round each other, bright beads running HOME (it pulls), brackets on what it holds -----
+function beam(d, id, x0, y0, x1, y1, a, t, thick) {
+  const q = cssOf(id), D = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / D, uy = (y1 - y0) / D, nx = -uy, ny = ux, amp = thick ? 3 : 2;
+  for (let r = 0; r <= D; r += .8) { const env = Math.min(1, r / 6, (D - r) / 6), wv = Math.sin(r * .32 + t * 22) * amp * env, x = x0 + ux * r, y = y0 + uy * r;
+    dot(x + nx * wv, y + ny * wv, q.a, a); dot(x - nx * wv, y - ny * wv, q.b, a * .85);
+    const bead = frac((r + t * 90) / 13); if (bead < .2) { dot(x, y, q.A, a); dot(x + nx, y + ny, q.a, a * .7); dot(x - nx, y - ny, q.a, a * .7); } else if (Math.floor(r) % 2 === 0) dot(x, y, q.c, a * .6); } }
+function bracket(x, y, w, h, col, a) { for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const cx = x + sx * w, cy = y + sy * h; for (let i = 0; i < 3; i++) { dot(cx - sx * i, cy, col, a); dot(cx, cy - sy * i, col, a); } } }
+const cone0 = AKS.P.fx_cone;
+const addFx0 = AKS.fxAdd;
+AKS.fxAdd = f => { try { if (GX.on && f && f.k === 'cone') { const d = heldD(); if (d && d.k === 'grav_tether') { f.wk = 'gx_grav'; f.id = Items.def(heldSt()).id; const t = now(); if (t >= GX.live) { GX.start = t; try { snd('bst_swell', .4, player.x, player.y, { pitch: .55 }); snd('tick', .5, player.x, player.y, { pitch: .7 }); } catch (e) { globalThis.softFail?.(e); } } GX.live = t + Math.max(.15, f.ttl); GX.shot = t; } } } catch (e) { err(e); } return addFx0(f); };
+AKS.P.fx_cone = function (f, u, put) { if (!GX.on || f.wk !== 'gx_grav' || !DESIGN[f.id]) return cone0.apply(this, arguments);
+  C2 = ctx; const d = DESIGN[f.id], t = now(), a = Math.min(1, (1 - u) * 3); let m = null; try { m = f.follow && heldSt() && window.Muzzle ? Muzzle.at(player, itSel(), { face: f.f }) : null; } catch (e) { err(e); }
+  const x = m ? m.x : f.sx, y = m ? m.y : f.sy, ux = f.f * Math.sin(f.ang), uy = Math.cos(f.ang), end = reach(x, y, ux, uy, f.R * Math.min(1, u * 6 + .35));
+  beam(d, f.id, x, y, x + ux * end, y + uy * end, a, t); GX.stat.fx++;
+  const atk = CB.atk, held = atk && atk.hit && atk.ak && atk.ak.id === 'grav_tether' ? Mobs.list().filter(q => !q.dead && atk.hit.has(q.id)) : [];
+  if (held.length) for (const q of held) { const B = Mobs.box(q), cx = (B[0] + B[2]) / 2, cy = (B[1] + B[3]) / 2, pl = 1 + (Math.floor(t * 12) & 1);
+      beam(d, f.id, x, y, cx, cy, a * .9, t + 3); bracket(cx, cy, (B[2] - B[0]) / 2 + pl, (B[3] - B[1]) / 2 + pl, d.glow[0], a); lit(1, cx, cy, d.glow[1], .9 * a, 40); }
+  else { const ex = x + ux * end, ey = y + uy * end, r = 3 + (Math.floor(t * 14) % 3); ring(ex, ey, r, (px, py, i) => dot(px, py, i % 3 ? d.glow[1] : d.glow[0], a * .7)); for (let i = 0; i < 5; i++) { const p = frac(t * 2.4 + i / 5), g = i * 2.2 + t; dot(ex + Math.cos(g) * 7 * (1 - p), ey + Math.sin(g) * 7 * (1 - p), d.glow[1], a * p); } }
+  lit(0, x, y, d.glow[1], .9 * a, 44); ctx.globalAlpha = 1; };
+// Rip: one thick tether that snaps taut and hauls
+function drawRips(rips, t) { const st = heldSt(); if (!st) return; const id = Items.def(st).id, d = DESIGN[id]; if (!d || d.k !== 'grav_tether') return;
+  for (const r of rips) { const u = (t - r.t0) / .5; if (u < 0 || u > 1) continue; const e = cbMid(r.b), h = rig.hand || { x: r.x0, y: r.y0 }, a = Math.max(0, 1 - u * u);
+    beam(d, id, h.x, h.y, e[0], e[1], a, t, u < .35); const B = Mobs.box(r.b); bracket(e[0], e[1], (B[2] - B[0]) / 2 + 2 + u * 3, (B[3] - B[1]) / 2 + 2 + u * 3, d.glow[0], a);
+    if (u < .5) burstAt(e[0], e[1], u * 2, [d.glow[0], d.glow[1]], 12, 14, 0, TAU);
+    if (r.sh) { const k = Math.min(1, (t - r.sh.t0) / .3), x = r.sh.x + (player.x + player.w / 2 + player.face * 9 - r.sh.x) * k, y = r.sh.y + (player.y + player.h - 6 - r.sh.y) * k - Math.sin(k * 3.14) * 10;
+      for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 5 - (yy > 3 ? yy - 3 : 0); xx++) dot(x - 2 + xx, y - 3 + yy, yy < 1 || xx < 1 ? '#6a7480' : (xx + yy) % 3 ? '#9aa4b0' : '#cfd8e0', 1); dot(x, y - 1, '#e8c070', 1); beam(d, id, h.x, h.y, x, y, a * .7, t); }
+    lit(1, e[0], e[1], d.glow[1], 1.1 * a, 46); } }
+
+// ----- the sentry orb in the world: it hangs on two little jets, its eye on its prey, fills a ring before it fires, sputters as it runs out -----
+const orbIdOf = it => { const d = it && Items.def(it); return d && DESIGN[d.id] && DESIGN[d.id].orb ? d.id : 'star_sentry_orb'; };
+function worldOrb(id, x, y, look, charge, out, t) {
+  const d = DESIGN[id], q = cssOf(id), P = q, bx = Math.round(x), by = Math.round(y + Math.sin(t * 5 + x * .1) * 1.2);
+  const fail = out < .8 && (Math.floor(t * 16) & 1);
+  // jets under it
+  for (let i = 0; i < 2; i++) { const s = i ? 2 : -2, p = frac(t * 3 + i * .5); dot(bx + s, by + 5 + p * 4, p < .4 ? q.A : q.b, (1 - p) * (fail ? .2 : .85)); }
+  eyeOrb((px, py, c) => dot(px, py, c, fail ? .55 : 1), bx, by, d.orb, P, look ? look[0] : 0, look ? look[1] : 0, t, false);
+  if (charge > 0) { const n = Math.round(charge * 16); for (let i = 0; i < n; i++) { const g = -1.57 + i / 16 * TAU; dot(bx + Math.cos(g) * 7, by + Math.sin(g) * 7, q.a, .85); } }
+  if (out < .8) for (let i = 0; i < 4; i++) { const p = frac(t * 2 + i / 4); dot(bx + Math.sin(i * 2 + t * 7) * 4, by + p * 7, '#8a94a6', (1 - p) * .7); }
+  return by; }
+let orbLamp = 0;
+AKS.P.sentry_orb = { noTrail: true, draw(p) { C2 = ctx; const id = orbIdOf(p.it), t = now();
+    let best = null, bd = 160 * 160; for (const m of Mobs.list()) { if (m.dead || m.hidden) continue; const dx = m.x + m.w / 2 - p.x, dy = m.y + m.h / 2 - p.y, q = dx * dx + dy * dy; if (q < bd) { bd = q; best = [dx, dy]; } }
+    const look = best ? [best[0] / (Math.sqrt(bd) || 1), best[1] / (Math.sqrt(bd) || 1)] : [Math.sign(p.vx) || 0, 0];
+    const charge = best && p.orbT != null ? clamp(1 - p.orbT / .55, 0, 1) : 0;
+    worldOrb(id, p.x, p.y, look, charge, p.life, t); lit(3 + (orbLamp++ % 2), p.x, p.y, DESIGN[id].glow[1], p.life < .8 && (Math.floor(t * 16) & 1) ? .3 : .85, 40); ctx.globalAlpha = 1; } };
+AKS.P.orbshot.draw = function (p) { C2 = ctx; const d = DESIGN[orbIdOf(p.it)], v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v;
+  for (let i = 0; i < 6; i++) dot(p.x - ux * i, p.y - uy * i, i < 2 ? d.glow[0] : i < 4 ? d.glow[1] : d.glow[2], 1 - i / 8); dot(p.x - 1, p.y - 1, d.glow[0], 1, 2); ctx.globalAlpha = 1; };
+// the Recall blast's orb: out, charging, home with a streak
+function drawRecall(S, t) { const id = orbIdOf(itSel()), d = DESIGN[id], q = cssOf(id);
+  if (S.ph === 2 && S.last) line(S.x, S.y, S.x + (S.last[0] - S.x) * .4, S.y + (S.last[1] - S.y) * .4, (x, y, i, n) => { dot(x, y, q.a, .8 * (1 - i / n)); dot(x, y + 2, q.b, .4 * (1 - i / n)); });
+  const pul = S.ph === 1 ? Math.min(1, S.t / .7) : 0, by = worldOrb(id, S.x, S.y, S.ph === 1 ? [Math.sin(t * 9), 0] : [Math.sign(player.x - S.x), 0], 0, 9, t);
+  if (pul) { const r = 6 + 12 * (1 - pul); ring(S.x, by, r, (x, y, i) => dot(x, y, i % 3 ? q.a : '#ffffff', .4 + pul * .6)); for (let i = 0; i < 8; i++) { const p = frac(t * 2.5 + i / 8), g = i * .8 + t * 2; dot(S.x + Math.cos(g) * (18 - p * 14), by + Math.sin(g) * (18 - p * 14), q.A, p * pul); } }
+  lit(3, S.x, S.y, d.glow[1], 1 + pul * .8, 46 + pul * 20); }
+
+// ----- the drones in flight -----
+const rackIdOf = it => { const d = it && Items.def(it); return d && DESIGN[d.id] && DESIGN[d.id].rack ? d.id : 'star_drone_rack'; };
+function worldDrone(id, x, y, vx, hot, t, seed) {
+  const d = DESIGN[id], q = cssOf(id), rows = DRONE[d.rack], bx = Math.round(x), by = Math.round(y), tilt = vx > 40 ? 1 : vx < -40 ? -1 : 0, f = Math.floor(t * 30 + seed) % 3;
+  const g = hot ? variant(id, 'E', '#ff7a2a') : q;
+  spriteUnder2(rows, bx - 2, by - 1, g);
+  dot(bx + tilt, by - 2, q.s, 1);
+  const r = ROTOR[f]; for (let i = 0; i < r.length; i++) if (r[i] !== '.') dot(bx - 3 + i + tilt, by - 3 - (tilt && i > 3 ? tilt : tilt && i < 3 ? -tilt : 0) * (Math.abs(i - 3) > 1 ? 1 : 0), r[i] === 's' ? q.s : f === 0 ? q.h : q.l, .95);
+  dot(bx, by + 3, hot ? '#ff7a2a' : q.a, .5 + .4 * Math.sin(t * 12 + seed)); }
+const spriteUnder2 = (rows, x, y, q) => { for (let r = 0; r < rows.length; r++) for (let c = 0; c < rows[r].length; c++) { const ch = rows[r][c]; if (ch !== '.' && q[ch]) { if (r === rows.length - 1) dot(x + c, y + r + 1, '#1c1428', .7); dot(x + c, y + r, q[ch], 1); } } };
+AKS.P.drone_rack = { noTrail: true, draw(p) { C2 = ctx; const id = rackIdOf(p.it), q = cssOf(id), t = now(), v = Math.hypot(p.vx, p.vy) || 1;
+    if (v > 120) for (let i = 2; i < 11; i++) dot(p.x - p.vx / v * i, p.y - p.vy / v * i, i < 5 ? q.A : q.a, .75 * (1 - i / 12));
+    worldDrone(id, p.x, p.y, p.vx, !!p.dLock, t, (p.akN || 0) * 2); ctx.globalAlpha = 1; } };
+function drawDrones(list, t) { const id = rackIdOf(itSel()), q = cssOf(id);
+  for (const u of list) { if (u.ph === 1) for (let i = 0; i < u.trail.length; i++) dot(u.trail[i][0] - 1, u.trail[i][1], q.a, i / u.trail.length * .7, 2);
+    const vx = u.trail.length > 1 ? (u.trail[u.trail.length - 1][0] - u.trail[0][0]) * 12 : 0; worldDrone(id, u.x, u.y, vx, u.ph === 1, t, u.slot * 2);
+    if (u.ph === 0 && u.life - u.t < 1.5 && (Math.floor(t * 8) & 1)) dot(u.x, u.y + 4, '#ff4a3a', 1); } }
+
+// ----- the mines: a flat dome with the layer's colour round it; a yellow dial fills while it arms, then a red lamp that blinks -----
+const MINE_ROWS = ['..hhm..', '.hlllm.', 'mQmQmQm', 'ddddddd'], MINE_SPIN = ['..mm...', '.dddd..', 'mQmQm..', '.......'];
+const VARIANT = new Map(), variant = (id, key, val) => { const k = id + key; let v = VARIANT.get(k); if (!v) VARIANT.set(k, v = Object.assign({}, cssOf(id), { [key]: val || cssOf(id).a })); return v; };
+const mineIdOf = () => { const st = heldSt(), d = st && DESIGN[Items.def(st).id]; return d && d.k === 'mine_layer' ? Items.def(st).id : GX.mineId || 'gravite_mine_layer'; };
+function drawMines(list, t, K) {
+  const P = variant(mineIdOf(), 'Q'), arm = K.NUM.mine.arm; let lamps = 0;
+  for (const m of list) { const x = Math.round(m.x), y = Math.round(m.y);
+    if (m.ph === 0) { const spin = Math.floor(t * 20) & 1; sprite((a, b, c) => dot(a, b, c, 1), spin ? MINE_ROWS : MINE_SPIN, x - 3, y - 2, P); dot(x, y - 3, '#ffd060', 1); continue; }
+    sprite((a, b, c) => dot(a, b, c, 1), MINE_ROWS, x - 3, y - 3, P); dot(x - 3, y + 1, '#1c1428', .6); dot(x + 3, y + 1, '#1c1428', .6);
+    const armed = m.t >= arm, go = m.fuse > 0 && t > m.fuse - .14, blink = frac(t * (go ? 14 : 2.4) + m.x * .07) < .5;
+    if (!armed) { const n = Math.ceil(clamp(m.t / arm, 0, 1) * 12); for (let i = 0; i < n; i++) { const g = -1.57 + i / 12 * TAU; dot(x + Math.cos(g) * 6, y - 2 + Math.sin(g) * 5, '#ffd060', .9); } dot(x, y - 4, '#ffd060', 1); }
+    else { dot(x, y - 4, go ? '#ffffff' : blink ? '#ff4a3a' : '#7a2a24', 1); if (blink || go) { dot(x - 1, y - 4, '#ff4a3a', .45); dot(x + 1, y - 4, '#ff4a3a', .45); dot(x, y - 5, '#ff4a3a', .45); }
+      // the moment it arms: a ring of light out of it and a double beep
+      if (!m.gxArmed) { m.gxArmed = t; try { snd('tick', .4, x, y, { pitch: 2.5 }); } catch (e) { globalThis.softFail?.(e); } }
+      const u = (t - m.gxArmed) / .3; if (u < 1) ring(x, y - 2, 4 + u * 9, (a, b, i) => dot(a, b, i % 2 ? '#ff6a4a' : '#ffffff', 1 - u));
+      if ((blink || go) && lamps < 2) lit(4 + lamps++ % 2, x, y - 4, '#ff4a3a', go ? 1.4 : .55, go ? 50 : 22); }
+    if (go) ring(x, y - 2, 5, (a, b) => dot(a, b, '#ffffff', 1)); } }
+
+// ---------- shots, specials, sounds ----------
+const say = (name, vol, pitch) => { try { snd(name, vol, player.x + 3, player.y + 6, { pitch }); } catch (e) { globalThis.softFail?.(e); } };
+if (typeof cbThrow === 'function') cbThrow = extendFn(cbThrow, o => function (a) { const d = GX.on && heldD(), n0 = CB.proj.length, r = o.apply(this, arguments);
+  try { if (d && a && a.ak && a.ak.id === d.k) { GX.shot = now();
+    if (d.k === 'prism') { say('crystal', .4, 1.5); say('tick', .5, 3); say('thud', .2, 2.2); }
+    else if (d.k === 'sentry_orb' && CB.proj.length > n0) { say('whoosh', .45, 2.1); say('tick', .4, 1.8); }
+    else if (d.k === 'drone_rack' && CB.proj.length > n0) { say('whoosh', .45, 2.4); say('tick', .45, 1.4); }
+    else if (d.k === 'mine_layer') { GX.mineId = Items.def(a.it).id; say('thud', .5, .75); say('tick', .45, .9); } } } catch (e) { err(e); }
+  return r; });
+if (typeof cbStart === 'function') cbStart = extendFn(cbStart, o => function () { const r = o.apply(this, arguments); try { const d = GX.on && heldD(), a = d && atkOf(d); if (a) { GX.shot = d.k === 'tether_whip' ? now() : GX.shot;
+  if (d.k === 'tether_whip') { say('whoosh', .4, .8); say('tick', .25, .8); } else if (d.k === 'prism') say('chime', .14, 2.2); else if (d.k === 'sentry_orb') say('bst_swell', .3, 1.9); else if (d.k === 'drone_rack') say('tick', .35, 2.6); else if (d.k === 'mine_layer') say('tick', .35, .6); } } catch (e) { err(e); } return r; });
+if (typeof WM_DO !== 'undefined') for (const k of KINDS) if (WM_DO[k]) { const f0 = WM_DO[k]; WM_DO[k] = function () { const r = f0.apply(this, arguments); if (r) { GX.special = now(); if (k === 'mine_layer') { const st = heldSt(); if (st) GX.mineId = Items.def(st).id; } } return r; }; }
+let was = { cur: null, vent: false, id: null, held: false };
+if (Mobs.hooks && Mobs.hooks.tick) Mobs.hooks.tick.push(() => { try {
+  const d = heldD(); if (!d) { was.cur = null; was.held = false; return; }
+  const id = Items.def(heldSt()).id, S = state();
+  if (was.id !== id) { was.id = id; was.cur = S.cur; was.vent = S.vent; }
+  // a charge comes back: the thing clicks ready (one pitch per kind)
+  if (was.cur != null && S.cur > was.cur && d.k !== 'grav_tether') say('tick', .22, d.k === 'prism' ? 2.8 : d.k === 'sentry_orb' ? 2.2 : d.k === 'drone_rack' ? 1.7 : 1.1);
+  if (S.vent && !was.vent) { say('whoosh', .55, .7); say('tick', .5, .6); }
+  const held = d.k === 'grav_tether' && holding(); if (held && !was.held) { say('thud', .5, 1.4); say('tick', .5, 1.1); }
+  was.cur = S.cur; was.vent = S.vent; was.held = held; } catch (e) { err(e); } });
+if (Mobs.hooks && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { for (const f of FLASH) f.t0 = -9; for (const l of LP) l.until = -9; GX.crack = null; GX.live = -9; });
+
+// ---------- the world pass: the old flat drawings of the orb, the drones, the mines and the tethers are held back while the kind files draw, and drawn here ----------
+function overlay(Sd, orb, sling, drones, mines, rips) { if (!GX.on) return; const t = now(); SD = Sd; C2 = ctx; ctx.save(); ctx.imageSmoothingEnabled = false;
+  const K3 = window.KindMoves3, d = heldD();
+  if (d && d.k === 'tether_whip') drawWhip(d, t);
+  if (d && d.k === 'prism') prismMouth(d, Items.def(heldSt()).id, t);
+  drawFlashes(t);
+  if (rips && rips.length) drawRips(rips, t);
+  if (orb) drawRecall(orb, t);
+  if (drones && drones.length) drawDrones(drones, t);
+  if (mines && mines.length) drawMines(mines, t, K3);
+  if (d && d.k === 'grav_tether') { const S = state(); if (S.vent) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, f = player.face || 1; for (let i = 0; i < 12; i++) { const p = frac(t * 1.9 + i / 12); dot(h.x + f * (1 + hash(i, 51) * 9) + Math.sin(t * 8 + i) * p * 3, h.y - 4 - p * 16, p < .3 ? '#ffffff' : p < .65 ? '#c8d0dc' : '#8a94a6', (1 - p) * S.heat + .15, p > .3 ? 2 : 1); } } }
+  ctx.restore(); }
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) {
+  const K2 = window.KindMoves2, K3 = window.KindMoves3; if (!GX.on || !K2 || !K3) return o.apply(this, arguments);
+  const orb = K2.orb, sling = K2.sling, drones = K3.drones, mines = K3.mines, rips = K3.rips, hideSling = sling && heldD() && heldD().k === 'tether_whip';
+  K2.orb = null; if (hideSling) K2.sling = null; K3.drones = []; K3.mines = []; K3.rips = [];
+  try { o.apply(this, arguments); } finally { K2.orb = orb; if (hideSling) K2.sling = sling; K3.drones = drones; K3.mines = mines; K3.rips = rips; }
+  try { overlay(Sd, orb, sling, drones, mines, rips); } catch (e) { err(e); } });
+
+// ---------- the launch points and the trail of the light ----------
+if (window.Muzzle && Muzzle.PER_ITEM) for (const id in DESIGN) { const d = DESIGN[id]; if (d.tip) Muzzle.PER_ITEM[id] = { mode: 'tip', s: d.tip[0] - d.grip[0] + (d.k === 'grav_tether' ? 3.5 : .5), y: d.tip[1] - d.grip[1] + .5 }; }
+if (window.ProjTrail) ProjTrail.def('shard', { life: .2, w: 1, a: .8, core: '#ffffff', fringe: '#ff9ad0' });
+
+// ---------- the text: what each does (they were all written as stone throwers or swords) ----------
+const PRISM_T = 'Click to fire a thin ray of light that splits in two when it strikes a foe. It holds charges that come back. Its move fires five rays at once.';
+const ORB_T = 'Click to send out an eye that hovers and shoots the nearest foe for a few seconds. It holds charges that come back. Its move calls it home with a blast.';
+const TETHER_T = 'Hold click for a thin beam that drags foes toward you, but not bosses or heavy ones. It heats up and must cool. Its move rips off a shield or yanks a foe in.';
+const RACK_T = 'Click to launch a drone that picks a foe and dives on it, up to three at once. It holds charges that come back. Its move sends three after one foe.';
+const MINE_T = 'Click to lob a sticky mine where you aim. It arms in a moment and blows when a foe comes near; six at most. Its move lays six, or blows all that are out.';
+const WHIP_T = 'Click to lash out a long way. Only the far end of the lash bites. Its move yanks a foe in and throws it through the others.';
+const TEXT = {
+  glimmer_prism: 'A cyan crystal in brass claws. ' + PRISM_T, ancient_prism: 'An amber crystal in an old green frame. ' + PRISM_T, cave_glass_prism: 'Three shards of cave glass in brass claws. ' + PRISM_T,
+  star_sentry_orb: 'A white orb with a blue eye, on a cradle. ' + ORB_T, moonsilver_sentry_orb: 'A moonsilver orb with a violet eye. ' + ORB_T, watcher_orb: 'A dark crowned orb with a green eye. ' + ORB_T,
+  moonsilver_grav_tether: 'A silver reel with a claw at its mouth. ' + TETHER_T, crater_rope_tether: 'A fat drum of crater rope with a claw. ' + TETHER_T, dust_line_tether: 'A yellow spool of dust line with a claw. ' + TETHER_T,
+  star_drone_rack: 'A violet pack with three small drones. ' + RACK_T, moonsilver_drone_rack: 'A silver pack with three small drones. ' + RACK_T, hunter_rack: 'A leather pack with three antlered drones. ' + RACK_T, swarm_rack: 'A dark pack with three busy drones. ' + RACK_T,
+  gravite_mine_layer: 'A violet tube with mines in its side. ' + MINE_T, plateau_layer: 'A long flat launcher with yellow lamps. ' + MINE_T, gorge_layer: 'A short stubby launcher with orange lamps. ' + MINE_T,
+  star_tether_whip: 'A chain of star iron with a star on its end. ' + WHIP_T, star_cord_whip: 'A gold braided cord with a cut weight. ' + WHIP_T };
+GX.TEXT = TEXT;
+for (const id in TEXT) { const d = Items.def(id); if (d) d.desc = TEXT[id]; }
+// none of them throws a stone: the sling and sword rows' own lines go
+const HINT = { prism: 'click · ray', tether_whip: 'click · lash', grav_tether: 'click · pull', sentry_orb: 'click · send', drone_rack: 'click · launch', mine_layer: 'click · lay' };
+for (const k in HINT) { const K = Items.KINDS && Items.KINDS[k]; if (!K) continue; K.hint = HINT[k]; if (K.rows) { const rows0 = K.rows; K.rows = function () { const r = rows0.apply(this, arguments); return Array.isArray(r) ? r.filter(q => !(q && q[0] === 'Throw speed')) : r; }; } }
+})();
 // Plan gear and kit of the stone and bronze age (living-world plan S14): the `gear and kit` rows of ages 0 and 1 the game did not have yet
 // (docs/gear-tree.json `tech` and `kits`; registry type `gear and kit`). Same shape as planparts2_game.js: through Content (docs/content.md);
 // icons from previews/gpt_icons/plan/ packed into src/modules/item_art.js (tools/build_item_art.py, folder previews/gpt_icons/icons2/plan9).
@@ -83231,7 +83818,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="8ddb9ef84260";
+<script>window.GD_BUILD="7d6d31843d78";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
