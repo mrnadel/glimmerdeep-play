@@ -17859,12 +17859,12 @@ const MobMove = (() => {
     const d = m.def || {}, k = m.kind, mv = d.move || (k === 'slime' ? 'hopper' : k === 'bat' ? 'flier' : 'walker'), mass = d.mass != null ? d.mass : (m.mass || 1), h = m.h, g = G();
     p = m._lp = { nav: false, fly: false, hop: false, heavy: false, walk: Math.max(12, m.spd || (k === 'slime' ? 36 : k === 'capling' ? 34 : 30)) * (d.chase || 1), vy: 0, jumpUp: 0, vxMax: 40, stride: 0, step: 3, dropMax: 110, climb: 0, squeezeH: h, why: mv };
     const A = p.arch = arch(m, mv, mass, d);
-    if (d.boss || d.sz === 'huge' || d.still || NONAV[mv]) return p;
+    if (d.boss || d.sz === 'huge' || d.still || (NONAV[mv] && A !== 'burrower')) return p;   // (a burrower also walks and hops like a light walker above ground)
     p.nav = true;
     if (A === 'flier') { p.fly = true; return p; }
     const L = Math.max(m.w, h);
     p.heavy = A === 'heavy';
-    if (A === 'heavy') { p.stride = mass >= 5 ? 7 : 8; p.dropMax = 70; p.jumpUp = 34; p.vxMax = 0; }   // a heave up onto a ledge (slow, low), never a leap
+    if (A === 'heavy') { p.stride = mass >= 5 ? 7 : 8; p.dropMax = 100; p.jumpUp = 34; p.vxMax = 0; }   // a heave up onto a ledge (slow, low), never a leap
     else if (A === 'leaper') { p.jumpUp = clamp(L * 2.2, 38, 46); p.dropMax = d.sz === 'large' ? 90 : 110; }   // hounds, stags, toads, bramble beasts: about two body lengths, never under a hero's 32
     else if (A === 'crawler') { p.jumpUp = clamp(L * 2, 24, 32); p.climb = Math.max(24, p.walk * 1.6); }
     else { p.jumpUp = mv === 'roller' ? 0 : clamp(L * 5, 38, 40); p.dropMax = d.sz === 'large' ? 90 : 110; }   // an agile light walker clears about what the hero does
@@ -17880,6 +17880,7 @@ const MobMove = (() => {
   const ARCHS = { hound: 'leaper', stag: 'leaper', toad: 'leaper', bramble: 'leaper', antlered: 'leaper', thief: 'leaper', hopper: 'hopper', climber: 'crawler' };
   function arch(m, mv, mass, d) {
     if (d.arch) return d.arch;
+    if (NONAV[mv] && mv !== 'swimmer' && mv !== 'burrower') return 'fixed';
     if (FLY[mv] || d.place === 'air' || m.fly || m.kind === 'bat') return 'flier';
     if (mv === 'swimmer') return 'swimmer'; if (mv === 'burrower') return 'burrower';
     if (ARCHS[mv]) return ARCHS[mv]; if (m.kind === 'slime') return 'hopper';
@@ -18194,11 +18195,13 @@ const MobMove = (() => {
     const fits = (nx, ny) => solidAt(nx + m.w / 2, ny + m.h / 2) && solidAt(nx, ny) && solidAt(nx + m.w - 1, ny + m.h - 1) && solidAt(nx + m.w - 1, ny) && solidAt(nx, ny + m.h - 1);
     for (const [ox, oy] of [[ix, iy], [ix, 0], [0, iy], [ix, -Math.sign(iy)]]) if ((ox || oy) && fits(m.x + ox, m.y + oy)) { m.x += ox; m.y += oy; if (ox) m.dv = Math.max(0, (m.dv || 0) - .4); return true; }
     if (ix && m.dv < 120) m.dv = (m.dv || 0) + 1.5; if (fits(m.x, m.y + 1)) m.y++;   // rock ahead is open (a pit, a cave): go under it
-    m.rx = 0; m.ry = 0; return true;
+    m.rx = 0; m.ry = 0; m.blk = (m.blk || 0) + dt;
+    if (m.blk > 1.6) { m.blk = 0; m.dv = 0; let y = m.y; while (y > m.y - 150 && Mobs.kit.boxHit(m.x, y, m.w, m.h)) y--; if (!Mobs.kit.boxHit(m.x, y, m.w, m.h)) { m.y = y; m.under = false; m.state = 'walk'; m.vy = 0; m.ghT = 0; m.t = 2.5; } }   // boxed in under rock: come up and walk, hop, climb like any light walker, dig again later
+    return true;
   }
 
   // one maneuver for every kind (ground walkers, hoppers, climbers, hounds ... and fliers): see MobAI in mobnav_game.js
-  const run = (m, dt, P) => { const p = profile(m); if (p.arch === 'burrower') return digAround(m, dt, P); if (!p.nav) return false; const t0 = M.prof ? NOW() : 0; try { return p.fly ? flyAround(m, dt, P) : pursue(m, dt, P); } catch (e) { M.err = String(e && e.stack || e).slice(0, 400); M.errs++; if (m._mv) m._mv.on = false; return false; } finally { if (M.prof) { const dt2 = NOW() - t0; M.rms = (M.rms || 0) + dt2; M.rn = (M.rn || 0) + 1; if (dt2 > (M.rmax || 0)) M.rmax = dt2; } } };
+  const run = (m, dt, P) => { const p = profile(m); if (p.arch === 'burrower' && m.under) return digAround(m, dt, P); if (!p.nav) return false; const t0 = M.prof ? NOW() : 0; try { return p.fly ? flyAround(m, dt, P) : pursue(m, dt, P); } catch (e) { M.err = String(e && e.stack || e).slice(0, 400); M.errs++; if (m._mv) m._mv.on = false; return false; } finally { if (M.prof) { const dt2 = NOW() - t0; M.rms = (M.rms || 0) + dt2; M.rn = (M.rn || 0) + 1; const ar = (M.byArch || (M.byArch = {}))[p.arch] || (M.byArch[p.arch] = [0, 0]); ar[0] += dt2; ar[1]++; if (dt2 > (M.rmax || 0)) M.rmax = dt2; } } };
   if (typeof MobAI !== 'undefined') MobAI.add('pursue', (m, dt, ctx) => run(m, dt, ctx.P));
   if (typeof Mobs !== 'undefined' && !Mobs._mmWrapped) { Mobs._mmWrapped = true; Mobs.update = extendFn(Mobs.update, up => function (dt, w, P) { M.solves = 0; M.frame++; if (M.crouched > 0) { let n = 0; for (const m of Mobs.list()) if (m._h0) { if (!(m._mv && m._mv.on && m._mv.sq) && stand(m)) continue; n++; } M.crouched = n; } return up.call(Mobs, dt, w, P); }); }
   const api = { profile, dyMax, plan, pursue, flyAround, run, stats: M, overrides: o, trivial };
@@ -77261,10 +77264,10 @@ Mobs.hooks.tick.push(dt => { try { const now = time; while (TR.length && now - T
     const w = T[i], q = TW.last2 && TW.last2[i]; const jump = q && Math.hypot(w.x - q.x, w.y - q.y) > 16; TR.push({ x: w.x, y: w.y, px: q && !jump ? q.x : w.x, py: q && !jump ? q.y : w.y, t: now, i, fin }); TW.stat.trails++; (TW.last2 || (TW.last2 = [null, null]))[i] = w; } } catch (e) { TW.stat.err++; } });
 const mixh = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
 function drawTrails(Sd, C) { C = C || ctx; if (!TR.length || typeof Items === 'undefined') return; const st = held(), d = st && Items.def(st), M = d && Items.TIERS[Math.max(0, Math.min(4, d.tier | 0))].metal; if (!M) return; const now = time;
-  const core = mixh(M[2], '#ffffff', .18), fringe = M[1]; C.save(); C.imageSmoothingEnabled = false;
+  let core = mixh(M[2], '#ffffff', .18), fringe = M[1]; if (window.FxStyle && FxStyle.on) { const P = FxStyle.styleOf(st, 0).pal; core = P.core; fringe = P.lv === 0 ? P.mid : P.edge; } C.save();   // the same look language as every swing (fxstyle_game.js): rim of the material's core colour, its coloured fringe C.imageSmoothingEnabled = false;
   for (const q of TR) { const life = q.fin ? .24 : .16, u = (now - q.t) / life; if (u < 0 || u > 1) continue; const a = Math.pow(1 - u, 1.7) * (q.fin ? .62 : .5), dx = q.x - q.px, dy = q.y - q.py, n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
     for (let k = 0; k <= n; k++) { const x = Math.floor(q.px + dx * k / n), y = Math.floor(q.py + dy * k / n); C.globalAlpha = a * (u < .35 ? 1 : .7); C.fillStyle = u < .45 ? core : fringe; C.fillRect(x * Sd, y * Sd, Sd, Sd);
-      if (q.fin && u < .5) { C.globalAlpha = a * .5; C.fillStyle = fringe; C.fillRect(x * Sd, (y + 1) * Sd, Sd, Sd); } } }
+      if ((q.fin || (window.FxStyle && FxStyle.on)) && u < .5) { C.globalAlpha = a * .5; C.fillStyle = fringe; C.fillRect(x * Sd, (y + 1) * Sd, Sd, Sd); } } }
   C.restore(); }
 TW.trailsTo = drawTrails;
 if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { drawTrails(Sd); } catch (e) { TW.stat.err++; globalThis.softFail?.(e); } });
@@ -79110,24 +79113,24 @@ const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => { const A = hx(a), B = hx(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
 PT.def = (k, row) => { PT.rows[k] = Object.assign({ life: .16, w: 1, a: .6, core: '#cfe0ff', fringe: '#8aa0c8', sp: 0, fall: 0 }, row); return PT.rows[k]; };
 // ---- the rows (life = seconds a point lives, w = width in px at the head, a = peak opacity, core = the younger part's colour, fringe = the older part's, sp = sparks per 10 px, fall = px/s the trail drops, hot = glow head)
-PT.def('arrow', { life: .24, w: 1, a: .8 });                               // colours come from the loaded ammo (spec below)
-PT.def('bolt', { life: .14, w: 1, a: .7, core: '#eef2f8', fringe: '#9aa8ba' });
-PT.def('stone', { life: .15, w: 1, a: .6, core: '#c4b49a', fringe: '#7a6a5a', sp: 1.4, fall: 18 });
+PT.def('arrow', { life: .24, w: 1, a: .8, th: 1 });                               // colours come from the loaded ammo (spec below)
+PT.def('bolt', { life: .16, w: 1, a: .75, core: '#eef2f8', fringe: '#9aa8ba', th: 1 });
+PT.def('stone', { life: .17, w: 1, a: .65, core: '#c4b49a', fringe: '#7a6a5a', sp: 1.4, fall: 18, th: 2 });
 PT.def('bola', { life: .22, w: 1, a: .5, core: '#d8c8a0', fringe: '#8a7a5a', sp: 1, fall: 10 });
-PT.def('bullet', { life: .09, w: 1, a: .75, core: '#fff1c0', fringe: '#c8b080', sp: .6, fall: -6 });
-PT.def('rifle', { life: .13, w: 1, a: .8, core: '#fff6d0', fringe: '#d8c090', sp: .4 });
-PT.def('rail', { life: .22, w: 2, a: .85, core: '#ffffff', fringe: '#6ee8ff', hot: 1 });
-PT.def('lance', { life: .26, w: 2, a: .6 });                                // tier metal
+PT.def('bullet', { life: .1, w: 1, a: .8, core: '#fff1c0', fringe: '#c8b080', sp: .6, fall: -6, th: 1 });
+PT.def('rifle', { life: .14, w: 1, a: .85, core: '#fff6d0', fringe: '#d8c090', sp: .4, th: 1 });
+PT.def('rail', { life: .24, w: 2, a: .9, core: '#ffffff', fringe: '#6ee8ff', hot: 1, th: 3 });
+PT.def('lance', { life: .28, w: 2, a: .65, th: 2 });                                // tier metal
 PT.def('spear', { life: .28, w: 1, a: .5 });
 PT.def('axe', { life: .2, w: 1, a: .45 });
-PT.def('knife', { life: .18, w: 1, a: .75 });
-PT.def('disc', { life: .22, w: 1, a: .55 });
-PT.def('shard', { life: .16, w: 1, a: .7, core: '#e8fcff', fringe: '#ff9ad0' });
-PT.def('meteor', { life: .36, w: 2, a: .8, core: '#ffc850', fringe: '#e0503e', sp: 2.2, fall: -10, hot: 1 });
-PT.def('star', { life: .3, w: 1, a: .75, core: '#fff3c0', fringe: '#ffa04a', sp: 1.6, fall: -8, hot: 1 });
+PT.def('knife', { life: .2, w: 1, a: .8, th: 1 });
+PT.def('disc', { life: .24, w: 1, a: .6, th: 2 });
+PT.def('shard', { life: .18, w: 1, a: .75, core: '#e8fcff', fringe: '#ff9ad0', th: 2 });
+PT.def('meteor', { life: .4, w: 2, a: .85, core: '#ffc850', fringe: '#e0503e', sp: 2.2, fall: -10, hot: 1, th: 4 });
+PT.def('star', { life: .32, w: 1, a: .8, core: '#fff3c0', fringe: '#ffa04a', sp: 1.6, fall: -8, hot: 1, th: 3 });
 PT.def('default', { life: .15, w: 1, a: .5 });
 // the staffs' bolts (they fly in `projs`, not CB.proj): colours and muzzle light come with the bolt (p.sc, stafflooks_game.js)
-PT.def('staff', { life: .2, w: 2, a: .75, sp: 1.6, fall: -6, hot: 1 });
+PT.def('staff', { life: .24, w: 2, a: .85, sp: 1.6, fall: -6, hot: 1, th: 3 });
 const BL = () => window.BowLooks || null;
 // what row a shot uses, and its colours when they come from the shot (ammo, tier)
 function specOf(p, thrown) {
@@ -79144,6 +79147,7 @@ function specOf(p, thrown) {
   if (key === 'arrow') { const L = BL() && BL().lookOf ? BL().lookOf(BL().loaded) : null; if (L) { S.core = mix(L.hi, '#ffffff', .25); S.fringe = L.fletch; } else { S.core = '#e8dcc0'; S.fringe = '#c8a878'; } }
   else if (key === 'lance' || key === 'spear' || key === 'axe' || key === 'knife' || key === 'disc') { S.core = mix(metal[2], '#ffffff', .2); S.fringe = metal[1]; }
   else if (key === 'bolt') { S.fringe = mix(metal[1], '#9aa8ba', .5); }
+  if (PT.tint) PT.tint(S, p, key, thrown); S.hi = S.hi || mix(S.core, '#ffffff', .6);
   return S; }
 // ---------- what leaves the weapon WITH the shot (owner 2026-12-14: "weapons should have relevant fx shooting out with the projectile"): a burst at the muzzle the tick a shot is first seen ----------
 // Each row is a list of parts, data: cone (a flash along the shot: len, w), puff (soft squares that drag, drift and fade), spark (short bright lines), ring (an arc of air or light thrown off
@@ -79168,26 +79172,37 @@ const BURSTS = {
   default: [{ t: 'ring', r: 4, life: .1, c: 'core', a: .6 }]
 };
 PT.bursts = BURSTS;
-const FX = PT.fx = []; let seq = 0;
+// ONE fixed pool for everything short-lived the weapons throw off (muzzle bursts, swing sparks, impacts, blasts, debris): 220 slots, no growth. When it is full the slot
+// closest to its end is taken (oldest fades first). PT.add({t, x, y, ...}) fills a slot; fxstyle_game.js adds its drawers in PT.draw2 (by type).
+const NP = 220, FX = PT.fx = new Array(NP); PT.NP = NP; PT.live = 0; PT.draw2 = {}; let seq = 0, cur = 0;
+for (let i = 0; i < NP; i++) FX[i] = { on: 0, t: '', x: 0, y: 0, ang: 0, r: 0, vx: 0, vy: 0, len: 1, size: 1, grav: 0, c: '#fff', c2: '#fff', c3: '#fff', a: .9, t0: 0, life: 1, k1: 0, k2: 0, sq: 1, tab: null, tk: -1 };
+PT.add = f => { let s = null;
+  for (let n = 0; n < NP; n++) { const q = FX[(cur + n) % NP]; if (!q.on) { s = q; cur = (cur + n + 1) % NP; PT.live++; break; } }
+  if (!s) { let best = 1e9; for (let i = 0; i < NP; i++) { const q = FX[i], e = q.t0 + q.life; if (e < best) { best = e; s = q; } } }
+  s.x = s.y = s.ang = s.r = s.vx = s.vy = s.grav = s.k1 = s.k2 = 0; s.len = s.size = s.sq = 1; s.a = .9; s.c = s.c2 = s.c3 = '#fff'; s.tk = -1; s.t0 = time; for (const k in f) s[k] = f[k]; s.on = 1; return s; };
 // the burst lights the cave for a moment (guns, the rail shot, fire): [r, g, b, radius, seconds]; a real light in the game's light list (camp_glue campLights)
 const LIGHT = { bullet: [1.6, 1.05, .45, 70, .09], rifle: [1.9, 1.3, .55, 96, .11], rail: [.55, 1.5, 1.9, 110, .14], meteor: [1.8, .9, .3, 84, .14], star: [1.5, 1.3, .7, 70, .12], shard: [.7, 1.3, 1.5, 54, .1], bolt: [1.1, .95, .6, 40, .07] };
-const LIGHTS = PT.lights = [];
+// the lights: 8 records, reused (the game's light list gets the same eight objects, nothing is allocated per frame)
+const LIGHTS = PT.lights = []; for (let i = 0; i < 8; i++) LIGHTS.push({ on: 0, x: 0, y: 0, c: null, t0: 0, life: 0, out: { x: 0, y: 0, r: 0, g: 0, b: 0, radius: 0 } });
+PT.light = (x, y, c, life) => { let s = null, best = 1e9; for (const l of LIGHTS) { if (!l.on) { s = l; break; } const e = l.t0 + l.life; if (e < best) { best = e; s = l; } } s.on = 1; s.x = x; s.y = y; s.c = c; s.t0 = time; s.life = life == null ? c[4] : life; return s; };
 const rnd = () => { const x = Math.sin(++seq * 12.9898) * 43758.5453; return x - Math.floor(x); };
 function burst(S, p) { const list = BURSTS[S.key] || BURSTS.default, v = Math.hypot(p.vx || 0, p.vy || 0); if (!v) return; const now = time, ang = Math.atan2(p.vy, p.vx), x = p.x - (p.vx || 0) / 60, y = p.y - (p.vy || 0) / 60;
   const col = c => c === 'core' ? S.core : c === 'fringe' ? S.fringe : c;
-  const lt = S.light || LIGHT[S.key]; if (lt && LIGHTS.length < 6) LIGHTS.push({ x, y, c: lt, t0: now, life: lt[4] });
-  for (const b of list) { if (FX.length > 180) break;
-    if (b.t === 'cone') { FX.push({ t: 'cone', x, y, ang, len: b.len, w: b.w, c: b.c || ['#fff6c8', '#ffc850', '#e0703a'], t0: now, life: b.life }); continue; }
-    if (b.t === 'ring' || b.t === 'star') { FX.push({ t: b.t, x, y, ang, r: b.r, c: col(b.c), a: b.a || .9, t0: now, life: b.life }); continue; }
+  const lt = S.light || LIGHT[S.key]; if (lt) PT.light(x, y, lt);
+  for (const b of list) { if (PT.live > 200) break;
+    if (b.t === 'cone') { PT.add({ t: 'cone', x, y, ang, len: b.len, k1: b.w, c: b.c || ['#fff6c8', '#ffc850', '#e0703a'], t0: now, life: b.life }); continue; }
+    if (b.t === 'ring' || b.t === 'star') { PT.add({ t: b.t, x, y, ang, r: b.r, c: col(b.c), a: b.a || .9, t0: now, life: b.life }); continue; }
     for (let i = 0; i < b.n; i++) { const d = ang + (b.back ? Math.PI : 0) + (rnd() - .5) * b.spread * 2, sp = b.v[0] + rnd() * (b.v[1] - b.v[0]);
-      FX.push({ t: b.t, x, y, vx: Math.cos(d) * sp, vy: Math.sin(d) * sp, len: b.len || 1, size: b.size || 1, grav: b.grav || 0, c: col(b.c[(i + (rnd() * b.c.length | 0)) % b.c.length]), t0: now, life: b.life * (.75 + rnd() * .5) }); } } }
+      PT.add({ t: b.t, x, y, vx: Math.cos(d) * sp, vy: Math.sin(d) * sp, len: b.len || 1, size: b.size || 1, grav: b.grav || 0, c: col(b.c[(i + (rnd() * b.c.length | 0)) % b.c.length]), t0: now, life: b.life * (.75 + rnd() * .5) }); } } }
 function drawFx(Sd, C, now) {
-  const px = (x, y, c, a, w) => { C.globalAlpha = a; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
-  for (const f of FX) { const age = now - f.t0, u = age / f.life; if (u < 0 || u >= 1) continue; const fade = 1 - u * u;
+  let la = -1, lc = '';   // the canvas state is only set when it changes (most particles of one burst share a colour and fade together)
+  const px = (x, y, c, a, w) => { if (a !== la) { C.globalAlpha = la = a; } if (c !== lc) { C.fillStyle = lc = c; } C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, (w || 1) * Sd, (w || 1) * Sd); };
+  for (let fi = 0; fi < NP; fi++) { const f = FX[fi]; if (!f.on) continue; const age = now - f.t0, u = age / f.life; if (u < 0 || u >= 1) continue; const fade = 1 - u * u;
     if (f.t === 'cone') { const ux = Math.cos(f.ang), uy = Math.sin(f.ang), L = f.len * (.6 + .4 * u);
-      for (let d = 0; d <= L; d++) { const half = Math.round((f.w / 2) * Math.sin(Math.PI * Math.min(1, (d + 1) / (L + 1))) * (1 - u * .6)); for (let k = -half; k <= half; k++) px(f.x + ux * d - uy * k, f.y + uy * d + ux * k, f.c[Math.abs(k) > half * .5 || d > L * .65 ? (d > L * .8 ? 2 : 1) : 0], fade); } }
+      for (let d = 0; d <= L; d++) { const half = Math.round((f.k1 / 2) * Math.sin(Math.PI * Math.min(1, (d + 1) / (L + 1))) * (1 - u * .6)); for (let k = -half; k <= half; k++) px(f.x + ux * d - uy * k, f.y + uy * d + ux * k, f.c[Math.abs(k) > half * .5 || d > L * .65 ? (d > L * .8 ? 2 : 1) : 0], fade); } }
     else if (f.t === 'ring') { const r = 1 + f.r * (1 - (1 - u) * (1 - u)), n = Math.ceil(r * 3); for (let i = 0; i <= n; i++) { const g = -1.25 + 2.5 * i / n, a = f.ang + g; px(f.x + Math.cos(a) * r * .55, f.y + Math.sin(a) * r, f.c, f.a * (1 - u)); } }
     else if (f.t === 'star') { const r = Math.max(1, Math.round(f.r * (1 - u))); px(f.x, f.y, '#ffffff', fade); for (let i = 1; i <= r; i++) for (const q of [[1, 0], [-1, 0], [0, 1], [0, -1]]) px(f.x + q[0] * i, f.y + q[1] * i, f.c, fade * (1 - i / (r + 1))); }
+    else if (PT.draw2[f.t]) { const d2 = PT.draw2[f.t]; d2(f, u, px, age, fade, C, Sd); if (d2.raw) { la = -1; lc = ''; } }
     else { const drag = 6, k = (1 - Math.exp(-drag * age)) / drag, x = f.x + f.vx * k, y = f.y + f.vy * k + .5 * f.grav * age * age;
       if (f.t === 'spark') { const v = Math.hypot(f.vx, f.vy) || 1; for (let i = 0; i < f.len; i++) px(x - f.vx / v * i * (1 - u), y - f.vy / v * i * (1 - u), f.c, fade * (1 - i / f.len)); }
       else if (f.t === 'puff') px(x - (u < .5 ? 0 : .5), y - (u < .5 ? 0 : .5), f.c, (1 - u) * .65, u < .25 || u > .8 ? Math.max(1, f.size - 1) : f.size);
@@ -79200,25 +79215,27 @@ Mobs.hooks.tick.push(() => { if (!PT.on) return; try { const now = time; let liv
   for (const p of CB.proj) { if (!(p.life > 0) || !isFinite(p.x)) continue; if (p.o && p.o.ak && window.AttackKinds && AttackKinds.P[p.o.ak] && AttackKinds.P[p.o.ak].noTrail) continue; track(p, false, now); live++; }
   if (typeof projs !== 'undefined') for (const p of projs) if (p.sf && p.life > 0 && isFinite(p.x)) { track(p, false, now); live++; }
   if (typeof THR !== 'undefined' && THR && THR.list) for (const o of THR.list) if (o.st === 'fly' && isFinite(o.x)) { track(o, true, now); live++; }
-  for (let i = FX.length - 1; i >= 0; i--) if (now - FX[i].t0 >= FX[i].life) FX.splice(i, 1);
-  for (let i = LIGHTS.length - 1; i >= 0; i--) if (now - LIGHTS[i].t0 >= LIGHTS[i].life) LIGHTS.splice(i, 1);
-  if (PT.hist.size) for (const [p, r] of PT.hist) { if (r.seen !== now) { if (!r.dead) r.dead = now; } while (r.pts.length && now - r.pts[0].t > r.spec.life) r.pts.shift(); if (!r.pts.length || (r.dead && now - r.dead > r.spec.life)) PT.hist.delete(p); } } catch (e) { PT.stat.err++; globalThis.softFail?.(e); } });
+  if (PT.live) for (let i = 0; i < NP; i++) { const f = FX[i]; if (f.on && now - f.t0 >= f.life) { f.on = 0; PT.live--; } }
+  for (const l of LIGHTS) if (l.on && now - l.t0 >= l.life) l.on = 0;
+  if (PT.hist.size) for (const [p, r] of PT.hist) { if (r.seen !== now) { if (!r.dead) { r.dead = now; if (PT.onEnd) try { PT.onEnd(r); } catch (e) { PT.stat.err++; } } } while (r.pts.length && now - r.pts[0].t > r.spec.life) r.pts.shift(); if (!r.pts.length || (r.dead && now - r.dead > r.spec.life)) PT.hist.delete(p); } } catch (e) { PT.stat.err++; globalThis.softFail?.(e); } });
 // ---- drawing (world pixels in the glow pass; C = any 2d context for tests)
-function draw(Sd, C) { C = C || ctx; if (!PT.on || (!PT.hist.size && !FX.length)) return; const now = time; C.save(); C.imageSmoothingEnabled = false;
-  const px = (x, y, c, a) => { C.globalAlpha = a; C.fillStyle = c; C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
+function draw(Sd, C) { C = C || ctx; if (!PT.on || (!PT.hist.size && !PT.live && !PT.extra)) return; const now = time; C.save(); C.imageSmoothingEnabled = false;
+  let la = -1, lc = '';
+  const px = (x, y, c, a) => { if (a !== la) { C.globalAlpha = la = a; } if (c !== lc) { C.fillStyle = lc = c; } C.fillRect(Math.floor(x) * Sd, Math.floor(y) * Sd, Sd, Sd); };
   for (const r of PT.hist.values()) { const S = r.spec; let P = r.pts; if (!r.dead && r.p && P.length && isFinite(r.p.x)) P = P.concat([{ x: r.p.x, y: r.p.y, t: now }]); const n = P.length; if (n < 2) continue; PT.stat.drawn++;   // a live shot's streak runs right up to the shot itself
     for (let i = 1; i < n; i++) { const A = P[i - 1], B = P[i], age = now - B.t, u = clamp(age / S.life, 0, 1); if (u >= 1) continue; const a = Math.pow(1 - u, 1.6) * S.a, d = Math.hypot(B.x - A.x, B.y - A.y), m = Math.max(1, Math.ceil(d)), col = u < .45 ? S.core : S.fringe, fall = S.fall * age;
       for (let k = 0; k <= m; k++) { const x = A.x + (B.x - A.x) * k / m, y = A.y + (B.y - A.y) * k / m + fall; px(x, y, col, a);
-        if (S.w > 1 && u < .55) { const nx = d ? -(B.y - A.y) / d : 0, ny = d ? (B.x - A.x) / d : 1; px(x + nx, y + ny, S.fringe, a * .55); px(x - nx, y - ny, S.fringe, a * .55); } }
+        { const th = S.th || S.w, ks = Math.round(th * Math.pow(i / (n - 1), .9) * (1 - u * .6)); if (ks > 0) { const nx = d ? -(B.y - A.y) / d : 0, ny = d ? (B.x - A.x) / d : 1; for (let o = 1; o <= ks; o++) { px(x + nx * o, y + ny * o, S.fringe, a * (.75 - .17 * o)); px(x - nx * o, y - ny * o, S.fringe, a * (.75 - .17 * o)); } }
+          if (u < .3 && i > (n - 1) * .5) px(x, y, S.hi, a); } }   // a tapered comet: thick at the head, one pixel at the tail, a white-hot spine in the young part
       if (S.sp > 0 && d > 0) { const sparks = S.sp * d / 10, h = Math.sin(i * 12.9898 + B.x * .37 + B.y * .73) * 43758.5453, f = h - Math.floor(h); if (f < sparks) { const g = Math.sin(i * 78.233 + B.y * .91) * 24634.6345, q = g - Math.floor(g); px(B.x + (q - .5) * 4, B.y + (f / Math.max(.01, sparks) - .5) * 4 + fall, S.hot ? S.core : S.fringe, a * .9); } } }
     if (S.hot) { const L = P[n - 1], age = now - L.t; if (age < S.life * .6) px(L.x, L.y, S.core, S.a); } }
   drawFx(Sd, C, now);
   C.restore(); }
 PT.drawTo = draw;
 mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { draw(Sd); } catch (e) { PT.stat.err++; globalThis.softFail?.(e); } });
-if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (L) { o.apply(this, arguments); for (const l of LIGHTS) { const k = Math.max(0, 1 - (time - l.t0) / l.life); if (k > 0) L.push({ x: Math.round(l.x), y: Math.round(l.y), r: l.c[0] * k, g: l.c[1] * k, b: l.c[2] * k, radius: l.c[3] }); } });
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (L) { o.apply(this, arguments); for (const l of LIGHTS) { if (!l.on) continue; const k = Math.max(0, 1 - (time - l.t0) / l.life); if (k > 0) { const o = l.out; o.x = Math.round(l.x); o.y = Math.round(l.y); o.r = l.c[0] * k; o.g = l.c[1] * k; o.b = l.c[2] * k; o.radius = l.c[3]; L.push(o); } } });
 // a new map: nothing of the old one trails
-if (typeof Mobs.hooks.reset === 'object' && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { PT.hist.clear(); FX.length = 0; LIGHTS.length = 0; });
+if (typeof Mobs.hooks.reset === 'object' && Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { PT.hist.clear(); for (const f of FX) f.on = 0; PT.live = 0; for (const l of LIGHTS) l.on = 0; });
 })();
 // One rule for everything thrown or shot that ends in the world (user 2026-12-14: arrows must not turn into pickups on the ground; they look like a thrown spear
 // after the throw: stuck in what they hit, angled the way they flew, the tail sticking out).
@@ -82036,6 +82053,253 @@ evInteract = extendFn(evInteract, base => function () { try { if (HZ.rec()) { co
 D.all = WORN_IDS.concat(D.ids);
 })();
 // ---------- the space devices: end ----------
+// FX STYLE: the shared look of every swing, shot, hit and blast (user 2026-12-15: "Neon Abyss 2's attacks, projectiles and fx are amazing, we want that style"; docs/weapon-style.md).
+// ONE layer on the ONE particle pool of projtrail_game.js (ProjTrail.add / .draw2 / .light: 220 slots, 8 lights, nothing allocated while drawing). Looks only: no damage, cooldown,
+// ammo, heat, radius or timing number is read for anything but drawing, and nothing here changes one.
+//   SWING     every melee attack (CB.atk in its strike phase) lays a glowing arc along the real blade-tip path (rim, band, radial speed streaks, sparks off the end); thrusts (spear,
+//             dagger) a line streak and a small ring at the tip; heavy weapons kick a dust ring up from the floor at the finisher. The old white crescent (juice_game jcTrail) is
+//             left out while a swing has its own arc.
+//   COMET     ProjTrail rows: tapered tail, bright core, colour by material (ProjTrail.tint below).
+//   IMPACT    every hit (HitFeel.touch: melee, shots, throws), every shot that ends in rock, wood or earth: starburst flash, ring, debris by what was hit.
+//   BLAST     explode(), boom shots, mines, staffs: flash, coloured core, rimmed cloud, shards, thin big shockwave ring and a real light.
+//   AGE       the ladder in PAL below: stone/wood = dust and flint sparks, no glow; copper = hot sparks; iron/glimmer = bright core, coloured edge and a light; star/moonsilver/ancient = loud.
+// Visual randomness comes from a counter hash, never Math.random. Idle cost: every hook returns at once when nothing is live.
+(function () {
+'use strict';
+if (typeof CB === 'undefined' || !window.ProjTrail || !ProjTrail.add || typeof Mobs === 'undefined' || !Mobs.hooks || typeof mvfGlow !== 'function' || typeof extendFn === 'undefined' || typeof Items === 'undefined') return;
+const PT = window.ProjTrail, FS = window.FxStyle = { on: true, arcs: [], stat: { swings: 0, impacts: 0, blasts: 0, thrusts: 0, ends: 0, err: 0 }, lastSwingT: -9, bm: [], impT: -9, impN: 0, endT: -9, endN: 0 };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), TAU = Math.PI * 2;
+const hx3 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => { const A = hx3(a), B = hx3(b); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+let seq = 0; const rn = () => { const x = Math.sin(++seq * 91.3458 + .37) * 43758.5453; return x - Math.floor(x); };
+const err = e => { FS.stat.err++; globalThis.softFail?.(e); };
+
+// ---------- the age ladder (palettes are data: core = the bright rim, mid = the band, edge = its coloured fringe, dark = the underside; sp = spark colours; light = [r,g,b,radius,seconds]) ----------
+const PAL = [
+  { id: 'flint', lv: 0, core: '#efe5cb', mid: '#c4b38e', edge: '#9a8a6c', dark: '#6c5e4a', sp: ['#f4ecd8', '#e0d2b0', '#b8a888'], dust: ['#b4a284', '#8a7a62', '#6e604c'], light: null, n: .45, w: .6 },
+  { id: 'copper', lv: 1, core: '#ffe2ae', mid: '#ffa24c', edge: '#e0602a', dark: '#8a3418', sp: ['#fff0c0', '#ffb050', '#ff7a30'], dust: ['#a68062', '#7a5a44', '#5a4234'], light: null, n: 1, w: .85 },
+  { id: 'iron', lv: 2, core: '#f8fbff', mid: '#c0d4f6', edge: '#7c9cd8', dark: '#3c4c80', sp: ['#ffffff', '#d8e6ff', '#9db8e8'], dust: ['#9a9aa8', '#6e6e80', '#4e4e5e'], light: [.75, .9, 1.25, 34, .08], n: 1.3, w: 1 },
+  { id: 'glimmer', lv: 3, core: '#eaffff', mid: '#7aeaf8', edge: '#2cb8dc', dark: '#146484', sp: ['#ffffff', '#9af4ff', '#3fc2de'], dust: ['#7a9aa8', '#566e80', '#3e5260'], light: [.4, 1.2, 1.5, 44, .1], n: 1.6, w: 1.1 },
+  { id: 'star', lv: 4, core: '#fffbe2', mid: '#ffd860', edge: '#f0982a', dark: '#a85a1e', sp: ['#ffffff', '#fff0a0', '#ffc83a', '#ff9a2a'], dust: ['#b09a74', '#806a50', '#5e4c38'], light: [1.6, 1.3, .6, 62, .12], n: 2.2, w: 1.25 }];
+const MOON = { id: 'moon', lv: 4, core: '#f8f2ff', mid: '#d0b8ff', edge: '#9a74f0', dark: '#5a3c9c', sp: ['#ffffff', '#e8dcff', '#b89cff', '#8a64e8'], dust: ['#9a90b0', '#6e6488', '#4e4666'], light: [1.1, .8, 1.7, 62, .12], n: 2.2, w: 1.25 };
+const EMBER = { id: 'ember', lv: 4, core: '#fff2b0', mid: '#ff9a3a', edge: '#e0402a', dark: '#7a2018', sp: ['#fff2b0', '#ffb040', '#ff6a28', '#e0402a'], dust: ['#6a5a54', '#4a3e3c', '#32282a'], light: [1.8, .9, .3, 66, .13], n: 2.2, w: 1.25 };
+FS.PAL = PAL;
+const sKey = new Map();
+// the style of an item (or an id): palette, class size sz 1..4 (dagger .. hammer), level
+function styleOf(it, tier) { const d = it ? Items.def(it) : null, id = d ? d.id : '', key = id + '|' + tier; let s = sKey.get(key); if (s) return s;
+  let L = d && d.tier != null ? d.tier : d && d.age != null ? d.age | 0 : tier | 0; if (tier != null && d == null) L = tier | 0; L = clamp(L, 0, 4); let pal = PAL[L];
+  if (/moon/.test(id)) pal = MOON; else if (/ember/.test(id)) pal = EMBER; else if (/(^|_)star|ancient|relic|rail_rifle/.test(id)) pal = PAL[4];
+  const k = d ? d.kind : '', sz = /maul|hammer|piston/.test(id + k) ? 4 : /mace|halberd|flail|club|axe/.test(id + k) ? 3 : /dagger|twin|knife|whip/.test(id + k) ? 1 : 2;
+  s = { pal, sz, lv: pal.lv, id, kind: k }; sKey.set(key, s); return s; }
+FS.styleOf = styleOf;
+const held = () => { try { return typeof itSel === 'function' ? itSel() : null; } catch (e) { return null; } };
+const heroC = () => [player.x + player.w / 2, player.y + player.h / 2];
+
+// ---------- what a pixel is made of (world material at a point) ----------
+function matClass(x, y) { x |= 0; y |= 0; if (x < 0 || y < 0 || x >= W || y >= H) return 'rock'; const m = mask[y * W + x], d = MAT[m];
+  if (m === 12 || m === 13 || m === 25 || (d && (d.splinter || d.flam))) return 'wood'; if (m === 1 || m === 42 || m === 44) return 'dirt'; if (m === 43 || m === 4 || (d && d.shatter)) return 'ice'; return 'rock'; }
+const DEBRIS = { rock: ['#8a7e76', '#a89a8c', '#5e544e'], wood: ['#b07c48', '#8a5a34', '#d0a46a'], dirt: ['#7a5a3c', '#946c48', '#5e4430'], ice: ['#cfeefc', '#8fd0ec', '#ffffff'], dummy: ['#d8cfc0', '#a89a88', '#7e7264'] };
+
+// ---------- pooled drawers (types of the ProjTrail pool) ----------
+const D2 = PT.draw2;
+// a starburst: eight spikes (the four long ones along `ang`), white heart, coloured fringe
+D2.star8 = (f, u, px) => { const r = Math.max(1, Math.round(f.r * (1 - u * .75))), a = 1 - u * u;
+  for (let j = 0; j < 8; j++) { const d = f.ang + j * Math.PI / 4, len = Math.round(r * (j & 1 ? .5 : 1) * (.85 + .3 * ((j * 7 + (f.k1 | 0)) % 5) / 4)), cs = Math.cos(d), sn = Math.sin(d);
+    for (let i = 1; i <= len; i++) { const x = f.x + cs * i, y = f.y + sn * i, al = a * (1 - i / (len + 2) * .6); px(x, y, i <= len * .45 ? f.c : f.c2, al); if (!(j & 1) && i <= len * .5) { px(x - sn, y + cs, f.c2, al * .85); px(x + sn, y - cs, f.c2, al * .85); } } }
+  px(f.x, f.y, '#ffffff', a); if (u < .7) { px(f.x - 1, f.y - 1, f.c, a * .8); px(f.x + 1, f.y + 1, f.c, a * .8); px(f.x - 1, f.y + 1, f.c, a * .8); px(f.x + 1, f.y - 1, f.c, a * .8); px(f.x - 1, f.y, '#ffffff', a); px(f.x + 1, f.y, f.c, a); px(f.x, f.y - 1, f.c, a); px(f.x, f.y + 1, f.c, a); } };
+// a filled disc with a coloured edge and a bright heart, shrinking as it burns out
+D2.disc = (f, u, px, age, fade, C, Sd) => { const r = Math.max(1, Math.round(f.r * (f.k1 ? .6 + .4 * u : 1 - u * .6))), a = 1 - u * u * u;
+  const fill = (rr, c, al) => { C.globalAlpha = al; C.fillStyle = c; for (let j = -rr; j <= rr; j++) { const w = Math.floor(Math.sqrt(rr * rr - j * j) + .4); C.fillRect(Math.floor(f.x - w) * Sd, Math.floor(f.y + j) * Sd, (w * 2 + 1) * Sd, Sd); } };
+  fill(r, f.c2, a * .85); if (r > 1) fill(r - 1, f.c, a); if (r > 3) fill(Math.round(r * .5), f.c3, a); };
+// a thin ring (a shockwave): ellipse of 1 px, growing from k1 to r, squashed by sq
+D2.shock = (f, u, px) => { const e = 1 - (1 - u) * (1 - u) * (1 - u), r = f.k1 + (f.r - f.k1) * e, n = Math.ceil(r * 6.4), a = (1 - u) * f.a;
+  for (let i = 0; i < n; i++) { const g = i / n * TAU; px(f.x + Math.cos(g) * r, f.y + Math.sin(g) * r * f.sq, i % 5 === 0 ? f.c2 : f.c, a); } };
+// a kicked-up dust ring on the floor: a flat ring two pixels thick at the start, a darker underside
+D2.dring = (f, u, px) => { const e = 1 - (1 - u) * (1 - u), r = 2 + (f.r - 2) * e, n = Math.ceil(r * 5), a = (1 - u) * f.a, lift = u * 3;
+  for (let i = 0; i < n; i++) { const g = i / n * TAU, cs = Math.cos(g), sn = Math.sin(g), x = f.x + cs * r, y = f.y + sn * r * .3 - lift * (sn < 0 ? 1 : .3); px(x, y, sn < 0 ? f.c : f.c3, a); if (u < .5 && sn < 0) px(x, y - 1, f.c2, a * .8); } };
+// debris: a chip (1 or 2 px square with a dark underside), a splinter (a short line that keeps its direction)
+D2.chip = (f, u, px, age) => { const k = (1 - Math.exp(-3.2 * age)) / 3.2, x = f.x + f.vx * k, y = f.y + f.vy * k + .5 * f.grav * age * age, a = u > .7 ? 1 - (u - .7) / .3 : 1;
+  px(x, y, f.c, a, f.size); if (f.size > 1) { px(x, y + f.size - 1, f.c3, a, 1); px(x + f.size - 1, y + f.size - 1, f.c3, a, 1); px(x, y, f.c2, a, 1); } };
+D2.spl = (f, u, px, age) => { const k = (1 - Math.exp(-3 * age)) / 3, x = f.x + f.vx * k, y = f.y + f.vy * k + .5 * f.grav * age * age, a = u > .7 ? 1 - (u - .7) / .3 : 1, cs = Math.cos(f.ang + age * f.k1), sn = Math.sin(f.ang + age * f.k1);
+  for (let i = 0; i < f.len; i++) px(x + cs * i, y + sn * i, i === f.len - 1 ? f.c2 : f.c, a); };
+// a thrust streak: a bright line behind the tip, one rim pixel brighter at the head, a faint twin either side
+D2.tstreak = (f, u, px) => { const cs = Math.cos(f.ang), sn = Math.sin(f.ang), L = Math.round(f.len * (1 - u * .5)), a = (1 - u) * f.a, nx = -sn, ny = cs;
+  for (let i = 0; i < L; i++) { const t = i / L, x = f.x - cs * i, y = f.y - sn * i; px(x, y, i < 2 ? f.c : f.c2, a * (1 - t * .7)); if (i > 1 && i < L * .8) { px(x + nx, y + ny, f.c3, a * .8 * (1 - t)); px(x - nx, y - ny, f.c3, a * .8 * (1 - t)); } } };
+// a rimmed cloud (smoke/dust): lobed outline, lighter rim toward the light (top left), a darker one under it, dissolves in a checker as it ends
+const CG = new Uint8Array(84 * 84), CN = 84, CO = 42, CCOL = [null, null, null, null];
+D2.cloud = (f, u, px, age, fade, C, Sd) => { const R0 = f.r, g = Math.min(1, u * 2.4), R = Math.max(1, R0 * (.5 + .55 * (1 - (1 - g) * (1 - g))) * (u > .78 ? 1 - (u - .78) * 1.1 : 1)), cy = f.y - u * 5, seed = f.k1, lim = CO - 2, key = Math.round(u * 14);
+  if (f.tk !== key) { f.tk = key; const G = f.tab || (f.tab = new Uint8Array(CN * CN)), steps = Math.ceil(TAU * R * 1.5); G.fill(0);   // rasterised again only when the cloud has changed a step (14 per life)
+    for (let i = 0; i < steps; i++) { const th = i / steps * TAU, rad = R * (1 + .16 * Math.sin(3 * th + seed) + .1 * Math.sin(5 * th + seed * 2.3) + .06 * Math.sin(8 * th + seed * .7)), cs = Math.cos(th), sn = Math.sin(th) * .86, lit = cs + sn < 0;
+      for (let rr = 0; rr <= rad; rr++) { const gx = Math.round(cs * rr), gy = Math.round(sn * rr); if (gx < -lim || gx > lim || gy < -lim || gy > lim) continue; const idx = (gy + CO) * CN + gx + CO, t = rr >= rad - 1.2 ? (lit ? 2 : 3) : 1; if (t > G[idx] || (t !== 1 && G[idx] === 1)) G[idx] = t; } } }
+  const G = f.tab; CCOL[1] = f.c; CCOL[2] = f.c2; CCOL[3] = f.c3; const ox = Math.floor(f.x), oy = Math.floor(cy), ca = u > .55 ? Math.max(.12, 1 - (u - .55) / .45) : .96;
+  for (let y = -lim; y <= lim; y++) { let x0 = -1, t0 = 0; for (let x = -lim; x <= lim + 1; x++) { const t = x <= lim ? G[(y + CO) * CN + x + CO] : 0;
+      if (t !== t0) { if (t0) { C.globalAlpha = ca; C.fillStyle = CCOL[t0]; C.fillRect((ox + x0) * Sd, (oy + y) * Sd, (x - x0) * Sd, Sd); } x0 = x; t0 = t; } } } };
+D2.disc.raw = D2.cloud.raw = 1;   // these two set the canvas state themselves
+// a glint: a small plus that twinkles
+D2.glint = (f, u, px) => { const a = 1 - u; px(f.x, f.y, '#ffffff', a); if (u < .6) { px(f.x - 1, f.y, f.c, a * .8); px(f.x + 1, f.y, f.c, a * .8); px(f.x, f.y - 1, f.c, a * .8); px(f.x, f.y + 1, f.c, a * .8); } };
+FS.add = f => PT.add(f);
+
+// ---------- the primitives ----------
+const SP = (x, y, ang, spread, vmin, vmax, n, cols, o) => { for (let i = 0; i < n; i++) { const d = ang + (rn() - .5) * spread * 2, v = vmin + rn() * (vmax - vmin); PT.add({ t: 'spark', x, y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, len: o.len || 3, grav: o.grav || 0, c: cols[(rn() * cols.length) | 0], life: o.life * (.75 + rn() * .5) }); } };
+const CHIP = (x, y, ang, spread, vmin, vmax, n, cols, o) => { for (let i = 0; i < n; i++) { const d = ang + (rn() - .5) * spread * 2, v = vmin + rn() * (vmax - vmin), c = cols[(rn() * cols.length) | 0];
+  if (o.spl && i % 2) PT.add({ t: 'spl', x, y, ang: d, vx: Math.cos(d) * v, vy: Math.sin(d) * v, len: 2 + (rn() * 2 | 0), grav: o.grav || 140, k1: (rn() - .5) * 8, c, c2: cols[cols.length - 1], life: o.life * (.8 + rn() * .4) });
+  else PT.add({ t: 'chip', x, y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, size: o.big && rn() < .5 ? 2 : 1, grav: o.grav || 140, c, c2: cols[2 % cols.length], c3: cols[cols.length - 1], life: o.life * (.8 + rn() * .4) }); } };
+const PUFF = (x, y, n, cols, o) => { for (let i = 0; i < n; i++) { const d = (o.ang != null ? o.ang : -Math.PI / 2) + (rn() - .5) * (o.spread || 2), v = (o.v || 20) * (.4 + rn() * .8); PT.add({ t: 'puff', x: x + (rn() - .5) * (o.w || 4), y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, size: o.size || 2, grav: o.grav == null ? -14 : o.grav, c: cols[(rn() * cols.length) | 0], life: (o.life || .4) * (.75 + rn() * .5) }); } };
+FS.sparks = SP; FS.chips = CHIP; FS.puff = PUFF;
+let lastLight = -9;
+const lamp = (x, y, pal, k, life) => { if (!pal.light) return; if (time - lastLight < .03) return; lastLight = time; const c = pal.light; PT.light(x, y, [c[0] * k, c[1] * k, c[2] * k, c[3] * (.6 + .4 * k), life || c[4]], life || c[4]); };
+
+// an impact: starburst + ring + debris, by what was hit (mat: 'rock'|'wood'|'dirt'|'ice'|'dummy'), what hit it (style), how big (sz 1..4); ang = where the debris flies
+function impact(x, y, ang, mat, sty, sz) { if (!FS.on) return; const pal = sty.pal, lv = pal.lv, big = sz >= 3, t = time; if (t - FS.impT < .012 && FS.impN > 5) return; if (t - FS.impT >= .05) { FS.impT = t; FS.impN = 0; } FS.impN++; FS.stat.impacts++;
+  const r = 5 + sz * 2.4 + (lv >= 3 ? 2 : 0);
+  PT.add({ t: 'star8', x, y, ang: ang + .39, r, c: pal.core, c2: lv === 0 ? pal.mid : pal.edge, k1: FS.stat.impacts, life: .13 + sz * .012 });
+  PT.add({ t: 'shock', x, y, k1: 1, r: 5 + sz * 2.4, c: lv === 0 ? pal.mid : pal.edge, c2: pal.core, a: lv === 0 ? .6 : .9, sq: 1, life: .15 + sz * .02 });
+  const ds = DEBRIS[mat] || DEBRIS.dummy, n = 3 + sz + (big ? 1 : 0);
+  CHIP(x, y, ang, 1.1, 40, 110 + sz * 12, n, ds, { spl: mat === 'wood', life: .6, big: true, grav: 190 });
+  SP(x, y, ang, .9, 70, 150 + sz * 20, Math.max(2, Math.round((1 + sz) * pal.n)), pal.sp, { len: lv >= 2 ? 4 : 3, life: .16, grav: lv <= 1 ? 120 : 40 });
+  if (mat === 'rock' || mat === 'dirt' || mat === 'dummy') PUFF(x, y, 1 + (sz >> 1), pal.dust, { ang, spread: 1.2, v: 16, life: .35, size: 2, grav: 10 });
+  if (lv >= 2) lamp(x, y, pal, big ? 1 : .7, .07 + .01 * sz); }
+FS.impact = impact;
+
+// the layered blast: flash, coloured core, rimmed cloud, flying shards, a thin big shockwave ring (+ a real light). R = the true radius in px (read for drawing only).
+function blast(x, y, R, pal, o) { if (!FS.on) return; o = o || {}; FS.stat.blasts++; R = clamp(R, 8, 60); const t = time, lv = pal.lv;
+  const smoke = o.smoke || ['#5e4a54', '#9a8290', '#3a2c34'];
+  PT.add({ t: 'cloud', x, y, r: R * .82, c: smoke[0], c2: smoke[1], c3: smoke[2], k1: FS.stat.blasts * 1.7, life: .66 });
+  PT.add({ t: 'disc', x, y, r: Math.max(3, R * .66), k1: 1, c: pal.mid, c2: pal.edge, c3: pal.core, life: .3 });
+  if (!o.noFlash) { PT.add({ t: 'disc', x, y, r: Math.max(3, R * .45), c: '#ffffff', c2: pal.core, c3: '#ffffff', life: .09 }); PT.add({ t: 'star8', x, y, ang: .2, r: R * 1.05, c: '#ffffff', c2: pal.mid, k1: FS.stat.blasts, life: .2 }); }
+  CHIP(x, y, -Math.PI / 2, 3.1, 50, 70 + R * 3.4, clamp(6 + (R >> 3), 6, 11), (o.deb || DEBRIS.rock).concat(pal.sp.slice(1, 2)), { life: .8, big: true, grav: 210, spl: !!o.splinter });
+  SP(x, y, -Math.PI / 2, 3.1, 80, 120 + R * 4, clamp(5 + (R >> 3), 5, 9), pal.sp, { len: 4, life: .3, grav: 90 });
+  if (!o.noRing) PT.add({ t: 'shock', x, y, k1: R * .35, r: R * 1.55, c: pal.mid, c2: pal.core, a: 1, sq: 1, life: .34 });
+  PUFF(x, y + 1, 4, smoke, { spread: 3, v: 26, life: .55, size: 2, w: R * .8 });
+  const L = pal.light || [1.5, 1, .45, R * 2 + 16, .14]; PT.light(x, y, [L[0] * .8, L[1] * .8, L[2] * .8, Math.min(L[3], R * 2.4 + 20), .15], .15); }
+FS.blast = blast;
+const hotPal = PAL[1];
+
+// ---------- the swing ----------
+const SAMP = 28, ARCS = FS.arcs; for (let i = 0; i < 4; i++) ARCS.push({ on: 0, n: 0, u: new Float32Array(SAMP), v: new Float32Array(SAMP), tt: new Float32Array(SAMP), px: 0, py: 0, pal: PAL[0], wmax: 4, life: .2, t0: 0, a: null, sz: 2, lv: 0, thrust: 0 });
+let curA = null, arc = null, lastTip = null, spearD = 0;
+const nextArc = () => { let o = null; for (const q of ARCS) { if (!q.on) { o = q; break; } if (!o || q.t0 < o.t0) o = q; } o.on = 1; o.n = 0; o.t0 = time; return o; };
+function arcStyle(a) { const sty = styleOf(a.it, (a.s && a.s.tier) | 0), c = a.cc; return { sty, sz: clamp(sty.sz + (c && c.fin ? 1 : 0), 1, 4) }; }
+function swingTick(dt) { const a = CB.atk; if (a !== curA) { curA = a; arc = null; lastTip = null; spearD = 0; if (a) { a.fxT = -1; } }
+  if (!a || !FS.on || typeof L2W !== 'function' || !rig || !rig.shL || (a.kind !== 'sword' && a.kind !== 'spear')) return;
+  let ph = null; try { if (a.wm || a.akT) ph = wmPhase(a); } catch (e) { ph = null; }
+  const f = a.face || 1, dag = !!(a.ak && a.ak.dag), twin = !!(a.ak && a.ak.alt && a.ak.dag), spear = a.kind === 'spear', thrust = spear || dag || (a.a0 != null && a.a1 != null && Math.abs(a.a1 - a.a0) < .5);   // a jab (spear chains, daggers) is a line, not an arc
+  const striking = spear ? ph && (ph.p === 1 || ph.p === 2) : a.prev != null && (ph ? ph.p === 1 : a.t / a.T < .6);
+  if (!striking) { arc = null; lastTip = null; return; }
+  const piv = L2W(rig.shL.x, rig.shL.y); let tip;
+  if (spear) { const M = a.wm || {}, R = Math.max(10, Math.min((a.s.radius || 20) + (M.reach || 0), a.mdist == null ? 1e9 : a.mdist + 3)), d = ph.p === 1 ? 4 + (R - 4) * Math.min(1, ph.k * 1.3) : R; spearD = d; tip = L2W(rig.shL.x + Math.sin(a.aim) * d, rig.shL.y + Math.cos(a.aim) * d); }
+  else tip = L2W(rig.shL.x + Math.sin(a.ang) * (a.s.radius - 2 + (a.akExt || 0)), rig.shL.y + Math.cos(a.ang) * (a.s.radius - 2 + (a.akExt || 0)));
+  const { sty, sz } = arcStyle(a), pal = sty.pal, lv = pal.lv, dx = tip.x - piv.x, dy = tip.y - piv.y, r = Math.hypot(dx, dy);
+  if (r < 3) return;
+  if (!arc) { FS.stat.swings++; FS.lastSwingT = time; a.fxT = time;
+    if (thrust) { if (!twin) { arc = { thrust: 1 }; FS.stat.thrusts++; } else arc = { thrust: 1, twin: 1 }; }
+    else { arc = nextArc(); arc.a = a; arc.pal = pal; arc.lv = lv; arc.sz = sz; arc.thrust = 0; arc.life = .13 + .03 * sz + (lv >= 4 ? .03 : 0); arc.wmax = Math.max(2, Math.round((3 + sz * 1.9) * pal.w)); arc.pivTick = 0; arc.ph0 = Math.atan2(dy, dx); arc.dir = 0; }
+    arc.sx = tip.x; arc.sy = tip.y; lamp(tip.x, tip.y, pal, .8, .08);
+    if (thrust && !twin) PT.add({ t: 'shock', x: piv.x + dx / r * 3, y: piv.y + dy / r * 3, k1: 1, r: 3 + sz, c: pal.edge, c2: pal.core, a: .7, sq: 1, life: .1 }); }
+  const ux = dx / r, uy = dy / r;
+  if (thrust) { if (!twin) { const pp = ph ? ph.p : 1, pk = ph ? ph.k : 0;
+      if (pp === 1) PT.add({ t: 'tstreak', x: tip.x, y: tip.y, ang: Math.atan2(uy, ux), len: 10 + sz * 3 + (spear ? 6 : 0), c: pal.core, c2: lv === 0 ? pal.mid : pal.edge, c3: pal.mid, a: lv === 0 ? .8 : 1, life: .12 + .02 * sz });
+      if (pp === 1 && pk > .55 && !arc.ring) { arc.ring = 1; PT.add({ t: 'shock', x: tip.x + ux * 2, y: tip.y + uy * 2, ang: Math.atan2(uy, ux), k1: 1, r: 4 + sz * 1.5, c: pal.core, c2: pal.edge, a: 1, sq: 1, life: .16 }); lamp(tip.x, tip.y, pal, .7, .07); }
+      if (pp === 1 && rn() < .55 * pal.n) SP(tip.x, tip.y, Math.atan2(uy, ux), .7, 60, 140, 1, pal.sp, { len: 3, life: .13, grav: lv <= 1 ? 100 : 30 }); }
+    lastTip = tip; return; }
+  // the arc: one sample per tick along the real path of the tip
+  let ph1 = Math.atan2(dy, dx); if (arc.n) { const last = arc.u[arc.n - 1]; ph1 = last + ((((ph1 - last) + Math.PI) % TAU + TAU) % TAU - Math.PI); } else ph1 = arc.ph0;
+  if (arc.n && Math.abs(ph1 - arc.u[arc.n - 1]) < .004 && Math.abs(r - arc.v[arc.n - 1]) < .3) return;
+  if (arc.n >= SAMP) { arc.u.copyWithin(0, 1); arc.v.copyWithin(0, 1); arc.tt.copyWithin(0, 1); arc.n = SAMP - 1; }
+  arc.u[arc.n] = ph1; arc.v[arc.n] = r; arc.tt[arc.n] = time; arc.n++; arc.px = piv.x; arc.py = piv.y;
+  // sparks off the end, along the way the tip is going (tangent), more with the age; dust and flint sparks for the early ages
+  if (arc.n >= 2) { const dphi = arc.u[arc.n - 1] - arc.u[arc.n - 2], sg = dphi < 0 ? -1 : 1, tx = -uy * sg, ty = ux * sg, ang = Math.atan2(ty, tx);
+    if (rn() < .5 * pal.n + .2) SP(tip.x, tip.y, ang, .8, 60, 140 + 30 * sz, 1 + (lv >= 3 ? 1 : 0), pal.sp, { len: lv >= 2 ? 4 : 3, life: .16 + .04 * lv, grav: lv <= 1 ? 110 : 35 });
+    if (lv <= 1 && rn() < .22) PUFF(tip.x, tip.y, 1, pal.dust, { ang, spread: 1, v: 14, life: .3, size: 1, grav: 14 });
+    if (lv >= 4 && rn() < .3) PT.add({ t: 'glint', x: tip.x + (rn() - .5) * 5, y: tip.y + (rn() - .5) * 5, c: pal.edge, life: .14 }); } }
+Mobs.hooks.tick.push(dt => { try { swingTick(dt); groundTick(); beamTick(); blastScan(); } catch (e) { err(e); } });
+
+// the heavy finisher's dust ring: the ground impact of the attack kind (AttackKinds akImpact), read from AttackKinds.last
+let lastImp = null;
+function groundTick() { const AKS = window.AttackKinds; if (!AKS || !AKS.last || !AKS.last.impact || AKS.last.impact === lastImp) return; const I = AKS.last.impact; lastImp = I; const a = CB.atk; const { sty, sz } = a ? arcStyle(a) : { sty: styleOf(held(), 0), sz: 3 }, pal = sty.pal, lv = pal.lv, R = clamp(I.R || 16, 10, 44);
+  PT.add({ t: 'dring', x: I.x, y: I.y + 3, r: R * 1.05, c: pal.dust[0], c2: pal.dust[0], c3: pal.dust[2], a: .95, life: .42 });
+  PT.add({ t: 'dring', x: I.x, y: I.y + 3, r: R * .6, c: pal.dust[1], c2: '#ffffff', c3: pal.dust[2], a: .8, life: .3 });
+  CHIP(I.x, I.y, -Math.PI / 2, .9, 50, 100 + R, 4 + (R >> 3), DEBRIS.rock, { life: .5, big: true, grav: 200 });
+  PUFF(I.x, I.y + 1, 4 + (R >> 3), pal.dust, { spread: 2.4, ang: -Math.PI / 2, v: 22 + R * .5, life: .5, size: 2, w: R });
+  if (lv >= 1) PT.add({ t: 'shock', x: I.x, y: I.y + 2, k1: 2, r: R * 1.2, c: pal.mid, c2: pal.core, a: .9, sq: .35, life: .22 });
+  if (lv >= 2) lamp(I.x, I.y - 2, pal, 1, .1); }
+
+// ---------- the old white crescent stays out while a swing has its own arc ----------
+if (typeof jcTrail === 'function') jcTrail = extendFn(jcTrail, o => function () { if (FS.on && time - FS.lastSwingT < .5) return; return o.apply(this, arguments); });
+
+// ---------- drawing the arcs ----------
+let C_ = null, S_ = 1;
+function pxl(x, y, c, a, w) { C_.globalAlpha = a; C_.fillStyle = c; C_.fillRect(Math.floor(x) * S_, Math.floor(y) * S_, (w || 1) * S_, (w || 1) * S_); }
+// an arc is painted into one small reused grid (a code per pixel: tone + 8 * alpha class) and sent out as merged runs: a few hundred rects, not thousands
+const AG = new Uint8Array(124 * 124), AN = 124, AO = 62, ACLS = [1, .75, .5, .3], GC = [null, '', '', '', '', '', '', ''];
+function drawArc(A, now) { const n = A.n, pal = A.pal, lv = A.lv, L = A.life; if (n < 2) return; let live = 0; const G = AG, ox = Math.floor(A.px) - AO, oy = Math.floor(A.py) - AO;
+  G.fill(0); const put = (x, y, tone, al) => { const gx = Math.floor(x) - ox, gy = Math.floor(y) - oy; if (gx < 0 || gy < 0 || gx >= AN || gy >= AN) return; G[gy * AN + gx] = tone + 8 * (al > .8 ? 0 : al > .55 ? 1 : al > .35 ? 2 : 3); };
+  // tones: 1 rim, 2 core band, 3 mid, 4 edge, 5 dark underside, 6 outer halo
+  for (let q = 1; q <= 3; q++) { const i = Math.round((n - 1) * (.2 + q * .2)), u = (now - A.tt[i]) / L; if (u >= 1 || i < 1) continue; const th = A.u[i], r = A.v[i], c0 = Math.cos(th), s0 = Math.sin(th), r1 = r * (.5 + .08 * q), r2 = r * (.83 - .02 * q);
+    for (let rr = r1; rr <= r2; rr++) put(A.px + c0 * rr, A.py + s0 * rr, rr > (r1 + r2) / 2 ? 3 : 4, (1 - u) * (lv === 0 ? .45 : .85)); }   // radial speed streaks
+  for (let i = 1; i < n; i++) { const u = (now - A.tt[i]) / L; if (u >= 1) continue; live++;
+    const pos = i / (n - 1), taper = Math.pow(Math.sin(Math.min(1, pos * .8 + .2) * Math.PI / 2), .85), w = Math.max(1, Math.round(A.wmax * taper * (1 - u * .8)));
+    const p0 = A.u[i - 1], p1 = A.u[i], r0 = A.v[i - 1], r1 = A.v[i], steps = Math.max(1, Math.ceil(Math.abs(p1 - p0) * Math.max(r0, r1) * 1.9)), al = 1 - u * u * .6;
+    for (let s = 0; s < steps || (s === steps && i === n - 1); s++) { const g = s / steps, th = p0 + (p1 - p0) * g, r = r0 + (r1 - r0) * g, cs = Math.cos(th), sn = Math.sin(th);
+      if (w >= 2) put(A.px + cs * (r - w - 1), A.py + sn * (r - w - 1), 5, al * .6);
+      for (let j = w; j >= 1; j--) { const k = j / (w + 1); put(A.px + cs * (r - j), A.py + sn * (r - j), j === 1 || (u < .3 && j === 2 && lv > 0) ? 2 : k < .6 ? 3 : 4, al * (lv === 0 ? .6 : 1)); }
+      if (lv >= 3 && u < .5) put(A.px + cs * (r + 1), A.py + sn * (r + 1), 4, al * .55);
+      put(A.px + cs * r, A.py + sn * r, 1, al * (lv === 0 ? .8 : 1)); } }
+  const hu = (now - A.tt[n - 1]) / L; if (hu < .45 && lv >= 1) { const th = A.u[n - 1], r = A.v[n - 1], x = A.px + Math.cos(th) * r, y = A.py + Math.sin(th) * r, a = 1 - hu * 2; put(x - 1, y, 2, a); put(x + 1, y, 2, a); put(x, y - 1, 2, a); put(x, y + 1, 2, a); put(x, y, 7, a); }
+  GC[1] = lv === 0 ? pal.core : '#ffffff'; GC[2] = lv === 0 ? pal.mid : pal.core; GC[3] = pal.mid; GC[4] = pal.edge; GC[5] = pal.dark; GC[7] = '#ffffff'; const C = C_;
+  for (let y = 0; y < AN; y++) { let x0 = -1, c0 = 0; for (let x = 0; x <= AN; x++) { const c = x < AN ? G[y * AN + x] : 0; if (c !== c0) { if (c0) { C.globalAlpha = ACLS[c0 >> 3]; C.fillStyle = GC[c0 & 7]; C.fillRect((ox + x0) * S_, (oy + y) * S_, (x - x0) * S_, S_); } x0 = x; c0 = c; } } }
+  if (!live) A.on = 0; }
+function drawBeamEnds(now) { let any = 0; for (const b of FS.bm) { if (!b.on) continue; if (now - b.t > .06) { b.on = 0; continue; } any = 1; const f = .75 + .25 * Math.sin(now * 53), r = Math.round(b.r * f), p = b.pal;
+    pxl(b.x, b.y, '#ffffff', 1, 1); for (let i = 1; i <= r; i++) { const c = i <= r * .4 ? p.core : p.edge, a = 1 - i / (r + 2) * .5; for (const q of [[1, 0], [-1, 0], [0, 1], [0, -1]]) pxl(b.x + q[0] * i, b.y + q[1] * i, c, a); }
+    for (let i = 1; i <= r * .5; i++) for (const q of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) pxl(b.x + q[0] * i, b.y + q[1] * i, p.edge, .8 - i * .1);
+    pxl(b.x - 1, b.y, p.core, .9); pxl(b.x + 1, b.y, p.core, .9); pxl(b.x, b.y - 1, p.core, .9); pxl(b.x, b.y + 1, p.core, .9); } FS.bmOn = any; }
+FS.drawTo = (Sd, C) => { C = C || ctx; const now = time; let any = false; for (const A of ARCS) if (A.on) { any = true; break; } if (!any && !FS.bmOn) return; C_ = C; S_ = Sd; C.save(); C.imageSmoothingEnabled = false;
+  for (const A of ARCS) if (A.on) drawArc(A, now); drawBeamEnds(now); C.restore(); };
+mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { if (FS.on) FS.drawTo(Sd); } catch (e) { err(e); } });
+for (let i = 0; i < 3; i++) FS.bm.push({ on: 0, x: 0, y: 0, r: 5, t: -9, pal: PAL[3] });
+
+// ---------- every hit: the starburst where the blow lands ----------
+if (typeof HitFeel !== 'undefined' && HitFeel.touch) HitFeel.touch = extendFn(HitFeel.touch, o => function (x, y) { const r = o.apply(this, arguments); try { if (FS.on) { const a = CB.atk, h = heroC(), st = a ? styleOf(a.it, a.s && a.s.tier | 0) : styleOf(held(), 0), shot = (typeof WM !== 'undefined' && WM.shot) || (typeof WF !== 'undefined' && WF.shot) || null;
+    let sz = st.sz; if (shot) sz = { arrow: 2, bolt: 2, stone: 1, bullet: 1, rifle: 2, rail: 3, lance: 2, knife: 1, meteor: 3, star: 3 }[shot.k] || sz; if (a && a.cc && a.cc.fin) sz = Math.min(4, sz + 1);
+    impact(x, y, Math.atan2(y - h[1], x - h[0]) + (rn() - .5) * .4, 'dummy', st, sz); } } catch (e) { err(e); } return r; });
+// a shot that ends in rock, wood or earth: the same burst, by what it met (ProjTrail tells when a shot ends)
+const KEYSZ = { arrow: 2, bolt: 2, stone: 1, bola: 1, bullet: 1, rifle: 2, rail: 3, lance: 2, spear: 2, axe: 3, knife: 1, disc: 2, shard: 1, meteor: 3, star: 3, staff: 2 };
+PT.onEnd = r => { const p = r.p; if (!FS.on || !p || r.thrown || !isFinite(p.x) || (p.hit && p.hit.size)) return; const v = Math.hypot(p.vx || 0, p.vy || 0); if (v < 30) return; const ux = p.vx / v, uy = p.vy / v;
+  let hx = -1, hy = -1; for (const d of [2, 1, 0, 3]) { const x = Math.floor(p.x + ux * d), y = Math.floor(p.y + uy * d); if (x >= 0 && y >= 0 && x < W && y < H && solid(x, y)) { hx = x; hy = y; break; } } if (hx < 0) return;
+  FS.stat.ends++; const t = time; if (t - FS.endT > .1) { FS.endT = t; FS.endN = 0; } if (++FS.endN > 4) return;   // a volley that lands on one wall at once: the first four shots burst, the rest are in the noise
+  const sty = styleOf(p.it, p.s && p.s.tier | 0), key = r.spec.key; if (key === 'staff') return; impact(p.x - ux, p.y - uy, Math.atan2(-uy, -ux), matClass(hx, hy), sty, KEYSZ[key] || 2); };
+if (typeof thrStick === 'function') thrStick = extendFn(thrStick, o => function (ob, x, y, wood) { const r = o.apply(this, arguments); try { if (FS.on && ob && !ob.fxs) { ob.fxs = 1; const v = Math.hypot(ob.vx || 0, ob.vy || 0) || 1, sty = styleOf(ob.it, ob.tier | 0); impact(x, y, Math.atan2(-(ob.vy || 0) / v, -(ob.vx || 1) / v), wood ? 'wood' : matClass(x, y), sty, ob.k === 'axe' ? 3 : 2); } } catch (e) { err(e); } return r; });
+
+// ---------- blasts: every explosion path, one look ----------
+const pend = [];
+if (typeof explode === 'function') explode = extendFn(explode, o => function (x, y, rk) { const r = o.apply(this, arguments); try { if (FS.on && pend.length < 8) { let B = null; try { B = typeof skfBlast === 'function' ? skfBlast() : null; } catch (e) { B = null; }
+  pend.push({ x, y, R: ((rk | 0) + Math.round(15 * (typeof GVH === 'number' ? GVH : 270) / 270)) * (B ? B.r : 1), t: time }); } } catch (e) { err(e); } return r; });
+if (typeof cbBoom === 'function') cbBoom = extendFn(cbBoom, o => function (p, x, y) { const r = o.apply(this, arguments); try { if (FS.on) { const sty = styleOf(p.it, p.s && p.s.tier | 0); blast(x, y, p.o.boom * .8, sty.pal.lv >= 1 ? sty.pal : hotPal, {}); } } catch (e) { err(e); } return r; });
+function blastScan() { const t = time;
+  if (pend.length) { const SLk = window.StaffLooks; for (const q of pend) { let staff = null; if (SLk && SLk.booms) for (const b of SLk.booms) if (Math.abs(b.t0 - q.t) < .1 && Math.hypot(b.x - q.x, b.y - q.y) < 12) { staff = b; break; }
+      if (staff) continue; blast(q.x, q.y, q.R, hotPal, {}); } pend.length = 0; }
+  const SLk = window.StaffLooks; if (SLk && SLk.booms) for (const b of SLk.booms) { if (!b.d || b.fxs === b.t0 || t - b.t0 > .1 || b.t0 < 0) continue; b.fxs = b.t0; const g = b.d.glow, pal = { lv: 3, core: g[0], mid: g[1], edge: g[2], dark: g[3], sp: [g[0], g[1], g[2]], light: null };
+    const sm = [mix(g[3], '#2a2030', .55), mix(g[2], '#d8c8d0', .5), mix('#2a2030', g[3], .3)];
+    blast(b.x, b.y, b.R, pal, { noFlash: true, noRing: true, smoke: sm, deb: [g[1], g[2], '#8a7e76'] }); }
+  const KMv = window.KindMoves; if (KMv && KMv.fx) for (const f of KMv.fx) if (f.k === 'boom' && !f.fxs) { f.fxs = 1; blast(f.x, f.y, 26, PAL[clamp(f.c | 0, 1, 4)], {}); } }
+
+// ---------- beams: a starburst where a hard beam ends on rock ----------
+const BEAMC = { beam_cutter: { lv: 3, core: '#ffffff', mid: '#9af8ff', edge: '#2cb8dc' }, thermal_lance: { lv: 2, core: '#fff6d0', mid: '#ffc858', edge: '#ff7a30' }, cryo_thrower: { lv: 2, core: '#ffffff', mid: '#d8f4ff', edge: '#7ac8f0' } };
+function beamEnd(wk, x, y, ux, uy, R) { const pal = BEAMC[wk]; if (!pal) return; let d = 6; for (; d < R; d++) if (solid(Math.floor(x + ux * d), Math.floor(y + uy * d))) break; if (d >= R) return; d -= 1;
+  const b = FS.bm.find(q => !q.on) || FS.bm[0]; b.on = 1; b.t = time; b.x = Math.floor(x + ux * d); b.y = Math.floor(y + uy * d); b.r = wk === 'beam_cutter' ? 6 : 4; b.pal = pal; FS.bmOn = 1;
+  if (rn() < .35) SP(b.x, b.y, Math.atan2(-uy, -ux), 1.2, 50, 130, 1, [pal.core, pal.mid], { len: 3, life: .14, grav: 80 }); }
+function beamTick() { }
+{ const AKS = window.AttackKinds; if (AKS && AKS.P && AKS.P.fx_cone) { const c0 = AKS.P.fx_cone; AKS.P.fx_cone = function (f, u, put) { const r = c0.apply(this, arguments); try { if (FS.on && f.wk && BEAMC[f.wk]) { let m = null; try { m = window.Muzzle && f.follow && itSel() ? Muzzle.at(player, itSel(), { face: f.f }) : null; } catch (e) { m = null; }
+        const x = m ? m.x : f.sx, y = m ? m.y : f.sy, ang = Math.atan2(Math.cos(f.ang), f.f * Math.sin(f.ang)); beamEnd(f.wk, x, y, Math.cos(ang), Math.sin(ang), f.R); } } catch (e) { err(e); } return r; }; }
+  if (AKS && AKS.P && AKS.P.fx_cut) { const c1 = AKS.P.fx_cut; AKS.P.fx_cut = function (f, u, put) { const r = c1.apply(this, arguments); try { if (FS.on && f.wk === 'beam_cutter') beamEnd('beam_cutter', f.sx, f.sy, f.ux, f.uy, Math.min(f.R, f.R * u * 5 + 8)); } catch (e) { err(e); } return r; }; } }
+
+// ---------- the comets: colours by material and age for the shots whose colour comes from their metal ----------
+const TINTED = { bolt: 1, lance: 1, spear: 1, axe: 1, knife: 1, disc: 1, stone: 1, arrow: 1 };
+PT.tint = (S, p, key, thrown) => { if (!FS.on || !TINTED[key]) return; const tier = thrown ? p.tier | 0 : p.s && p.s.tier | 0, sty = styleOf(p.it, tier), pal = sty.pal, lv = pal.lv;
+  if (key === 'arrow') { S.sp = [0, .3, .5, .8, 1][lv]; if (lv >= 3) { S.hot = 1; S.light = pal.light; } return; }
+  if (key === 'stone') { if (lv >= 1) { S.core = pal.core; S.fringe = pal.edge; S.sp = 1.4 + .15 * lv; } if (lv >= 3) { S.hot = 1; S.light = pal.light; } return; }
+  S.core = pal.core; S.fringe = lv === 0 ? pal.mid : pal.edge; if (lv >= 1) S.sp = Math.max(S.sp, .3 + .15 * lv); if (lv >= 3) { S.hot = 1; S.light = pal.light; } };
+})();
 // Worn looks, second set: the approved head, body and feet looks drawn on the hero (previews/gpt_icons/drawn_ingame/gear_*.png, reviews in
 // tools/plan/gear/). A worn piece is one drawn shape per kind, coloured from the item's own ramp:
 //   HEAD   closed helms, masks, visors, lenses, lamps, crowns: Rig3D volumes ('gearhead2'), the ramps in HEAD below. Full helms and masks cover
@@ -83438,6 +83702,208 @@ if (typeof WM_DO !== 'undefined') {
   if (WM_DO.cryo_thrower) WM_DO.cryo_thrower = extendFn(WM_DO.cryo_thrower, o => function () { const r = o.apply(this, arguments); try { if (r && EL.on) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }, c = [player.x + player.w / 2, player.y + player.h / 2 - 2], ang = Math.atan2(my - c[1], mx - c[0]); EL.spray('frost', h.x, h.y, ang, { n: 38, v: [170, 300], spread: .5, life: [.45, .75], split: 2 }); } } catch (e) { EL.stat.err++; } return r; });
   if (WM_DO.thermal_lance) WM_DO.thermal_lance = extendFn(WM_DO.thermal_lance, o => function () { const r = o.apply(this, arguments); try { if (r && EL.on) { const c = [player.x + player.w / 2, player.y + player.h / 2 - 2], dx = mx - c[0], dy = my - c[1], d = Math.hypot(dx, dy) || 1, rr = Math.min(d, 110), px_ = c[0] + dx / d * rr, py_ = c[1] + dy / d * rr; EL.burst('fire', px_, py_, { n: 26, R: 22, up: .7, life: [.35, .7], split: 1 }); areaPlants(px_, py_, 16, FIRE, .55); if (F2()) Fire2.ignite(Math.round(px_), Math.round(py_), 0); } } catch (e) { EL.stat.err++; } return r; });
 }
+// ---- for the second wave (src/game/elements2_game.js: beams, sonic, nanites, blasts, shock): the pool and the helpers it needs, read-only handles
+EL.api = { X, Y, VX, VY, LF, LM, E, MD, BG, FZ, SD, PW, GR, BU, puff, rnd, hcell, snd, removePlant, windAt, wet, exposed, matF, crawl, child, boilWater, dousePlant, muz, aimAng, frame: () => frameN, plantsNear, igniteP };
+})();
+// Elements, wave 2 (the ELEMENTS PASS, docs/elements.md): what the NON-fire weapons do to the world. Built on the wave-1 pool (elements_game.js: Elements.spray / ray / burst / def, the blaze budgets, the decals):
+// this file only adds element rows and world responses, it never changes a hit shape, a damage, a cooldown, a blast radius or a terrain edit.
+//   beam    a ray that stops at the first rock or water; throws sparks and a glow at its end, soots stone, melts snow, boils a water surface, lights what burns by DWELL (wave-1 heat / blaze rules), heats
+//           leaves it passes through and cuts the grass along its path. Beam cutter (held click + Overcut) and every rail rifle shot emit one.
+//   sonic   pressure arcs that fly out of the emitter, reflect ONCE off rock, shake foliage and trees they pass (leaves fall, fruit drops, once per tree per pulse), ripple the water they skim and make loose
+//           items jump. Sonic emitter pulses, and the humming staffs' blasts (a ring).
+//   nanite  a green swarm that comes off the sprayer's cloud and creeps along surfaces. It decays natural trees (bark and leaves go dust-brown, a leaf finally crumbles) and foliage (brown, then gone, grows
+//           back like burnt grass); it never touches stone or anything placed.
+//   blast   every explode() (staffs, bombs) and every mine: the foliage in the radius is shredded and shoved flat, leaves are stripped from the trees around it (debris), fruit falls, embers / dust /
+//           loose items are thrown by the shockwave; a fire-typed staff also lights what burns (wave-1 landFire). The radius, the dig and the damage are the engine's own.
+//   shock   the spark staffs' blast throws an arc to the nearest water surface or metal within reach; the water it lands in is electrified for a moment (drawn, no damage: the game has no mob rule for it),
+//           and dry grass at the arc's end or under it rarely catches.
+// Bounded: everything goes through the wave-1 pool (<= 200 particles), per-call caps below, no allocation per frame in the tick, nothing at all when idle. Randomness is the wave-1 counter hash.
+(function () {
+'use strict';
+const EL = window.Elements;
+if (!EL || !EL.api || typeof extendFn !== 'function' || typeof Mobs === 'undefined' || !Mobs.hooks) return;
+const A = EL.api, X = A.X, Y = A.Y, VX = A.VX, VY = A.VY, LF = A.LF, LM = A.LM, E = A.E, MD = A.MD, BG = A.BG, SD = A.SD, rnd = A.rnd, hcell = A.hcell;
+const E2 = window.Elements2 = { on: true, work: 0, stat: { beams: 0, cut: 0, scorch: 0, boil: 0, pulses: 0, reflected: 0, ripples: 0, fruit: 0, shaken: 0, hops: 0, rot: 0, rotLeaf: 0, rotPlant: 0, blasts: 0, shred: 0, stripped: 0, arcs: 0, charged: 0, lit: 0, err: 0, ms: 0, frames: 0 } };
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const err = e => { E2.stat.err++; globalThis.softFail?.(e); };
+const live = () => EL.on && E2.on;
+const sol = (x, y) => solid(x, y);
+const org = m => m === LEAF || m === TRUNK || m === BRANCH;
+// ---- the rows (other passes add their own with Elements.def)
+const DIE = i => { LF[i] = 0; };
+const WARM = ['#ffffff', '#ffe9a0', '#ffb040', '#c0501c'], GRN = ['#8cd04a', '#5fb84a', '#3f8a38', '#c8d870'], BRN = ['#a88c58', '#8a7040', '#6a5230', '#4a3a24'], LEAFC = ['#5fb84a', '#2f6a2a', '#7ec04a', '#a8a840'];
+EL.def('beam', { kind: 'beam', v: [0, 0], life: [.05, .05] });
+EL.def('spark', { kind: 'spark', onWater: DIE, grav: 240, drag: 1.1, v: [50, 140], spread: 1.2, life: [.12, .32], draw: (i, put, u) => put(X[i], Y[i], WARM[(u * 4) | 0], 1 - u * u, 1, 1) });
+// the glow where a beam ends: one short-lived hot dot with a real light
+EL.def('glow', { kind: 'spark', onWater: DIE, grav: 0, drag: 0, v: [0, 0], life: [.07, .09], light: [.3, 1.0, 1.1], draw: (i, put) => { put(X[i] - 1, Y[i], '#aef6ff', .85, 3, 1); put(X[i], Y[i] - 1, '#aef6ff', .85, 1, 3); put(X[i], Y[i], '#ffffff', 1, 1, 1); } });
+EL.def('chaff', { kind: 'bit', onWater: DIE, grav: 150, drag: 1.4, wind: 22, v: [25, 70], spread: 3.14, life: [.35, .8], draw: (i, put, u) => put(X[i], Y[i], GRN[(SD[i] * 4) | 0], 1 - u * u, 1, 1) });
+EL.def('leafbit', { kind: 'bit', onWater: DIE, grav: 36, drag: .9, wind: 48, v: [10, 50], spread: 3.14, life: [1, 2.2], draw: (i, put, u) => put(X[i] + Math.sin(time * 7 + SD[i] * 9) * 1.3, Y[i], LEAFC[(SD[i] * 4) | 0], 1 - u * u * u, 1, 1) });
+EL.def('dust', { kind: 'bit', onWater: DIE, grav: 12, drag: 3, wind: 30, v: [6, 26], spread: 3.14, life: [.6, 1.3], draw: (i, put, u) => put(X[i], Y[i], BRN[(SD[i] * 4) | 0], .85 * (1 - u), 1, 1) });
+EL.def('ripple', { kind: 'bit', onWater: DIE, grav: 0, drag: 0, v: [0, 0], life: [.5, .7], draw: (i, put, u) => { const w = 2 + ((u * 9) | 0); put(X[i] - w / 2, Y[i], '#e8fbff', (1 - u) * .8, w, 1); } });
+// shock: one point of the jagged arc, and the sparks that run on charged water
+EL.def('arc', { kind: 'bit', onWater: DIE, grav: 0, drag: 0, v: [0, 0], life: [.09, .15], light: [.55, .8, 1.25], draw: (i, put, u) => { put(X[i], Y[i], u < .5 ? '#ffffff' : '#9ad8ff', 1 - u * .6, 1, 1); if (SD[i] < .4) put(X[i] + 1, Y[i], '#6ab0ff', .6 * (1 - u), 1, 1); } });
+// sonic: a point of the pressure arc. BG is the number of reflections it still has: it turns round once at rock and fades at the second wall
+const SONIC = EL.def('sonic', { kind: 'sonic', grav: 0, drag: 0, wind: 0, v: [210, 230], spread: 0, life: [.28, .3],
+  draw: (i, put, u) => { const a = u < .1 ? u * 10 : 1 - Math.max(0, u - .55) * 2.2; put(X[i], Y[i], '#e8fcff', .75 * a, 1, 1); put(X[i] - Math.sign(VX[i]), Y[i] - Math.sign(VY[i]), '#58e4f1', .5 * a, 1, 1); },
+  onSolid: (i, nx, ny, cx, cy) => { if (BG[i] > 0) { BG[i]--; if (nx !== 0) VX[i] = -VX[i]; if (ny !== 0) VY[i] = -VY[i]; E2.stat.reflected++; E2.reflectAt(cx, cy, nx, ny); } else LF[i] = 0; },
+  onWater: (i, x, y) => { ripple(x, y); LF[i] = 0; } });
+const NANITE = EL.def('nanite', { kind: 'nanite', onWater: DIE, grav: 0, buoy: 0, drag: 2.2, wind: 26, v: [8, 28], spread: 3.14, life: [1.1, 1.8], split: 1,
+  draw: (i, put, u) => { const a = u > .75 ? (1 - u) * 4 : 1, h = hcell((i * 7 + (time * 14 | 0)) + SD[i] * 999); put(X[i], Y[i], h < .35 ? '#eaffd8' : h < .7 ? '#8cf66a' : '#3cc44c', a, 1, 1); if (MD[i] === 1 && h < .3) put(X[i], Y[i] - 1, '#3cc44c', a * .6, 1, 1); },
+  onSolid: (i, nx, ny, cx, cy) => { const v = Math.hypot(VX[i], VY[i]), sp = clamp(v * .6, 10, 22), d = Math.abs(VX[i]) > 4 ? Math.sign(VX[i]) : (rnd() < .5 ? -1 : 1), up = rnd() < .5 ? -1 : 1;
+    LF[i] = Math.min(LF[i] + .5, 1.4 + rnd() * .6); LM[i] = Math.max(LM[i], LF[i]);
+    if (ny !== 0) { A.crawl(i, nx, ny, d, 0, sp); if (BG[i] > 0) { BG[i]--; A.child(i, -d, 0); } } else { A.crawl(i, nx, ny, 0, up, sp); if (BG[i] > 0) { BG[i]--; A.child(i, 0, -up); } }
+    decayCell(cx, cy, .1); },
+  touch: (i, sx, sy, nx, ny, dtc) => decayCell(sx, sy, dtc * 1.6) });
+// ---- small helpers
+function ripple(x, y) { if (rippleT[(x >> 3) & 31] > time - .22) return; rippleT[(x >> 3) & 31] = time; EL.spray('ripple', x + .5, y - 1, 0, { n: 1, jitter: 0 }); E2.stat.ripples++; A.snd('tick', .06, x, y, 2.6); }
+const rippleT = new Float32Array(32);
+const packRGB = (r, g, b) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+const mixCol = (c, tr, tg, tb, f) => packRGB(Math.round((c & 255) + (tr - (c & 255)) * f), Math.round(((c >> 8) & 255) + (tg - ((c >> 8) & 255)) * f), Math.round(((c >> 16) & 255) + (tb - ((c >> 16) & 255)) * f));
+const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const bits = (id, x, y, n, S) => { if (EL.count() < 170) EL.spray(id, x, y, -1.57, Object.assign({ n, spread: 3.14, jitter: 1 }, S)); };
+
+// =====================================================================  BEAM
+// Elements2.beam(x, y, ang, spec): spec { range, power (heat per second at the end), dt, cut (grass along the path), sparks (per second), pass (leaf heat along the path, 0..1) } -> the ray's { x, y, d, hit, nx, ny, cx, cy }
+const cutBuf = [];
+E2.beam = function (x, y, ang, S) { if (!live()) return null; S = S || {};
+  const dt = S.dt == null ? 1 / 60 : S.dt, pw = (S.power == null ? 2.5 : S.power) * dt, r = EL.ray('beam', x, y, ang, { range: S.range || 60 }), ux = Math.cos(ang), uy = Math.sin(ang); E2.stat.beams++; E2.work += r.d | 0;
+  // leaves and foliage on the way: the beam heats a leaf pixel it passes through (the wave-1 dwell and blaze rules do the rest); grass is cut
+  const pass = S.pass == null ? .55 : S.pass; let heated = 0;
+  if (pass > 0) for (let d = 2; d < r.d && heated < 6; d += 1) { const ix = Math.floor(x + ux * d), iy = Math.floor(y + uy * d); if (ix < 0 || iy < 0 || ix >= W || iy >= H) break; const m = mask[iy * W + ix]; if (m && A.matF(m) > 0) { EL.heatCell(ix, iy, pw * pass); heated++; } }
+  if (S.cut !== 0) cutAlong(x, y, ux, uy, r.d, pw);
+  if (r.hit) { const wetEnd = A.wet(r.cx, r.cy);
+    if (wetEnd) { if (rnd() < .4) { A.boilWater(r.cx, r.cy); E2.stat.boil++; } }
+    else { EL.heatCell(r.cx, r.cy, pw * 1.3); if (mask[r.cy * W + r.cx] && A.matF(mask[r.cy * W + r.cx]) <= 0) E2.stat.scorch++;
+      const sp = S.sparks == null ? 55 * dt : S.sparks * dt; if (sp > 0 && EL.count() < 160) EL.spray('spark', r.x, r.y, Math.atan2(r.ny, r.nx), { n: sp, spread: 1.1, jitter: 0 }); }
+    if (EL.count() < 190) EL.spray('glow', r.x, r.y, 0, { n: 1, jitter: 0 }); }
+  E2.last = r; return r; };
+// grass and foliage inside 2.2 px of the line are cut (gone, they grow back like burnt grass); the clippings fly
+function cutAlong(x, y, ux, uy, len, pw) { if (len < 2) return; const x1 = x + ux * len, y1 = y + uy * len; let cuts = 0;
+  EL.plantsNear(Math.min(x, x1) - 2, Math.max(x, x1) + 2, Math.min(y, y1) - 4, Math.max(y, y1) + 3, p => { if (cuts >= 12 || p._eb > 0) return; E2.work++; const dx = p.dx - x, dy = p.dy - 1 - y, t = dx * ux + dy * uy; if (t < 0 || t > len) return; if (Math.abs(dx * uy - dy * ux) > 2.2) return; cutBuf.push(p); cuts++; });
+  for (let i = 0; i < cutBuf.length; i++) { const p = cutBuf[i]; A.removePlant(p); E2.stat.cut++; bits('chaff', p.dx + .5, p.dy - 2, 1, { v: [20, 60] }); } cutBuf.length = 0; }
+// the held beam cutter: the ray lives while the cone's hit window is open; Overcut cuts one long line
+if (typeof cbAttack === 'function') cbAttack = extendFn(cbAttack, o => function (dt) { const r = o.apply(this, arguments); try { const a = CB.atk;
+    if (a && a.ak && a.akCone && live() && a.ak.id === 'beam_cutter' && a.t / a.T < a.akFire + (a.akCone.dur || 0)) { const m = A.muz(a); E2.beam(m.x, m.y, A.aimAng(a), { range: a.ak.rch || 50, power: 2.6, dt: dt || 1 / 60, sparks: 50 }); } } catch (e) { err(e); } return r; });
+if (typeof WM_DO !== 'undefined' && WM_DO.beam_cutter) WM_DO.beam_cutter = extendFn(WM_DO.beam_cutter, o => function () { const r = o.apply(this, arguments); try { if (r && live()) { const h = rig.hand || { x: player.x + 3, y: player.y + 6 }; E2.beam(h.x, h.y, Math.atan2(my - h.y, mx - h.x), { range: 110, power: 2.8, dt: .4, sparks: 60 }); } } catch (e) { err(e); } return r; });
+// the rail rifle: a shot is a beam the instant it leaves: grass on its line is cut, rock where it ends is scorched, leaves it crosses are heated
+const isRail = p => { if (p._rl !== undefined) return p._rl; let id = ''; try { id = p.it && Items.def(p.it) ? Items.def(p.it).id : ''; } catch (e) { id = ''; } return (p._rl = /rail/.test(id)); };
+function watchShots(dt) { for (const p of CB.proj) { if (p._e2 || !(p.life > 0) || !isFinite(p.x)) continue; p._e2 = 1;
+    if (isRail(p)) { const sp = Math.hypot(p.vx, p.vy) || 1; E2.beam(p.x, p.y, Math.atan2(p.vy, p.vx), { range: clamp(sp * Math.min(p.life, .6), 60, 400), power: 10, dt: .12, sparks: 220 }); } } }
+
+// =====================================================================  SONIC
+// Elements2.sonic(x, y, ang, hw, R): a pulse of two arcs of pressure points fanned across +-hw; they reflect once off rock
+let pulseId = 0; const nearT = []; let nearN = 0, pulseT = 0;
+E2.sonic = function (x, y, ang, hw, R) { if (!live()) return 0; let k = 0; pulseId++; E2.stat.pulses++; pulseT = time;
+  for (const v of [215, 150]) for (let j = -4; j <= 4; j++) k += EL.spray('sonic', x, y, ang + j / 4 * hw, { n: 1, v: [v, v], spread: 0, jitter: 0, life: R / v + .02, split: 1 });
+  // the trees the arcs may reach: a short list for the per-frame check
+  nearN = 0; if (typeof trees !== 'undefined') for (const tr of trees) { const b = tr.box; if (!tr.alive || tr.felled || !b || tr.bb || b[2] < x - R * 2.2 || b[0] > x + R * 2.2 || b[3] < y - R * 2.2 || b[1] > y + R * 2.2) continue; if (nearN < 10) nearT[nearN++] = tr; }
+  return k; };
+// a reflection: a puff of dust off the rock, and a ring that shows where it turned
+E2.reflectAt = function (cx, cy, nx, ny) { if (EL.count() < 185) EL.spray('dust', cx + nx + .5, cy + ny + .5, Math.atan2(ny, nx), { n: 1.4, spread: .9, v: [8, 30], jitter: 1.5 }); };
+if (typeof cbAttack === 'function') cbAttack = extendFn(cbAttack, o => function (dt) { const r = o.apply(this, arguments); try { const a = CB.atk;
+    if (a && a.ak && a.akCone && !a._e2 && live() && a.ak.id === 'sonic_emitter') { a._e2 = 1; const m = A.muz(a); E2.sonic(m.x, m.y, A.aimAng(a), a.akCone.hw || .36, a.ak.rch || 60); } } catch (e) { err(e); } return r; });
+const LEAFCOL = ['#5fb84a', '#2f6a2a', '#7ec04a'];
+function sonicTick(dt) { const n = EL.count(); if (!n) return; let any = false, fr = A.frame();
+  for (let i = 0; i < n; i++) { if (E[i] !== SONIC.id) continue; any = true; E2.work++;
+    if (((i + fr) & 3) !== 0) continue; const x = X[i], y = Y[i];
+    if (typeof Foliage !== 'undefined' && Foliage.impulse) Foliage.impulse(x, y, 7, .55);
+    // water skimmed: a ripple on the surface under the arc
+    if (!A.wet(x | 0, y | 0)) for (let k = 1; k <= 4; k++) if (A.wet(x | 0, (y + k) | 0)) { ripple(x | 0, (y + k) | 0); break; }
+    // trees the arc passes through: the crown shakes, leaves come off, fruit may drop (once per tree per pulse)
+    for (let t = 0; t < nearN; t++) { const tr = nearT[t], b = tr.box; if (x < b[0] - 2 || x > b[2] + 2 || y < b[1] - 2 || y > tr.y + 2 || tr._sp === pulseId) continue; tr._sp = pulseId; E2.stat.shaken++;
+      if (typeof fdSway === 'function') fdSway(tr, VX[i] >= 0 ? 1 : -1, 6);
+      bits('leafbit', x, y - 2, 3, { v: [8, 40] });
+      if (typeof fdDrop === 'function' && typeof tlFruitKind === 'function' && tlFruitKind(tr) && rnd() < .7) { let L = null; tlFruitEach(tr, (k, fx, fy) => { if (!L || rnd() < .4) L = [k, fx, fy]; }); if (L) { fdDrop(tr, L[0], L[1], L[2], Math.sign(VX[i]) * 12); E2.stat.fruit++; } } }
+    // loose items near the arc jump
+    if (typeof pickups !== 'undefined') for (const q of pickups) { if (q.dead || q.vy !== 0 || Math.abs(q.x - x) > 6 || Math.abs(q.y - y) > 7 || (q._sj || 0) > time - .6) continue; q._sj = time; q.vy = -48; q.vx = (q.vx || 0) + Math.sign(VX[i]) * 14; E2.stat.hops++; } }
+  return any; }
+
+// =====================================================================  NANITE / ROT
+const ROT = new Map(); const DP = []; const DUSTT = ['#2a2018', '#3e3020', '#5a4630', '#7a6444', '#9a8458', '#7a6444', '#3e3020', '#9a8458', '#5a4630'];
+const dpal = new WeakMap();
+const dustPal = p0 => { let m = dpal.get(p0); if (!m) { m = new Uint32Array(p0.length); for (let i = 0; i < p0.length; i++) { const t = hx(DUSTT[Math.min(i, DUSTT.length - 1)]), c = p0[i]; m[i] = mixCol(c, t[0], t[1], t[2], .86); } dpal.set(p0, m); } return m; };
+// a pixel of a natural tree rots: the bark / leaf goes dust-brown in two stages (the mark), a leaf finally crumbles; a trunk never crumbles (a felled tree is the fire's and the axe's, not the swarm's)
+function decayCell(x, y, amt) { if (x < 0 || y < 0 || x >= W || y >= H) return; const k = y * W + x, m = mask[k]; if (!org(m)) return; E2.work++;
+  let e = ROT.get(k); if (!e) { if (ROT.size >= 700) ROT.delete(ROT.keys().next().value); e = { o: treeCol[k] || packRGB(120, 90, 60), v: 0, s: 0 }; ROT.set(k, e); }
+  e.v += amt; const st = e.v < .22 ? 0 : e.v < .55 ? 1 : e.v < 1.05 ? 2 : 3; if (st <= e.s) return; e.s = st;
+  if (st === 1) { treeCol[k] = mixCol(e.o, 122, 100, 62, .5); retint(x, y, m); }
+  else if (st === 2) { treeCol[k] = mixCol(e.o, 74, 59, 39, .85); retint(x, y, m); }
+  else { if (m === LEAF) { ROT.delete(k); try { fireWorld().onBurnOut(x, y); } catch (e2) { err(e2); } E2.stat.rotLeaf++; bits('dust', x + .5, y, 2, {}); } else e.s = 2; }
+  E2.stat.rot++; }
+let retintN = 8; const retint = (x, y, m) => { if (m === LEAF) { if (retintN > 0) { retintN--; try { markDirtyN(x, y, x, y, { r: [[x - 6, y - 3, x + 6, y + 20]], p: [], l: [], f: [] }); } catch (e) { markDirty(x, y, x, y); } } else markDirty(x, y, x, y); } else markDirty(x, y, x, y); };
+function plantDecay(p) { if (p._rt || p._eb > 0 || p._ef) return; if (DP.length >= 140) { const q = DP.shift(); finishPlant(q); }
+  p._rt = time; if (!p._p0) p._p0 = p.pal; p.pal = dustPal(p.pal); DP.push(p); E2.stat.rotPlant++; }
+function finishPlant(p) { p._rt = 0; A.removePlant(p); bits('dust', p.dx + .5, p.dy - 2, 1.5, {}); }
+function nanTick(dt) { const n = EL.count(); let nn = 0; if (n) { const fr = A.frame();
+    for (let i = 0; i < n; i++) { if (E[i] !== NANITE.id) continue; nn++; E2.work++;
+      if (MD[i] !== 1) { const ix = Math.floor(X[i]), iy = Math.floor(Y[i]); if (ix >= 0 && iy >= 0 && ix < W && iy < H && org(mask[iy * W + ix])) decayCell(ix, iy, dt * 1.7); }
+      if (((i + fr) & 3) === 0) EL.plantsNear(X[i] - 2, X[i] + 2, Y[i] - 3, Y[i] + 2, plantDecay); } }
+  for (let i = DP.length - 1; i >= 0; i--) { const p = DP[i]; if (time - p._rt > .95) { DP.splice(i, 1); finishPlant(p); } }
+  // the sprayer's cloud sheds the swarm along its way
+  if (CB && CB.proj) for (const p of CB.proj) { if (!(p.o && p.o.cloud) || !(p.life > 0)) continue; p._ne = (p._ne || 0) + 60 * dt; const c = Math.floor(p._ne); p._ne -= c; if (c && nn < 70) { nn += EL.spray('nanite', p.x, p.y, rnd() * 6.28, { n: c, spread: 3.14, jitter: 7, vx: p.vx * .35, vy: p.vy * .35 }); } } }
+
+// =====================================================================  BLAST
+// blast(x, y, R, fire, bolt): the world's answer to an explosion (visual / world response only; the engine's radius, dig and damage are untouched)
+let leafBudget = 0, shredBudget = 0;
+function blast(x, y, R, fire, bolt) { x = Math.round(x); y = Math.round(y); E2.stat.blasts++; R = clamp(R, 6, 80); const R15 = R * 1.5;
+  // 1. foliage: cut inside .75 R, shoved flat beyond
+  let cuts = 0; EL.plantsNear(x - R15, x + R15, y - R * 1.2, y + R * .7, p => { const dx = p.dx - x, dy = p.dy - y, d = Math.hypot(dx, dy); E2.work++; if (d > R15 || cuts >= 70 || p._eb > 0) return; if (d < R * .75 && !rayBlocked(x, y, p.dx, p.dy - 1)) { cutBuf.push(p); cuts++; } });
+  for (let i = 0; i < cutBuf.length; i++) { const p = cutBuf[i]; A.removePlant(p); E2.stat.shred++; if (i < 14) bits('chaff', p.dx + .5, p.dy - 2, 1, { v: [30, 90] }); } cutBuf.length = 0;
+  if (typeof Foliage !== 'undefined' && Foliage.impulse) Foliage.impulse(x, y, R * 1.7, 5);
+  // 2. leaves of trees around it are stripped (the ring beyond the dig), the pieces fly
+  let st = 0; const r0 = R * .55, r1 = R * 1.6, ya = Math.max(1, Math.floor(y - r1)), yb = Math.min(H - 2, Math.ceil(y + r1 * .6)), xa = Math.max(1, Math.floor(x - r1)), xb = Math.min(W - 2, Math.ceil(x + r1));
+  for (let yy = ya; yy <= yb && st < 40; yy++) for (let xx = xa; xx <= xb; xx++) { if (mask[yy * W + xx] !== LEAF) continue; E2.work++; const dx = xx - x, dy = yy - y, d = Math.hypot(dx, dy); if (d < r0 || d > r1) continue;
+    if (rnd() > (1 - (d - r0) / (r1 - r0)) * .5) continue; try { fireWorld().onBurnOut(xx, yy); } catch (e) { err(e); } st++; E2.stat.stripped++; if (st % 3 === 0 && EL.count() < 175) EL.spray('leafbit', xx + .5, yy, Math.atan2(dy, dx), { n: 1, v: [30, 90], spread: .5, jitter: 0, buoy: 0 }); }
+  // 3. fruit shaken loose from the crowns in reach
+  if (typeof trees !== 'undefined' && typeof tlFruitKind === 'function') { let drops = 0; for (const tr of trees) { const b = tr.box; if (drops >= 4 || !tr.alive || tr.felled || !b || tr.bb || b[2] < x - R15 || b[0] > x + R15 || b[3] < y - R15 || b[1] > y + R15 || !tlFruitKind(tr)) continue;
+      if (typeof fdSway === 'function') fdSway(tr, x < tr.x ? 1 : -1, 8);
+      const L = []; tlFruitEach(tr, (k, fx, fy) => { if (Math.hypot(fx - x, fy - y) < R15 && rnd() < .55) L.push([k, fx, fy]); }); for (const f of L) if (drops < 4 && typeof fdDrop === 'function') { fdDrop(tr, f[0], f[1], f[2], Math.sign(f[1] - x) * 22); drops++; E2.stat.fruit++; } } }
+  // 4. the shockwave: embers, dust, leaves, steam and the like are thrown out; loose items hop
+  const n = EL.count(); for (let i = 0; i < n; i++) { const id = E[i], D = EL.rows[id]; if (!D || D.kind === 'sonic' || D.kind === 'beam') continue; const dx = X[i] - x, dy = Y[i] - y, d = Math.hypot(dx, dy) || 1; if (d > R15 * 1.2) continue; const k = (1 - d / (R15 * 1.2)) * R * 2.2; VX[i] += dx / d * k; VY[i] += dy / d * k - k * .3; E2.work++; }
+  if (typeof pickups !== 'undefined') { let h = 0; for (const q of pickups) { if (h >= 12) break; if (q.dead || q.vy !== 0) continue; const dx = q.x - x, dy = q.y - y, d = Math.hypot(dx, dy); if (d > R * 1.3) continue; q.vy = -(36 + 40 * (1 - d / (R * 1.3))); q.vx = (q.vx || 0) + (dx >= 0 ? 1 : -1) * (14 + 30 * (1 - d / (R * 1.3))); E2.stat.hops++; h++; } }
+  // 5. fire-typed: what burns catches (the wave-1 landing: containment and budgets are its own)
+  if (fire && EL.landFire) { EL.landFire(x, y, R); E2.stat.lit++; }
+  if (bolt === 'spark') E2.arc(x, y, 70); else if (bolt === 'hum') ringSonic(x, y, R); }
+function rayBlocked(x0, y0, x1, y1) { const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 2)); for (let i = 1; i < n; i++) if (sol(Math.floor(x0 + (x1 - x0) * i / n), Math.floor(y0 + (y1 - y0) * i / n))) return true; return false; }
+function ringSonic(x, y, R) { if (EL.count() > 150) return; pulseId++; nearN = 0; if (typeof trees !== 'undefined') for (const tr of trees) { const b = tr.box; if (!tr.alive || tr.felled || !b || tr.bb || b[2] < x - R * 2.5 || b[0] > x + R * 2.5 || b[3] < y - R * 2.5 || b[1] > y + R * 2.5) continue; if (nearN < 10) nearT[nearN++] = tr; }
+  for (let j = 0; j < 20; j++) EL.spray('sonic', x, y - 2, j / 20 * 6.2832, { n: 1, v: [190, 190], spread: 0, jitter: 0, life: .3, split: 1 }); }
+// fire-typed staffs: a red / orange head (the staff's own glow colour)
+function fireTyped(d) { if (!d || !d.glow) return false; const c = hx(d.glow[2]); return c[0] > 200 && c[1] < 120 && c[2] < 100; }
+function boomAt(x, y) { const SL = window.StaffLooks, B = SL && SL.booms; if (!B) return null; let best = null; for (let i = 0; i < B.length; i++) { const q = B[i]; if (q.d && Math.abs(q.x - x) < 3 && Math.abs(q.y - y) < 3 && (!best || q.n > best.n)) best = q; } return best; }
+if (typeof explode === 'function') explode = extendFn(explode, o => function (x, y, rk) { const r = o.apply(this, arguments); try { if (live() && isFinite(x) && isFinite(y)) { const q = boomAt(x, y), R = (rk | 0) + Math.round(15 * GVH / 270); blast(x, y, R, q && fireTyped(q.d), q && q.d.bolt); } } catch (e) { err(e); } return r; });
+// mines: they have their own blast (kindmoves3); a mine that leaves the list as a boom is a blast at its place
+let prevMines = [], lastBoom = null;
+function mineWatch() { const K = window.KindMoves3; if (!K || !K.mines) return; const cur = K.mines;
+  if (K.last && K.last.boom !== lastBoom) { lastBoom = K.last.boom; for (const q of prevMines) if (cur.indexOf(q.o) < 0) blast(q.x, q.y, (K.NUM && K.NUM.mine && K.NUM.mine.R) || 30, false, null); }
+  prevMines.length = 0; for (const o of cur) prevMines.push({ o, x: o.x, y: o.y }); }
+
+// =====================================================================  SHOCK / ARC
+const METAL = new Uint8Array(512).fill(2);
+const metal = m => { if (m <= 0 || m >= 512) return false; let v = METAL[m]; if (v === 2) { const d = MAT[m]; v = METAL[m] = (d && /(^| )ore$|bronze|^mine_rail|gold_|tech_panel|tech_ledge/.test(d.name || '') && !d.flam) ? 1 : 0; } return v === 1; };
+const CHG = []; // electrified water: { x0, x1, y, until }
+const surfY = (x, y0, y1) => { for (let y = y0; y <= y1; y++) if (A.wet(x, y)) { let t = y; while (t > y0 - 4 && A.wet(x, t - 1)) t--; return t; } return -1; };
+E2.arc = function (x, y, range) { if (!live()) return null; x = Math.round(x); y = Math.round(y); let best = null, bd = range * range + 1;
+  for (let dx = -range; dx <= range; dx += 2) { const cx = x + dx; if (cx < 1 || cx >= W - 1) continue; const sy = surfY(cx, y - 8, y + range); if (sy >= 0) { const d = dx * dx + (sy - y) * (sy - y); if (d < bd) { bd = d; best = { x: cx, y: sy, water: 1 }; } } E2.work++; }
+  for (let dy = -range >> 1; dy <= range; dy += 2) for (let dx = -range; dx <= range; dx += 2) { const cx = x + dx, cy = y + dy; if (cx < 1 || cy < 1 || cx >= W - 1 || cy >= H - 1) continue; const d = dx * dx + dy * dy; if (d >= bd || !metal(mask[cy * W + cx])) continue; bd = d; best = { x: cx, y: cy, water: 0 }; }
+  let tx = best ? best.x : x + (rnd() < .5 ? -1 : 1) * (14 + rnd() * 16), ty = best ? best.y : y - 6 + rnd() * 10; if (best && best.water) ty -= 1;
+  // the jagged path; dry grass under it or at its end rarely catches
+  const L = Math.hypot(tx - x, ty - y), seg = Math.max(2, Math.round(L / 4)); E2.stat.arcs++;
+  for (let s = 0; s <= seg; s++) { const f = s / seg, j = s === 0 || s === seg ? 0 : (rnd() - .5) * 5, px = x + (tx - x) * f - (ty - y) / (L || 1) * j, py = y + (ty - y) * f + (tx - x) / (L || 1) * j;
+    for (let q = 0; q < 2 && EL.count() < 185; q++) EL.spray('arc', px, py, 0, { n: 1, jitter: 0, life: .09 + f * .05 + q * .02 });
+    if (s % 2 === 0 && rnd() < .5) EL.areaPlants(px, py, 2.2, EL.defs.fire.id, .04); }
+  if (best && best.water) { E2.stat.charged++; let a = best.x, b = best.x; while (A.wet(a - 1, best.y) && best.x - a < 9) a--; while (A.wet(b + 1, best.y) && b - best.x < 9) b++; if (CHG.length >= 3) CHG.shift(); CHG.push({ x0: a, x1: b, y: best.y, until: time + 1.1 }); }
+  else if (best) { bits('spark', tx + .5, ty, 6, { v: [30, 90] }); }
+  else EL.areaPlants(tx, ty, 3, EL.defs.fire.id, .12);
+  A.snd('tick', .35, tx, ty, 3); return (E2.lastArc = { x: tx, y: ty, water: !!(best && best.water), metal: !!(best && !best.water) }); };
+function chargeTick(dt) { for (let i = CHG.length - 1; i >= 0; i--) { const c = CHG[i]; if (time > c.until) { CHG.splice(i, 1); continue; } if (EL.count() < 185 && rnd() < dt * 40) { const x = c.x0 + rnd() * (c.x1 - c.x0 + 1); EL.spray('arc', x, c.y - 1 - ((rnd() * 2) | 0), 0, { n: 1, jitter: 0, life: .07 }); E2.work++; } } }
+
+// =====================================================================  the tick
+Mobs.hooks.tick.push(dt => { try { if (!live()) return; dt = Math.min(dt || 1 / 60, .05); const idle = !EL.count() && !DP.length && !CHG.length && !(CB && CB.proj && CB.proj.length) && !prevMines.length && !(window.KindMoves3 && window.KindMoves3.mines && window.KindMoves3.mines.length); if (idle) return;
+    E2.stat.frames++; retintN = 8; if (CB && CB.proj && CB.proj.length) watchShots(dt); sonicTick(dt); nanTick(dt); if (CHG.length) chargeTick(dt); mineWatch(); } catch (e) { err(e); } });
+const clear = () => { ROT.clear(); DP.length = 0; CHG.length = 0; prevMines.length = 0; nearN = 0; lastBoom = null; };
+E2.reset = clear; if (Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(clear);
+E2.tick = dt => { sonicTick(dt); nanTick(dt); if (CHG.length) chargeTick(dt); };
+E2.blast = blast; E2.charged = () => CHG.length; E2.rotting = () => ROT.size; E2.decaying = () => DP.length;
 })();
 // How raising, blocking and parrying look and sound (docs/animation.md "Shields"). Looks only: the window, the block share and
 // every timing stay in shields_game.js / fastfeel_game.js. ShieldFx.off = true turns it off.
@@ -85289,7 +85755,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="a3568712e939";
+<script>window.GD_BUILD="4a9c9077b8f0";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
