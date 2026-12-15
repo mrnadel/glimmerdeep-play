@@ -517,6 +517,7 @@ html:not(.t2on) body .h2 .hbw.hale .pq{opacity:0;translate:0 calc(var(--u)*26);p
 html:not(.t2on) body .h2 .hbw.hale .flk{opacity:.62}   /* full health: the flask rests dimmer but never leaves (user 2026-12-14: health always visible) */
 html:not(.t2on) body .h2 .hbw.rest .hb .hs{opacity:.22;translate:0 calc(var(--hp,var(--u))*2)}
 html:not(.t2on) body .h2 .hbw.rest .hb .hs.on{opacity:.55}
+html:not(.t2on) body .h2 .hbw.rest .hb .hs:not(.empty){opacity:.9}   /* a slot holding something never fades to a ghost (user 2026-12-15: "items dont show in hotbar": in a dark cave the 22% resting icons read as empty); only empty slots rest */
 html:not(.t2on) body .h2 .hbw.rest .mnub{opacity:.15}
 /* low health: one pulse per heartbeat (HUD2.lowBeat, called by the game with each lub-dub); none for reduced motion */
 .h2 .flk.beat{animation:h2lub .46s steps(6)}
@@ -44386,7 +44387,10 @@ const RV_PARTS = {
   skills: [() => rvShard(), ['skills'], () => 'K', 'Learn skills'],
   potion: [() => typeof PT !== 'undefined' && !!PT.slots[0], [], () => 'Q', 'Drink'],
   portal: [() => !rdHome() || rvTrip(), [], () => 'P', 'Way home'] };
-const rvFresh = () => !RD.J.stoneAge && !RD.J.home.starFell;   // a brand new journey, the moment before its empty-handed start
+// a brand new journey, the moment before its empty-handed start. Only a moment (user 2026-12-15, "items dont show in hotbar": a journey that never got its opening
+// (arrived by world code, loaded, a start with no cave opening) stayed fresh for ever and every hotbar icon stayed hidden in the dark): after RV_FRESH_S seconds it is over
+const RV_FRESH_S = 8;
+const rvFresh = () => !RD.J.stoneAge && !RD.J.home.starFell && RV.age < RV_FRESH_S;
 const rvOn = () => (!!RD.J.stoneAge || rvFresh()) && !Settings.get('gameplay.showAll');
 const rvOpen = k => !rvOn() || !!(RD.J.ui && RD.J.ui[k]);
 // the new thing as a 10 x 10 picture beside its key: a pack, a map, a signpost, a house
@@ -88779,7 +88783,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="1d19583c16f0";
+<script>window.GD_BUILD="c9758d3e3115";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
