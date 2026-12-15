@@ -1,1 +1,1 @@
-{"build": "9ef79950f31e", "commit": "14f435566fe405209bce5e3e6eae8dc7e7114356", "changes": ["Hero casts a soft shadow of his sprite on the cave back wall (lit picture, wall pixels only, away from the nea"]}
+{"build": "693fec9318c1", "commit": "2bb69bec7db9f5fb9c87c0a1c04809b89629a243", "changes": ["Travel: free localStorage (old portal pictures) when the journey save hits the quota"]}
