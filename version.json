@@ -1,1 +1,1 @@
-{"build": "de18d6fe41aa", "commit": "348a7e0740eefdfae3fb3f6fb2e8d63adbd376b2", "changes": ["Landforms2: 8 new surface landform kinds; sky gaps reserve their sites first (sgReserve), 5 tries with shallow"]}
+{"build": "ee2f0772291c", "commit": "1eda9d545abfb298d6a9aa82acffe5c8485a785a", "changes": ["Cave props: barrel, crate and lantern come from props2 (GPT 20 px); crate stack and side barrel redrawn to mat"]}
