@@ -1,1 +1,1 @@
-{"build": "d3ccc0e1fdce", "commit": "67c9093d80f69892284e3171c83672dbea07bee8", "changes": ["Chest rig: chests built from parts (body, lid, straps, lock, gem, loot) per tier, 20x11 to 22x16, lid lifts th"]}
+{"build": "5a6c686ff8c5", "commit": "08909de5f02dc3e1ed95e72df9259a680318925b", "changes": ["Roof tiles, floors and ledges never go to the back wall layer (they are walkable)", "Play bot run log (pacing, analytics) from the merge comparison runs", "Roofs read as lying over the wall: wall pixels under a roof fall into its cool shadow"]}
