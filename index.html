@@ -80467,7 +80467,7 @@ function held(put, hx, hy, dx, dy, st, id) { const D = DESIGN[id], P = PAL[id], 
   if (ph && ph.thrown < .8) { line(put, fx, hy, fx + 3 * sx, hy + 3, P.cord); return; }
   hanging(put, id, D, P, fx, hy, sway + moving, sx); }
 Combat.drawHeld = extendFn(Combat.drawHeld, base => function (put, hx, hy, dx, dy, inst) {
-  const id = SL.on && inst ? itemId(inst) : null; if (!id) return base.apply(this, arguments);
+  const id = SL.on && inst && !(window.HeldLooks && window.HeldLooks.off) ? itemId(inst) : null; if (!id) return base.apply(this, arguments);
   try { held(put, hx, hy, dx, dy, inst, id); return true; } catch (e) { SL.stat.err++; globalThis.softFail?.(e); return base.apply(this, arguments); } });
 if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments);
   try { const f = SL.front, st = typeof itSel === 'function' ? itSel() : null; if (SL.on && f && G && G.rput && st && itemId(st) === f.id && clock() - f.t < .1) f.draw(G.rput); } catch (e) { SL.stat.err++; } return r; });
@@ -83231,7 +83231,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="c46948e883f4";
+<script>window.GD_BUILD="8ddb9ef84260";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

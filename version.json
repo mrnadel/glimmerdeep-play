@@ -1,1 +1,1 @@
-{"build": "c46948e883f4", "commit": "e4ab97cdb352427caf8d54217f4a06639fc51b98", "changes": ["Beam and cone weapons: a design for each of the 18, a two-handed brace, heat and ammo on the weapon, new in-ai"]}
+{"build": "8ddb9ef84260", "commit": "11dd162356dd3e2a105f50a60904a7541ea80f5b", "changes": ["Sling looks honour HeldLooks.off (heldlooks.js failed on 9 bolas and discs)"]}
