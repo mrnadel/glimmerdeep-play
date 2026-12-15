@@ -2466,15 +2466,11 @@ html.gd-menu .fb-hb span{display:inline}
 .fbk label{display:flex;align-items:center;gap:calc(var(--u)*2);color:var(--t-label,#d9b46a);cursor:pointer;white-space:nowrap}
 .fbk input[type=checkbox]{appearance:none;margin:0;width:calc(var(--u)*7);height:calc(var(--u)*7);background:#140e12;box-shadow:0 0 0 var(--u) #9c6428;cursor:pointer}
 .fbk input[type=checkbox]:checked{background:#e8b250;box-shadow:0 0 0 var(--u) #9c6428,inset 0 0 0 var(--u) #140e12}
-<<<<<<< HEAD
-.fbk .st{grid-area:st;color:var(--t-dim,#c4ae90)}.fbk .st:empty{display:none}
-=======
 .fbk .mine{display:flex;flex-direction:column;gap:calc(var(--u)*1);color:var(--t-dim,#c4ae90);border-top:var(--u) solid #3a2c33;padding-top:calc(var(--u)*3)}
 .fbk .mine .mr b{color:#e8b250;font-weight:400}.fbk .mine .mr.fin b{color:#c6e88a}
 .fb-hb.new{opacity:1}
 .fb-hb.new::after{content:'';position:absolute;top:calc(var(--u)*-1);right:calc(var(--u)*-1);width:calc(var(--u)*5);height:calc(var(--u)*5);background:#c6e88a;box-shadow:0 0 0 var(--u) #1e1418}
-.fbk .st{grid-area:st;min-height:calc(var(--u)*10);color:var(--t-dim,#c4ae90)}
->>>>>>> origin/main
+.fbk .st{grid-area:st;color:var(--t-dim,#c4ae90)}.fbk .st:empty{display:none}
 .fbk .st.ok{color:#c6e88a}.fbk .st.bad{color:#ff9a7a}
 .fbk .ft{grid-area:ft;display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*6)}
 .fbk button.b{appearance:none;background:none;margin:0;padding:0 calc(var(--u)*3);outline:none;cursor:pointer;font:inherit;color:#f6ecd8;height:calc(var(--u)*16);display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*2);white-space:nowrap}
@@ -2512,15 +2508,9 @@ html.gd-menu .fb-hb span{display:inline}
  <div class="side"><textarea dir="auto" rows="5" maxlength="7900" spellcheck="true" placeholder="What happened?" data-typing="1"></textarea>
  <div class="opts"><label title="Send the screenshot with your note"><input type="checkbox" class="cs" checked> Shot</label><label title="Send device info and what just happened in the game (no personal data)"><input type="checkbox" class="cd" checked> Data</label></div>
  <div class="srv"><span>Feedback server</span><input type="url" dir="ltr" spellcheck="false" placeholder="paste the tunnel address, e.g. https://xyz.trycloudflare.com" data-typing="1"></div>
-<<<<<<< HEAD
  <div class="att"><input type="file" accept="image/*" multiple hidden></div>
  <div class="acts"><button class="b fr-btn add" type="button" title="Add images (you can also paste or drop them here)">+ Image</button><button class="b fr-btn recb" type="button" title="Record up to 20 s of the game with the data behind it. For jitter, flicker, wrong animation.">● Clip</button></div>
- <div class="clipv" hidden><video muted loop autoplay playsinline></video><b title="Remove the clip">✕</b><span class="ci"></span></div></div>
-=======
- <div class="att"><button class="b fr-btn add" type="button">Attach image</button><span class="tip">or paste / drop images</span><input type="file" accept="image/*" multiple hidden></div>
- <div class="rec"><button class="b fr-btn recb" type="button" title="Record up to 20 s of the game together with the data behind it (position, camera, mouse, keys, frame times). For jitter, flicker, wrong animation.">● Record a clip</button><span class="tip">jitter, flicker, wrong motion</span></div>
  <div class="clipv" hidden><video muted loop autoplay playsinline></video><b title="Remove the clip">✕</b><span class="ci"></span></div><div class="mine" hidden></div></div>
->>>>>>> origin/main
  <div class="st"></div>
  <div class="ft"><button class="b fr-btn cancel" type="button" title="Esc">Cancel</button><button class="b fr-btnOn send" type="button" title="Ctrl+Enter">Send</button></div>
 </div></div>
@@ -86487,7 +86477,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="fbd88624cebd";
+<script>window.GD_BUILD="6ebd5c903b44";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
