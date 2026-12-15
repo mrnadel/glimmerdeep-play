@@ -4108,6 +4108,15 @@ function chamfer(d,w,h){
 const TI={}, WI={}; let SHP4=null; const LADEDGE=packc([26,15,9]);
 function wsi(li,ew,lx,ly){ const c=WSH.cfg, sx=c.sx, sy=c.sy; return lx>=sx&&ly>=sy?li-sy*ew-sx:li; } // the cell the shadow comes from (wallshadow_game.js); the 24 px margin holds it
 
+// Built rooms and built stone take daylight (user, 2026-12-15: a player's hall was a black box). A cell the player built
+// above the ground line (a room's back wall, a glass window set in a wall, thick built stone) is a soft sky window (hv 2,
+// the glass strength), so day lights it and night leaves it dim; terrain rock and underground rooms keep their dark.
+function bsDay(i,x,y,m){
+  if(y>=surf[x]+4) return false;
+  const b=bg[i]; if(m===GLASS) return b===4||b===5||b===6||(typeof BKIT_BG!=='undefined'&&b>=BKIT_BG);
+  if(m) return m>=PLANK&&m!==BED&&!PASS[m]&&m!==SGLASS&&(m<BP_ROOF||m>BP_WALL);   // thick built stone and wood; house shells (BP_*) already light as house structure
+  return b===4||b===5||b===6||(typeof BKIT_BG!=='undefined'&&b>=BKIT_BG)||b===7;
+}
 function shade(rx0,ry0,rx1,ry1){
   rx0=Math.max(0,rx0|0); ry0=Math.max(0,ry0|0); rx1=Math.min(W-1,rx1|0); ry1=Math.min(H-1,ry1|0); if(rx1<rx0||ry1<ry0) return;
   const M=24, ex0=Math.max(0,rx0-M), ey0=Math.max(0,ry0-M), ex1=Math.min(W-1,rx1+M), ey1=Math.min(H-1,ry1+M), ew=ex1-ex0+1, eh=ey1-ey0+1;
@@ -4145,7 +4154,7 @@ function shade(rx0,ry0,rx1,ry1){
       else { let k=Math.floor(tx*3.99); if(da===2) k=Math.min(3,k+1); if(b<=3) k=Math.max(0,k-2); if(m===STONE&&CRKT[((y&511)<<9)|(x&511)]) k=0; if(m===CRYS&&hash2(x,y)>.93) k=3; col=P.tones[k]; }
       if(da>5&&m<PLANK&&(typeof terrainPixel==='undefined'||m===BED||boundary)) f=Math.max(.3,1-(da-5)*.07);
       T32[ri]=packc(col,f);
-      E32[ri]=(m===CRYS&&da<=(CLAR.on?CLAR.cfg.crysEmisD:5))?packc(P.tones[Math.min(3,Math.floor(tx*4))],CLAR.on?CLAR.cfg.crysEmisA*(1-da/(CLAR.cfg.crysEmisD+2)):.55*(1-da/7)):(P.emis?P.emis(x,y,da,tx):0);
+      E32[ri]=(m>=PLANK&&m!==BED&&da>=3&&y<surf[x]+4)?packc(col,.15*(da>=6?1:(da-2)/4)):(m===CRYS&&da<=(CLAR.on?CLAR.cfg.crysEmisD:5))?packc(P.tones[Math.min(3,Math.floor(tx*4))],CLAR.on?CLAR.cfg.crysEmisA*(1-da/(CLAR.cfg.crysEmisD+2)):.55*(1-da/7)):(P.emis?P.emis(x,y,da,tx):0);
     } else {
       E32[ri]=0; if(BKF&&BKF[i]) BKF[i]=0;
       if(bg[i]&&bg[i]<=3&&typeof caveWallPixel!=='undefined'){ const ds=dS[li]>>1; WI.x=x; WI.y=y; WI.ds=ds; WI.kind=bg[i]; WI.depth=y-surf[x]; let c=caveWallPixel(WI,hash2,noise,bayer), f=((solid(x-2,y-3)||solid(x-1,y-2))?.7:1)*wsF(dS[wsi(li,ew,x-ex0,y-ey0)]); T32[ri]=packc(c,f); }
@@ -4176,7 +4185,7 @@ function shade(rx0,ry0,rx1,ry1){
   if(!window.DBG_BLOCKOUT) ldEdgeHaze(rx0,ry0,rx1,ry1); ringUpload(rx0,ry0,rx1,ry1);
   if(!HOLEWIN||HOLEWIN.length!==W*H){ HOLEWIN=new Uint8Array(W*H); HOLEQF=true; }
   for(let y=ry0;y<ry0+h;y++){ const _so=((y>>6)%RTY)*RTX, _tw=(y>>6)*tilesX, _rr=(y%RCH)*RCW; for(let x=rx0;x<rx0+w;x++){ const i=y*W+x, mi=mask[i]; let hv; // perf4: same test, residency per tile
-    if(mi===SGLASS||(mi===GLASS&&!bg[i])) hv=2; else if(mi||bg[i]||y<=(colTopW&&colTopW[x]<surf[x]?colTopW[x]:surf[x])+3) hv=0; /*@@GENV-007 vbugA: covered open air above the ground line is a sky window too*/ else hv=(slotOwn[_so+((x>>6)%RTX)]===_tw+(x>>6)&&T32[_rr+(x%RCW)])?0:1; if(HOLEWIN[i]!==hv){ HOLEWIN[i]=hv; holeVer++; lightDirtyF=true; if(x<HQB[0]) HQB[0]=x; if(x>HQB[2]) HQB[2]=x; if(y<HQB[1]) HQB[1]=y; if(y>HQB[3]) HQB[3]=y; } } } if(HQB[2]>=0){ if(HOLEQ.length<64) HOLEQ.push(HQB.slice()); else HOLEQF=true; HQB[0]=HQB[1]=1e9; HQB[2]=HQB[3]=-1; } leafUpload(rx0,ry0,w,h); bladesDirty=true; 
+    if(mi===SGLASS||(mi===GLASS&&!bg[i])||bsDay(i,x,y,mi)) hv=2; else if(mi||bg[i]||y<=(colTopW&&colTopW[x]<surf[x]?colTopW[x]:surf[x])+3) hv=0; /*@@GENV-007 vbugA: covered open air above the ground line is a sky window too*/ else hv=(slotOwn[_so+((x>>6)%RTX)]===_tw+(x>>6)&&T32[_rr+(x%RCW)])?0:1; if(HOLEWIN[i]!==hv){ HOLEWIN[i]=hv; holeVer++; lightDirtyF=true; if(x<HQB[0]) HQB[0]=x; if(x>HQB[2]) HQB[2]=x; if(y<HQB[1]) HQB[1]=y; if(y>HQB[3]) HQB[3]=y; } } } if(HQB[2]>=0){ if(HOLEQ.length<64) HOLEQ.push(HQB.slice()); else HOLEQF=true; HQB[0]=HQB[1]=1e9; HQB[2]=HQB[3]=-1; } leafUpload(rx0,ry0,w,h); bladesDirty=true; 
   for(let cy=ry0>>1;cy<=ry1>>1&&cy<LH;cy++) for(let cx=rx0>>1;cx<=rx1>>1&&cx<LW;cx++){ let f=0;
     for(let oy=0;oy<2;oy++) for(let ox=0;ox<2;ox++){ const x=cx*2+ox,y=cy*2+oy; if(x<W&&y<H&&mask[y*W+x]===CRYS&&emisAt(x,y)) f=1; }
     { const ci=cy*LW+cx; if(crysCell[ci]!==f){ crysCell[ci]=f; if(crysRowOf===crysCell) crysRow[cy]+=f?1:-1; } } }
@@ -86566,7 +86575,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="a75d79e31927";
+<script>window.GD_BUILD="f07c083d984b";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.

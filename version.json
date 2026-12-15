@@ -1,1 +1,1 @@
-{"build": "a75d79e31927", "commit": "bdaaef507ac2a74bd82eba9450ce9bb61d8558fb", "changes": ["Kingdom building feel: specific refusal reasons with red marker, built floors count as ground, BuildKit put/ba"]}
+{"build": "f07c083d984b", "commit": "3535de47c63142413644e40069c8ff5d36870778", "changes": ["pixel: cloud sessions get images made on the user's PC through a git relay (tools/gpt_relay.py)", "Built rooms and thick built stone take daylight: back walls readable by day and dim at night, glass in a room "]}
