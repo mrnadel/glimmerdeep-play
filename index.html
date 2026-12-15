@@ -12922,7 +12922,7 @@ function drCover(e,fn){ // fn(x,y,v) for every blocking cell of e in its current
   if(e.k==='fence'){ for(let y=e.top;y<yb;y++) for(let x=e.x;x<e.x+e.w;x++) fn(x,y,3); return; }
   if(e.k==='lever') return;
   const a=e.a, head=v=>{ for(let y=e.top;y<e.y;y++) for(let x=e.x;x<e.x+e.w;x++) fn(x,y,v); };
-  if(e.k==='door'||e.k==='iron'){ head(2); if(a<.9) for(let y=e.y;y<yb;y++) for(let x=e.x;x<e.x+e.w;x++) fn(x,y,2); return; }
+  if(e.k==='door'||e.k==='iron'){ head(2); if(a<.9) for(let y=e.y;y<yb;y++) for(let x=e.x;x<e.x+e.w;x++) fn(x,y,1); return; }   // shut: blocks the player, villagers and mobs alike
   head(2); if(a>=.98) return;
   if(e.k==='gate'){ const lw=e.w>>1, cw=Math.max(1,Math.round(lw*(1-a))); for(let y=e.y;y<yb;y++){ for(let x=0;x<cw;x++){ fn(e.x+x,y,1); fn(e.x+e.w-1-x,y,1); } } return; }
   if(e.k==='port'){ const cov=Math.round(e.h*(1-a)); for(let y=e.y;y<e.y+cov;y++) for(let x=e.x;x<e.x+e.w;x++) fn(x,y,1); }
@@ -13096,7 +13096,7 @@ function drRegisterItems(){
   if(typeof Items==='undefined'||!Items.register) return;
   const ironOK=!!Items.def('iron_bar');
   const R=[
-    ['door','Wooden Door','A plank door, 2 tiles tall. Opens as you or a villager walks into it (or E) and closes behind you. Monsters cannot get past it, until late in the story they learn to break it down.',20],
+    ['door','Wooden Door','A plank door, 2 tiles tall. Press E to open it, E again to shut it. Shut, nothing passes. Monsters cannot get past it, until late in the story they learn to break it down.',20],
     ['iron_door','Iron Door','An iron-bound door. Opens for you like a wooden one; mobs cannot break it.',20],
     ['gate','Wooden Gate','A wide double gate for walls and camps. E or a lever opens it. Monsters cannot get past it, until late in the story they learn to break it down.',20],
     ['portcullis','Portcullis','An iron grate that rises and falls. E or a lever works it. Mobs cannot break it.',20],
@@ -13143,10 +13143,11 @@ function drUpdate(dt){
   for(const e of DR.list){ if(e.x<x0||e.x>x1) continue; const K=DR_K[e.k];
     if(e.shake>0) e.shake-=dt; if(e.k==='fence'||e.k==='lever'||e.broken){ if(e.broken&&e.house&&!night&&e.night0) drRepair(e,true); e.night0=night; continue; }
     // house doors: shut at dusk, open at dawn; a villager shuts it when a hostile comes close by day
-    if(e.house){ if(e.night0!==night){ e.night0=night; e.held=!night; e.want=night?0:1; e.danger=0; }
+    if(e.house){ e.night0=night;   // a door opens and shuts only by E (user, 2026-12-15); no dusk/dawn automation
       if(e.held){ const near=mobs.some(m=>Math.abs(m.x+m.w/2-drC(e))<64&&Math.abs(m.y+m.h-(e.y+e.h))<40&&m.kind!=='bat');
         if(near){ e.danger=4; e.want=0; } else if(e.danger>0){ e.danger-=dt; if(e.danger<=0) e.want=1; } } }
-    if(K.auto){ let near=false; for(const a of A){ if(a.y>=e.y+e.h||a.y+a.h<=e.y) continue; const gap=Math.max(e.x-(a.x+a.w),a.x-(e.x+e.w));
+    if(K.auto){ let near=false; for(const a of A){ if(a.pl||a.y>=e.y+e.h||a.y+a.h<=e.y) continue;   // the player opens a door only with E
+      const gap=Math.max(e.x-(a.x+a.w),a.x-(e.x+e.w));
         if(gap<=0||(gap<=3&&Math.sign(a.vx)===Math.sign(drC(e)-(a.x+a.w/2))&&Math.abs(a.vx)>.05)||(gap<=6&&!a.pl&&a.o.st==='walk')){ near=true; break; } }
       if(near){ if(e.want<1&&e.a<.5) drSnd('creak',.42,drC(e),e.y+12,{pitch:K.iron?.8:1.35,gap:.12}); e.want=1; e.autoT=.7; }
       else if(e.autoT>0){ e.autoT-=dt; if(e.autoT<=0&&!e.held) e.want=0; } }
@@ -72663,7 +72664,7 @@ const Kingdom = (() => {
   K.body = rec => { const r = K.rect(rec), b = K.BODY[rec.def]; return b ? { x0: r.x0, x1: r.x1, y0: r.y0, y1: Math.min(r.y1, r.y0 + b) } : r; };
   // who a piece stops now: 0 nobody, 1 everyone on foot, 2 raiders and beasts only (people walk through). Rubble stops nobody.
   K.block = rec => { const d = K.DEFS[rec.def]; if (rec.rubble) return 0;
-    switch (d.role) { case 'wall': case 'slit': case 'site': return 1; case 'door': case 'roof': return 2; case 'bridge': return rec.open ? 0 : 1; case 'trapdoor': return rec.open ? 0 : 2; default: return 0; } };
+    switch (d.role) { case 'wall': case 'slit': case 'site': return 1; case 'door': return rec.open ? 0 : 1; case 'roof': return 2; case 'bridge': return rec.open ? 0 : 1; case 'trapdoor': return rec.open ? 0 : 2; default: return 0; } };
   // the walkable tops of a piece, measured off the drawn frame: [xoff from the box's left, width, up from the feet row] (the deck row of the frame sits `up` rows over the row under the feet)
   K.TOPS = { lookout_stand: [[0, 18, 49]], wall_walk: [[1, 40, 28]], archer_perch: [[0, 28, 20]], trapdoor: [[0, 35, 5]], cellar_hatch: [[0, 2, 5], [2, 2, 6], [4, 2, 7], [6, 2, 8], [8, 1, 9], [9, 1, 10], [10, 1, 11], [11, 1, 12], [12, 3, 13], [15, 1, 12], [16, 2, 13], [18, 2, 14], [20, 2, 15], [22, 2, 16], [24, 1, 17], [25, 2, 16], [27, 1, 15]],
     roof: [[0, 4, 15], [4, 4, 16], [8, 4, 17], [12, 4, 18], [16, 4, 19], [20, 4, 20], [24, 4, 21]], trip_plate: [[0, 2, 4], [2, 1, 5], [3, 1, 7], [4, 14, 8], [18, 1, 7], [19, 1, 5], [20, 1, 4]] };
@@ -72939,6 +72940,9 @@ if (typeof Kingdom !== 'undefined' && Kingdom.now && typeof HomeStage !== 'undef
   let acc = 0; cbUpdate = extendFn(cbUpdate, base => function (dt) { base(dt); try { const h = HS.home(); if (!S.list.length || !h || !h.banner || !HS.raidOn || !HS.raidOn()) return; if (Math.abs(player.x - h.banner.x) > VW * 1.1) return; acc += dt; let k = 0; while (acc >= .25 && k++ < 3) { acc -= .25; KG.step(.25); } if (acc > .75) acc = 0; } catch (e) { globalThis.softFail?.(e); } });
   // ---- the passages. A shut trapdoor or hatch is a floor and stops raiders; open, you drop. A lowered bridge is a bridge, a raised one a wall; both need their room free.
   const standing = rec => { const q = Kingdom.rect(rec), cx = player.x + player.w / 2; return cx >= q.x0 && cx < q.x1 && Math.abs(player.y + player.h - q.y0) < 4; };
+  // a door opens and shuts only with E, and shut it stops everyone; it will not shut on someone standing in it
+  KG.press.door = rec => { const was = rec.open; if (was) { rec.open = false; const b = Kingdom.body(rec), hit = player.x < b.x1 && player.x + player.w > b.x0 && player.y < b.y1 && player.y + player.h > b.y0; rec.open = true; if (hit) { KG.deny(); return true; } }
+    rec.open = !was; KG.dirty(); try { snd(rec.open ? 'creak' : 'thud', .5, rec.x, rec.y, { pitch: rec.open ? 1.2 : .9 }); } catch (e) { globalThis.softFail?.(e); } return true; };
   KG.press.trapdoor = rec => { rec.open = !rec.open; KG.dirty(); try { snd(rec.open ? 'creak' : 'thud', .5, rec.x, rec.y, { pitch: .9 }); } catch (e) { globalThis.softFail?.(e); } return true; };
   KG.press.bridge = rec => { const was = rec.open, cur = Kingdom.rect(rec); rec.open = !was; const r = Kingdom.rect(rec), blocks = Kingdom.block(rec); rec.open = was;
     let free = !KG.list().some(o => o !== rec && Kingdom.overlap(r, Kingdom.rect(o))) && !(blocks && Kingdom.overlap(r, { x0: player.x, x1: player.x + player.w, y0: player.y, y1: player.y + player.h }));
@@ -86509,7 +86513,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="509a2436d7a1";
+<script>window.GD_BUILD="a19dbe6f358c";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
