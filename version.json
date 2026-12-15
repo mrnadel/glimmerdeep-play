@@ -1,1 +1,1 @@
-{"build": "7edbccdc1e1f", "commit": "8f2bb902a207ab88b2aa826536cec02ce9c5e906", "changes": ["Map shows what the ground is made of: dirt, stone, deep, cavern, hollow, ember, ancient and the rest each get "]}
+{"build": "91b99bb79f77", "commit": "3489e690d3faeb909a4d7881a94c40052bed90cf", "changes": ["Placeables audit: tools/qa/placeable_audit.js + window.__pa hook, findings in docs/bugs.md"]}
