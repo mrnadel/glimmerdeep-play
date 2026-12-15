@@ -1,1 +1,1 @@
-{"build": "ea5df2b756a8", "commit": "3a53bc91a36e1f2c1c97d33482bda86466dddd37", "changes": ["Registry: regenerate items.json after merge", "Regenerate docs after build", "Held torch always burns (belt torch while the hand is busy or the tool hidden); right click throws it, lights "]}
+{"build": "9ae72496d5e9", "commit": "3e19a1190cb958c4764cfc808f9c9218339f1af6", "changes": ["Godrays: sky-opening light is a real ray march (one sun slant, rock/leaf/prop occlusion, haze, rim lift); wall"]}
