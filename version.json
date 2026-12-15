@@ -1,1 +1,1 @@
-{"build": "2b4bf2c521ff", "commit": "5a2b1da5e89c6040a22302d06615d4ef078c77fc", "changes": ["Placeable audit: defences staged with allied clan and a HomeStage stage with slots", "Placeable audit: torch, rope, sapling, home banner get real place / pick-up / save checks; hook syncs a frame "]}
+{"build": "c4b6d4dd26ad", "commit": "094d5be7981ac3ac65a97039f3b12efafda1abea", "changes": ["Regenerate docs after build", "Torch is a fire: burns 6 min, rain and water douse it, fire relights, burning foes panic and spread fire, crac"]}
