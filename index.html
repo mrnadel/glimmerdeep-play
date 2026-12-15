@@ -4267,7 +4267,7 @@ function collectLights(P){
   const L=[], add=(x,y,r,g,b,rad)=>L.push({x,y,r,g,b,radius:rad||12});
   for(const t of torches){ if(t.bp) add(t.x,t.y-4,2.2,1.35,.62,70); else if(t.slamp) add(t.x,t.y-4,1.25,.8,.4,40); else if(t.lamp) add(t.x,t.y-4,1.8,1.3,.7,70); else L.push({x:t.x,y:t.y-4,r:2.1,g:1.38,b:.62,radius:92*wxlTorch(t)*(t.post===undefined?1:lvTorchK()),flicker:true}); }
   if(!CAMP.noTorch) L.push(clTorchLight(rig.torch.x,rig.torch.y-2)); clLights(L); /* @@CAVELIGHT torch */ if(typeof Outfit!=='undefined') for(const l of Outfit.lights(rig.frame,L2W)) L.push(l); gearLights(L);
-  for(const pr of projs) add(pr.x|0,pr.y|0,2,.85,.55,30);
+  for(const pr of projs) if(!pr.sf) add(pr.x|0,pr.y|0,2,.85,.55,30);
   for(const f of flashes){ const k=f.life/f.max; add(f.x|0,f.y|0,3*k,1.8*k,1.1*k,60); }
   if(typeof Fluids2!=='undefined') for(const fl of Fluids2.lights(fluidView())) L.push(fl);
   campLights(L); if(F2){ for(const fl of Fire2.lights()) L.push(fl); } else for(let k=0;k<fireList.length;k+=6){ const i=fireList[k]; add(i%W,(i/W)|0,1.5,.75,.3,12); }
@@ -4293,7 +4293,7 @@ function computeLight(P){
   for(const t of torches){ const f=.9+.1*Math.sin(time*13+t.x)+.06*Math.random(); add(t.x,t.y-4,(t.bp?2.2:t.slamp?1.25:2.6)*f,(t.bp?1.35:t.slamp?.8:1.55)*f,(t.bp?.62:t.slamp?.4:.75)*f); }
   const pf=.92+.08*Math.sin(time*11)+.05*Math.random(); add(rig.torch.x,rig.torch.y-2,1.6*pf,1.0*pf,.52*pf);
   for(let i=0;i<LW*LH;i++) if(crysCell[i]){ LR[i]=Math.max(LR[i],.22); LG[i]=Math.max(LG[i],.8); LB[i]=Math.max(LB[i],1.05); }
-  for(const p of projs) add(p.x|0,p.y|0,2,.85,.55);
+  for(const p of projs) if(!p.sf) add(p.x|0,p.y|0,2,.85,.55);
   lightAmb(add);
   for(const i of fireList){ const f=.8+.4*Math.random(); add(i%W,(i/W)|0,1.5*f,.75*f,.3*f); }
   for(const f of flashes) add(f.x|0,f.y|0,3*f.life/f.max,1.8*f.life/f.max,1.1*f.life/f.max);
@@ -45011,7 +45011,7 @@ function update(dt){ dt=ffTime(dt); /* @@FFL */ try{ imFrame(); }catch(e){ if(!I
   polTick(dt); p.anim+=Math.abs(p.vx)*dt*.16;
   for(const pr of projs){ pr.life-=dt; pr.vy+=110*dt; const n=Math.ceil(Math.hypot(pr.vx,pr.vy)*dt)||1;
     for(let k=0;k<n&&pr.life>0;k++){ pr.x+=pr.vx*dt/n; pr.y+=pr.vy*dt/n; if(solid(pr.x|0,pr.y|0)||(mask[(pr.y|0)*W+(pr.x|0)]===TRUNK||mask[(pr.y|0)*W+(pr.x|0)]===BRANCH)||pr.x<0||pr.x>=W){ explode(pr.x,pr.y,pr.rk); pr.life=0; } }
-    if(Math.random()<.8) parts.push({x:pr.x,y:pr.y,vx:(Math.random()-.5)*20,vy:(Math.random()-.5)*20,life:.25,max:.25,c:'#ffb08a',glow:true}); }
+    if(Math.random()<.8&&!pr.sf) parts.push({x:pr.x,y:pr.y,vx:(Math.random()-.5)*20,vy:(Math.random()-.5)*20,life:.25,max:.25,c:'#ffb08a',glow:true}); }
   projs=projs.filter(q=>q.life>0);
   for(const f of flashes) f.life-=dt; flashes=flashes.filter(f=>f.life>0);
   updateParts(dt); if(typeof VFX!=='undefined') VFX.update(dt,solid);
@@ -45371,7 +45371,7 @@ function render(){
   const glow=(x,y,r,c,a)=>{ if(window.Settings&&Settings.glow(ctx,x,y,r,c,a,Sd)){ ctx.globalAlpha=1; return; } const g=ctx.createRadialGradient(x*Sd,y*Sd,0,x*Sd,y*Sd,r*Sd); g.addColorStop(0,c); g.addColorStop(1,'rgba(0,0,0,0)'); ctx.globalAlpha=a; ctx.fillStyle=g; ctx.fillRect((x-r)*Sd,(y-r)*Sd,r*2*Sd,r*2*Sd); ctx.globalAlpha=1; };
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(inV(t.x,t.y,20)) ldHalo(t.x+.5,t.y-4,t.slamp?8:16,t.lamp||t.bp||t.slamp?'lamp':'torch',((t.slamp?.35:.55)+.05+.035*Math.sin(time*13+t.x)+.015*Math.sin(time*31+t.y*1.7)),'rgba(255,150,60,.5)',glow,.5); /*lookdev: stepped halo*/ // gpulight: smooth flicker (was a new random alpha each frame)
   if(!CAMP.noTorch) ldHalo(h.x+.5,h.y-1,clHaloR(),'torch',(.6+.035*Math.sin(time*13)+.015*Math.sin(time*31+1.7)),'rgba(255,150,60,.5)',glow,.5);
-  for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ glow(q.x,q.y,10,'rgba(255,110,70,.9)',1); }
+  for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ if(q.sf) continue; glow(q.x,q.y,10,'rgba(255,110,70,.9)',1); }   /* a staff's bolt draws itself (stafflooks_game.js) */
   for(let _k=0,_A=flashes,f=_A[0];_k<_A.length;f=_A[++_k]) glow(f.x,f.y,40,'rgba(255,170,90,.8)',f.life/f.max);
   if(typeof Critters==='undefined'&&pal.star>.25) for(let _k=0,_A=flies,f=_A[0];_k<_A.length;f=_A[++_k]){ const a=pal.star*(.5+.5*Math.sin(time*3+f.p*5)); glow(f.x,f.y,5,'rgba(200,255,120,.7)',a); ctx.fillStyle=`rgba(230,255,160,${a})`; ctx.fillRect((f.x|0)*Sd,(f.y|0)*Sd,Sd,Sd); }
   drawAmbGlow(Sd,glow); if(typeof CaveDeco!=='undefined'){ CaveDeco.drawGlow(ctx,Sd,time); cyDrawGlow(ctx,Sd); } efGlow(ctx,Sd);
@@ -45390,8 +45390,8 @@ function render(){
   if(window.DBG_BLOCKOUT){ ctx.save(); ctx.beginPath(); ctx.rect(0,0,0,0); ctx.clip(); } /* Blockout: no flames, hero glow, weather or grade */
   for(let _k=0,_A=torches,t=_A[0];_k<_A.length;t=_A[++_k]) if(!t.lamp&&inV(t.x,t.y,8)) drawFlame(t.x,t.y-5,Sd,t.x,1);
   if(!CAMP.noTorch) drawFlame(h.x,h.y,Sd,1); gearDrawGlow(Sd,glow); trvGlow(Sd); mvfGlow(Sd); vlDrawOver(Sd); campOver(Sd); evOver(Sd);
-  if(wand>0) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
-  for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
+  if(wand>0&&!(window.StaffLooks&&StaffLooks.holding)) glow(rig.tip.x,rig.tip.y,6,WANDS[wand].color,.7);
+  for(let _k=0,_A=projs,q=_A[0];_k<_A.length;q=_A[++_k]){ if(q.sf) continue; ctx.fillStyle='#fff4e0'; ctx.fillRect(((q.x|0)-1)*Sd,((q.y|0)-1)*Sd,2*Sd,2*Sd); }
   botRock(Sd); /*bottomroom*/ bidGrade(Sd); VT(); if(typeof Weather2!=='undefined') Weather2.drawOverlay(ctx,Sd,cv.width-CSM.sx,cv.height-CSM.sy); if(BD2.on){ VT(); csUn(ctx); bd2Fg(ctx,Sd); } dsStorm(ctx,Sd,DS.storm,DS_SAND); dsStorm(ctx,Sd,WND.gloom,DS_SNOW); wndLeeDraw(ctx,Sd); jgOverlay(ctx,Sd);
   if(window.DBG_BLOCKOUT){ ctx.restore(); VT(); }
   seamFg(ctx,Sd,ox,oy,CX,CY); /* @@SEAM foreground frame */ if(!window.DBG_BLOCKOUT) hlFront(Sd); /* @@HEARTHLOOK */ VT(); csUn(ctx); if(!window.DBG_BLOCKOUT){ drawVignette(); campVig(Sd); } csRe(ctx); /*camsmooth: screen-fixed (from a known base: bd2Fg may have undone the shift already)*/ if(typeof xrayGlow==='function'){ VT(); xrayGlow(ctx,Sd); } if(ITM){ VT(); itemsDraw(); } WT(); cbDraw(Sd,VT,WT); if(typeof bstDraw==='function') bstDraw(Sd,VT,WT);
@@ -78826,9 +78826,12 @@ PT.def('shard', { life: .16, w: 1, a: .7, core: '#e8fcff', fringe: '#ff9ad0' });
 PT.def('meteor', { life: .36, w: 2, a: .8, core: '#ffc850', fringe: '#e0503e', sp: 2.2, fall: -10, hot: 1 });
 PT.def('star', { life: .3, w: 1, a: .75, core: '#fff3c0', fringe: '#ffa04a', sp: 1.6, fall: -8, hot: 1 });
 PT.def('default', { life: .15, w: 1, a: .5 });
+// the staffs' bolts (they fly in `projs`, not CB.proj): colours and muzzle light come with the bolt (p.sc, stafflooks_game.js)
+PT.def('staff', { life: .2, w: 2, a: .75, sp: 1.6, fall: -6, hot: 1 });
 const BL = () => window.BowLooks || null;
 // what row a shot uses, and its colours when they come from the shot (ammo, tier)
 function specOf(p, thrown) {
+  if (p.sf) return Object.assign({}, PT.rows.staff, p.sc, { key: 'staff' });
   const M = typeof Items !== 'undefined' ? Items.TIERS : null, tier = clamp((p.s && p.s.tier) | 0, 0, 4), metal = M ? M[tier].metal : ['#6a6a6a', '#9a9a9a', '#cfcfcf'];
   const id = p.it && typeof Items !== 'undefined' && Items.def(p.it) ? Items.def(p.it).id : '', k = thrown ? (p.k || 'spear') : (p.k || 'stone'), o = p.o || {}, v = Math.hypot(p.vx || 0, p.vy || 0);
   let key = k, row;
@@ -78861,6 +78864,7 @@ const BURSTS = {
   shard: [{ t: 'star', r: 3, life: .1, c: '#ffffff' }, { t: 'fleck', n: 6, v: [30, 100], spread: 1.1, life: .3, c: ['#e8fcff', '#ff9ad0', '#9adcff'] }, { t: 'ring', r: 6, life: .12, c: '#c8f8ff', a: .7 }],
   meteor: [{ t: 'cone', len: 10, w: 6, life: .1, c: ['#fff3c0', '#ffc850', '#e0503e'] }, { t: 'fleck', n: 10, v: [30, 120], spread: 1.6, life: .45, grav: 50, c: ['#ffc850', '#ffa04a', '#e0503e'] }, { t: 'puff', n: 4, v: [6, 20], spread: 1.6, life: .6, grav: -20, size: 2, c: ['#6a5a54'] }],
   star: [{ t: 'star', r: 4, life: .1, c: '#fff3c0' }, { t: 'fleck', n: 7, v: [20, 80], spread: 3.1, life: .35, c: ['#fff3c0', '#ffa04a'] }],
+  staff: [{ t: 'star', r: 4, life: .09, c: 'core' }, { t: 'ring', r: 9, life: .16, c: 'core', a: .9 }, { t: 'ring', r: 5, life: .11, c: '#ffffff', a: .8 }, { t: 'fleck', n: 8, v: [24, 90], spread: 1.3, life: .32, c: ['#ffffff', 'core', 'fringe'] }, { t: 'spark', n: 4, v: [60, 150], spread: .6, len: 3, life: .13, c: ['core', '#ffffff'] }],
   default: [{ t: 'ring', r: 4, life: .1, c: 'core', a: .6 }]
 };
 PT.bursts = BURSTS;
@@ -78871,7 +78875,7 @@ const LIGHTS = PT.lights = [];
 const rnd = () => { const x = Math.sin(++seq * 12.9898) * 43758.5453; return x - Math.floor(x); };
 function burst(S, p) { const list = BURSTS[S.key] || BURSTS.default, v = Math.hypot(p.vx || 0, p.vy || 0); if (!v) return; const now = time, ang = Math.atan2(p.vy, p.vx), x = p.x - (p.vx || 0) / 60, y = p.y - (p.vy || 0) / 60;
   const col = c => c === 'core' ? S.core : c === 'fringe' ? S.fringe : c;
-  const lt = LIGHT[S.key]; if (lt && LIGHTS.length < 6) LIGHTS.push({ x, y, c: lt, t0: now, life: lt[4] });
+  const lt = S.light || LIGHT[S.key]; if (lt && LIGHTS.length < 6) LIGHTS.push({ x, y, c: lt, t0: now, life: lt[4] });
   for (const b of list) { if (FX.length > 180) break;
     if (b.t === 'cone') { FX.push({ t: 'cone', x, y, ang, len: b.len, w: b.w, c: b.c || ['#fff6c8', '#ffc850', '#e0703a'], t0: now, life: b.life }); continue; }
     if (b.t === 'ring' || b.t === 'star') { FX.push({ t: b.t, x, y, ang, r: b.r, c: col(b.c), a: b.a || .9, t0: now, life: b.life }); continue; }
@@ -78890,10 +78894,11 @@ function drawFx(Sd, C, now) {
       else { px(x, y, f.c, fade); if (((age * 18) | 0) % 2) px(x + 1, y, f.c, fade * .6); else px(x, y + 1, f.c, fade * .6); } } } }
 // ---- the flight history: sampled every tick, kept for the row's life; a dead shot's trail finishes fading on its own
 function track(p, thrown, now) { let r = PT.hist.get(p);
-  if (!r) { if (PT.hist.size >= PT.MAX) return; r = { spec: specOf(p, thrown), pts: [], dead: 0, thrown, p }; PT.hist.set(p, r); PT.stat.shots++; try { burst(r.spec, p); } catch (e) { PT.stat.err++; } }
+  if (!r) { if (PT.hist.size >= PT.MAX) return; r = { spec: specOf(p, thrown), pts: [], dead: 0, thrown, p }; PT.hist.set(p, r); PT.stat.shots++; try { if (r.spec.key !== 'staff' || PT.cast !== now) { if (r.spec.key === 'staff') PT.cast = now; burst(r.spec, p); } } catch (e) { PT.stat.err++; } }
   r.seen = now; const L = r.pts[r.pts.length - 1]; if (!L || Math.abs(L.x - p.x) + Math.abs(L.y - p.y) >= .7) { r.pts.push({ x: p.x, y: p.y, t: now }); PT.stat.pts++; if (r.pts.length > 14) r.pts.shift(); } }
 Mobs.hooks.tick.push(() => { if (!PT.on) return; try { const now = time; let live = 0;
   for (const p of CB.proj) { if (!(p.life > 0) || !isFinite(p.x)) continue; if (p.o && p.o.ak && window.AttackKinds && AttackKinds.P[p.o.ak] && AttackKinds.P[p.o.ak].noTrail) continue; track(p, false, now); live++; }
+  if (typeof projs !== 'undefined') for (const p of projs) if (p.sf && p.life > 0 && isFinite(p.x)) { track(p, false, now); live++; }
   if (typeof THR !== 'undefined' && THR && THR.list) for (const o of THR.list) if (o.st === 'fly' && isFinite(o.x)) { track(o, true, now); live++; }
   for (let i = FX.length - 1; i >= 0; i--) if (now - FX[i].t0 >= FX[i].life) FX.splice(i, 1);
   for (let i = LIGHTS.length - 1; i >= 0; i--) if (now - LIGHTS[i].t0 >= LIGHTS[i].life) LIGHTS.splice(i, 1);
@@ -82341,6 +82346,465 @@ function drawFlashes(Sd) {
 }
 mvfGlow = extendFn(mvfGlow, base => function (Sd) { base.apply(this, arguments); if (FLASH.length) drawFlashes(Sd); });
 })();
+// The staffs (weapon pass 2026-12-15: every staff its own look, a casting body, a charged bolt, a blast you can feel). Looks only: no damage, cooldown,
+// blast radius, bolt count or bolt speed is changed; the one thing that moves is where the bolt leaves from (the drawn head, not a point beside the hand).
+// Concepts: previews/gpt_icons/concept/staff_body.png, staff_types.png.
+//  - HELD, one head and shaft per item, 1 px strokes, drawn over the body with both hands on it. The orb at its head IS the cooldown (never words): it grows
+//    from a spark to a full light as the next bolt gets ready.
+//  - BODY: ready diagonal; a click thrusts it out level with a lunge, the recoil tips it up and kicks the back foot; holding the button he raises it over his
+//    shoulder, then coils with the light gathering on the head before the next thrust.
+//  - IN THE AIR: a bright orb, crystal, star, stone, spark or lance per staff, with its trail and muzzle burst from projtrail_game.js (row 'staff').
+//  - THE BLAST: the world's own crater and dust stay; on top a flash, a shockwave that stops at the true blast radius, debris in the staff's colours, a light.
+// Cost: fixed pools (8 blasts, 6 lights), no particle lists, all motion from the clock and a hash.
+(function () {
+'use strict';
+const HL = window.HeldLooks;
+if (!HL || !HL.util || typeof Items === 'undefined' || typeof extendFn !== 'function' || typeof rig === 'undefined') return;
+const SL = window.StaffLooks = { on: true, shot: -9, T: 1, ang: 1.57, clicked: -9, last: null, stat: { drawn: 0, casts: 0, blasts: 0, err: 0 } };
+const now = () => typeof time === 'number' ? time : 0, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), L = (k, a, b) => a + (b - a) * k, EI = t => t * t * (3 - 2 * t), Q = v => Math.round(v * 24) / 24;
+const seg = (u, a, b) => clamp((u - a) / (b - a), 0, 1), frac = v => v - Math.floor(v), hash = (i, k) => frac(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453), TAU = Math.PI * 2;
+const err = e => { SL.stat.err++; globalThis.softFail?.(e); };
+const hex = HL.util.hex;
+
+// ---------- the designs (data) ----------
+// g: the head, pointing right; r: its row that sits on the shaft. Letters: h l m d e the staff's metal light to deep, w u y wood, K k gold and its shade,
+// A a b c the glow (white to deep), P p q night crystal, S s pale stone and its shade, T t shell, R cord, x dark.
+// sh: the shaft. wood | gnarl (crooked) | bands (metal rings) | twin (two rods) | coil (wound wire). glow: the four glow colours. bolt: what flies.
+// fl: a piece that floats off the head and bobs (column offset from the head's left edge, row offset from the shaft).
+const D = (name, o) => Object.assign({ sh: 'wood', r: 0 }, o, { id: name });
+const DESIGN = {};
+const add = (id, o) => { DESIGN[id] = D(id, o); };
+// the five forged staffs: a red heart, a richer cage with each metal
+add('staff_worn', { sh: 'gnarl', r: 3, bolt: 'orb', glow: ['#fff0d0', '#ff8a5a', '#e0402e', '#8c1c20'], g: [
+  '...ww.w.',
+  '..w.w...',
+  '.wwaAA..',
+  'wwRRAab.',
+  '.uRabbc.',
+  '..u.bc..',
+  '...uyy..'] });
+add('staff_copper', { metal: '#e8874c', r: 3, bolt: 'orb', glow: ['#ffffe0', '#ffb060', '#f0582c', '#a02c18'], g: [
+  '...lhhh..',
+  '..lhm.hl.',
+  '.lm......',
+  'mmm..Aab.',
+  '.md..bbc.',
+  '..dmm....',
+  '...dddde.'] });
+add('staff_iron', { sh: 'bands', metal: '#b4c0d8', r: 4, bolt: 'orb', glow: ['#ffffff', '#ff9a8a', '#e83c3c', '#8c1830'], g: [
+  '...hhhh..',
+  '..hllm.h.',
+  '.hlm.....',
+  '.lm....Aa',
+  'mmm....ab',
+  '.mdd.....',
+  '..ddd..e.',
+  '...eeee..'] });
+add('staff_glimmer', { sh: 'bands', r: 3, bolt: 'shard', glow: ['#ffffff', '#ffb8a8', '#ff5248', '#a81c48'], g: [
+  '....AAAAa',
+  '..hhbb...',
+  '.hm......',
+  'mmmAaaaab',
+  '.dm......',
+  '..ddbb...',
+  '....bbbbc'] });
+add('staff_ancient', { sh: 'coil', r: 3, bolt: 'eye', glow: ['#ffffff', '#f0b8ff', '#b844f0', '#5c1490'], g: [
+  '....KK.....',
+  '..KKhhKK...',
+  '.Kh.AA.hK..',
+  'KKlAaxaAlKKh',
+  '.Kk.bb.kK..',
+  '..kkddkk...',
+  '....kk.....'] });
+// worn gear
+add('bishop_crozier', { sh: 'bands', metal: '#e8b82c', r: 6, bolt: 'halo', glow: ['#ffffff', '#d8f6ff', '#41c1f4', '#0980df'], g: [
+  '...KKKKK..',
+  '..K.....K.',
+  '.K..KKK..K',
+  '.K.K...k.K',
+  '.K.kA....k',
+  '.K..a...k.',
+  'KKKKKkkkk.'] });
+add('star_staff', { sh: 'bands', metal: '#4e659f', r: 4, bolt: 'star', glow: ['#ffffff', '#fff3c0', '#fab728', '#c06c14'], g: [
+  '...hhhh...',
+  '..l....l..',
+  '.l..A...m.',
+  '.l..a...m.',
+  'mlKaAaKmmh',
+  '.m..a...d.',
+  '.m..b...d.',
+  '..d....d..',
+  '...dddd...'] });
+add('relic_staff', { sh: 'coil', metal: '#9ad8ff', r: 4, bolt: 'star', glow: ['#ffffff', '#ffe470', '#f8b820', '#b06c08'], g: [
+  '......b....',
+  '..h...a....',
+  '..hh.bab...',
+  '...haaAAa..',
+  'mmmmaaAAAaab',
+  '...daaAab..',
+  '..dd.bab...',
+  '..d...a....',
+  '......b....'] });
+// the pebble family: stone held in wood
+add('pebble_staff', { sh: 'gnarl', metal: '#8a7aa8', r: 3, bolt: 'stone', glow: ['#f0e8ff', '#c0a8f0', '#8a7aa8', '#4c3c70'], g: [
+  '.www....',
+  'ww......',
+  'w..AaA..',
+  'wwAaaab.',
+  'w..abbc.',
+  'uu..cc..',
+  '.uuu....'] });
+add('shoving_staff', { sh: 'gnarl', metal: '#a8a4b8', r: 3, bolt: 'stone', glow: ['#ffffff', '#d8d4e8', '#a89cc0', '#5c5074'], g: [
+  '....SSS.',
+  '...SSSSs',
+  '.w.SSsss',
+  'wwwwsss.',
+  '.uRu....',
+  '..R.....',
+  '..AAa...',
+  '..abb...'] });
+add('pulling_shard', { metal: '#4a3c70', r: 2, bolt: 'shard', glow: ['#ffffff', '#b8ecff', '#4cc4e0', '#1c6c98'], g: [
+  '......PPP...',
+  '...PPPpppPP.',
+  'mmPPppppppqq',
+  '.mmbAAaqqq..',
+  '....bbbb....'] });
+add('watching_shard', { sh: 'bands', metal: '#8a6090', r: 3, bolt: 'eye', glow: ['#ffffff', '#ffd890', '#f09830', '#8c4c10'], g: [
+  '....SSS....',
+  '..SSSSSSs..',
+  '.SSAAaaSSs.',
+  'mmSAaxxabSs',
+  '.sSSaabSss.',
+  '..ssSSSss..',
+  '....sss....'] });
+add('glint_rod', { sh: 'twin', metal: '#a0a4b4', r: 3, bolt: 'spark', glow: ['#ffffff', '#fff0b0', '#f0a840', '#a0581c'], g: [
+  '.hhh......',
+  '.hlll.Aaa.',
+  '.lxmmaaaab.',
+  'mmmmmabbbbc',
+  '.mxmmabbbc.',
+  '.dddd.bcc..',
+  '.ddd.......'] });
+add('cold_stone_staff', { sh: 'wood', metal: '#8a98b8', r: 3, bolt: 'frost', glow: ['#ffffff', '#d8f4ff', '#7cc0f0', '#345f9c'], g: [
+  '...AAAa..',
+  '..AAaaab.',
+  '.RAaaaaab',
+  'RRAaaabbbb',
+  '.RaaabbbC.',
+  '..Rbbccc..',
+  '...A..A..'] });
+add('holding_shard', { metal: '#806c98', r: 3, bolt: 'halo', glow: ['#ffffff', '#fff0a0', '#f0c030', '#906810'], g: [
+  '..hhhh.....',
+  '.hl..PPP...',
+  '.l..PPRpPP.',
+  'mmmPPaRapppq',
+  '.d..ppRpqq.',
+  '.dd..pqq...',
+  '..dddd.....'] });
+add('humming_shard', { sh: 'coil', metal: '#a85c48', r: 2, bolt: 'hum', glow: ['#ffffff', '#e0d0ff', '#b090f8', '#5c38a8'], g: [
+  '...K..K..K..',
+  '..PKPPKPPK..',
+  'mmPKpaKpaKpq',
+  '..pKppKqqKq.',
+  '...K..K..K..'] });
+add('spark_rod', { sh: 'twin', metal: '#c0b8a0', r: 3, bolt: 'spark', glow: ['#ffffff', '#fffac0', '#ffe038', '#b87c08'], g: [
+  '..hhhhhhhh',
+  '.hh.......',
+  '.hm..A.a..',
+  'mmm.aAaAa.',
+  '.md..A.a..',
+  '.dd.......',
+  '..dddddddd'] });
+add('cutting_light', { sh: 'bands', metal: '#e0a838', r: 3, bolt: 'lance', glow: ['#ffffff', '#c8ffff', '#3ce8f8', '#1480a8'], g: [
+  '...KKK.KKK.',
+  '..KKAAKAAKk',
+  '.KKAaaaaaAk',
+  'KKKAaaaaabk',
+  '.KKkaaaabk.',
+  '..kkkabbkk.',
+  '....kkbkk..',
+  '......kk...'] });
+add('falling_staff', { sh: 'wood', metal: '#8c80a8', r: 3, bolt: 'star', glow: ['#ffffff', '#fff0a8', '#f8c830', '#a87810'], fl: [5, 0], g: [
+  '.hhh.......',
+  'hl.........',
+  'l..........',
+  'mm.........',
+  'd..........',
+  'dd.........',
+  '.ddd.......'], fg: [
+  '...A...',
+  '..SaS..',
+  '.SaAaS.',
+  'AaAAAaA',
+  '.SaAas.',
+  '..sas..',
+  '...b...'] });
+add('sky_staff', { sh: 'bands', metal: '#8cb8e0', r: 3, bolt: 'shard', glow: ['#ffffff', '#e8f8ff', '#9cc8ff', '#4470b8'], g: [
+  '..K....A....',
+  '..K...AAa...',
+  '..K..AAaab..',
+  'mmKKKAAaaabb',
+  '..K..aaabbc.',
+  '..K...abbc..',
+  '..K....bc...'] });
+add('weighing_shard', { sh: 'bands', metal: '#b87038', r: 3, bolt: 'stone', glow: ['#ffffff', '#d8d0ff', '#8c78e8', '#3c2c80'], g: [
+  '....PPPP...',
+  '..PPPPpppP.',
+  '.PPPPpppppq',
+  'mmPPpppppqqq',
+  'mmPpppppqqqq',
+  '.PpppqqqqqK',
+  '..qqqqqqqq.',
+  '....qqqq...'] });
+add('painted_shard', { sh: 'coil', metal: '#c8a070', r: 3, bolt: 'hum', glow: ['#fff6e0', '#ffc8a8', '#e8603c', '#8c2c20'], g: [
+  '.b..b........',
+  '..b.b..TTT...',
+  '.b.bb.TkTkT..',
+  'mmmbbbTkTkTT.',
+  '..bbbbTkTkT..',
+  '.b..b..TkT...',
+  '....b...k....'] });
+add('gleaner_lance', { sh: 'twin', metal: '#e8c860', r: 3, bolt: 'lance', glow: ['#ffffff', '#c8ffff', '#4cd8f8', '#1878a8'], g: [
+  '.....KKK.......',
+  '...KKKKKKK.....',
+  '..KKkAAAkKKK...',
+  'mmKKAaxxaAKKKKhhh',
+  '..KKkAAAkKKk...',
+  '...kkKKKkk.....',
+  '.....kkk.......'] });
+SL.DESIGN = DESIGN;
+const HS = 7, BUTT = -5, FG = 4;   // the head starts 7 px past the fist, the butt 5 behind it, the second hand 4 ahead of the first
+
+const heldSt = () => { try { const st = typeof itSel === 'function' ? itSel() : null, d = st && Items.def(st); return d && DESIGN[d.id] && d.kind === 'staff' ? st : null; } catch (e) { return null; } };
+const heldD = () => { const st = SL.on && heldSt(); return st ? DESIGN[Items.def(st).id] : null; };
+const busy = () => { try { return !!(TRV.mode || TRV.swim > .35 || (typeof CAMP !== 'undefined' && (CAMP.sit || CAMP.rest)) || (typeof ffFast === 'function' && ffFast() && FF.roll)); } catch (e) { return false; } };
+const firing = () => !!(typeof lmb !== 'undefined' && lmb) || !!(typeof FF !== 'undefined' && FF.held && FF.held.atk);
+const tierOf = id => { const d = Items.def(id); return d ? d.tier | 0 : 0; };
+// how far the next bolt is ready, 0..1: the real cooldown (items_glue.js cd), never a timer of its own
+const ready = () => clamp(1 - (typeof cd === 'number' ? cd : 0) / (SL.T || 1), 0, 1);
+SL.ready = ready;
+
+// ---------- painting ----------
+const METAL = {}, palOf = d => {
+  let P = METAL[d.id]; if (P) return P;
+  const M = d.metal ? HL.util.rampColor(d.metal) : HL.util.rampMetal(tierOf(d.id)), W = d.glow;
+  P = METAL[d.id] = Object.assign({}, M, HL.util.WOOD, { A: hex(W[0]), a: hex(W[1]), b: hex(W[2]), c: hex(W[3]), C: hex(W[3]), K: hex('#f8d048'), k: hex('#a87418'),
+    P: hex('#b490e8'), p: hex('#7a58b8'), q: hex('#46307c'), S: hex('#e4e2ee'), s: hex('#8c88a4'), T: hex('#f4dcae'), R: hex('#d8c8a0'), x: hex('#2a1838') });
+  return P; };
+const BUILT = new Map();
+const built = (d, rows, key) => { let B = BUILT.get(key); if (B) return B; const w = Math.max(...rows.map(r => r.length));
+  B = HL.util.build(rows.map(r => (r + '.'.repeat(w - r.length)).split('')), palOf(d), 'st|' + key, true); BUILT.set(key, B); return B; };
+const tipS = d => HS + Math.max(...d.g.map(r => r.length)) - 1 + (d.fg ? 6 : 0);
+SL.tipS = tipS;
+// this frame's pixels in fixed arrays, then a dark underside of each pixel's own colour (no ring), then the hands
+const CELLS = new Map(), CX = new Int32Array(512), CY = new Int32Array(512), CC = new Array(512);
+const cellKey = (x, y) => x * 4096 + y;
+let cn = 0;
+const keep = (x, y, c) => { const k = cellKey(x, y), at = CELLS.get(k); if (at !== undefined) { CC[at] = c; return; } if (cn >= 512) return; CELLS.set(k, cn); CX[cn] = x; CY[cn] = y; CC[cn++] = c; };
+const SHADES = new WeakMap(), under = c => { let v = SHADES.get(c); if (!v) SHADES.set(c, v = [Math.round(c[0] * .42), Math.round(c[1] * .34), Math.round(c[2] * .42) + 10]); return v; };
+const SKIN = [hex('#ffd2a6'), hex('#e8a072'), hex('#a85f46')];
+function paint(out, hx, hy, dx, dy, ext, d, charge, over) {
+  const P = palOf(d), t = now(), nx = dx < 0 ? -dy : dy, ny = dx < 0 ? dx : -dx;
+  // s along the staff, k across it (+ is up when it points ahead)
+  const at = (s, k, c) => keep(Math.floor(hx + dx * (s + ext) + nx * k + .5), Math.floor(hy + dy * (s + ext) + ny * k + .5), c);
+  CELLS.clear(); cn = 0;
+  for (let s = BUTT; s <= HS + 1; s += .4) { const i = Math.floor(s - BUTT);
+    if (d.sh === 'gnarl') { const k = [0, 0, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0][i] || 0; at(s, k, i % 5 === 3 ? P.y : i % 2 ? P.u : P.w); }
+    else if (d.sh === 'bands') at(s, 0, i % 4 === 1 ? P.h : i % 4 === 2 ? P.d : P.u);
+    else if (d.sh === 'twin') { at(s, 0, i % 5 === 0 ? P.h : P.l); if (s > -1) at(s, -1, i % 5 === 0 ? P.l : P.d); }
+    else if (d.sh === 'coil') at(s, i % 3 === 0 ? 1 : 0, i % 3 === 0 ? P.l : P.u);
+    else at(s, 0, i % 6 === 4 ? P.y : i < 2 ? P.u : P.w); }
+  at(BUTT - .4, 0, P.d);
+  const B = built(d, d.g, d.id);
+  HL.util.stamp(keep, hx, hy, dx, dy, B, d.r + 1, HS - 1, ext);
+  // the floating stone bobs on its own, a gap off the claws
+  if (d.fg) { const F = built(d, d.fg, d.id + 'f'), bob = Math.round(Math.sin(t * 3.1) * .8); HL.util.stamp(keep, hx - nx * -bob, hy - ny * -bob, dx, dy, F, 4, HS + d.fl[0] - 1, ext); }
+  if (over) for (let i = 0; i < cn; i++) if (!CELLS.has(cellKey(CX[i], CY[i] + 1))) out(CX[i], CY[i] + 1, under(CC[i]));
+  for (let i = 0; i < cn; i++) out(CX[i], CY[i], CC[i]);
+  if (!over) return;
+  // the light gathering at the head is the cooldown: a spark, a plus, then a diamond that twinkles when it is ready
+  const tx = Math.floor(hx + dx * (tipS(d) + ext + 1.5) + .5), ty = Math.floor(hy + dy * (tipS(d) + ext + 1.5) + .5), A = P.A, a = P.a, b = P.b;
+  if (charge >= .3) out(tx, ty, charge >= .6 ? A : b);
+  if (charge >= .6) for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) out(tx + x, ty + y, charge >= 1 ? a : b);
+  if (charge >= .85) for (const [x, y] of [[2, 0], [0, -2], [0, 2]]) out(tx + x, ty + y, b);
+  if (charge >= 1 && Math.floor(t * 3) % 3 === 0) for (const [x, y] of [[3, 0], [-2, 0], [0, 3], [0, -3]]) out(tx + x, ty + y, a);
+  const hand = (s) => { const x = Math.floor(hx + dx * (s + ext) + .5) - 1, y = Math.floor(hy + dy * (s + ext) + .5) - 1; out(x, y, SKIN[0]); out(x + 1, y, SKIN[1]); out(x, y + 1, SKIN[1]); out(x + 1, y + 1, SKIN[2]); };
+  hand(0); hand(FG); }
+SL.paint = paint;
+
+// the hero's frame: nothing at the held layer, it is drawn over the body below (Gear.drawFront); anywhere else (previews) straight away
+if (typeof GearSets !== 'undefined' && GearSets && GearSets.held) GearSets.held = extendFn(GearSets.held, o => function (put, hx, hy, dx, dy, inst, ext) {
+  const d0 = inst && Items.def(inst), d = d0 && d0.kind === 'staff' && DESIGN[d0.id]; if (!SL.on || !d) return o.apply(this, arguments);
+  SL.stat.drawn++;
+  if (typeof rput === 'function' && put === rput && typeof gearOk === 'function' && gearOk()) { SL.last = { hx, hy, dx, dy, d }; return true; }
+  paint(put, hx, hy, dx, dy, ext || 0, d, 0, false); return true; });
+if (typeof Gear !== 'undefined' && Gear.drawFront) Gear.drawFront = extendFn(Gear.drawFront, o => function (G) { const r = o.apply(this, arguments);
+  try { const q = SL.last; SL.last = null; if (SL.on && q && G && G.rraw) { const k = castK(); paint((x, y, c) => G.rraw(x, y, c, 9), q.hx, q.hy, q.dx, q.dy, k.ext, q.d, ready(), true); } } catch (e) { err(e); } return r; });
+
+// ---------- the casting timeline ----------
+// ph: ready | thrust | recoil | raise | gather; u = 0..1 inside it; arm and staff angles as rig.a has them (0 down, PI/2 ahead, PI up)
+const OUT = { ph: 'ready', u: 0, a: 1.2, ta: 2.15, ext: 0, H: 1 };
+function castK() {
+  const t = now() - SL.shot, T = SL.T || 1, aim = clamp(typeof SL.aim === 'function' ? SL.aim() : 1.57, .05, 3.09), lift = (aim - 1.57) * .5;
+  const d = heldD(), H = d ? .8 + tierOf(d.id) * .1 : 1, thrust = Math.min(.1, T * .28), recoil = Math.min(.26, T * .6);
+  const ra = 1.15 + lift, rt = 2.15 + lift;
+  const set = (ph, u, a, ta, ext) => { OUT.ph = ph; OUT.u = u; OUT.a = a; OUT.ta = ta; OUT.ext = ext || 0; OUT.H = H; return OUT; };
+  if (t < 0 || t > T + .25) return set('ready', 0, ra, rt);
+  if (t < thrust) return set('thrust', t / thrust, aim, aim, t < thrust * .5 ? 2 : 1);
+  if (t < recoil) { const u = seg(t, thrust, recoil), b = Math.sin(Math.min(1, u * 1.6) * Math.PI / 2); return set('recoil', u, aim + .12 * b, aim + .75 * b * H, -Math.round(2 * (1 - u))); }
+  const tipped = aim + .75 * H;
+  if (!firing()) { const u = EI(seg(t, recoil, Math.max(recoil + .12, Math.min(T, recoil + .3)))); return set('ready', u, L(u, aim + .12, ra), L(u, tipped, rt)); }
+  // holding the button: a slow staff goes up over the shoulder, then he coils and the light gathers; a fast one only coils
+  if (T >= .45) { const top = Math.max(recoil + .05, T * .68);
+    if (t < top) { const u = EI(seg(t, recoil, top)); return set('raise', u, L(u, aim + .12, 2.35), L(u, tipped, 3.6)); }
+    const u = EI(seg(t, top, T)); return set('gather', u, L(u, 2.35, 1.75), L(u, 3.6, 2.45)); }
+  const u = seg(t, recoil, T); return set('gather', u, L(u, aim, 1.5), L(u, aim + .6, aim + .35)); }
+SL.cast = castK;
+// the aim, as items_glue.js and the muzzle code see it: from the shoulder to the mouse, facing space
+const shoulder = () => L2W(rig.shL.x, rig.shL.y);
+SL.aim = () => { try { const sh = shoulder(); return Math.atan2((mx - sh.x) * player.face, my - sh.y); } catch (e) { return 1.57; } };
+// where the staff's head is when it points along angle a, in world pixels (the last free point if it would be in rock)
+function headAt(d, a, hand) {
+  const dx = Math.sin(a), dy = Math.cos(a), n = tipS(d) + 1, sx = hand ? hand.x : rig.shL.x + dx * 3.4, sy = hand ? hand.y : rig.shL.y + dy * 3.4;
+  for (let s = n; s >= 0; s--) { const w = L2W(sx + dx * s, sy + dy * s); if (!s || !solid(Math.floor(w.x), Math.floor(w.y))) return { x: w.x, y: w.y }; }
+  return L2W(sx, sy); }
+// the head as it is drawn this frame (the 3D rig's fist and tool angle)
+const drawnHead = d => typeof r3dOn === 'function' && r3dOn() && typeof R3D !== 'undefined' && R3D && R3D.hand && R3D.ta != null ? headAt(d, R3D.ta, R3D.hand) : headAt(d, castK().ta);
+SL.headAt = headAt;
+if (typeof cbRig === 'function') cbRig = extendFn(cbRig, o => function () { o.apply(this, arguments); try { if (!heldD() || busy() || (typeof CB !== 'undefined' && CB.atk)) return; const k = castK(); rig.a = k.a; rig.ta = k.ta; } catch (e) { err(e); } });
+// the tip the rest of the game lights and puffs from is the drawn head; the aim dot takes the staff's colour
+const WAND_COL = typeof WANDS !== 'undefined' ? WANDS[1].color : null;
+if (typeof updateRig === 'function') updateRig = extendFn(updateRig, o => function (dt) { const r = o.apply(this, arguments);
+  try { const d = heldD(); SL.holding = !!d; if (WAND_COL) WANDS[1].color = d ? d.glow[2] : WAND_COL; if (d && !busy() && rig.tip) rig.tip = drawnHead(d); } catch (e) { err(e); } return r; });
+
+// ---------- the body ----------
+function pose(s) {
+  const d = heldD(); if (!d || busy()) return null;
+  const k = castK(), H = k.H, P = Object.assign({}, s), still = Math.abs(player.vx || 0) < 8 && player.onGround, t = now();
+  const stance = (hN, kN, hF, kF, y) => { if (still) { P.hN = hN; P.kN = kN; P.hF = hF; P.kF = kF; P.y = (s.y || 0) + y; P.ik = 0; } };
+  const body = (lean, head, chest, twist) => { P.lean = (s.lean || 0) + lean; P.head = (s.head || 0) + head; P.chest = (s.chest || 0) + chest; P.twist = (s.twist || 0) + twist; };
+  P.aF = k.a + .15; P.eF = .4;
+  if (k.ph === 'thrust') { body(.26 * H, -.12, .1, .2); stance(.8, .6, -.7, .1, -1.4 * H); P.eF = .05; }
+  else if (k.ph === 'recoil') { const b = 1 - k.u * .7; body(-.45 * H * b, -.22 * b, -.1 * b, -.18 * b); stance(.15, .15, -.55 * b, .2 + .9 * b, -.5 * b); }
+  else if (k.ph === 'raise') { const u = k.u; body(-.18 * u, -.05 * u, -.1 * u, -.3 * u * H); stance(.3 + .1 * u, .25 + .25 * u, -.3 - .1 * u, .14 + .1 * u, -.8 * u); P.eF = .9; }
+  else if (k.ph === 'gather') { const u = k.u, j = u > .6 && Math.floor(t * 24) & 1 ? .05 : 0; body(-.18 - .14 * u + j, .05 * u, -.1, -.3 * H + .1 * u); stance(.45 + .15 * u, .4 + .3 * u * H, -.4 - .1 * u, .2, -.9 - .9 * u * H); P.eF = .6; }
+  else { body(0, 0, 0, 0); stance(.22, .15, -.25, .12, -.2); }
+  for (const key of ['twist', 'lean', 'chest', 'head', 'y', 'hN', 'kN', 'hF', 'kF', 'aF', 'eF']) if (P[key] != null && P[key] !== s[key]) P[key] = Q(P[key]);
+  return P; }
+if (typeof bfxPose === 'function') bfxPose = extendFn(bfxPose, o => function (p, dt) { const r = o.apply(this, arguments); if (typeof paused !== 'undefined' && paused) return r;
+  try { const q = pose(r || p); return q || r; } catch (e) { err(e); return r; } });
+
+// ---------- the cast ----------
+const say = (name, vol, pitch, x, y) => { try { snd(name, vol, x === undefined ? player.x + 3 : x, y === undefined ? player.y + 6 : y, { pitch }); } catch (e) { globalThis.softFail?.(e); } };
+// layered over the game's own whoosh and the weapon's own synth (weaponfeel): what the head is made of
+const CASTSND = { orb: ['thud', .25, 1.5], shard: ['tick', .4, 2.4], eye: ['chime', .18, .6], halo: ['chime', .22, 1.2], star: ['chime', .2, 1.9], stone: ['thud', .45, .85], frost: ['glass', .14, 1.7], spark: ['tick', .5, 3], hum: ['thud', .3, .55], lance: ['tick', .45, 1.3] };
+if (typeof G !== 'undefined' && G && G.blast) G.blast = extendFn(G.blast, o => function (s) {
+  const d = heldD(); if (!d) return o.apply(this, arguments);
+  const tip0 = rig.tip, hand0 = rig.hand, n0 = typeof projs !== 'undefined' ? projs.length : 0;
+  let h = null; try { h = headAt(d, SL.aim()); rig.tip = rig.hand = { x: h.x, y: h.y }; } catch (e) { err(e); }
+  let r; try { r = o.apply(this, arguments); } finally { rig.tip = tip0; rig.hand = hand0; }
+  if (r) try {
+    SL.shot = now(); SL.T = s.cooldown || .5; SL.stat.casts++;
+    const sc = { core: d.glow[1], fringe: d.glow[2], light: hex(d.glow[2]).map(v => v / 190).concat([46 + 8 * tierOf(d.id), .1]) };
+    for (let i = n0; i < projs.length; i++) { projs[i].sf = d.id; projs[i].sc = sc; }
+    const c = CASTSND[d.bolt]; say(c[0], c[1], c[2]); if (tierOf(d.id) >= 3) say('thud', .35, .7);
+    if (typeof Shake !== 'undefined' && tierOf(d.id) >= 3) Shake.add(.18, player.face, 0);
+  } catch (e) { err(e); }
+  return r; });
+// a bolt that bursts: remember where, how wide (the same radius terrain_edits.js digs) and which staff
+const BOOMS = []; for (let i = 0; i < 8; i++) BOOMS.push({ t0: -9, x: 0, y: 0, R: 1, d: null, n: 0 });
+let boomN = 0;
+SL.booms = BOOMS;
+if (typeof explode === 'function') explode = extendFn(explode, o => function (x, y, rk) {
+  let b = null; if (SL.on && typeof projs !== 'undefined') for (const p of projs) if (p.sf && Math.abs(p.x - x) < 2 && Math.abs(p.y - y) < 2) { b = p; break; }
+  const r = o.apply(this, arguments);
+  if (b) try { const d = DESIGN[b.sf], Rw = Math.round(((rk | 0) + Math.round(15 * GVH / 270)) * (typeof skfBlast === 'function' ? skfBlast().r : 1)), t = now();
+    // the bolts of one volley burst as one picture, not three stacked
+    let same = false; for (const q of BOOMS) if (t - q.t0 < .08 && Math.hypot(q.x - x, q.y - y) < 10) same = true;
+    if (!same) { const q = BOOMS[boomN++ % BOOMS.length]; q.t0 = t; q.x = Math.round(x); q.y = Math.round(y); q.R = Rw; q.d = d; q.n = boomN; SL.stat.blasts++;
+      say('thud', .55, .6, x, y); const c = CASTSND[d.bolt]; say(c[0], c[1] * .9, c[2] * .65, x, y); }
+  } catch (e) { err(e); }
+  return r; });
+
+// ---------- drawing in the air ----------
+let SD = 1, C2 = null;
+const dot = (x, y, c, a, w) => { C2.globalAlpha = a > 1 ? 1 : a < 0 ? 0 : a; C2.fillStyle = c; C2.fillRect(Math.floor(x) * SD, Math.floor(y) * SD, (w || 1) * SD, (w || 1) * SD); };
+const line = (x0, y0, x1, y1, c, a) => { const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))); for (let i = 0; i <= n; i++) dot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c, a); };
+const disc = (x, y, r, c, a) => { for (let j = -r; j <= r; j++) { const w = Math.floor(Math.sqrt(r * r - j * j) + .4); C2.globalAlpha = a; C2.fillStyle = c; C2.fillRect(Math.floor(x - w) * SD, Math.floor(y + j) * SD, (w * 2 + 1) * SD, SD); } };
+const diamond = (x, y, r, c, a) => { for (let j = -r; j <= r; j++) { const w = r - Math.abs(j); C2.globalAlpha = a; C2.fillStyle = c; C2.fillRect(Math.floor(x - w) * SD, Math.floor(y + j) * SD, (w * 2 + 1) * SD, SD); } };
+// the bolt: a white heart in a coloured shell, what flies with it by family
+function bolt(p, d) {
+  const t = now(), [A, a, b, c] = d.glow, tier = tierOf(d.id), x = p.x, y = p.y, v = Math.hypot(p.vx, p.vy) || 1, ux = p.vx / v, uy = p.vy / v, nx = -uy, ny = ux, R = tier >= 3 ? 3 : 2, f = Math.floor(t * 20) & 1, k = d.bolt;
+  if (k === 'shard' || k === 'lance') { const len = k === 'lance' ? 9 : 5;
+    for (let i = -len; i <= 3; i++) { const w = i > 0 ? 1 - Math.floor(i / 3) : i > -len / 2 ? 1 : 0; dot(x + ux * i, y + uy * i, i > -3 ? A : a, 1); for (let q = 1; q <= w; q++) { dot(x + ux * i + nx * q, y + uy * i + ny * q, b, 1); dot(x + ux * i - nx * q, y + uy * i - ny * q, c, 1); } }
+    dot(x + ux * 4, y + uy * 4, A, 1); if (k === 'lance') { dot(x + nx * 2, y + ny * 2, a, f); dot(x - nx * 2, y - ny * 2, a, f); } }
+  else { disc(x, y, R + 1, c, .35); diamond(x, y, R, b, 1); diamond(x, y, R - 1, a, 1); dot(x - 1, y, A, 1, 2); }
+  if (k === 'orb') for (let i = 0; i < 2; i++) { const g = t * 16 + i * Math.PI; dot(x + Math.cos(g) * (R + 2), y + Math.sin(g) * (R + 2), a, 1); }
+  else if (k === 'star') { const n = R + 3 + f; for (let i = R; i <= n; i++) { const al = 1 - (i - R) / (n - R + 1); dot(x + i, y, a, al); dot(x - i, y, a, al); dot(x, y + i, a, al); dot(x, y - i, a, al); } if (f) for (const [qx, qy] of [[2, 2], [-2, 2], [2, -2], [-2, -2]]) dot(x + qx, y + qy, A, .9); }
+  else if (k === 'stone') { for (let i = 0; i < 4; i++) { const g = t * 9 + i * TAU / 4; dot(x + Math.cos(g) * (R + 2) - 1, y + Math.sin(g) * (R + 2) - 1, i & 1 ? c : b, 1, 2); } dot(x - 1, y - 1, a, 1); }
+  else if (k === 'eye') { for (let i = -R - 2; i <= R + 2; i++) { const w = Math.round((R + 2 - Math.abs(i)) * .7); dot(x + nx * i + ux * w, y + ny * i + uy * w, b, .9); dot(x + nx * i - ux * w, y + ny * i - uy * w, b, .9); } dot(x + ux, y + uy, '#1c0c2c', 1); }
+  else if (k === 'halo') { const r = R + 3; for (let i = 0; i < 16; i++) { const g = i / 16 * TAU + t * 4; dot(x + Math.cos(g) * r * .45 * Math.abs(ux) + Math.cos(g) * r * .45 + nx * Math.sin(g) * r * .5, y + Math.sin(g) * r * .9, i & 1 ? a : A, .85); } }
+  else if (k === 'hum') { for (let w = 0; w < 3; w++) { const u = frac(t * 5 + w / 3), r = R + 1 + u * 4; for (let g = -1.1; g <= 1.1; g += .3) { const q = Math.atan2(-uy, -ux) + g; dot(x + Math.cos(q) * r, y + Math.sin(q) * r, a, 1 - u); } } }
+  else if (k === 'spark') { for (let i = 0; i < 3; i++) { const s = Math.floor(t * 24) + i * 7, g = hash(s, i) * TAU; let px = x, py = y; for (let j = 1; j <= 2; j++) { const qx = x + Math.cos(g) * j * 3 + (hash(s, j + 3) - .5) * 3, qy = y + Math.sin(g) * j * 3 + (hash(s, j + 9) - .5) * 3; line(px, py, qx, qy, j > 1 ? a : A, .9); px = qx; py = qy; } } }
+  else if (k === 'frost') { for (let i = 0; i < 6; i++) { const g = i / 6 * TAU + t * 3; dot(x + Math.cos(g) * (R + 2), y + Math.sin(g) * (R + 2), i & 1 ? A : a, 1); dot(x + Math.cos(g) * (R + 3), y + Math.sin(g) * (R + 3), b, .7); } } }
+// the blast: flash, a shockwave that stops at the true radius, spokes, chunks thrown out and falling, what the staff's kind leaves
+function boom(q, age) {
+  const d = q.d, [A, a, b, c] = d.glow, x = q.x, y = q.y, R = q.R, k = d.bolt, u = age / .6, n = q.n * 17;
+  if (age < .07) { disc(x, y, Math.max(2, Math.round(R * (.45 + age * 5))), a, .55); disc(x, y, Math.max(2, Math.round(R * .32)), A, .95); }
+  const g = 1 - (1 - seg(age, 0, .2)) ** 3, r = 2 + (R - 2) * g, fade = 1 - seg(age, .16, .4);
+  if (fade > 0) { const m = Math.ceil(r * 5); for (let i = 0; i < m; i++) { const w = i / m * TAU, cs = Math.cos(w), sn = Math.sin(w); dot(x + cs * r, y + sn * r, A, fade); dot(x + cs * (r - 1), y + sn * (r - 1), a, fade * .9); if (age < .14) dot(x + cs * (r - 2), y + sn * (r - 2), b, fade * .7); if (i % 3 === 0) dot(x + cs * (r + 2), y + sn * (r + 2), b, fade * .45); } }
+  if (age < .16) for (let i = 0; i < 9; i++) { const w = hash(n, i) * TAU, r0 = r * (.25 + age * 3), r1 = r * (.75 + hash(n, i + 20) * .5); line(x + Math.cos(w) * r0, y + Math.sin(w) * r0, x + Math.cos(w) * r1, y + Math.sin(w) * r1, i & 1 ? A : a, 1 - age / .16); }
+  // chunks
+  for (let i = 0; i < 22; i++) { const w = hash(n, i + 40) * TAU, sp = 40 + hash(n, i + 80) * R * 6, px = x + Math.cos(w) * sp * age * (1 - age * .6), py = y + Math.sin(w) * sp * age * (1 - age * .6) - 26 * age + 120 * age * age, al = 1 - seg(u, .55, 1);
+    if (al <= 0) continue; const col = i % 5 === 0 ? A : i % 3 === 0 ? c : i & 1 ? a : b;
+    if (k === 'star' && i % 4 === 0) { dot(px, py, A, al); for (const [qx, qy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) dot(px + qx, py + qy, col, al * .9); }
+    else if ((k === 'shard' || k === 'frost' || k === 'lance') && i % 3 === 0) { const ex = Math.cos(w), ey = Math.sin(w); line(px - ex * 2, py - ey * 2, px + ex * 2, py + ey * 2, col, al); dot(px + ex * 2, py + ey * 2, A, al); }
+    else if (k === 'stone' && i % 3 === 0) { dot(px, py, c, al, 2); dot(px, py, a, al); }
+    else dot(px, py, col, al, i % 4 === 0 && u < .5 ? 2 : 1); }
+  if (k === 'spark' && age < .26) for (let i = 0; i < 5; i++) { const w = hash(n + Math.floor(age * 28), i) * TAU; let px = x, py = y; for (let j = 1; j <= 4; j++) { const rr = R * j / 4, qx = x + Math.cos(w) * rr + (hash(n + j, i + Math.floor(age * 28)) - .5) * 6, qy = y + Math.sin(w) * rr + (hash(n + j + 9, i) - .5) * 6; line(px, py, qx, qy, j < 3 ? A : a, 1 - age / .26); px = qx; py = qy; } }
+  if (k === 'hum') for (let w = 1; w < 4; w++) { const s = seg(age, w * .06, w * .06 + .25); if (s <= 0 || s >= 1) continue; const rr = 2 + (R - 2) * s; for (let i = 0; i < rr * 4; i++) { const g2 = i / (rr * 4) * TAU; dot(x + Math.cos(g2) * rr, y + Math.sin(g2) * rr, a, (1 - s) * .8); } }
+  if (k === 'halo' || k === 'eye') { const s = seg(age, .05, .45); if (s > 0 && s < 1) { const rx = R * (.35 + s * .65), ry = R * .25 * (1 - s); for (let i = 0; i < rx * 5; i++) { const g2 = i / (rx * 5) * TAU; dot(x + Math.cos(g2) * rx, y + Math.sin(g2) * ry, i & 1 ? A : a, 1 - s); } if (k === 'eye') dot(x - 1, y - 1, A, 1 - s, 3); } }
+  // embers that linger and rise
+  for (let i = 0; i < 8; i++) { const s = seg(age, .12, .6); if (s <= 0 || s >= 1) break; const w = hash(n, i + 120) * TAU, rr = R * (.2 + hash(n, i + 130) * .7); dot(x + Math.cos(w) * rr + Math.sin(age * 9 + i) * 1.5, y + Math.sin(w) * rr * .7 - s * 9, i & 1 ? a : b, (1 - s) * .9); } }
+// lights (a fixed pool)
+const LP = []; for (let i = 0; i < 6; i++) LP.push({ x: 0, y: 0, r: 0, g: 0, b: 0, radius: 0, until: -9 });
+let lampN = 0;
+function lamp(x, y, col, k, radius) { if (lampN >= LP.length) return; const l = LP[lampN++], c = hex(col); l.x = Math.round(x); l.y = Math.round(y); l.r = c[0] / 170 * k; l.g = c[1] / 170 * k; l.b = c[2] / 170 * k; l.radius = radius; l.until = now() + .08; }
+if (typeof campLights === 'function') campLights = extendFn(campLights, o => function (Ls) { o.apply(this, arguments); if (!SL.on) return; const t = now(); for (const l of LP) if (t < l.until) Ls.push(l); });
+// the frame's lights: bolts, blasts, the light on the head
+function lights() {
+  lampN = 0; const t = now();
+  if (typeof projs !== 'undefined') for (const p of projs) if (p.sf && p.life > 0 && lampN < 3) { const d = DESIGN[p.sf]; lamp(p.x, p.y, d.glow[2], 1.5, 54 + 8 * tierOf(d.id)); }
+  for (const q of BOOMS) { const age = t - q.t0; if (age < 0 || age > .4) continue; const k = 1 - age / .4; lamp(q.x, q.y, q.d.glow[2], 2.6 * k * k, q.R * 3 + 20); }
+  const d = heldD(); if (d && !busy() && rig.tip) { const c = ready(); if (c > .3) lamp(rig.tip.x, rig.tip.y, d.glow[2], .35 + .6 * c, 18 + 20 * c); } }
+if (typeof Mobs !== 'undefined' && Mobs.hooks && Mobs.hooks.tick) {
+  let was = 1;
+  Mobs.hooks.tick.push(() => { try { if (!SL.on) return; lights();
+    // a slow staff says it is ready again with a small tick
+    const d = heldD(), c = d ? ready() : 1; if (d && c >= 1 && was < 1 && SL.T >= .7) say('tick', .22, 2.8); was = c; } catch (e) { err(e); } });
+  if (Mobs.hooks.reset && Mobs.hooks.reset.push) Mobs.hooks.reset.push(() => { for (const q of BOOMS) q.t0 = -9; for (const l of LP) l.until = -9; SL.shot = -9; }); }
+function overlay(Sd) {
+  if (!SL.on) return; const t = now(); SD = Sd; C2 = ctx; ctx.save(); ctx.imageSmoothingEnabled = false;
+  // motes drawn in toward the head while the next bolt gathers
+  const d = heldD(); if (d && !busy() && rig.tip) { const k = castK(), c = ready(); if (c < 1 && (k.ph === 'gather' || k.ph === 'raise' || t - SL.shot < SL.T)) {
+    const h = rig.tip, f = player.face || 1, hx = h.x + Math.sin(k.ta) * f * 1.5, hy = h.y + Math.cos(k.ta) * 1.5;
+    for (let i = 0; i < 9; i++) { const u = frac(t * 2.6 + i / 9), g = hash(i, 3) * TAU, r = (1 - u) * (7 + 6 * hash(i, 4)); dot(hx + Math.cos(g) * r, hy + Math.sin(g) * r, d.glow[u > .6 ? 0 : u > .3 ? 1 : 2], u * c * 1.3); } } }
+  if (typeof projs !== 'undefined') for (const p of projs) if (p.sf && p.life > 0) bolt(p, DESIGN[p.sf]);
+  for (const q of BOOMS) { const age = t - q.t0; if (age >= 0 && age < .6) boom(q, age); }
+  ctx.restore(); }
+if (typeof mvfGlow === 'function') mvfGlow = extendFn(mvfGlow, o => function (Sd) { o.apply(this, arguments); try { overlay(Sd); } catch (e) { err(e); } });
+
+// ---------- the text: what they do ----------
+const DOES = ' Hold click to loose bolt after bolt; each bursts, blasting foes and ground. The light on its head is full when the next is ready.';
+const LORE = {
+  bishop_crozier: 'Guides the lost. Also the unwilling.', star_staff: 'The star still looks for its tree.',
+  relic_staff: 'A staff topped with a shard of a fallen star. The blasts leave a ringing silence.' };
+SL.TEXT = {};
+for (const id in DESIGN) { const d = Items.def(id); if (!d) continue;
+  const lore = LORE[id] || (/^staff_/.test(id) ? '' : d.desc);
+  d.desc = SL.TEXT[id] = (lore + DOES).trim(); }
+if (Items.KINDS && Items.KINDS.staff) Items.KINDS.staff.hint = 'hold · bolt';
+})();
 // How raising, blocking and parrying look and sound (docs/animation.md "Shields"). Looks only: the window, the block share and
 // every timing stay in shields_game.js / fastfeel_game.js. ShieldFx.off = true turns it off.
 (() => {
@@ -84191,7 +84655,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="0a49c4bbc9f9";
+<script>window.GD_BUILD="b2d5c99c24fa";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
