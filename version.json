@@ -1,1 +1,1 @@
-{"build": "df0f6546aaed", "commit": "ee414a88d960f193f4d29ec31ab303941b23544d", "changes": ["Auto uv: masonry table lookup moves to autouv_game.js (buildkit_game.js back to 1000 lines)", "Automatic dynamic texture: masonry nothing drew with a uv tool (blobs, mined, loaded, placed, generated) gets "]}
+{"build": "d3ccc0e1fdce", "commit": "67c9093d80f69892284e3171c83672dbea07bee8", "changes": ["Chest rig: chests built from parts (body, lid, straps, lock, gem, loot) per tier, 20x11 to 22x16, lid lifts th"]}
