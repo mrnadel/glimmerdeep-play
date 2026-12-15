@@ -26335,6 +26335,32 @@ window.__FBG.render=()=>{ const o={}, T=(k,f)=>{ try{ const v=f(); if(v!==undefi
     setTimeout(() => { if (Settings.get('gameplay.stats') === false && S.on()) S.setOn(false); else if (!S.on() && Settings.get('gameplay.stats') !== false) Settings.set('gameplay.stats', false, { fromHost: true }); }, 1500); }
   S.setOn = extendFn(S.setOn, base => function (v) { base(v); try { if (window.Settings && Settings.get('gameplay.stats') !== !!v) Settings.set('gameplay.stats', !!v, { fromHost: true }); } catch (e) { globalThis.softFail?.(e); } });
 })();
+// Close guard: Ctrl+W (or a stray click on the tab's X) must not throw a run away.
+// 1) Fullscreen: Keyboard Lock hands Ctrl+W to the page (Chrome/Edge only), where it does nothing.
+// 2) Everywhere else: a "leave site?" prompt, only while a run is open (not on the title/menu) and never on test pages.
+// Browsers reserve Ctrl+W: no page can block it outright, these are the two ways that exist.
+(function () {
+  'use strict';
+  if (window.__AUTOMATED) return;
+  const inMenu = () => !!(window.Campaign && Campaign.menu && Campaign.menu.isOpen());   // read per call: Campaign loads later
+  addEventListener('beforeunload', e => {
+    if (window.__AUTOMATED || inMenu()) return;
+    e.preventDefault(); e.returnValue = '';   // Chrome shows its own text; it also needs a click or key on the page first
+  });
+  const kb = navigator.keyboard;
+  if (!kb || !kb.lock) return;
+  const sync = () => {
+    try {
+      if (document.fullscreenElement) kb.lock(['KeyW']).catch(() => {}); else kb.unlock();
+    } catch (e) { globalThis.softFail?.(e); }
+  };
+  document.addEventListener('fullscreenchange', sync);
+  // locked, Ctrl+W arrives as a plain key: swallow it so the hero does not also walk up
+  addEventListener('keydown', e => {
+    if (document.fullscreenElement && e.code === 'KeyW' && e.ctrlKey && !e.metaKey) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  sync();
+})();
 // Stats, round two (docs/player-analytics.md): what happened just before a death or a quit, the first-10-minutes steps, and the
 // ghost trail (where the hero walked, plus a coarse ground line). Reads only. Everything rides on the events the collectors in
 // stats_game.js already send (S.ev is wrapped), a 250 ms edge check for open panels and a 2 s position sample.
@@ -84921,7 +84947,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="d5bea491a0ac";
+<script>window.GD_BUILD="2c60f209e3ad";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
