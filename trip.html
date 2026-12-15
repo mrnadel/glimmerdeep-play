@@ -55895,6 +55895,600 @@ var CYB=(()=>{
   const size=(kind,n,k)=>{ const D=B[kind], b=D.box(n); k=k||KOF(D); return {l:Math.ceil(-b[0]*k)+3,r:Math.ceil(b[1]*k)+4,h:Math.ceil(b[3]*k)+3}; };
   return {build,piece,size,kinds:Object.keys(B).filter(k=>!B[k].mon),monuments:Object.keys(B).filter(k=>B[k].mon),tower:k=>!!B[k].tower,pitch:k=>B[k].tower?74*TW.k:71*HK}; })();
 if(typeof module!=='undefined') module.exports=CYB;
+// Organic build-shape generators (arches, round towers, leaning columns, curved walls, domes, terraces, moss).
+// Plain JS, no DOM, no Math.random: works in Node (require) and inside the page (eval via __bidEval -> window.BuildShapes).
+// Rules and recipes: docs/build-shapes.md.  Coordinates are world pixels, y grows DOWN, baseY is the row the shape stands on
+// (first solid row is baseY-1 unless noted).  Everything is deterministic from `seed`.
+//
+//   const B = BuildShapes.create({ seed: 7 });
+//   B.roundTower(300, 860, 16, 90, { mat: B.courses(['cobble','mossy_cobble']), taper:.3, wobble:.2 });
+//   B.arch(380, 860, 30, 7, 20, { broken: 'right' });
+//   B.mossLip({ mat: 'mossy_cobble' }); B.softenCorners(2);
+//   B.flush((key, xy) => paint(key, xy));       // xy = [x0,y0,x1,y1,...]; or B.cells() / B.groups()
+(function (root) {
+  'use strict';
+  const HERO = 21, PI = Math.PI;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, sstep = t => t * t * (3 - 2 * t);
+  // seeded integer hash -> [0,1)
+  function hash(a, b, s) { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(s | 0, 2147483647)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+
+  function create(opt) {
+    opt = opt || {};
+    const seed = (opt.seed | 0) || 1;
+    const cells = new Map(), backs = new Map();           // key -> {x,y,m}
+    const KX = 32768, K = (x, y) => (y + 16384) * KX + (x + 16384);
+    let ch = 0;                                           // per-call channel: two identical calls differ
+    const B = { HERO, seed, cells, backs };
+    // ---- noise (all seeded) -------------------------------------------------------------------------------------
+    const vn = (x, c) => { const i = Math.floor(x), f = sstep(x - i); return lerp(hash(i, c, seed), hash(i + 1, c, seed), f); };
+    const fbm = (x, c) => (vn(x, c) * .65 + vn(x * 2.3 + 7.1, c + 91) * .35);   // [0,1], smooth, wobbly at 2 scales
+    B.noise = fbm; B.hash = (a, b, c) => hash(a, b, seed + (c | 0)); B.chan = () => ++ch;
+    B.rng = (function () { let s = seed >>> 0 || 1; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+    // ---- materials ----------------------------------------------------------------------------------------------
+    // masonry: a function (x,y)->key laying `list` in staggered courses (h rows tall, w px long); picks by hash, so no two neighbours repeat mostly.
+    B.courses = (list, o) => { o = o || {}; const h = o.h || 5, w = o.w || 8, c0 = ++ch; return (x, y) => { const r = Math.floor(y / h), xo = x + (r & 1) * (w >> 1) + Math.floor(hash(r, c0, seed) * w); const b = Math.floor(xo / w); return list[Math.floor(hash(b, r, seed + c0) * list.length * .999)]; }; };
+    // blotches: key by 2D value noise, scale in px (patchy moss/stain)
+    B.blotch = (list, scale) => { const c0 = ++ch; scale = scale || 6; return (x, y) => { const X = x / scale, Y = y / scale, i = Math.floor(X), j = Math.floor(Y), fx = sstep(X - i), fy = sstep(Y - j), v = lerp(lerp(hash(i, j, seed + c0), hash(i + 1, j, seed + c0), fx), lerp(hash(i, j + 1, seed + c0), hash(i + 1, j + 1, seed + c0), fx), fy); return list[Math.min(list.length - 1, Math.floor(v * list.length))]; }; };
+    const mat = (m, x, y) => typeof m === 'function' ? m(x, y) : Array.isArray(m) ? m[Math.floor(hash(x, y, seed) * m.length * .999)] : m;
+    // ---- raw cell ops ---------------------------------------------------------------------------------------------
+    // optional u,v: the cell's shape-space texture coordinates (docs/build-shapes.md "Texture follows the shape"); a kit stone pattern reads them in place of the
+    // world x,y, so joints point at an arch's centre and courses follow a curve. No u,v = the world grid. opt.uv === false switches every shape's uv off.
+    const UV = opt.uv !== false;
+    B.add = (x, y, m, u, v) => { x = Math.round(x); y = Math.round(y); const e = { x, y, m: m }; if (u != null && UV) { e.u = Math.round(u); e.v = Math.round(v); } cells.set(K(x, y), e); };
+    B.cut = (x, y) => { cells.delete(K(Math.round(x), Math.round(y))); };
+    B.has = (x, y) => cells.has(K(x, y));
+    B.addBack = (x, y, m) => { x = Math.round(x); y = Math.round(y); backs.set(K(x, y), { x, y, m }); };
+    const put = (x, y, o, d, u, v) => { if (!(o && o.skip && o.skip(x, y))) B.add(x, y, mat(o && o.mat || 'cobble', x, y), o && o.uv === false ? null : u, v); if (d) d.n++; };
+    // cut an ellipse / round-top arched opening
+    B.cutEllipse = (cx, cy, rx, ry, back) => { for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) { const u = (x - cx) / (rx + .3), v = (y - cy) / (ry + .3); if (u * u + v * v <= 1) { B.cut(x, y); if (back) B.addBack(x, y, back); } } };
+    B.cutArchWindow = (cx, bottomY, w, h, back) => { const r = w / 2; for (let y = bottomY - h; y <= bottomY; y++) for (let x = Math.ceil(cx - r); x <= Math.floor(cx + r); x++) { const topArc = bottomY - h + r; if (y < topArc) { const u = (x - cx) / (r + .3), v = (y - topArc) / (r + .3); if (u * u + v * v > 1) continue; } B.cut(x, y); if (back) B.addBack(x, y, back); } };
+    const info = (x0, y0, x1, y1, extra) => Object.assign({ x0, y0, x1, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 }, extra);
+    // profile helper: ragged top height offset at column x (0..amp), smooth, with one dominant slope. broken 0..1
+    const ruinTop = (x, c, amp, slope) => (vn(x * .085, c) * .72 + vn(x * .21 + 3, c + 5) * .28 - .4) * amp * 1.15 + (slope || 0) * x;
+
+    // ==== TEXTURE FOLLOWS THE SHAPE (uv helpers) =========================================================================
+    // ringMap(a, rise, thick, ex): voussoir mapping for a curved ring whose inner curve has half-width a and height rise (superellipse exponent ex, 2 = ellipse,
+    // less = pointed) and which is `thick` px thick. Returns f(dx, yy) -> [u, v] for a point dx px sideways and yy px up from the springline centre:
+    // v = px from the inner curve (the course = a ring of stones), u = arc length along the ring's centre line (joints are radial). The arc is warped a little
+    // so the stones are widest at the crown (keystone) and narrowest at the springers.
+    const ringMap = (a, rise, thick, ex, uk) => {
+      const nC = Math.max(1, Math.round(thick / 7)), vk = nC * 5.5 / Math.max(1, thick);   // a ring is whole courses (about 5.5 px each in v), so no sliver course shows on its edges
+      uk = uk || 1.3;   // voussoirs are a little shorter along the ring than the material's block width, so they read as wedges, not planks
+      const am = a + thick / 2, rm = rise + thick / 2, N = 48, Lt = new Float32Array(N + 1);
+      for (let i = 1; i <= N; i++) { const p = (i - .5) / N * PI / 2; Lt[i] = Lt[i - 1] + Math.sqrt(am * am * Math.cos(p) * Math.cos(p) + rm * rm * Math.sin(p) * Math.sin(p)) * (PI / 2 / N); }
+      const arc = ph => { const f = clamp(ph / (PI / 2), 0, 1) * N, i = Math.min(N - 1, f | 0); return Lt[i] + (Lt[i + 1] - Lt[i]) * (f - i); };
+      const nn = (ad, yy) => Math.pow(Math.pow(Math.abs(ad) / a, ex) + Math.pow(Math.max(0, yy) / rise, ex), 1 / ex);
+      return (dx, yy) => {
+        const ad = Math.abs(dx), y0 = Math.max(0, yy), ph = Math.atan2(ad / am, y0 / rm), g = ph * (.85 + .15 * Math.pow(2 * ph / PI, 2)), n = nn(ad, y0);
+        const gx = (nn(ad + .5, y0) - nn(ad - .5, y0)), gy = (nn(ad, y0 + .5) - nn(ad, y0 - .5)), gr = Math.sqrt(gx * gx + gy * gy);   // |grad n| per px
+        const v = (gr > 1e-6 ? clamp((n - 1) / gr, 0, thick + 2) : 0) * vk, u = arc(g) * uk;
+        return [dx < 0 ? -u : u, v];
+      };
+    };
+    B.ringMap = ringMap;
+
+    // ==== ROUND TOWER ===========================================================================================
+    // r base radius, h height. o: taper(.0-.5, radius lost at top), flare(.0-.6 extra radius at the foot), flareH(.0-.4 of h),
+    // bulge(0-.3 mid belly), wobble(0-.4 edge wander), lean(px offset of the top, signed), wall(px hollow shell, 0 = solid face),
+    // broken(0-1 ragged top), rings([h fractions] corbel bands, ringAmp px), crown('ruin'|'round'|'dome'), windows(n or true), floors(n platforms in hollow), mat, back (key), floorMat, door:{w,h}
+    B.roundTower = (cx, baseY, r, h, o) => {
+      o = o || {}; const c = ++ch, taper = o.taper == null ? .22 : o.taper, flare = o.flare == null ? .3 : o.flare, flareH = o.flareH || .16,
+        bulge = o.bulge || 0, wob = o.wobble == null ? .14 : o.wobble, lean = o.lean || 0, wall = o.wall || 0, brk = o.broken == null ? .35 : o.broken,
+        crown = o.crown || (brk > .05 ? 'ruin' : 'round'), capH = crown === 'flat' ? 0 : Math.round(r * (crown === 'dome' ? 1.15 : .75)), d = { n: 0 };
+      const cen = t => cx + lean * Math.pow(t / h, 1.4) + (vn(t * .022, c + 3) - .5) * wob * r * 1.5;
+      const rad = t => { const f = t / h; let q = r * (1 - taper * f) + r * bulge * Math.sin(PI * f) + r * flare * Math.pow(Math.max(0, 1 - t / (h * flareH)), 2) + (vn(t * .03, c) - .5) * wob * r * 1.1 + (vn(t * .11, c + 8) - .5) * wob * r * .3; if (o.rings) for (const rq of o.rings) { const e = (t - rq * h) / 2.4; q += (o.ringAmp || 3) * Math.exp(-e * e); } return Math.max(2.5, q); };
+      const amp = brk * Math.min(h * .3, r * 2.6), slope = (hash(c, 5, seed) - .5) * brk * .9;
+      const topOf = x => crown === 'ruin' ? baseY - h + Math.max(0, ruinTop(x - cx, c + 9, amp, slope) + amp * .6) : baseY - h;
+      let minY = baseY, xmin = 1e9, xmax = -1e9;
+      for (let t = 0; t < h; t++) {
+        const y = baseY - 1 - t, cc = cen(t), rr = rad(t); let rrow = rr;
+        if (crown !== 'ruin' && t > h - capH) { const e = (t - (h - capH)) / capH; rrow = rr * Math.sqrt(Math.max(0, 1 - e * e)) + .5; if (crown === 'dome') rrow = Math.max(rrow, rr * .15); }
+        const xl = Math.round(cc - rrow), xr = Math.round(cc + rrow);
+        for (let x = xl; x <= xr; x++) {
+          if (crown === 'ruin' && y < topOf(x)) continue;
+          const inner = wall && x > xl + wall - 1 && x < xr - wall + 1 && t > 0 && (crown !== 'ruin' ? t < h - capH * .5 : true);
+          if (inner) { B.addBack(x, y, o.back || 'plank_birch'); continue; }
+          put(x, y, o, d, rrow > .5 ? rrow * Math.asin(clamp((x - cc) / (rrow + .5), -1, 1)) + c * 53 : null, y + c * 29 - (lean ? Math.round((x - cc) * lean * 1.4 * Math.pow(Math.max(t, 1) / h, .4) / h) : 0));   // a leaning tower: courses square to the axis
+        }
+      }
+      if (wall) { const nf = o.floors == null ? Math.max(0, Math.floor(h / 34) - 1) : o.floors; for (let i = 1; i <= nf; i++) { const t = Math.round(i * h / (nf + 1)), cc = cen(t), rr = rad(t) - wall; for (let x = Math.round(cc - rr); x <= cc + rr; x++) for (let k = 0; k < 2; k++) B.add(x, baseY - 1 - t - k, o.floorMat || 'timber_platform'); } }
+      // windows: round-top slits up the face (only where a wall/solid exists)
+      const nw = o.windows === true ? Math.max(1, Math.floor(h / 26)) : (o.windows | 0);
+      for (let i = 0; i < nw; i++) { const t = Math.round(((i + .6) / nw) * h * .82) + 8; if (t > h - 10) continue; const cc = cen(t), side = wall ? (i & 1 ? -1 : 1) * (rad(t) - wall * .5) : (hash(i, c, seed) - .5) * rad(t) * 1.1;
+        if (wall && wall < 3) continue; B.cutArchWindow(cc + side, baseY - 1 - t, wall ? Math.min(3, wall) : Math.max(4, Math.round(r * .2)) + (i & 1), wall ? 7 + (i % 3) : Math.max(8, Math.round(r * .4)) + (i % 3) * 2, o.back || 'plank_birch'); }
+      if (o.door && !wall) { const dw = o.door.w || 8, dh = o.door.h || 15; B.cutArchWindow(cen(0), baseY - 1, dw, dh, o.back || 'plank_birch'); }
+      return info(xmin, minY, xmax, baseY - 1, { cx, topY: minY, r, h, centreAt: t => cen(t), radiusAt: rad });
+    };
+
+    // ==== ARCH ====================================================================================================
+    // span: clear opening width, thick: ring and pier thickness, rise: curve height above the springline.
+    // o: pierH (pier height under the springline, default thick*2), point(0 round .. 1 pointed gothic), lean(top offset px),
+    // broken('left'|'right'|'both'|0-1 how much ring is gone), taper(piers narrow upward 0-.4), wobble(0-.3), mat, flare(foot widening px)
+    B.arch = (cx, baseY, span, thick, rise, o) => {
+      o = o || {}; const c = ++ch, pierH = o.pierH == null ? Math.round(thick * 2) : o.pierH, lean = o.lean || 0, wob = o.wobble == null ? .12 : o.wobble,
+        taper = o.taper == null ? .12 : o.taper, flare = o.flare == null ? 2 : o.flare, ex = 2 - (o.point || 0) * .75, d = { n: 0 };
+      const spring = baseY - pierH, a = span / 2, bro = o.broken, rmap = UV ? ringMap(a, rise, thick, ex) : null;   // rmap: voussoir uv for the ring (joints radial, courses = rings)
+      const side = bro === 'left' ? -1 : bro === 'right' ? 1 : bro === 'both' ? 2 : 0, cutU = typeof bro === 'number' ? 1 - bro : .25 + hash(c, 1, seed) * .35;
+      const totalH = pierH + rise + thick; let minY = baseY, xmin = 1e9, xmax = -1e9;
+      const wob1 = y => (fbm(y * .09, c) - .5) * wob * thick * 1.6;
+      for (let y = baseY - totalH - 2; y < baseY; y++) {
+        const t = baseY - 1 - y, shear = Math.round(lean * Math.pow(Math.max(0, t) / totalH, 1.3)) + Math.round(wob1(y));
+        const f = clamp((spring - y) / (rise + thick), 0, 1), tp = taper * Math.min(1, t / Math.max(1, pierH * 1.5)) * thick;
+        for (let x = Math.floor(cx - a - thick - flare - 2); x <= Math.ceil(cx + a + thick + flare + 2); x++) {
+          const dx = x - cx, ad = Math.abs(dx); let solid = false;
+          if (y >= spring) { // piers
+            const innerEdge = a, outerEdge = a + thick - tp * (1 - Math.min(1, t / pierH)) * .6 + flare * Math.pow(Math.max(0, 1 - t / (pierH * .4 + 1)), 2);
+            solid = ad >= innerEdge - (y < spring + 1 ? 0 : 0) && ad <= outerEdge;
+          } else { // ring: between inner and outer curves
+            const yy = spring - y, u = ad / a, inner = u >= 1 ? 0 : rise * Math.pow(1 - Math.pow(u, ex), 1 / ex);
+            const uo = ad / (a + thick), outer = uo >= 1 ? 0 : (rise + thick) * Math.pow(1 - Math.pow(uo, ex), 1 / ex);
+            solid = yy <= outer + .01 && (u >= 1 ? yy >= 0 : yy > inner - .01 + (u < 1 ? .5 : 0)) && outer > 0;
+          }
+          if (!solid) continue;
+          const u2 = dx / a; // broken ring: drop everything beyond cutU on the broken side, raggedly, above the springline
+          if (side && y < spring + 1) { const rag = (fbm(x * .2 + y * .1, c + 4) - .5) * .5, uu = side === 2 ? -1 : u2 * side; if (side === 2 ? (Math.abs(u2) > cutU + rag && y < spring - 1) && hash(Math.floor(u2 * 4), c, seed) < .75 : uu > cutU + rag + (spring - y) / (rise + thick) * .15) continue; }
+          const px = x + shear; if (y < spring && f > .96 && !(side) && false) continue;
+          const q = rmap && y < spring ? rmap(dx, spring - y) : null; put(px, y, o, d, q ? q[0] + c * 37 : null, q ? q[1] + c * 11 : 0); xmin = Math.min(xmin, px); xmax = Math.max(xmax, px); minY = Math.min(minY, y);
+        }
+      }
+      return info(xmin, minY, xmax, baseY - 1, { cx, springY: spring, openX0: Math.round(cx - a + 1), openX1: Math.round(cx + a - 1), topY: minY, openTopY: spring - rise, pierL: Math.round(cx - a - thick / 2), pierR: Math.round(cx + a + thick / 2) });
+    };
+    B.vault = (x0, x1, baseY, rise, thick, o) => B.arch((x0 + x1) / 2, baseY, x1 - x0 - thick * 2, thick, rise, Object.assign({ pierH: 0, flare: 0 }, o));   // wide low arch (bridge span, gate head)
+
+    // ==== LEANING COLUMN ===========================================================================================
+    // lean: px the top is displaced (signed). o: taper(0-.4), entasis(0-.2 belly), drum(row height of segment seams, 0 none), capital(true), broken(0-1 ragged slanted top), mat
+    B.leaningColumn = (x, baseY, h, lean, thick, o) => {
+      o = o || {}; const c = ++ch, taper = o.taper == null ? .22 : o.taper, ent = o.entasis == null ? .08 : o.entasis, drum = o.drum == null ? 6 : o.drum, brk = o.broken || 0, d = { n: 0 };
+      const slope = (hash(c, 2, seed) < .5 ? -1 : 1) * (.15 + brk * .5), amp = brk * 5; let minY = baseY, xmin = 1e9, xmax = -1e9;
+      for (let t = 0; t < h; t++) {
+        const y = baseY - 1 - t, f = t / h, cc = x + lean * Math.pow(f, 1.25) + (fbm(t * .05, c) - .5) * .8, hw = Math.max(1, thick / 2 * (1 - taper * f) + thick * ent * Math.sin(PI * f) + (t < 3 ? 1.2 : 0) + (o.capital && t > h - 4 ? 1.2 : 0));
+        const seam = drum && t > 2 && t < h - 2 && t % drum === 0;
+        for (let xx = Math.round(cc - hw); xx <= Math.round(cc + hw); xx++) {
+          if (seam && (xx === Math.round(cc - hw) || xx === Math.round(cc + hw)) && hash(xx, t, seed) < .6) continue;
+          if (brk && y < baseY - h + (xx - cc) * slope + (hash(xx, c, seed) - .5) * amp + amp) continue;
+          const sl = (lean * 1.25 * Math.pow(f, .25) / h);   // d(centre)/dt: courses run square to the axis, joints stay parallel to it
+          put(xx, y, o, d, xx - cc + c * 41, y - baseY - Math.round((xx - cc) * sl) + c * 17); xmin = Math.min(xmin, xx); xmax = Math.max(xmax, xx); minY = Math.min(minY, y);
+        }
+      }
+      if (o.rubble) for (let i = 0; i < o.rubble; i++) { const rx = x + (hash(i, c, seed) - .5) * thick * 4, rr = 1 + Math.floor(hash(i, c + 1, seed) * 2); for (let yy = 0; yy <= rr; yy++) for (let xx = -rr; xx <= rr; xx++) if (xx * xx + yy * yy * 1.4 <= rr * rr + 1) put(Math.round(rx + xx), baseY - 1 - yy, o); }
+      return info(xmin, minY, xmax, baseY - 1, { topX: x + lean, topY: minY });
+    };
+
+    // ==== BUTTRESS (curved sweep against a wall at x; dir -1 left / +1 right) ======================================
+    // o: w (reach, default .4h), curve(.4-1 convex shoulder .. 2 concave fin; default .65), flying(true: arch cut under, leaves a band of `thick`), thick, mat
+    B.buttress = (x, baseY, h, dir, o) => {
+      o = o || {}; const w = Math.round(o.w || h * .42), cv = o.curve || .65, c = ++ch, d = { n: 0 }, foot = Math.max(3, Math.round(h * (o.foot == null ? .12 : o.foot))), th = o.thick || 6; let minY = baseY, arcS = 0, prevTop = baseY;
+      for (let dd = 0; dd <= w; dd++) {
+        const sw = h * Math.pow(Math.max(0, 1 - dd / (w + 1)), cv), end = dd > w - 3 ? Math.sqrt(Math.max(0, 1 - Math.pow((dd - (w - 3)) / 4, 2))) : 1;
+        const top = Math.round(baseY - 1 - Math.max(foot * end, sw) + (fbm(dd * .2, c) - .5) * 1.6), px = x + dir * dd;
+        if (dd) arcS += Math.sqrt(1 + (top - prevTop) * (top - prevTop)); prevTop = top;   // uv: courses run parallel to the swept top, joints square to it
+        for (let y = Math.max(top, baseY - h); y < baseY; y++) {
+          if (o.flying && dd > w * .22 && dd < w * .85 && y > top + th && y < baseY - foot - 1) continue;
+          put(px, y, o, d, dir * arcS + c * 19, y - top + c * 7); minY = Math.min(minY, y);
+        }
+      }
+      return info(Math.min(x, x + dir * w), minY, Math.max(x, x + dir * w), baseY - 1, {});
+    };
+
+    // ==== DOME / shell ================================================================================================
+    // rise: height of the cap; thick: shell; o: drum (cylinder height below the cap), oculus(r of the hole at the top), broken(0-1 chunk missing), back(key)
+    B.dome = (cx, baseY, r, rise, thick, o) => {
+      o = o || {}; const c = ++ch, drum = o.drum || 0, d = { n: 0 }; let minY = baseY;
+      const spring = baseY - drum, rmap = UV ? ringMap(Math.max(1, r - thick), Math.max(1, rise - thick), thick, 2) : null;   // shell: voussoir rings; drum: a cylinder
+      for (let y = baseY - 1; y >= spring - rise - 1; y--) for (let x = Math.floor(cx - r - 1); x <= Math.ceil(cx + r + 1); x++) {
+        const dx = x - cx; let inO, inI;
+        if (y >= spring) { inO = Math.abs(dx) <= r; inI = Math.abs(dx) < r - thick; }
+        else { const v = (spring - y) / rise, u = dx / r; inO = u * u + v * v <= 1; const ui = dx / (r - thick), vi = (spring - y) / Math.max(1, rise - thick); inI = ui * ui + vi * vi < 1; }
+        if (!inO) continue;
+        if (inI) { B.addBack(x, y, o.back || 'plank_birch'); continue; }
+        if (o.oculus && Math.abs(dx) < o.oculus && y < spring - rise * .7) continue;
+        if (o.broken && fbm(x * .12 + y * .09, c) < o.broken * .55 && y < spring - rise * .2) continue;
+        const q = !rmap ? null : y < spring ? rmap(dx, spring - y) : [r * Math.asin(clamp(dx / (r + .5), -1, 1)), y - spring + 1e3];
+        put(x, y, o, d, q ? q[0] + c * 31 : null, q ? q[1] + c * 5 : 0); minY = Math.min(minY, y);
+      }
+      return info(cx - r, minY, cx + r, baseY - 1, { topY: minY });
+    };
+
+    // ==== ROOFS (docs/build-shapes.md rule 17: roofs are laid in courses that follow the slope) =====================================
+    // roof uv: V runs DOWN the slope (courses stack along it, so every course is a strip across the roof), U runs across the roof (tiles side by side).
+    // curvedRoof: V = arc length from the ridge, U = depth below the top surface. coneRoof: rings; V = slope distance from the tip (bent into a smile by
+    // `bow`), U = arc length round the ring at that ring's own radius, so the rings shrink toward the tip and have fewer, not thinner, tiles.
+    // coneMap(cxAt, rAt, tipY, sl, bow) -> f(x,y) = [u,v] for any pointed roof whose axis is cxAt(y) and half-width rAt(y); sl = slope length per px of height.
+    const coneMap = (cxAt, rAt, tipY, sl, bow) => (x, y) => {
+      const R = Math.max(1, rAt(y)), t = clamp((x - cxAt(y)) / R, -1, 1), q = Math.floor((y - tipY) * sl / 5.5), Rq = Math.max(2, rAt(tipY + (q * 5.5 + 2.7) / sl));
+      return [Math.round(Math.asin(t) * Rq), Math.round((y - tipY) * sl - bow * R * Math.sqrt(1 - t * t))];
+    };
+    B.coneMap = coneMap;
+    // a pointed roof over a tower: tip `h` above baseY, eave radius r (it kicks out `flare` of r at the foot, the profile is concave), a smiling eave (`bow` of r),
+    // lean (tip off-centre, px), wobble (edge wander), mat ('clay_tile' | 'slate_tile'), uv:false = world grid
+    B.coneRoof = (cx, baseY, r, h, o) => {
+      o = o || {}; const c = ++ch, d = { n: 0 }, bow = o.bow == null ? .1 : o.bow, flare = o.flare == null ? .16 : o.flare, lean = o.lean || 0, wob = o.wobble == null ? .07 : o.wobble, cv = o.curve == null ? 1.25 : o.curve;
+      const tipY = baseY - h, rAt = y => { const t = clamp((y - tipY) / h, 0, 1.2); return Math.max(0, r * Math.pow(Math.min(t, 1), cv) + r * flare * Math.pow(Math.max(0, (t - .78) / .22), 2) + (vn(y * .09, c) - .5) * wob * r * 2 * Math.min(1, t * 4)); };
+      const cxAt = y => cx + lean * (1 - clamp((y - tipY) / h, 0, 1)), mat = { mat: o.mat || 'clay_tile', uv: o.uv }, uvm = UV && o.uv !== false ? coneMap(cxAt, rAt, tipY, Math.sqrt(1 + (r / h) * (r / h)), bow * 1.2) : null;
+      const Rb = Math.max(1, rAt(baseY)); let xmin = 1e9, xmax = -1e9;
+      for (let y = tipY; y <= baseY + Math.ceil(bow * Rb); y++) { const R = rAt(Math.min(y, baseY)), cc = cxAt(Math.min(y, baseY));
+        for (let x = Math.floor(cc - R); x <= Math.ceil(cc + R); x++) { const dx = x - cc; if (Math.abs(dx) > R + .3) continue; if (y > baseY + bow * Rb * Math.sqrt(Math.max(0, 1 - (dx / Rb) * (dx / Rb)))) continue;
+          const q = uvm ? uvm(x, y) : null; put(x, y, mat, d, q ? q[0] + c * 31 : null, q ? q[1] : 0); xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); } }
+      return info(xmin, tipY, xmax, baseY + Math.ceil(bow * Rb), { topY: tipY, cx: cxAt(baseY) });
+    };
+
+    // ==== CURVED ROOF ====================================================================================================
+    // a thin tiled band over the wall span x0..x1 (inclusive) with the wall top at eaveY: pitched up to a ridge `rise` high, sagging between ridge and eave,
+    // the eaves overhanging by `over` and curling up at the tips. th: tile thickness (7-10). o: mat ('clay_tile' | 'slate_tile', or a courses/blotch), sag (px, 3),
+    // curl (px, 3), over (px, 5), lean (ridge off-centre, px), flat ('ridge' keeps a 4 px cap), ruin(0-1 tiles missing near the tips)
+    B.curvedRoof = (x0, x1, eaveY, rise, th, o) => {
+      o = o || {}; const c = ++ch, d = { n: 0 }, over = o.over == null ? 5 : o.over, sag = o.sag == null ? 3 : o.sag, curl = o.curl == null ? 3 : o.curl;
+      const cx = (x0 + x1) / 2 + (o.lean || 0), hL = cx - x0 + 1, hR = x1 + 1 - cx, mat = { mat: o.mat || 'clay_tile' }; let minY = eaveY;
+      const xa = Math.floor(x0 - over), xb = Math.ceil(x1 + over), tops = [];
+      for (let x = xa; x <= xb; x++) {
+        const half = x < cx ? hL : hR, e = Math.abs(x - cx) - half, u = Math.min(1, Math.abs(x - cx) / half);
+        let y = e <= 0 ? eaveY - rise * (1 - u) + sag * Math.sin(Math.PI * u) : eaveY + e * rise / half * .85;       // past the wall the slope runs on
+        const tip = Math.min(x - (x0 - over), x1 + over - x); if (tip < 6) y -= curl * Math.pow(1 - tip / 6, 2);          // the eave tips curl up
+        tops.push(y);
+      }
+      const arc = new Float32Array(tops.length), ci = clamp(Math.round(cx) - xa, 0, tops.length - 1);   // arc length from the ridge column, both ways: V runs down the slope
+      for (let i = ci + 1; i < tops.length; i++) arc[i] = arc[i - 1] + Math.sqrt(1 + (tops[i] - tops[i - 1]) ** 2);
+      for (let i = ci - 1; i >= 0; i--) arc[i] = arc[i + 1] + Math.sqrt(1 + (tops[i] - tops[i + 1]) ** 2);
+      for (let x = xa; x <= xb; x++) {
+        const i = x - xa, tip = Math.min(x - (x0 - over), x1 + over - x);
+        if (o.ruin && tip < 12 && fbm(x * .2, c) < o.ruin * .5) continue;
+        const top = Math.round(tops[i]), sl = ((tops[Math.min(i + 1, tops.length - 1)] - tops[Math.max(i - 1, 0)]) / 2), cs = 1 / Math.sqrt(1 + sl * sl);
+        for (let k = 0; k < th; k++) { put(x, top + k, mat, d, UV ? Math.round(k * cs) + (x < cx ? 0 : 37) + c * 17 : null, UV ? Math.round(arc[i]) + c * 29 : 0); } minY = Math.min(minY, top);
+      }
+      return info(Math.floor(x0 - over), minY, Math.ceil(x1 + over), eaveY + th, { topY: minY });
+    };
+
+    // ==== KEYS ===========================================================================================================
+    // names a shape may use for things the Building Kit does not list under that name; BuildKit.paint/id resolve them (placeable blocks via PLACE_MAT)
+    B.alias = { roof: 'clay_tile', roof_slate: 'slate_tile', plaster: 'plaster_panel', floor: 'floorboards', timber_wall: 'half_timber', leaf: 'leaf' };
+    B.key = k => B.alias[k] || k;
+
+    // ==== ROUNDED BOX ===================================================================================================
+    // inclusive box x0..x1 / y0..y1, corner radius r (default min side/3). o: wall (hollow shell thickness, 0 solid), back, lean-free,
+    // wobble(0-.3 edge wander), broken(0-1 ragged top edge)
+    B.roundedBox = (x0, y0, x1, y1, r, o) => {
+      o = o || {}; const c = ++ch, w = x1 - x0, h = y1 - y0, rr = Math.max(2, r == null ? Math.min(w, h) / 3 : r), wob = o.wobble || 0, brk = o.broken || 0, wall = o.wall || 0, d = { n: 0 };
+      const amp = brk * Math.min(h * .3, 14); let minY = y1;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const ex = Math.max(0, rr - Math.min(x - x0, x1 - x)), ey = Math.max(0, rr - Math.min(y - y0, y1 - y));
+        const wv = (fbm(y * .08, c) - .5) * wob * 5, wh = (fbm(x * .08, c + 1) - .5) * wob * 5;
+        if (ex * ex + ey * ey > rr * rr + .5) continue;
+        if (x - x0 < -wv - 1 && false) continue;
+        if (brk && y < y0 + Math.max(0, ruinTop(x, c + 2, amp, 0) + amp * .5)) continue;
+        if (wall && x - x0 >= wall + wv && x1 - x >= wall - wv && y - y0 >= wall + wh && y1 - y > 0) { B.addBack(x, y, o.back || 'plank_birch'); continue; }
+        put(x, y, o, d); minY = Math.min(minY, y);
+      }
+      return info(x0, minY, x1, y1, {});
+    };
+
+    // ==== CURVED WALL ====================================================================================================
+    // pts: [[x,groundY],...] left to right (cosine-smoothed, follows rises/falls). h: wall height above ground, thick: end rounding radius and band for arcade.
+    // o: wobble(0-.4 height variation), breaks(n ragged dips), bastions(n round bumps up), arcade({span,rise,thick}: arches cut along the foot), taper(end fall-off), mat, sink(px below ground)
+    B.curvedWall = (pts, thick, h, o) => {
+      o = o || {}; const c = ++ch, wob = o.wobble == null ? .15 : o.wobble, nb = o.breaks == null ? 2 : o.breaks, nBast = o.bastions || 0, sink = o.sink == null ? 4 : o.sink, d = { n: 0 };
+      const xa = Math.round(pts[0][0]), xb = Math.round(pts[pts.length - 1][0]);
+      const gy = x => { for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0] || i === pts.length - 2) { const t = clamp((x - pts[i][0]) / Math.max(1, pts[i + 1][0] - pts[i][0]), 0, 1); return lerp(pts[i][1], pts[i + 1][1], sstep(t)); } return pts[0][1]; };
+      const dips = []; for (let i = 0; i < nb; i++) dips.push({ x: xa + (.12 + .76 * hash(i, c, seed)) * (xb - xa), w: 5 + hash(i, c + 1, seed) * 12, depth: .3 + hash(i, c + 2, seed) * .55 });
+      const bast = []; for (let i = 0; i < nBast; i++) bast.push({ x: xa + (i + .5) / nBast * (xb - xa), w: Math.max(6, thick * 1.2), up: h * (.14 + hash(i, c + 3, seed) * .1) });
+      let minY = 1e9, arcS = 0, prevG = Math.round(gy(xa)); const ringMaps = {}, follow = o.follow == null ? .7 : o.follow, lean = o.lean || 0, xm = (xa + xb) / 2;   // lean: px the top is displaced; the wall leans as one piece, courses square to its axis, joints parallel to it   // uv: u = length along the ground curve, v = depth below it (courses follow the curve; follow 0 = level courses)
+      for (let x = xa; x <= xb; x++) {
+        let hh = h * (1 + (fbm(x * .045, c) - .5) * wob * 2);
+        const de = Math.min(x - xa, xb - x), er = Math.max(thick, 3); if (de < er) { const e = 1 - de / er; hh *= Math.max(.3, Math.sqrt(Math.max(0, 1 - e * e))); }  // rounded ends
+        for (const q of dips) { const t = (x - q.x) / q.w; hh *= 1 - q.depth * Math.exp(-t * t * 2); }
+        for (const q of bast) { const t = (x - q.x) / q.w; hh += q.up * Math.exp(-t * t * 1.6); }
+        const g = Math.round(gy(x)), top = Math.round(g - hh); arcS += x > xa ? Math.sqrt(1 + (g - prevG) * (g - prevG) * follow * follow) : 0; prevG = g;
+        for (let y = top; y < g + sink; y++) {
+          let rq = null;
+          if (o.arcade) { const A = o.arcade, tk = A.thick || thick, per = A.span + tk, u = ((((x - xa) % per) + per) % per - tk / 2 - A.span / 2) / (A.span / 2), lift = A.lift || 0, band = A.band == null ? Math.max(4, tk * .8) : A.band, yy = g - 1 - y - lift;
+            const rise = Math.min(A.rise || hh * .6, hh - band - lift); if (de > er && Math.abs(u) < 1 && yy >= 0 && yy < rise * Math.sqrt(1 - u * u) && y < g - lift + 1) { if (A.back) B.addBack(x + (lean ? Math.round(lean * Math.pow(Math.max(0, g - y) / h, 1.25)) : 0), y, A.back); continue; }
+            if (UV && de > er && yy >= 0 && Math.abs(u) < 1 && rise > 3) { const rw = A.ring || 5, rr = Math.round(rise), rm = ringMaps[rr] || (ringMaps[rr] = ringMap(A.span / 2, rr, rw, 2)), q = rm(u * A.span / 2, yy + .5); if (q[1] < rw) rq = [q[0], q[1] + 4000]; } }
+          const sh = lean ? Math.round(lean * Math.pow(Math.max(0, g - y) / h, 1.25)) : 0, sl = lean ? lean * 1.25 * Math.pow(Math.max(.02, (g - y) / h), .25) / h : 0;
+          put(x + sh, y, o, d, rq ? rq[0] + c * 23 : arcS + c * 23, rq ? rq[1] : y - Math.round(follow * g) + c * 13 - Math.round((x - xm) * sl)); minY = Math.min(minY, y);
+        }
+      }
+      return info(xa, minY, xb, Math.round(Math.max(...pts.map(p => p[1]))), {});
+    };
+
+    // ==== STEPPED HILL / terraces =========================================================================================
+    // x0..x1 footprint, steps terraces, o: h (total height), peak (0-1 position of the summit), soft (shoulder rounding px), mat, wobble
+    B.terraces = (x0, x1, baseY, steps, o) => {
+      o = o || {}; const c = ++ch, H = o.h || steps * 12, pk = o.peak == null ? .5 : o.peak, d = { n: 0 }, n = x1 - x0 + 1, lvl = [];
+      for (let i = 0; i < n; i++) { const u = i / (n - 1), e = u < pk ? u / pk : (1 - u) / (1 - pk); let t = sstep(clamp(e, 0, 1)) + (fbm(i * .05, c) - .5) * (o.wobble == null ? .16 : o.wobble); lvl.push(Math.floor(clamp(t, 0, .999) * steps + 1) / steps * H); }
+      const rad = o.soft == null ? 2 : o.soft, sm = lvl.map((v, i) => { let s = 0, k = 0; for (let j = -rad; j <= rad; j++) { const q = lvl[clamp(i + j, 0, n - 1)]; s += q; k++; } return s / k; });
+      let minY = baseY;
+      for (let i = 0; i < n; i++) { const hh = Math.round(sm[i] * Math.min(1, i / 2 + .3, (n - 1 - i) / 2 + .3)); for (let y = baseY - 1; y >= baseY - hh; y--) { put(x0 + i, y, o, d); minY = Math.min(minY, y); } }
+      return info(x0, minY, x1, baseY - 1, { topAt: x => baseY - sm[clamp(x - x0, 0, n - 1)] });
+    };
+
+    // ==== RUIN EDGE (eat a ragged top into what already exists) =========================================================
+    // erases cells above a wandering line within x0..x1: yTop is the average line, amp the ragged depth, slope px/px tilt
+    B.ruinEdge = (x0, x1, yTop, amp, o) => {
+      o = o || {}; const c = ++ch; for (let x = x0; x <= x1; x++) { const line = yTop + Math.max(0, ruinTop(x - x0, c, amp, o.slope || 0) + amp * .5); for (let y = yTop - 6 - amp * 2; y < line; y++) B.cut(x, y); }
+    };
+
+    // ==== POST PASSES ====================================================================================================
+    const has = (x, y) => cells.has(K(x, y));
+    // chip convex 1-pixel corners off (several passes round a box into a pebble). prob 0-1
+    B.softenCorners = (passes, prob, o) => {
+      o = o || {}; for (let p = 0; p < (passes || 1); p++) { const rm = []; for (const e of cells.values()) { const x = e.x, y = e.y, N = has(x, y - 1), S = has(x, y + 1), W = has(x - 1, y), E = has(x + 1, y);
+        const corner = (!N && !W && (S || E)) || (!N && !E && (S || W)) || (!S && !W && (N || E)) || (!S && !E && (N || W)); if (corner && hash(x, y, seed + p) < (prob == null ? .85 : prob) && !(o.keepBase && !S && false)) rm.push(e); }
+        for (const e of rm) cells.delete(K(e.x, e.y)); }
+    };
+    // nibble loose edge pixels (cells with 3 open sides almost always, 2 sometimes): worn stone
+    B.chip = (prob, o) => { const rm = []; for (const e of cells.values()) { const x = e.x, y = e.y, n = (has(x, y - 1) ? 0 : 1) + (has(x, y + 1) ? 0 : 1) + (has(x - 1, y) ? 0 : 1) + (has(x + 1, y) ? 0 : 1); if (n >= 2 && hash(x, y, seed + 31) < (prob == null ? .2 : prob) * (n - 1)) rm.push(e); } for (const e of rm) cells.delete(K(e.x, e.y)); };
+    // moss lip: surface cells (open above) become moss in clustered patches, a lip of moss grows `up` px above, vines hang from open undersides.
+    // o: mat (moss key), cover(0-1), depth(extra rows under the top), up(px lip above, uses o.lipMat), vines(0-1 chance), vineMat, vineLen, min/ max x filter
+    B.mossLip = (o) => {
+      o = o || {}; const c = ++ch, cover = o.cover == null ? .7 : o.cover, mm = o.mat || 'mossy_cobble', tops = [], list = [...cells.values()];
+      for (const e of list) { if (o.x0 != null && (e.x < o.x0 || e.x > o.x1)) continue; if (has(e.x, e.y - 1)) continue; tops.push(e);
+        const f = fbm(e.x * .09, c); if (f < 1 - cover - .15 + hash(e.x, e.y, seed) * .25) continue; e.m = mat(mm, e.x, e.y);
+        const dep = o.depth == null ? 1 : o.depth; for (let k = 1; k <= dep; k++) { const q = cells.get(K(e.x, e.y + k)); if (q && hash(e.x, k, seed + c) < .55) q.m = e.m; } }
+      if (o.up) for (const e of tops) { if (hash(e.x, 3, seed + c) < cover * .5 * fbm(e.x * .17, c + 1) * 2 && !has(e.x, e.y - 1)) { const hh = 1 + (hash(e.x, 9, seed) < .3 ? 1 : 0); for (let k = 1; k <= Math.min(o.up, hh); k++) B.add(e.x, e.y - k, mat(o.lipMat || mm, e.x, e.y - k)); } }
+      if (o.vines) for (const e of list) { if (!cells.has(K(e.x, e.y)) || has(e.x, e.y + 1) || hash(e.x, e.y, seed + 77) > o.vines) continue; const L = 1 + Math.floor(hash(e.x, e.y, seed + 5) * (o.vineLen || 4)); for (let k = 1; k <= L; k++) if (!has(e.x, e.y + k)) B.add(e.x, e.y + k, o.vineMat || mm); else break; }
+      return tops;
+    };
+    // ==== KYORA-STYLE MASONRY (docs/build-shapes.md "What Kyora does") ================================================
+    // chunky edges, layered back wall, framed openings, timber, drapes, ragged massing. All work on what is already in the cell map.
+    B.openings = []; B.props = [];                       // framed openings made; furniture anchors (lanterns, banners: place them with the placement system, never as pixels)
+    const inReg = (e, o) => (o.x0 == null || e.x >= o.x0) && (o.x1 == null || e.x <= o.x1) && (o.y0 == null || e.y >= o.y0) && (o.y1 == null || e.y <= o.y1);
+    const outer = (x, y, dir, lim) => { for (let i = 1; i <= lim; i++) if (has(x + dir * i, y)) return false; return true; };   // nothing within lim px that way: a real outer edge, not a window
+    const colTops = o => { const t = {}; for (const e of cells.values()) if (inReg(e, o) && (t[e.x] == null || e.y < t[e.x])) t[e.x] = e.y; return t; };
+    const mk = (m, x, y, fb) => m ? mat(m, x, y) : fb;
+    // (a) rubbleEdge: stacked, offset, bulging blocks on the outline. o: x0,x1,y0,y1 region, block [3,6] top block width, course 4 (side block height),
+    // amp 2 (px a block may sit up/down or bulge out/in), top/sides (false to skip), cap (lit key on block tops), mat (key for added cells, default the cell below), outer 24
+    B.rubbleEdge = o => {
+      o = o || {}; const c = ++ch, course = o.course || 4, bl = o.block || [3, 6], amp = o.amp == null ? 2 : o.amp;
+      if (o.top !== false) {
+        const tops = colTops(o), xs = Object.keys(tops).map(Number); if (xs.length) {
+          const xa = Math.min(...xs), xb = Math.max(...xs); let bi = 0;
+          for (let x = xa; x <= xb; bi++) {
+            const bw = bl[0] + Math.floor(hash(x, c, seed) * (bl[1] - bl[0] + 1)), cols = []; for (let k = 0; k < bw; k++) if (tops[x + k] != null) cols.push(x + k);
+            if (cols.length) {
+              const ref = tops[cols[0]], near = cols.filter(q => Math.abs(tops[q] - ref) <= 8), mean = near.reduce((s, q) => s + tops[q], 0) / near.length;
+              const bt = Math.round(mean + (hash(x, c + 1, seed) * 2 - 1) * amp * 1.4), capIt = o.cap && hash(x, c + 2, seed) < .7;
+              for (const q of cols) { const t = tops[q], under = cells.get(K(q, t)); if (Math.abs(t - ref) > 8) continue;
+                if (t > bt) { if (t - bt <= course + amp + 2) for (let y = bt; y < t; y++) B.add(q, y, mk(o.mat, q, y, under.m)); }
+                else if (t < bt && bt - t <= course + amp + 2) for (let y = t; y < bt; y++) B.cut(q, y);
+                const edge = (q === cols[0] || q === cols[cols.length - 1]) && hash(q, bi, seed + c) < .55;
+                if (edge) B.cut(q, bt); else if (capIt && has(q, bt)) cells.get(K(q, bt)).m = mat(o.cap, q, bt); }
+            }
+            x += bw;
+          }
+        }
+      }
+      if (o.sides !== false) {
+        const lim = o.outer || 24, edges = [];
+        for (const e of cells.values()) { if (!inReg(e, o)) continue; for (const dir of [-1, 1]) if (!has(e.x + dir, e.y) && has(e.x - dir, e.y) && has(e.x - 2 * dir, e.y) && outer(e.x, e.y, dir, lim)) edges.push([e.x, e.y, dir, e.m]); }
+        for (const [x, y, dir, m] of edges) {
+          const g = Math.floor(y / course), r = ((y % course) + course) % course; let k = Math.floor(hash(g, c + (dir > 0 ? 3 : 4), seed) * (2 * amp + 1)) - amp;
+          if (r === 0 || r === course - 1) k = k > 0 ? k - 1 : k < 0 ? k + 1 : 0;         // round every block's corners
+          if (k > 0) for (let j = 1; j <= k; j++) B.add(x + dir * j, y, mk(o.mat, x + dir * j, y, m)); else if (k < 0) for (let j = 0; j < -k; j++) B.cut(x - dir * j, y);
+        }
+      }
+    };
+    // corbel: `steps` stepped courses just under row y, each sticking out `out` px more toward the top, a lit lip on the top course. o: x0,x1, mat, cap
+    B.corbel = (y, o) => {
+      o = o || {}; const steps = o.steps || 3, out = o.out || 1, edges = [];
+      for (const e of cells.values()) { if (e.y < y || e.y >= y + steps || !inReg(e, o)) continue; for (const dir of [-1, 1]) if (!has(e.x + dir, e.y) && has(e.x - dir, e.y) && outer(e.x, e.y, dir, o.outer || 24)) edges.push([e.x, e.y, dir, e.m]); }
+      for (const [x, yy, dir, m] of edges) { const ext = (steps - (yy - y)) * out; for (let j = 1; j <= ext; j++) B.add(x + dir * j, yy, yy === y && o.cap ? mat(o.cap, x + dir * j, yy) : mk(o.mat, x + dir * j, yy, m)); if (yy === y && o.cap) cells.get(K(x, yy)).m = mat(o.cap, x, yy); }
+    };
+    // battlement: lumpy crenellations on the tops in x0..x1. o: w [5,8], gap [3,4], h [5,8], mat, cap (lit top row), y0/y1 region, miss (0-1 chance a merlon is half gone)
+    B.battlement = (x0, x1, o) => {
+      o = o || {}; const c = ++ch, W = o.w || [7, 10], G = o.gap || [3, 4], Hh = o.h || [6, 8], tops = colTops(Object.assign({}, o, { x0, x1 })), out = [];
+      for (let x = x0 + Math.floor(hash(c, 1, seed) * 3), i = 0; x <= x1 - 3; i++) {
+        const w = W[0] + Math.floor(hash(i, c, seed) * (W[1] - W[0] + 1)), gap = G[0] + Math.floor(hash(i, c + 1, seed) * (G[1] - G[0] + 1)), cols = []; for (let k = 0; k < w; k++) { if (tops[x + k] == null || x + k > x1 || (cols.length && Math.abs(tops[x + k] - tops[cols[0]]) > 6)) break; cols.push(x + k); }   // a merlon never bridges a step in the wall
+        if (cols.length >= 3) { let h = Hh[0] + Math.floor(hash(i, c + 2, seed) * (Hh[1] - Hh[0] + 1)); if (o.miss && hash(i, c + 3, seed) < o.miss) h = Math.max(2, h >> 1);
+          const ty = Math.min(...cols.map(q => tops[q])) - h;
+          for (const q of cols) for (let y = ty; y < tops[q]; y++) { const end = (q === cols[0] || q === cols[cols.length - 1]) && y === ty; if (end && hash(q, i, seed + c) < .7) continue; B.add(q, y, y === ty && o.cap ? mat(o.cap, q, y) : mk(o.mat || 'sandstone_brick', q, y)); }
+          out.push({ x0: cols[0], x1: cols[cols.length - 1], topY: ty }); }
+        x += w + gap;
+      }
+      return out;
+    };
+    // (b) backWall: a second, darker layer behind a mass (its own pattern, painted with BuildKit.paint(idx,key,'back')). Fills every window and the pad
+    // around the silhouette. o: x0,x1,y0,y1 (region), mat (key / courses fn), pad 3 (px past the sides), up 4 (px above the tops)
+    B.backWall = o => {
+      o = o || {}; const pad = o.pad == null ? 3 : o.pad, up = o.up == null ? 4 : o.up, tops = colTops(o), bots = {}; for (const e of cells.values()) if (inReg(e, o) && (bots[e.x] == null || e.y > bots[e.x])) bots[e.x] = e.y;
+      const xs = Object.keys(tops).map(Number); if (!xs.length) return 0; const xa = Math.min(...xs) - pad, xb = Math.max(...xs) + pad; let n = 0;      // each column runs from its top (+pad) down to its own bottom: no wall under an overhang
+      for (let x = xa; x <= xb; x++) { let top = 1e9, bot = -1e9; for (let d = -pad; d <= pad; d++) if (tops[x + d] != null) { top = Math.min(top, tops[x + d]); bot = Math.max(bot, bots[x + d]); } if (top > 1e8) continue;
+        if (bots[x] != null) bot = bots[x]; else bot -= 2;
+        for (let y = top - up; y <= bot; y++) { B.addBack(x, y, mk(o.mat || 'temple_stone', x, y)); n++; } }
+      return n;
+    };
+    // (c) framed openings: cut the hole, put a lighter stone frame round it (voussoirs over the head, alternating quoins down the jambs, a sill), glass inside.
+    // o: frame px (2, 3 on windows 10+ wide), reveal (dark inner edge key, false none), frameMat / frameMat2 (light stone keys, default plaster_panel / adobe), glass (key / fn / false = open, shows the back wall), back (key for open holes), sill, fill (wall key, double arch)
+    const GLASS = (x, y) => ((x * 2 + y) % 11 === 0 ? 'packed_snow' : 'ice_brick');
+    const archPred = (cx, by, w, h, pt) => { const r = w / 2, ry = r * (1 + (pt || 0)), top = by - h, ta = top + ry; return (x, y) => { if (y > by || y < top - .01 || Math.abs(x - cx) > r + .01) return false; if (y >= ta) return true; const u = (x - cx) / (r + .3), v = (y - ta) / (ry + .3); return u * u + v * v <= 1; }; };
+    const opening = (kind, hole, bb, o, g) => {
+      o = o || {}; const fw = o.frame == null ? (bb.x1 - bb.x0 >= 10 ? 3 : 2) : o.frame, fm = o.frameMat || 'plaster_panel', fm2 = o.frameMat2 || 'adobe', glass = o.glass === undefined ? GLASS : o.glass, H = new Set(), hc = [];
+      for (let y = bb.y0 - 1; y <= bb.y1 + 1; y++) for (let x = Math.floor(bb.x0) - 1; x <= Math.ceil(bb.x1) + 1; x++) if (hole(x, y)) { H.add(K(x, y)); hc.push([x, y]); }
+      const near = (x, y, r) => { const R = Math.ceil(r); for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) if (dx * dx + dy * dy <= r * r && H.has(K(x + dx, y + dy))) return true; return false; };
+      const spring = g.spring == null ? bb.y0 : g.spring, cx = g.cx, rmap = UV && kind !== 'round' ? ringMap(Math.max(1, (bb.x1 - bb.x0) / 2), Math.max(1, spring - bb.y0), fw + 1, 2) : null, sectors = Math.max(5, Math.round((bb.x1 - bb.x0) * .7)), fc = [];
+      for (let y = bb.y0 - fw - 2; y <= bb.y1 + fw + 3; y++) for (let x = Math.floor(bb.x0) - fw - 2; x <= Math.ceil(bb.x1) + fw + 2; x++) {
+        if (H.has(K(x, y))) continue;
+        const jamb = y > spring, quoin = jamb && Math.floor((y - spring) / 4) % 2 === 0, r = fw + (quoin ? .9 : 0) + .4; if (!near(x, y, r)) continue;
+        let m; if (!jamb) { const a = Math.atan2(y - spring, x - cx), s = Math.floor((a + PI) / (PI / sectors)); m = Math.abs(x - cx) <= 1 && y < spring - (bb.y1 - bb.y0) * .2 ? fm : (s & 1 ? fm : fm2); } else m = (Math.floor((y - spring) / 4) + (x < cx ? 0 : 1)) & 1 ? fm : fm2;
+        let fu = null, fv = 0;   // uv: the head's stones are voussoirs round the hole (radial joints); a wheel window's ring runs the whole way round
+        if (UV && !jamb && g.spring < bb.y1 + 50 && rmap) { const q = rmap(x - cx, spring - y); fu = q[0]; fv = q[1]; }
+        else if (UV && kind === 'round') { const dx = x - cx, dy = y - g.cy, rr = Math.sqrt(dx * dx + dy * dy); fu = Math.atan2(dx, -dy) * (bb.x1 - bb.x0 + fw) / 2; fv = rr - (bb.x1 - bb.x0) / 2; }
+        B.add(x, y, mat(m, x, y), fu, fv); fc.push([x, y]); }
+      if (o.sill !== false) { const yb = bb.y1 + 1; for (let k = 0; k < 2; k++) for (let x = Math.floor(bb.x0) - fw - 1; x <= Math.ceil(bb.x1) + fw + 1; x++) B.add(x, yb + k, mat(k ? fm2 : fm, x, yb + k)); }
+      const rv = o.reveal === undefined ? 'temple_stone' : o.reveal;      // reveal: the wall's depth shows as a dark 1 px edge inside the top and left of the hole
+      for (const [x, y] of hc) { if (glass === false) { B.cut(x, y); if (o.back) B.addBack(x, y, o.back); } else B.add(x, y, mat(rv && !o.fill && (!H.has(K(x, y - 1)) || !H.has(K(x - 1, y))) ? rv : o.fill || glass, x, y)); }
+      if (g.mullion) for (const [x, y] of hc) if (g.mullion(x, y)) B.add(x, y, mat(fm2, x, y));
+      const rec = Object.assign({ kind, x0: bb.x0, y0: bb.y0, x1: bb.x1, y1: bb.y1, w: bb.x1 - bb.x0, h: bb.y1 - bb.y0, hole: hc, frame: fc, open: glass === false, sub: !!o.sub }, g.extra); B.openings.push(rec); return rec;
+    };
+    // archWindow(cx, bottomY, w, h, o): round (point 0) or pointed (point .3-.5) head
+    B.archWindow = (cx, by, w, h, o) => { o = o || {}; const ry = w / 2 * (1 + (o.point || 0)); return opening('arch', archPred(cx, by, w, h, o.point), { x0: cx - w / 2, x1: cx + w / 2, y0: by - h, y1: by }, o, { cx, spring: by - h + ry }); };
+    // roundWindow(cx, cy, r, o): wheel window, spokes in the frame stone (spokes: false for plain glass)
+    B.roundWindow = (cx, cy, r, o) => { o = o || {}; const sp = o.spokes == null ? r >= 4 : o.spokes;
+      return opening('round', (x, y) => (x - cx) * (x - cx) + (y - cy) * (y - cy) <= (r + .3) * (r + .3), { x0: cx - r, x1: cx + r, y0: cy - r, y1: cy + r }, Object.assign({ sill: false }, o),
+        { cx, cy, spring: cy + r + 99, mullion: sp ? (x, y) => { const dx = Math.abs(x - cx), dy = Math.abs(y - cy); return dx < .6 || dy < .6 || (r >= 6 && Math.abs(dx - dy) < .6) || dx * dx + dy * dy < 2.5; } : null }); };
+    // mulliondWindow(cx, bottomY, w, h, o): tall arched window with `mullions` (1) upright bars and a transom (o.transom 0-1 of the height, .55 default, false none)
+    B.mulliondWindow = (cx, by, w, h, o) => { o = o || {}; const n = o.mullions || 1, tr = o.transom === undefined ? .55 : o.transom, mw = w >= 11 ? 2 : 1, ry = w / 2;
+      return opening('mullion', archPred(cx, by, w, h, o.point), { x0: cx - w / 2, x1: cx + w / 2, y0: by - h, y1: by }, o, { cx, spring: by - h + ry * (1 + (o.point || 0)),
+        mullion: (x, y) => { const ux = (x - (cx - w / 2)) / w; for (let i = 1; i <= n; i++) if (Math.abs(ux - i / (n + 1)) * w < mw / 2 + .01) return true; return tr !== false && Math.abs(y - (by - h * tr)) < .6; } }); };
+    // doubleArchWindow(cx, bottomY, w, h, o): one big stone arch holding two arched windows over a pier, a small round light in the tympanum
+    B.doubleArchWindow = (cx, by, w, h, o) => { o = o || {}; const fill = o.fill || 'adobe', iw = Math.max(5, Math.floor((w - 6) / 2)), ih = Math.round(h - w / 2 + 3), off = iw / 2 + 1.2;
+      const rec = opening('double', archPred(cx, by, w, h, o.point), { x0: cx - w / 2, x1: cx + w / 2, y0: by - h, y1: by }, Object.assign({}, o, { glass: fill, sill: false }), { cx, spring: by - h + w / 2 * (1 + (o.point || 0)) });
+      const so = { sub: true, frame: 1, frameMat: o.frameMat2 || 'adobe', frameMat2: o.frameMat || 'plaster_panel', sill: true, glass: o.glass };
+      B.archWindow(cx - off, by, iw, ih, so); B.archWindow(cx + off, by, iw, ih, so);
+      const ty = by - ih - iw / 2 - 2, top = by - h + w / 2 * .4; if (o.oculus !== false && ty - top >= 6) B.roundWindow(cx, Math.round((ty + top) / 2) + 1, 2, { sub: true, frame: 1, glass: o.glass, frameMat: 'plaster_panel', spokes: false });
+      return rec; };
+    // (d) timber: lit top edge, shadow lip (the kit's own plank pattern draws both), joist stubs under it
+    B.timberFloor = (x0, x1, y, o) => {
+      o = o || {}; const t = o.thick || 3, fm = o.mat || 'timber_platform', jm = o.joist || 'timber_beam';
+      for (let k = 0; k < t; k++) for (let x = x0; x <= x1; x++) { if ((x === x0 || x === x1) && (k === 0 || k === t - 1) && !o.square) continue; B.add(x, y + k, fm); }
+      if (o.joists !== false) for (let x = x0 + 2; x <= x1 - 2; x += o.step || 9) for (let k = 0; k < 3; k++) { B.add(x, y + t + k, jm); B.add(x + 1, y + t + k, jm); }
+      return info(x0, y, x1, y + t - 1, { standY: y - 1 });
+    };
+    // diagonalBrace(xa,ya,xb,yb,o): thick timber strut between two points; o.t thickness (3), mat
+    B.diagonalBrace = (xa, ya, xb, yb, o) => {
+      o = o || {}; const t = o.t || 3, m = o.mat || 'mine_timber', n = Math.max(Math.abs(xb - xa), Math.abs(yb - ya)), steep = Math.abs(yb - ya) > Math.abs(xb - xa);
+      for (let i = 0; i <= n; i++) { const x = Math.round(xa + (xb - xa) * i / n), y = Math.round(ya + (yb - ya) * i / n); for (let k = 0; k < t; k++) { if (steep) B.add(x + k - (t >> 1), y, m); else B.add(x, y + k - (t >> 1), m); } }
+      return info(Math.min(xa, xb), Math.min(ya, yb), Math.max(xa, xb), Math.max(ya, yb), {});
+    };
+    // balcony(wallX, outX, y, o): floor from the wall to outX, railing (posts, top rail, rope), two braces back to the wall. o: rail (7), braces, posts step (7)
+    B.balcony = (wallX, outX, y, o) => {
+      o = o || {}; const dir = outX > wallX ? 1 : -1, xa = Math.min(wallX, outX), xb = Math.max(wallX, outX), rh = o.rail == null ? 8 : o.rail, tb = 'timber_beam';
+      B.timberFloor(xa, xb, y, o);
+      if (rh) { const step = o.step || 7; for (let x = outX; dir > 0 ? x > wallX + 3 : x < wallX - 3; x -= dir * step) for (let k = 1; k <= rh + (x === outX ? 2 : 0); k++) { B.add(x, y - k, tb); B.add(x - dir, y - k, tb); }
+        for (let x = xa; x <= xb; x++) { B.add(x, y - rh, tb); B.add(x, y - rh + 1, tb); if (!(o.open && x > (xa + xb) / 2 - 4 && x < (xa + xb) / 2 + 4)) B.add(x, y - (rh >> 1), 'rope_rail'); } }
+      if (o.braces !== false) { const d = Math.max(8, Math.round((xb - xa) * .7)); B.diagonalBrace(wallX, y + 3 + d, outX - dir * 2, y + 3, { t: 3 }); if (d > 12) B.diagonalBrace(wallX, y + 3 + Math.round(d * .4), outX - dir * 2, y + 4, { t: 2 }); }
+      return info(xa, y - rh, xb, y + 2, { standY: y - 1, railY: y - rh, outX });
+    };
+    // lanternArm(wallX, y, dir, len): a timber bracket from a wall with a small brace; records a `lantern` furniture anchor {kind,x,y} under its tip (place it with `__fu.place(kind,x,y)`)
+    B.lanternArm = (wallX, y, dir, len, o) => {
+      o = o || {}; for (let k = 0; k <= len; k++) { B.add(wallX + dir * k, y, 'mine_timber'); B.add(wallX + dir * k, y + 1, 'mine_timber'); }
+      B.diagonalBrace(wallX, y + len - 1, wallX + dir * (len - 1), y + 2, { t: 2 });
+      const p = { kind: 'lantern', x: wallX + dir * (len - 1), y: y + 14 }; B.props.push(p); return p;   // the placement system scans up from (x,y) to the arm and hangs it there
+    };
+    // (e) drapeVines: moss and vines hang down faces from every top ledge (clustered). o: cover (.35), min/max length (6/26), mat (moss key / fn), tip, only(e)
+    B.drapeVines = o => {
+      o = o || {}; const c = ++ch, cover = o.cover == null ? .35 : o.cover, mn = o.min || 6, mx = o.max || 26, mm = o.mat || 'mossy_cobble', tm = o.tip || mm, skip = /timber|beam|platform|rope|ice|snow|root/;
+      const led = [...cells.values()].filter(e => inReg(e, o) && !has(e.x, e.y - 1) && !skip.test(e.m) && (!o.only || o.only(e))); let n = 0;
+      for (const e of led) { if (fbm(e.x * .1, c) < 1 - cover - .1 + hash(e.x, 0, seed + c) * .22) continue; if (hash(e.x, e.y, seed + c + 1) < .45) continue;
+        const L = mn + Math.floor(hash(e.x, e.y, seed + c + 2) * (mx - mn) * (.4 + fbm(e.x * .07, c + 3))), ph = hash(e.x, 3, seed) * 6.28, wide = hash(e.x, 4, seed) < .4;
+        for (let k = 1; k <= L; k++) { const x = e.x + Math.round(Math.sin(k * .45 + ph) * .7), y = e.y + k, mm2 = k > L * .7 && hash(x, y, seed) < .6 ? tm : mm;
+          for (let w = 0; w <= (wide && k < L * .6 ? 1 : 0); w++) { const q = cells.get(K(x + w, y)); if (q) { if (!skip.test(q.m)) { q.m = mat(mm2, x + w, y); n++; } } else if (has(x + w, y - 1)) { B.add(x + w, y, mat(mm2, x + w, y)); n++; } else if (w === 0) break; } } }
+      return n;
+    };
+    // (f) massing. undercut(x0,x1,yBottom,depth,o): carve a rounded, ragged underside into a mass whose bottom is yBottom. o.from 'left'|'right' (the wall end, deepest) or 'centre'
+    // (belly), stalactites (n), roots (n hanging root-wood threads).
+    B.undercut = (x0, x1, yb, depth, o) => {
+      o = o || {}; const c = ++ch, hw = (x1 - x0) / 2, cx = (x0 + x1) / 2, from = o.from || 'centre';
+      for (let x = x0; x <= x1; x++) { const t = from === 'left' ? (x - x0) / (x1 - x0) : from === 'right' ? (x1 - x) / (x1 - x0) : Math.abs(x - cx) / hw, L = Math.round(yb - depth * Math.pow(clamp(t, 0, 1), 1.5) + (fbm(x * .13, c) - .5) * depth * .5);
+        for (let y = L + 1; y <= yb; y++) B.cut(x, y); }
+      const drop = (x, ln, m, w) => { for (let k = 1; k <= ln; k++) { const ww = w > 1 && k < ln * .55 ? w : 1; for (let j = 0; j < ww; j++) { const ty = ((o.stalactites || o.roots) ? 0 : 0) + yb; let top = null; for (let y = yb - depth - 2; y <= yb; y++) if (!has(x, y) && has(x, y - 1)) top = y; if (top == null) return; B.add(x + j, top + k - 1, mat(m, x, top + k)); } } };
+      for (let i = 0; i < (o.stalactites || 0); i++) drop(x0 + 2 + Math.floor(hash(i, c, seed) * (x1 - x0 - 4)), 3 + Math.floor(hash(i, c + 1, seed) * 7), o.mat || 'cobble', 2);
+      for (let i = 0; i < (o.roots || 0); i++) drop(x0 + 2 + Math.floor(hash(i, c + 2, seed) * (x1 - x0 - 4)), 6 + Math.floor(hash(i, c + 3, seed) * 12), 'root_wood', 1);
+    };
+    // island(cx, topY, halfW, depth, o): a floating mass: ragged lumpy top, belly tapering to a ragged tip, stalactites and roots. returns info with topAt(x)
+    B.island = (cx, topY, hw, depth, o) => {
+      o = o || {}; const c = ++ch, d = { n: 0 }, tops = {};
+      for (let y = 0; y <= depth; y++) { const f = y / depth, w = hw * (f < .08 ? .96 + f * .5 : Math.pow(1 - Math.pow((f - .08) / .92, 1.35), .75)) + (fbm(y * .09, c) - .5) * hw * .22; if (w < .5) break;
+        for (let x = Math.round(cx - w); x <= Math.round(cx + w); x++) { const ty = topY + Math.round((fbm(x * .06, c + 1) - .5) * (o.rough == null ? 5 : o.rough)); if (topY + y < ty) continue; put(x, topY + y, o, d); if (tops[x] == null) tops[x] = Math.min(topY + y, ty > topY + y ? 1e9 : topY + y); } }
+      for (let i = 0; i < (o.stalactites == null ? 6 : o.stalactites); i++) { const x = Math.round(cx - hw * .7 + hash(i, c, seed) * hw * 1.4); let by = null; for (let y = topY + depth; y >= topY; y--) if (has(x, y)) { by = y; break; } if (by == null) continue; const ln = 3 + Math.floor(hash(i, c + 1, seed) * 8); for (let k = 1; k <= ln; k++) for (let j = 0; j < (k < ln * .5 ? 2 : 1); j++) B.add(x + j, by + k, mat(o.mat || 'cobble', x, by + k)); }
+      for (let i = 0; i < (o.roots == null ? 5 : o.roots); i++) { const x = Math.round(cx - hw * .6 + hash(i, c + 4, seed) * hw * 1.2); let by = null; for (let y = topY + depth; y >= topY; y--) if (has(x, y)) { by = y; break; } if (by == null) continue; const ln = 8 + Math.floor(hash(i, c + 5, seed) * 14); for (let k = 1; k <= ln; k++) B.add(x + Math.round(Math.sin(k * .5 + i) * 1.2), by + k, 'root_wood'); }
+      return info(cx - hw, topY, cx + hw, topY + depth, { topAt: x => tops[x] == null ? topY : tops[x] });
+    };
+    // rubblePile(cx, baseY, w, h, o): a heap of stacked, offset blocks (heaped toward the middle)
+    B.rubblePile = (cx, baseY, w, h, o) => {
+      o = o || {}; const c = ++ch, d = { n: 0 };
+      for (let x = Math.round(cx - w / 2); x <= cx + w / 2; x += 0) { const bw = 2 + Math.floor(hash(x, c, seed) * 3), u = 1 - Math.abs(x + bw / 2 - cx) / (w / 2), ht = Math.max(1, Math.round(h * Math.pow(Math.max(0, u), .8) * (.6 + hash(x, c + 1, seed) * .6)));
+        for (let k = 0; k < bw; k++) for (let y = 0; y < ht; y++) { if ((k === 0 || k === bw - 1) && y === ht - 1 && bw > 2) continue; put(x + k, baseY - 1 - y, o, d); } x += bw; }
+    };
+    // ruinedBreak(x0,y0,x1,y1,o): a chunky diagonal fracture eats the part of the mass above a stair-stepped line across the box. o.dir 'right' (the high end is at x0, the
+    // low end at x1) or 'left'; course (4: the line steps in blocks), rubble (pile at the low end's foot, o.baseY)
+    B.ruinedBreak = (x0, y0, x1, y1, o) => {
+      o = o || {}; const c = ++ch, dir = o.dir === 'left' ? -1 : 1, course = o.course || 4, w = x1 - x0, h = y1 - y0;
+      for (let x = x0; x <= x1; x++) { const u = dir > 0 ? (x - x0) / w : (x1 - x) / w, line = y0 + h * Math.pow(u, o.curve || 1) + (fbm(x * .17, c) - .5) * 5, ly = Math.round(line / course) * course + Math.floor(hash(Math.floor((x - x0) / 5), c, seed) * 3) - 1;
+        for (let y = y0 - 40; y < ly; y++) B.cut(x, y); }
+      if (o.rubble) B.rubblePile(dir > 0 ? x1 + 4 : x0 - 4, o.baseY, o.rubble, 8, { mat: o.mat || 'cobble' });
+    };
+    // ---- reading the result ---------------------------------------------------------------------------------------------
+    B.cellList = () => [...cells.values()];
+    B.cutBox = (x0, y0, x1, y1) => { for (const e of [...cells.values()]) if (e.x >= x0 && e.x <= x1 && e.y >= y0 && e.y <= y1) cells.delete(K(e.x, e.y)); };
+    B.tops = () => [...cells.values()].filter(e => !has(e.x, e.y - 1));       // surface cells: put grass, flowers, banners here
+    // like groups(), plus per-cell uv: { key: { xy: [x,y,...], uv: [u,v,...] } } (uv 0,0 = world grid)
+    B.groupsUV = () => { const g = {}; for (const e of cells.values()) { const q = g[e.m] || (g[e.m] = { xy: [], uv: [], any: false }); q.xy.push(e.x, e.y); if (e.u != null) { q.uv.push(e.u, e.v); q.any = true; } else q.uv.push(0, 0); } return g; };
+    B.groups = () => { const g = {}; for (const e of cells.values()) (g[e.m] = g[e.m] || []).push(e.x, e.y); return g; };
+    B.backGroups = () => { const g = {}; for (const e of backs.values()) if (!cells.has(K(e.x, e.y)) || true) (g[e.m] = g[e.m] || []).push(e.x, e.y); return g; };
+    // flush(paint, paintBack): paint(key, [x,y,x,y...]) once per material
+    // paint gets a third argument, the group's uv ([u,v,...] parallel to xy, only when some cell has one): pass it on to BuildKit.paint(idx,key,'front',uv). Old two-argument callers are unaffected.
+    B.flush = (paint, paintBack) => { const g = B.groupsUV(); for (const k in g) paint(k, g[k].xy, g[k].any ? g[k].uv : undefined); if (paintBack) { const b = B.backGroups(); for (const k in b) paintBack(k, b[k]); } return cells.size; };
+    // flushKit(BuildKit, W): flush straight into the game, uv included (front, then back walls); call BuildKit.dirty(...) after
+    B.flushKit = (BK, Wd) => B.flush((key, xy, uv) => { const idx = []; for (let i = 0; i < xy.length; i += 2) idx.push(xy[i + 1] * Wd + xy[i]); BK.paint(idx, key, 'front', uv); },
+      (key, xy) => { const idx = []; for (let i = 0; i < xy.length; i += 2) idx.push(xy[i + 1] * Wd + xy[i]); BK.paint(idx, key, 'back'); });
+    B.clear = () => { cells.clear(); backs.clear(); };
+    B.size = () => cells.size;
+    // ---- judge: automatic part of docs/build-shapes.md scoring (silhouette, scale, curvature, variety). Lighting and life are by eye.
+    B.judge = (o) => {
+      o = o || {}; const L = [...cells.values()]; if (!L.length) return { score: { overall: 0 } };
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const e of L) { x0 = Math.min(x0, e.x); x1 = Math.max(x1, e.x); y0 = Math.min(y0, e.y); y1 = Math.max(y1, e.y); }
+      const top = {}; for (const e of L) if (top[e.x] == null || e.y < top[e.x]) top[e.x] = e.y;
+      // longest flat top run and longest vertical edge run
+      let flat = 0, run = 0, prev = null, ext = 0, last = null, dir = 0; const xs = Object.keys(top).map(Number).sort((a, b) => a - b);
+      for (const x of xs) { const t = top[x]; if (prev !== null && t === prev) run++; else run = 1; flat = Math.max(flat, run); prev = t; if (last !== null && t !== last) { const dd = Math.sign(t - last); if (dd && dd !== dir) ext++; dir = dd || dir; } last = t; }
+      let vert = 0; for (const e of L) { if (has(e.x - 1, e.y)) continue; let n = 1; while (has(e.x, e.y + n) && !has(e.x - 1, e.y + n)) n++; vert = Math.max(vert, n); if (!has(e.x + 1, e.y)) { } }
+      let vertR = 0; for (const e of L) { if (has(e.x + 1, e.y)) continue; let n = 1; while (has(e.x, e.y + n) && !has(e.x + 1, e.y + n)) n++; vertR = Math.max(vertR, n); }
+      vert = Math.max(vert, vertR);
+      // sharp corners: convex corner pixels whose two edges both run >= 5
+      let sharp = 0; for (const e of L) { const x = e.x, y = e.y; if (has(x, y - 1)) continue; for (const sx of [-1, 1]) { if (has(x + sx, y)) continue; let a = 0, b = 0; while (has(x - sx * (a + 1), y) && !has(x - sx * (a + 1), y - 1)) a++; while (has(x, y + b + 1) && !has(x + sx, y + b + 1)) b++; if (a >= 5 && b >= 5) sharp++; } }
+      // edge roughness (rubble): stacked top blocks per 100 columns, and outer side edges that jump 2+ px between rows per 100 rows
+      let topSteps = 0; for (let i = 0; i < xs.length;) { let j = i; while (j + 1 < xs.length && xs[j + 1] === xs[j] + 1 && top[xs[j + 1]] === top[xs[i]]) j++;   // a flat run of 3-8 px with a 2-5 px step on both ends = a stacked block
+        const len = j - i + 1, a = top[xs[i] - 1], b = top[xs[j] + 1]; if (len >= 3 && len <= 10 && a != null && b != null && Math.abs(a - top[xs[i]]) >= 2 && Math.abs(a - top[xs[i]]) <= 9 && Math.abs(b - top[xs[i]]) >= 2 && Math.abs(b - top[xs[i]]) <= 9) topSteps++; i = j + 1; }
+      const sideE = {}; for (const e of L) for (const dir of [-1, 1]) if (!has(e.x + dir, e.y) && has(e.x - dir, e.y) && outer(e.x, e.y, dir, 24)) (sideE[e.y + ':' + dir] = sideE[e.y + ':' + dir] || []).push(e.x);
+      let sideJumps = 0, sideRows = 0; for (const k in sideE) { const [yy, dir] = k.split(':').map(Number), nxt = sideE[(yy + 1) + ':' + dir]; if (!nxt) continue; sideRows++; for (const x of sideE[k]) { let best = 99; for (const q of nxt) best = Math.min(best, Math.abs(q - x)); if (best >= 2 && best <= 6) { sideJumps++; break; } } }
+      const topPer100 = +(topSteps / Math.max(1, xs.length) * 100).toFixed(1), sidePer100 = +(sideJumps / Math.max(1, sideRows) * 100).toFixed(1), framed = B.openings.filter(q => !q.sub);
+      const mats = new Set(L.map(e => e.m)).size, w = x1 - x0 + 1, h = y1 - y0 + 1;
+      const heights = xs.map(x => top[x]), mean = heights.reduce((a, b) => a + b, 0) / heights.length, sd = Math.sqrt(heights.reduce((a, b) => a + (b - mean) * (b - mean), 0) / heights.length);
+      const sc = {
+        scale: Math.round(clamp((h / HERO) / 5 * 100, 0, 100)),
+        curvature: Math.round(clamp(100 - Math.max(0, flat - 8) * 3 - Math.max(0, vert - 10) * 2 - sharp * 4, 0, 100)),
+        silhouette: Math.round(clamp(ext * 6 + sd * 1.2, 0, 100)),
+        variety: Math.round(clamp(mats * 14 + Math.min(40, Math.sqrt(sd) * 12), 0, 100)),
+        masonry: Math.round(clamp(topPer100 * 6 + sidePer100 * 1.2, 0, 100)),                      // chunky edges: rubble, stacked blocks
+        openings: Math.round(clamp(new Set(framed.map(q => q.kind)).size * 18 + framed.length * 6, 0, 100)) };   // framed openings, kinds count most
+      sc.overall = Math.round((sc.scale + sc.curvature + sc.silhouette + sc.variety + sc.masonry + sc.openings) / 6);
+      return { cells: L.length, w, h, heroHeights: +(h / HERO).toFixed(1), longestFlatTop: flat, longestVerticalEdge: vert, sharpCorners: sharp, topExtrema: ext, topSd: +sd.toFixed(1), materials: mats,
+        edgeRoughness: { topBlocksPer100Cols: topPer100, sideJumpsPer100Rows: sidePer100 }, framedOpenings: framed.length, openingKinds: [...new Set(framed.map(q => q.kind))], backCells: backs.size, score: sc };
+    };
+    return B;
+  }
+  const api = { create, hash, HERO };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BuildShapes = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+// Shape tools write uv at placement time (docs/build-shapes.md rule 16 "Texture follows the shape"): the Building Kit's Arch tool lays voussoirs (joints radial, courses = rings
+// round the opening, like B.ringMap), a diagonal Line lays its courses along its own axis. Stored in the BKUV layer (saves with the world), written the moment the shape is
+// committed, no background pass. buildkit_game.js is untouched: bkitShape remembers the last shape, bkitCommit adds the uv after it built.
+// Undo / redo carry the uv too (bkitLog records the old uv of every cell a stroke touches).
+const BPU = { last: null, B: null };
+bkitShape = extendFn(bkitShape, base => function (sh, a, to, th, m, nom) { const out = base.apply(this, arguments);
+  if (!nom && (sh === 'arch' || sh === 'line')) BPU.last = { sh, a, to, th, m, out, style: BKT.arch, mirror: BKT.mirror, axis: BKT.axis, org: !!(BKT.organic && typeof BKO_SH !== 'undefined' && BKO_SH[sh]) };
+  return out; });
+function bpuDirty(set) { let x0 = W, y0 = H, x1 = 0, y1 = 0; for (const k of set) { const x = k % W, y = (k / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } markDirty(x0 - 2, y0 - 2, x1 + 2, y1 + 2); }
+function bpuArch(q, m) {   // the same box maths as bkitShape's arch: the ring is the dragged box's outline, th px thick, inward
+  const [ax, ay] = q.a, [bx, by] = q.to, x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by), w = x1 - x0 + 1, h = y1 - y0 + 1, rx = w / 2, pt = q.style === 'pointed',
+    rise = q.style === 'round' ? h : pt ? Math.min(h, Math.max(1, Math.round(w * .9))) : Math.max(1, Math.min(rx, h)), S = y0 + rise, th = q.th, a = rx - th, rs = rise - th; let n = 0;
+  if (a < 2 || rs < 2) return 0; if (!BPU.B) BPU.B = BuildShapes.create({ seed: 3 }); const rm = BPU.B.ringMap(a, rs, th, pt ? 1.25 : 2);
+  for (const k of q.out) { if (mask[k] !== m) continue; const x = k % W, y = (k / W) | 0; let xx = x, sg = 1; if (y >= S) continue;   // the legs keep the world grid: plain piers
+    if (x < x0 || x > x1) { if (!q.mirror) continue; xx = 2 * q.axis - x; if (xx < x0 || xx > x1) continue; sg = -1; }
+    const r = rm(xx + .5 - (x0 + rx), S - y - .5); bkuvSet(x, y, Math.round(r[0] * sg) + 37, Math.round(r[1]) + 11); n++; }
+  return n; }
+function bpuLine(q, m) {   // a diagonal wall: courses parallel to its axis, joints square to it
+  const [ax, ay] = q.a, [bx, by] = q.to, dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy); if (Math.abs(dx) < 3 || Math.abs(dy) < 3 || L < 6) return 0; const cx = dx / L, cy = dy / L; let n = 0;
+  for (const k of q.out) { if (mask[k] !== m) continue; const x = k % W, y = (k / W) | 0, al = (x - ax) * cx + (y - ay) * cy, pe = -(x - ax) * cy + (y - ay) * cx; bkuvSet(x, y, Math.round(al) + 64, Math.round(pe) + 256); n++; }
+  return n; }
+bkitCommit = extendFn(bkitCommit, base => function (set, m, force) { const r = base.apply(this, arguments), q = BPU.last;
+  try { if (!BPU.off && r && r.n && q && q.out === set && !q.org && !BKL.back && !BKL.pass) { const e = BKIT.byId[m]; if (e && e.kind === 'solid') { BPU.n = q.sh === 'arch' ? bpuArch(q, m) : bpuLine(q, m); if (BPU.n) bpuDirty(set); } } } catch (e) { globalThis.softFail?.(e); }
+  return r; });
+// undo / redo keep the uv
+bkitLog = extendFn(bkitLog, base => function (k) { const r = BKT.rec; if (r && !r.seen.has(k)) { const u = bkuvAt(k % W, (k / W) | 0); if (u) (r.uv || (r.uv = [])).push(k, u[0], u[1]); } return base.apply(this, arguments); });
+const bpuUV = r => { const o = []; for (let j = 0; j < r.px.length; j += 6) { const k = r.px[j], u = bkuvAt(k % W, (k / W) | 0); if (u) o.push(k, u[0], u[1]); } return o; };
+bkitSnap = extendFn(bkitSnap, base => function (r) { const o = base.apply(this, arguments); o.uv = bpuUV(r); return o; });
+bkitRestore = extendFn(bkitRestore, base => function (r) { base.apply(this, arguments); for (let j = 0; j < r.px.length; j += 6) bkuvClr(r.px[j] % W, (r.px[j] / W) | 0);
+  if (r.uv) for (let j = 0; j < r.uv.length; j += 3) bkuvSet(r.uv[j] % W, (r.uv[j] / W) | 0, r.uv[j + 1], r.uv[j + 2]); });
 // ---- Ancestor City (futuristic biome, island 5; docs/city.md) ----
 // Biome index CTI (Biomes.IDS 'futuristic'). The whole city is generated only on purpose: island 5 (story) or the
 // debug "Whole world: Futuristic" choice. Everything here is generation-time or event-time; per-frame work is bounded.
@@ -88139,7 +88733,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="3250b7e46af0";
+<script>window.GD_BUILD="ec87320173f1";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
