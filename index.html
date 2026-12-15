@@ -10188,8 +10188,34 @@ function r3dDraw(){
   r3dBlit(f,0,0,4);
   r3dGear('drawFront',5);
   if(R3D_SELOUT) r3dRim();
+  if(R3DO.on) r3dOutline(rig32,RIGW,RIGH,rigL,1);
   rigG.putImageData(rigImg,0,0);
 }
+// ---- the hero's clean outline (user, Kyora comparison: "every object that matters has a clear 1 px dark own-colour outline"):
+// the rig's own ring is a soft light-side/dark-side tone and the backlight rim tints it orange in torch light, so he read as
+// an unoutlined blob. After the whole rig is drawn (body, gear, held tool) every silhouette pixel is set to ONE dark tone of
+// the colour just inside it (edgeTone's 28 %, a lean to violet, never black). Art that has no ring of its own (a tool, a pack,
+// a hat) gets a ring pixel outside it, but not into a gap of 1 px (that would turn thin parts into a mesh). Once per rig
+// draw over the 128x64 buffer: about 0.1 ms. add=0: only retone the ring that is there (villager bakes, trimmed frames).
+const R3DO={on:true,k:.27,ratio:.64,ms:0,n:0,add:[]};
+function r3dOutline(P,W,H,Ly,add){ const t0=performance.now(), K=R3DO.k, A=R3DO.add; A.length=0; let nA=0;
+  const lum=c=>(c&255)*.299+(c>>8&255)*.587+(c>>16&255)*.114, tone=c=>{ const k=K, r=(c&255)*k*.92+6, g=(c>>8&255)*k*.8+3, b=(c>>16&255)*k*1.05+14; return (0xff000000|Math.min(255,Math.round(b))<<16|Math.min(255,Math.round(g))<<8|Math.min(255,Math.round(r)))>>>0; };
+  const op=i=>P[i]>>>24>40, edge=i=>!op(i-1)||!op(i+1)||!op(i-W)||!op(i+W);
+  for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++){ const i=y*W+x; if(!op(i)||!edge(i)) continue;
+    // the colour just inside: the brightest opaque neighbour that is not itself on the silhouette (else the brightest)
+    let ref=0, rl=-1, any=0, al=-1; for(let k=0;k<4;k++){ const j=k===0?i-1:k===1?i+1:k===2?i-W:i+W; if(!op(j)) continue; const l=lum(P[j]); if(l>al){ al=l; any=P[j]; } if(!edge(j)&&l>rl){ rl=l; ref=P[j]; } }
+    if(!ref){ ref=any; rl=al; } if(!ref) continue;
+    if(lum(P[i])<=rl*R3DO.ratio||!add) A[nA++]=i|0, A[nA++]=tone(ref);      // already a ring: the one dark tone
+    else { A[nA++]=-1-i; A[nA++]=tone(P[i]); } }                          // art with no ring of its own: a ring outside it
+  for(let q=0;q<nA;q+=2){ let i=A[q]; if(i>=0){ P[i]=A[q+1]; continue; } i=-1-i; const c=A[q+1];
+    for(let k=0;k<4;k++){ const j=k===0?i-1:k===1?i+1:k===2?i-W:i+W; if(j<W||j>=W*(H-1)||P[j]>>>24) continue;
+      // not into a 1 px gap between two parts: air whose far side is also art stays open
+      const o=j-i, f=j+o; const jx=j%W; if(!jx||jx===W-1||(f>=0&&f<W*H&&op(f))) continue; P[j]=c; if(Ly) Ly[j]=Ly[i]; } }
+  R3DO.ms+=performance.now()-t0; R3DO.n++; }
+// a trimmed rig frame (villager bake) with one pixel of room round it, outlined like the hero
+function r3dOutlineFrame(f){ const w=f.w+2, h=f.h+2, P=new Uint32Array(w*h); for(let y=0;y<f.h;y++) P.set(f.pix.subarray(y*f.w,y*f.w+f.w),(y+1)*w+1);
+  r3dOutline(P,w,h,null,1); return {w,h,ox:f.ox+1,oy:f.oy+1,pix:P}; }
+window.__heroOutline=R3DO;
 // ---- backlight (docs/art-style.md): the hero's edge pixels that face a nearby light take its colour, like a rim of light
 // round him. Not his own torch or gear lights (closer than 14 px). The light list is the one Lighting2 got this frame.
 // Cost: one pass over the 64x64 rig buffer when a light is in reach, nothing otherwise.
@@ -10288,7 +10314,7 @@ function r3dVlBake(v,key,force){
   const rk='r3d:'+key; let b=v.bake.get(rk); if(b) return b;
   const m=/^([a-z]+)(\d*)(?:~(\w+))?$/.exec(key); if(!m) return null; let pose=r3dVlPose(m[1],+m[2]||0); if(!pose) return null; if(m[3]&&typeof npmApply==='function') pose=npmApply(pose,m[3]);   /* a mood shared with the hero (npcmood_game.js) */
   if(!force&&VL.bakeBudget<=0) return null; VL.bakeBudget--; VL.stats.bakeN++;
-  const L=r3dVlLook(v), f=Rig3D.render(pose,L,1,{chains:Rig3D.restChains(pose,L)}); if(!f.w) return null;
+  const L=r3dVlLook(v); let f=Rig3D.render(pose,L,1,{chains:Rig3D.restChains(pose,L)}); if(!f.w) return null; if(R3DO.on) f=r3dOutlineFrame(f);   // the same one clean outline as the hero (once per bake)
   const c=document.createElement('canvas'); c.width=f.w; c.height=f.h; const g=c.getContext('2d'); g.putImageData(Rig3D.toImageData(f,g),0,0);
   b={c,ox:f.ox,oy:f.oy}; v.bake.set(rk,b); return b; }
 // @@RIG3D-GLUE end
@@ -86716,7 +86742,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="895ef95ef216";
+<script>window.GD_BUILD="a35e780a2500";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
