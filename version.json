@@ -1,1 +1,1 @@
-{"build": "93a22c75a9b6", "commit": "78b17aa6ad79850cf6c5d50dc3c8362ae282c732", "changes": ["Kit masonry is never a regular grid: irregular courses, blocks, joints, chips, cracks, bulge; tiles, plaster a"]}
+{"build": "4c92e62153b1", "commit": "83d5a4fe4c841bb11015ecf43c6b2aa7113e2b7f", "changes": ["Pixel-perfect outline on built material: no doubled diagonal steps, no corner-only outline"]}
