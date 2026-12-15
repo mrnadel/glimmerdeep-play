@@ -1,1 +1,1 @@
-{"build": "173c28e241d3", "commit": "3e87d7d03a22ad5f85ac4ae4a06ed01a79a31cee", "changes": ["Cast shadow of foreground rock on cave back walls (baked in shade, no per-frame cost); QA harness runs on Linu"]}
+{"build": "496ad1d9a484", "commit": "013d036032669bdd3082d4a0b2ecdd0303def48b", "changes": ["Feedback: cap save and extra images so a report stays under what the cloud function takes (12 MB body overload"]}
