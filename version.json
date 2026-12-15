@@ -1,1 +1,1 @@
-{"build": "6ebd5c903b44", "commit": "009ca7d1df540a73733b2d06060e815b8d4d79f8", "changes": ["Fix merge markers in feedback panel and docs"]}
+{"build": "512c1413ac5a", "commit": "a9fc7b256945277285e5a86fb74c1d8d93bbca1b", "changes": ["Title menu: debug icon opens a custom map picker (stages)", "publish_pages: keep 6 min between publishes (GitHub Pages ~10 builds/hour), documented", "Go live on every push to main (Action), cloud-safe publish + bootcheck, Stop hook keeps agents pushing", "CLAUDE.md: cloud sessions run publish_pages.py themselves, never assume no access"]}
