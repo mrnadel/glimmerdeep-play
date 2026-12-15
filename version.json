@@ -1,1 +1,1 @@
-{"build": "a19dbe6f358c", "commit": "3da4e9c6a4c038f45f96bcc159117b84154486be", "changes": ["Doors: open and shut only with E, shut blocks the player and everything"]}
+{"build": "34f669eeec14", "commit": "62305a16b471adf808b9a5cfc8c0cbc48c5200e6", "changes": ["Feedback: Supabase cloud pipeline (edge functions, report-back helper, game default URL, docs)"]}
