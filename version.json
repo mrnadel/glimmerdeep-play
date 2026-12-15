@@ -1,1 +1,1 @@
-{"build": "dbff46911f54", "commit": "5c6a13dbcf82ee603e42c49d5448a496ffe654cc", "changes": ["Build mode: organic bricks for the free brush, Shift squares/circles, Esc cancels a drag"]}
+{"build": "4c1319cd68d1", "commit": "7371295b502250cf00c6fdebb1f27c2c624294c8", "changes": ["Build mode: Ctrl+wheel / slider size now sizes the dab of block items too", "buildkit: back under the 1000-line limit"]}
