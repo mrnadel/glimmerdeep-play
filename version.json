@@ -1,1 +1,1 @@
-{"build": "d50f48ca27cd", "commit": "a72e5221a27c82d010330bbefef0cd3104838a11", "changes": ["playbot runs in a cloud container; seed fingerprints renewed for GEN 20", "Home goes three layers deep (GEN 20): Crystal Hollows under the first map; seed fingerprints renewed"]}
+{"build": "7a80ae28ce8c", "commit": "64ea0107c80f932e2efd36e8aae4eb170959e035", "changes": ["Place on slopes: banner snaps to ground, kingdom pieces fit curved slopes, defence slots skip buildings, furni", "docs: pacing and analytics refreshed by the bot run"]}

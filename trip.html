@@ -15457,8 +15457,9 @@ function fuPlan(kind,tx,ty,free){ const K=fuK(kind), P=fuP(kind); tx=Math.round(
   const fake={k:kind,x,y,w,h,id:kind==='candle'?FU.uid:-1};
   const sup=fuSupport(fake,x,y), bur=fuBuried(fake,x,y,K.place==='wall'||K.place==='ceiling'?0:2)>0, ov=fuOverlap(x,y,w,h,null,K.place!=='rug'?true:false,fake), ovR=K.place==='rug'&&FU.list.some(o=>fuK(o.k).place==='rug'&&o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y);
   const occ=K.back?FU.list.some(o=>fuK(o.k).place==='wall'&&o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y):K.place==='rug'?ovR:!!ov, out=x<1||y<1||x+w>=W-1||y+h>=H-3;
-  const why=far?'out of reach':out?'blocked':bur?'blocked':!sup?(K.place==='wall'?'needs a wall behind':K.place==='ceiling'?'needs a ceiling':'needs a floor'):occ?'occupied':'';
-  return {kind,x,y,w,h,ok:!why,why}; }
+  const by=occ&&!K.back&&K.place!=='rug'&&ov?ov:occ?FU.list.find(o=>o.x<x+w&&o.x+o.w>x&&o.y<y+h&&o.y+o.h>y&&(K.back?fuK(o.k).place==='wall':fuK(o.k).place==='rug')):null;
+  const why=far?'out of reach':out?'past the edge of the map':bur?'inside the ground':!sup?(K.place==='wall'?'needs a wall behind':K.place==='ceiling'?'needs a ceiling':'needs a floor'):occ?'occupied'+(by?' by '+String(by.k).replace(/_/g,' '):''):'';
+  return {kind,x,y,w,h,ok:!why,why,by:by?by.id:undefined}; }
 function fuPlace(p,free){ const K=fuK(p.kind); FU.auto=0; const rr=stampProp(p.kind,p.x,p.y+p.h); if(!rr) return null;
   const o=FU.list.find(q=>q.x===rr.x&&q.y===rr.y&&q.k===p.kind); if(!o) return null; o.gen=0; o.chk=1; FU.stats.placed++;
   if(K.container&&typeof chests!=='undefined'&&!fuChestRec(o)){ o.cid='chest@'+o.x+','+fuYb(o)+'#'+o.id; chests.push({id:o.cid,x:o.x,y:o.y,w:o.w,h:o.h}); }
@@ -15466,7 +15467,7 @@ function fuPlace(p,free){ const K=fuK(p.kind); FU.auto=0; const rr=stampProp(p.k
   if(typeof VFX!=='undefined'&&K.place!=='wall'&&K.place!=='ceiling') try{ VFX.emit('land_dust',o.x+o.w/2,fuYb(o),{power:.5}); }catch(_){ globalThis.softFail?.(_); }
   return o; }
 function fuUseItem(G,it,inp,kind){ if(!inp.pressed) return; const t=target(), p=fuPlan(kind,t.x,t.y);
-  if(!p.ok&&kind==='candle'&&p.why==='occupied'&&fuCandleCycle(p,t)) return;   // a candle placed onto a candle turns it into the next look
+  if(!p.ok&&kind==='candle'&&/^occupied/.test(p.why)&&fuCandleCycle(p,t)) return;   // a candle placed onto a candle turns it into the next look
   if(!p.ok){ if(typeof HUD2!=='undefined'){ HUD2.denySlot(hsel); HUD2.showLabel(Items.name(it),p.why,'#ff7a62'); } fuSnd('tick',.4,t.x,t.y,{pitch:.7}); return; }
   if(fuPlace(p)) G.consume(it,1); }
 function fuGhostKind(){ if(typeof itSel!=='function'||typeof Items==='undefined') return null; const st=itSel(), d=st&&Items.def(st); return d&&d.fuKind||null; }
@@ -44607,7 +44608,8 @@ if(typeof lsGen === 'function') lsGen = extendFn(lsGen, prev => function(){ if(s
 // ---- and under home nothing from a later age either (user, 2026-12-08): no timber mine, lamps, carts, casks, crates or benches. Camp fires,
 // bedrolls, standing stones and the chests that hold your first finds stay. Only while the land is built: what you place is yours
 const SG_LATER = /^(lantern|minecart|barrel|crate|workbench|table|chair|bookshelf)/, sgBare = () => sgOn() && RD.place === 'home' && !RDG.ready;
-if(typeof fuNew === 'function') fuNew = extendFn(fuNew, base => function(k){ return sgBare() && SG_LATER.test(k) ? null : base.apply(this, arguments); });
+// only what the land builds is held back (a builder runs with FU.auto up, or asks for gen): a piece the player sets down with the placement system is his, bare land or not (docs/furniture.md)
+if(typeof fuNew === 'function') fuNew = extendFn(fuNew, base => function(k, x0, yb, opt){ return sgBare() && SG_LATER.test(k) && (FU.auto > 0 || (opt && opt.gen)) ? null : base.apply(this, arguments); });
 if(typeof ugRooms === 'function') ugRooms = extendFn(ugRooms, base => function(){ if(!sgOn() || RD.place !== 'home') return base.apply(this, arguments); const was = UG.on; UG.on = false; try{ return base.apply(this, arguments); }finally{ UG.on = was; } });
 // ---- no one is stuck with the first spear (user, 2026-12-08: "they might find items in map which are better or craft them. the player
 // progresses how they like"): what you open out there often holds a weapon, mostly a small step up
@@ -72342,9 +72344,31 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Roo
   P.wallId = roomId => roomId + '/w';
   P.wallHpNow = () => { const h = P.home(); return h ? Object.assign({}, h.hp) : {}; };
   // the banner: placed on the ground with its claim wholly inside the place; one per place
+  // what a foot stands on: solid earth or block, or the top of a one-way platform (a plank deck, a timber floor)
+  const standOn = (x, y) => { x |= 0; y |= 0; return solid(x, y) || (typeof platTop === 'function' && x > 0 && x < W && y > 1 && y < H && !!platTop(x, y)); };
+  P.standOn = standOn;
+  // the air row just over the ground nearest (x, y0): up to `up` rows are climbed out of the ground, up to `down` rows are fallen through air.
+  // { ok, y } or { ok: false, why: 'inside the ground' | 'no ground here' } (a point inside a hill or terrace is lifted onto its top, a point in the air drops onto the ground)
+  P.surfaceAt = (x, y0, up, down) => { x = Math.round(x); let y = Math.round(y0), k = 0; while (standOn(x, y) && k++ < up) y--;
+    if (standOn(x, y)) return { ok: false, why: 'inside the ground' };
+    for (k = 0; !standOn(x, y + 1) && k < down && y < H - 3; k++) y++;
+    return standOn(x, y + 1) ? { ok: true, y } : { ok: false, why: 'no ground here' }; };
+  // the banner is set where the mouse is, on the ground, or on a built floor: a point inside the ground is lifted onto it, a point in the air drops
   P.plant = (x, y) => { const h0 = cur(); if (h0 && h0.banner) return { ok: false, why: 'one banner' }; const claim = HomeStage.claimOf(x, y, W); if (!claim) return { ok: false, why: 'edge' };
-    if (solid(x, y) || !solid(x, y + 1)) return { ok: false, why: 'ground' };
-    const h = P.home(true); h.banner = { id: 'hb' + h.id.slice(1), x: Math.round(x), y: Math.round(y) }; h.claim = claim; RM.setClaim(h.id, claim); return { ok: true, id: h.banner.id, claim }; };
+    const s = P.surfaceAt(x, y, 24, 24); if (!s.ok) return s; y = s.y; const claim2 = HomeStage.claimOf(x, y, W);
+    const h = P.home(true); h.banner = { id: 'hb' + h.id.slice(1), x: Math.round(x), y: Math.round(y) }; h.claim = claim2; RM.setClaim(h.id, claim2); return { ok: true, id: h.banner.id, claim: claim2 }; };
+  // where a defence stands on the slot dx px from the banner: the ground there (a slope or a built floor too), and clear of what is built: { ok, y } or { ok: false, why, at }.
+  // Not clear = a wall of stone, block or a kingdom piece across the body (a defence is 'half' wide each way, 21 rows tall), or a roof over it (inside a hall).
+  P.slotSpot = dx => { const h = cur(); if (!h || !h.banner) return { ok: false, why: 'no banner' }; const x = h.banner.x + dx, half = HomeStage.SLOT.half;
+    if (x - half < 1 || x + half > W - 1) return { ok: false, why: 'edge', at: { x, y: h.banner.y } };
+    const g = P.surfaceAt(x, h.banner.y, 40, 60); if (!g.ok) return { ok: false, why: g.why, at: { x, y: h.banner.y } }; const y = g.y;
+    // a wall: a side column whose ground stands steeper than 45 degrees over the slot's centre (a slope up to 45 degrees is ground, not a wall)
+    const top = c => { let t = y - 46; while (t < y + 8 && !solid(c, t)) t++; return t; };
+    for (const d of [half / 2, half]) for (const sg of [-1, 1]) if (y - top(Math.round(x + sg * d)) > d * 1.1 + 3) return { ok: false, why: 'a wall is in the way', at: { x: Math.round(x + sg * d), y: y - 12 } };
+    if (typeof Kingdom !== 'undefined' && Kingdom.now) for (const r of Kingdom.now.list()) { const f = Kingdom.foot(r); if (f.x0 < x + half && f.x1 > x - half && f.y0 < y && f.y1 > y - 21) return { ok: false, why: 'taken by ' + String(Kingdom.DEFS[r.def].name).toLowerCase(), at: { x, y: y - 12 } }; }
+    let roof = 0; for (let yy = y - 24; yy >= y - 52; yy -= 4) if (solid(x, yy)) roof++;
+    if (roof >= 2) return { ok: false, why: 'under a roof', at: { x, y: y - 40 } };
+    return { ok: true, y }; };
   Content.item({ id: 'home_banner', name: 'Home banner', type: 'placeable', kind: 'homebanner', stack: 1, rarity: 1, color: '#c8503c',
     desc: 'A banner on a pole. Planted at home it claims the ground around it.', source: 'Made at the workbench from cloth and sticks.',
     onUse(G2, it, inp) { if (!inp.pressed) return; const t = target(); let x = t.x, y = t.y, k = 0; while (k++ < 40 && !solid(x, y + 1) && y < H - 6) y++;
@@ -72467,7 +72491,7 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Hom
   const home = () => HS.home();
   const banner = () => { const h = home(); return h && h.banner ? h : null; };
   const hostile = m => m && !m.dead && !m.hidden && (m.ring || m.ringGroup || m.te || m.teLeader);
-  const groundAt = (x, y0) => { x = Math.round(x); for (let y = Math.round(y0) - 24; y < y0 + 40; y++) if (solid(x, y + 1) && !solid(x, y)) return y; return null; };
+  const groundAt = (x, y0) => { const g = HS.surfaceAt(x, y0, 40, 60); return g.ok ? g.y : null; };          // the air row over the ground (slopes and built floors too), null when there is none
   P.pos = rec => { const h = banner(); if (!h) return null; const x = h.banner.x + rec.dx, y = groundAt(x, h.banner.y); return y == null ? null : { x, y }; };
   // all the slots of the home's stage, with who stands on each
   P.slots = () => { const h = home(), st = h ? h.stage : 'cave', used = {}; for (const r of S.list) used[r.slot] = r.id;
@@ -72479,11 +72503,11 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Hom
     const px = atX == null ? player.x + player.w / 2 : atX;
     const free = P.slots().filter(s => s.own === d.own && !s.taken && (!slotId || s.id === slotId)).sort((a, b) => Math.abs(h.banner.x + a.dx - px) - Math.abs(h.banner.x + b.dx - px));
     if (!free.length) return { ok: false, why: 'slots' };
-    for (const s of free) { if (groundAt(h.banner.x + s.dx, h.banner.y) == null) continue;
+    let why = 'ground'; for (const s of free) { const sp = HS.slotSpot(s.dx); if (!sp.ok) { why = sp.why; continue; }          // a slot with no ground, or inside a building, is skipped for the next one
       if (dry) return { ok: true, slot: s.id, dx: s.dx };
       const rec = D.make(defId, s.id, s.dx, ++S.nid); S.list.push(rec); h.used[s.id] = rec.id; S.flags.defences5a = true; syncFlag();
       try { const p = P.pos(rec); snd('place', .6, p.x, p.y, { pitch: .9 }); } catch (e) { globalThis.softFail?.(e); } return { ok: true, id: rec.id, slot: s.id }; }
-    return { ok: false, why: 'ground' }; };
+    return { ok: false, why }; };
   // the ghost of a held defence: where P.place would put it (a dry run: nothing is taken or changed) { ok, why, x, y (the last air row above the ground), def }
   P.plan = (defId, atX) => { const h = banner(), r = P.place(defId, atX, null, true); if (!r.ok) return r; const x = h.banner.x + r.dx, y = groundAt(x, h.banner.y); return { ok: true, x, y, slot: r.slot, def: defId }; };
   const drop = rec => { const h = home(); S.list = S.list.filter(r => r !== rec); if (h && h.used[rec.slot] === rec.id) delete h.used[rec.slot]; };
@@ -72787,7 +72811,7 @@ const Defences2 = (() => {
 // ---------- the page part ----------
 if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof HomeStage !== 'undefined' && typeof Defences !== 'undefined' && Defences.now && Defences.now.S && typeof cbUpdate === 'function') {
   const P = Defences.now, S = P.S, D = Defences, V = Defences2, HS = HomeStage.now, home = () => HS.home(), banner = () => { const h = home(); return h && h.banner ? h : null; };
-  const groundAt = (x, y0) => { x = Math.round(x); for (let y = Math.round(y0) - 24; y < y0 + 40; y++) if (solid(x, y + 1) && !solid(x, y)) return y; return null; };
+  const groundAt = (x, y0) => { const g = HS.surfaceAt(x, y0, 40, 60); return g.ok ? g.y : null; };
   // ---- clans: a clan of that culture at standing 61 or more (Allied)
   const allied = culture => { try { const st = window.__clans && __clans.state && __clans.state(); return !!st && Object.values(st.clans || {}).some(c => c.culture === culture && c.standing >= 61); } catch (e) { return false; } };
   V.allied = allied;
@@ -72800,12 +72824,12 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Hom
     const cand = all.filter(s => !s.taken && (!slotId || s.id === slotId) && (d.span < 2 || (byId[nextOut(s.id)] && !byId[nextOut(s.id)].taken)))
       .map(s => { const s2 = d.span > 1 ? byId[nextOut(s.id)] : null; return { s, s2, dx: s2 ? (s.dx + s2.dx) / 2 : s.dx }; }).sort((a, b) => Math.abs(h.banner.x + a.dx - px) - Math.abs(h.banner.x + b.dx - px));
     if (!cand.length) return { ok: false, why: 'slots' };
-    for (const c of cand) { if (groundAt(h.banner.x + c.dx, h.banner.y) == null) continue;
+    let why = 'ground'; for (const c of cand) { const sp = HS.slotSpot(c.dx); if (!sp.ok) { why = sp.why; continue; }
       if (dry) return { ok: true, slot: c.s.id, dx: c.dx };
       const rec = D.make(defId, c.s.id, c.dx, ++S.nid); if (c.s2) { rec.slot2 = c.s2.id; h.used[c.s2.id] = rec.id; } S.list.push(rec); h.used[c.s.id] = rec.id; S.flags.defences5a = true;
       try { const f = window.__tevents && __tevents.flags; if (f) f.defences5a = true; } catch (e) { globalThis.softFail?.(e); }
       try { const p = P.pos(rec); snd('place', .6, p.x, p.y, { pitch: .9 }); } catch (e) { globalThis.softFail?.(e); } return { ok: true, id: rec.id, slot: c.s.id, slot2: c.s2 ? c.s2.id : null }; }
-    return { ok: false, why: 'ground' }; });
+    return { ok: false, why }; });
   const freeSecond = fn => function (id) { const rec = P.find(id), s2 = rec && rec.slot2, r = fn.apply(this, arguments); if (s2) { const h = home(); if (h && h.used[s2] === id) delete h.used[s2]; } return r; };
   P.pick = freeSecond(P.pick); P.destroy = freeSecond(P.destroy);
   // ---- the banner wall: E with a clan banner in the pack hangs it (up to four); each cuts clan raids by 10%
@@ -72987,6 +73011,7 @@ const Kingdom = (() => {
       case 'trapdoor': if (rec.open) break; // falls through to the table
       default: for (const [o, w, up] of K.TOPS[d.id] || []) out.push([r.x0 + o, Math.min(r.x1, r.x0 + o + w), r.y1 - up]); }
     return out; };
+  K.above = (q, y) => ({ x0: q.x0, x1: q.x1, y0: q.y0, y1: Math.min(q.y1, y) });          // the part of a box over the feet row y
   K.overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
   // a refusal that names what is in the way, with the middle of the overlap (`at`) for the ghost's red marker
   K.taken = (o, r) => { const f = K.foot(o); return { ok: false, why: 'taken by ' + String(K.DEFS[o.def].name || o.def).toLowerCase(), by: o.id, at: { x: Math.max(r.x0, f.x0) + Math.min(r.x1, f.x1) >> 1, y: Math.max(r.y0, f.y0) + Math.min(r.y1, f.y1) >> 1 } }; };
@@ -72997,7 +73022,7 @@ const Kingdom = (() => {
     if (d.at === 'g') { const rr = K.rect(rec), pts = d.role === 'bridge' || d.role === 'zip' ? [rr.x0 + 1] : [rr.x0 + 1, rr.x1 - 2, rr.x0 + (rr.x1 - rr.x0 >> 1)], gr = ctx.ground || ctx.solid; for (const px of pts) if (!gr(px, y)) return { ok: false, why: 'no floor here', at: { x: px, y } }; }
     for (const o of ctx.pieces) { const od = K.DEFS[o.def]; if ((d.role === 'roof') !== (od.role === 'roof')) continue;          // a roof is a ceiling: it lies over walls, doors and what stands under it (only another roof is in its way)
       if (od.role === 'foundation' || od.role === 'plate' || d.role === 'foundation' || d.role === 'plate') { if (od.role === d.role && K.overlap(r, K.foot(o))) return K.taken(o, r); continue; }
-      if (K.overlap(d.role === 'roof' ? K.body(rec) : r, od.role === 'roof' ? K.body(o) : K.foot(o))) return K.taken(o, r); }
+      if (K.overlap(d.role === 'roof' ? K.body(rec) : K.above(r, y), od.role === 'roof' ? K.body(o) : K.above(K.foot(o), o.y))) return K.taken(o, r); }          // only what stands over the ground counts: the drawbridge's 8 px of deck under the ground line is not in a neighbour's way
     if (ctx.hero && K.block(Object.assign(rec, { rubble: false, open: false })) && K.overlap(K.body(rec), ctx.hero)) return { ok: false, why: 'you are in the way', at: { x: ctx.hero.x0 + ctx.hero.x1 >> 1, y: ctx.hero.y0 + ctx.hero.y1 >> 1 } };
     return { ok: true, x: rec.x, y: rec.y }; };
   // hurt a piece: returns what happened. A foundation stone cannot be targeted. At 0 a piece is rubble (it never vanishes, and a refund is always there).
@@ -73056,9 +73081,31 @@ if (typeof Content !== 'undefined' && typeof Items !== 'undefined' && typeof Roo
     return Object.assign({}, A, { solid: solid2, doors: doors2, pieces: pieces2 }); }); }
   // ---- placing and taking up
   // plan(): where the piece would stand and whether it fits, changing nothing (the ghost draws from it; place() commits it)
-  const plan = (defId, tx, ty) => { const d = D[defId]; if (!d) return { ok: false, why: 'unknown' }; const dir = tx >= player.x + player.w / 2 ? 1 : -1; let x = Math.round((tx - d.w / 2) / Kingdom.TILE) * Kingdom.TILE, y;
-    if (d.at === 'a') { const g = groundAt(tx, ty); y = g == null ? Math.round((ty + d.h / 2) / Kingdom.TILE) * Kingdom.TILE : g + 1 - Kingdom.TILE * Math.round((g + 1 - (ty + d.h / 2)) / Kingdom.TILE); } else { y = groundAt(tx, ty); if (y == null) return { ok: false, why: 'no floor here', at: { x: Math.round(tx), y: Math.round(ty) } }; y++; if (d.role === 'bridge') x = Math.round(tx / Kingdom.TILE) * Kingdom.TILE; }
-    const r = Kingdom.canPlace(defId, x, y, ctx(), dir); r.dir = dir; r.px = x; r.py = y; return r; };
+  // A piece that stands on the ground is fitted to it (user, 2026-12-15: pieces refused on curved slopes, banner and defences refused): the first try is the old one (the 7 px grid, the ground row under the mouse); when that is
+  // refused for the ground (a wall in the way, no floor), the best nearby ground is searched: the footing slid up to 7 px either way, the feet set between the highest and the lowest ground under the body, so a gentle slope
+  // (up to 45 degrees: a rise of at most the piece's width) is stood on, the high side sunk into it a little and the low side hanging a little. A bridge, zipline and foundation keep their own rules.
+  const colSurf = (c, y0, up, down) => { c |= 0; let y = y0 - up; while (y < y0 + down && !standOn(c, y)) y++; return y < y0 + down ? y : y0 + down; };          // the first row a foot stands on, from `up` rows over y0
+  let fitMemo = {};
+  const fitPlan = (defId, d, tx, ty, dir, g0) => { const T = Kingdom.TILE, w = d.w, x1 = Math.round(tx - w / 2) / T, memo = new Map();
+    const sf = c => { let v = memo.get(c); if (v == null) { v = colSurf(c, g0, w + 12, w + 12); memo.set(c, v); } return v; };
+    const cands = [], offs = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 10, -10, 14, -14];
+    for (const o of offs) { const x = Math.round(x1) * T + o; let mn = 1e9, mx = -1e9; for (let c = x; c < x + w; c += 2) { const v = sf(c); if (v < mn) mn = v; if (v > mx) mx = v; } const v = sf(x + w - 1); if (v < mn) mn = v; if (v > mx) mx = v;
+      cands.push({ x, mn, mx, cost: (mx - mn) * 2 + Math.abs(o) }); }
+    cands.sort((a, b) => a.cost - b.cost); let last = null, tried = 0;
+    for (const c of cands) { if (c.mx - c.mn > Math.max(w, 7)) { if (!last) last = { ok: false, why: 'too steep', at: { x: c.x + (w >> 1), y: c.mn } }; continue; } if (tried++ >= 6) break;
+      const y = Math.round((c.mn + c.mx) / 2), tol = (c.mx - c.mn >> 1) + 1, cx = ctx(), sol = cx.solid, below = (x, yy) => sol(x, yy) && yy < sf(x | 0);
+      const r = Kingdom.canPlace(defId, c.x, y, Object.assign(cx, { solid: below, ground: (x, yy) => Math.abs(sf(x | 0) - yy) <= tol }), dir);
+      if (r.ok) return r; if (!last || last.why === 'too steep') last = r; }
+    return last; };
+  const plan = (defId, tx, ty) => { const d = D[defId]; if (!d) return { ok: false, why: 'unknown' }; const dir = tx >= player.x + player.w / 2 ? 1 : -1; let x = Math.round((tx - d.w / 2) / Kingdom.TILE) * Kingdom.TILE, y, g = null;
+    if (d.at === 'a') { g = groundAt(tx, ty); y = g == null ? Math.round((ty + d.h / 2) / Kingdom.TILE) * Kingdom.TILE : g + 1 - Kingdom.TILE * Math.round((g + 1 - (ty + d.h / 2)) / Kingdom.TILE); }
+    else { g = groundAt(tx, ty); y = g; if (y == null) return { ok: false, why: 'no floor here', at: { x: Math.round(tx), y: Math.round(ty) } }; y++; if (d.role === 'bridge') x = Math.round(tx / Kingdom.TILE) * Kingdom.TILE; }
+    let r = Kingdom.canPlace(defId, x, y, ctx(), dir); r.dir = dir; r.px = x; r.py = y;
+    if (!r.ok && d.at === 'g' && d.role !== 'bridge' && d.role !== 'zip' && (r.why === 'wall in the way' || r.why === 'no floor here')) {
+      const key = defId + '|' + Math.round(tx) + '|' + Math.round(ty) + '|' + (player.x | 0) + '|' + (player.y | 0) + '|' + S.list.length, now = performance.now();          // the ghost asks every frame: the search is kept for a moment
+      if (fitMemo.key === key && now - fitMemo.t < 200) return fitMemo.r;
+      const f = fitPlan(defId, d, tx, ty, dir, y); if (f) { f.dir = dir; f.px = f.ok ? f.x : x; f.py = f.ok ? f.y : y; r = f; } fitMemo = { key, t: now, r }; }
+    return r; };
   KG.plan = plan;
   const place = (defId, tx, ty) => { const d = D[defId], r = plan(defId, tx, ty); if (!r.ok) return r; const dir = r.dir;
     const rec = Kingdom.make(defId, r.x, r.y, ++S.nid, where()); rec.dir = dir; if (d.role === 'lift') rec.ly = rec.y; S.list.push(rec); S.flags.placed = true; KG.dirty(); touch(rec);
@@ -87018,7 +87065,7 @@ RDX.rdFrame = extendFn(RDX.rdFrame, base => function(dt){ base.apply(this, argum
 })();
 </script>
 
-<script>window.GD_BUILD="d50f48ca27cd";
+<script>window.GD_BUILD="7a80ae28ce8c";
 // "New version" bar for the PUBLISHED game only: tools/publish_pages.py appends this file to index.html and
 // trip.html after it sets window.GD_BUILD, and writes version.json {build} next to them. The dev page never has it
 // (it reloads on save by itself). Checks once a minute while the tab is visible and whenever the tab comes back.
