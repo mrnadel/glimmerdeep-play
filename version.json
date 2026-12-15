@@ -1,1 +1,1 @@
-{"build": "4c1319cd68d1", "commit": "7371295b502250cf00c6fdebb1f27c2c624294c8", "changes": ["Build mode: Ctrl+wheel / slider size now sizes the dab of block items too", "buildkit: back under the 1000-line limit"]}
+{"build": "b217cba31f83", "commit": "c18ff43fc9116f8110bf7f07ab86cc6f42f92946", "changes": ["Explicit masonry for library shapes: uv cells become brick lattices (courses, staggered bricks, joints), uv-le"]}
