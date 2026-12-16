@@ -1,1 +1,1 @@
-{"build": "898b918037ff", "commit": "5632ab2786d2bd3f2c1398ec9a64dec3aefbad98", "changes": ["Building: bucket preview no longer flickers in open air; brush cursor is always a circle"]}
+{"build": "49e3ab1062be", "commit": "b297624b0785b2d8b94439573e1245fd8ef8f6da", "changes": ["Sky shafts draw over the hero and every body (deferred to after the actor layers), and are smooth: blurred fie"]}
