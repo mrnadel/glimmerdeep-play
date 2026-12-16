@@ -1,1 +1,1 @@
-{"build": "8e4f94b18bba", "commit": "7913bca547756e6eeb0e3cd0382930697cdd40aa", "changes": ["Trunk mouths: time the carve (CAV.stats.mouthMs)", "Underground: trunk-route tunnel network (surface mouth to a big cavern per layer), dead-end chambers, loops, o"]}
+{"build": "509cb3466b98", "commit": "e2e66f9d4b47c12fffedc6ef10e6fb1b0d27a30e", "changes": ["Cave-ins: rubble plugs (full, half with crawl slit, ore, shaft) on some trunk and branch routes, 0-3 per world"]}
