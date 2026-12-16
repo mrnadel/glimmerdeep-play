@@ -1,1 +1,1 @@
-{"build": "f69acfe9352b", "commit": "c107f0c96cb6a70e9147489d0986d7dd619a623f", "changes": ["Map: each rock layer gets its own hue (dirt, stone, deep, cavern, hollow, ember, ancient), claimed before othe"]}
+{"build": "ea459ec5e26d", "commit": "6f4147b16a7fdf0b3df24be0b3d3aca12c7c4bdd", "changes": ["Rolling into a shut door or gate throws it open; it slams shut behind him"]}
