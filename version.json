@@ -1,1 +1,1 @@
-{"build": "4acc832878d9", "commit": "260f5ac0492e886095ec2717b44b50334f8587ed", "changes": ["Perf: godray holes clip through the GL2D stencil (GPU canvas stayed on), vgpCut falls back to the look-up whil", "Perf: cached plant cut along built pieces, hero stamp box, fair checkTrees time cap"]}
+{"build": "b4e9201b2fcd", "commit": "4dc1ae79529b96d8b24b933787f75fa598fefd17", "changes": ["docs: world map plan (open from start, fog, stage ladder, score)", "Cave stories: shuffled bag so every kind appears, plank back wall behind each story"]}
