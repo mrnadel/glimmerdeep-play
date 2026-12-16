@@ -1,1 +1,1 @@
-{"build": "49543015145e", "commit": "4f529f19f447fc6160903970c6844de8489a5f94", "changes": ["Colour grade: per-layer cool shadow tint, plane separation, deep-blue veil instead of black, no ordered dither"]}
+{"build": "63f6e3735725", "commit": "c45680b74c7fe70369f614a3371c05f3cec01fa1", "changes": ["Visible wall damage: per-brick chips, cracks and empty sockets baked into the dynamic texture, Damage API, sav"]}
