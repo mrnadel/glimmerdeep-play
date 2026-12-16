@@ -1,1 +1,1 @@
-{"build": "c032764c5da6", "commit": "5ea3dbc6fdba01c8ef6176e9548199999cd68be2", "changes": ["Regenerate docs after build", "Thrown torches are physics bodies (bounce, roll, lie burning, pick up); torch and tar torch share one TORCH ta"]}
+{"build": "8b34b476abec", "commit": "20f8f575f4af32f67e13486aea080a130cdaa338", "changes": ["Terrain: big rock shapes (cracks, strata, boulders); bevelled openings in the back wall"]}
