@@ -1,1 +1,1 @@
-{"build": "075c359ebb66", "commit": "98b4a672247f7e5d94a46b25e0dc516ebbff0b90", "changes": ["Danger depth: free descent to layer 2, cap band from layer 3, per-layer spawn caps, dark-biased spawns, ambush"]}
+{"build": "afa25ee478de", "commit": "e62075e914080f1aa6d7ef43cd7a88515965ced8", "changes": ["Sky artifacts round 2: no fog strips or skylight beams under floating islands"]}
