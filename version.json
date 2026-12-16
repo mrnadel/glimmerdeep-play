@@ -1,1 +1,1 @@
-{"build": "e42e03c44abc", "commit": "d6fa702b7bdf000da731355a01bddf02696cca78", "changes": ["Breath: any wet part of the head top counts, crouched too", "No tooltips when hovering things in the world (piles, villagers, chests, ore, rock); UI tooltips stay"]}
+{"build": "d569cce7b63b", "commit": "09a3029231ade49127fb84d2c9e19cc1673a1621", "changes": ["Fix dark sky rectangles after reload: fog fallback and seam strip skip floating-island tops in surf[]"]}
