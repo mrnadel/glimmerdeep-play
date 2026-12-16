@@ -1,1 +1,1 @@
-{"build": "af03fa72031d", "commit": "95488fca5934e6c817f579c28fca9d5bc36769a8", "changes": ["Count-up on inventory numbers no longer re-triggers itself (style recalc ~9 ms a frame after a big stack jump)"]}
+{"build": "878ea724a691", "commit": "acd8aa9bd1d0d24260b244efb1387ef402cfa118", "changes": ["Flat slabs under floating islands: the dark-base band now skips 40+ rows of open air under a thin top (fb 2026"]}
