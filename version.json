@@ -1,1 +1,1 @@
-{"build": "49c28895139d", "commit": "ccdb21dbe627b7d9b21120748879c908da273c03", "changes": ["First hunt: stag spawns on ground the hero can walk to (floating islands); play bot: cave door walk-through, i"]}
+{"build": "e22a3a639f73", "commit": "a3597d43dd3f911726e1b8094e9b72e2a7d9bc80", "changes": ["Perf: world-map put deferred until the map opens; GPU upload table and findings in docs/perf.md"]}
