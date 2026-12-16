@@ -1,1 +1,1 @@
-{"build": "5b9ec91f1212", "commit": "bd0a36d7246339e76b616948fec7aeccf95535f2", "changes": ["Trade stations (carpenter, mason, toolsmith, tailor, alchemy) and craft strip polish: likely-next group, bench", "Terrain clods: bolder, smaller, added after the smooth light so lit faces keep their steps"]}
+{"build": "444475c8cf7e", "commit": "9365ea92b9fa8f8ced7cd281f13334c371195042", "changes": ["Terrain: a few hand-made looking splotches instead of noisy clods", "Ore never floats in cave air: deposits with no rock beside them are cleared at generation (fb 20261216-165856)"]}
