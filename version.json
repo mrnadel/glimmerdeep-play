@@ -1,1 +1,1 @@
-{"build": "bdc6f616a1a6", "commit": "422aa31bd2da7b6f02f71db6878a4d90c4ac5510", "changes": ["Perf: road-map land painter runs in a worker, exact and cheaper slices as the fallback"]}
+{"build": "5008aacca30a", "commit": "6db1447f363329bcd2ef5a17b01150a1b7621c63", "changes": ["Holes are the same on every load: no wall-clock cut-offs in world build, saves keep hole pixels"]}
