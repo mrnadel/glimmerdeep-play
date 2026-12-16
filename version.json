@@ -1,1 +1,1 @@
-{"build": "8c67c9e5023f", "commit": "04a8e77137d98986b0920ce685edfd3f5bedad71", "changes": ["holes are windows to the real outside: sky pass at the surface's own camera, near-surface holes show sky + far"]}
+{"build": "4f70475abeb0", "commit": "631158780b529a81fc1129eb8b29dcfff750be1e", "changes": ["Building: drawn roofs use the kit's irregular roof tiles, following whatever shape was drawn"]}
