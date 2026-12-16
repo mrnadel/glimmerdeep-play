@@ -1,1 +1,1 @@
-{"build": "f61611556562", "commit": "93264ec7ec666c8802b95954d24ee6f45e37c3c4", "changes": ["Soft godrays: faint feathered shaft volume, sub-shafts, soft lit landing patch, fewer motes (?softrays=0 resto"]}
+{"build": "dcfaeda36224", "commit": "14464cd1379ca89dde45dd6b368d3fe78231a31d", "changes": ["docs: miners' leftovers and wood ledges", "Caves: no more drawn bracket shelf; wood ledges (square slabs, any width) and four mine stories (cave-in, bunk", "Hero draws in front of mobs and critters; one drawMobsCritters helper"]}
