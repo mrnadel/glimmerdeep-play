@@ -1,1 +1,1 @@
-{"build": "fbf1f9b0332e", "commit": "e17b75577e0044aff47bb8fc597076250bdd2310", "changes": ["Regenerate docs after build", "Torches: clear thrown torches and pools on a new map, look up the off-hand torch once a frame"]}
+{"build": "119e7b59627f", "commit": "d1ee2322db9ccb8427f5f094e2d44e28a60a3428", "changes": ["Fix slope props being deleted: sunk foot rows no longer count as buried; a hanging generated piece tries spots"]}
