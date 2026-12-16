@@ -1,1 +1,1 @@
-{"build": "a41e79d2369b", "commit": "9ab2c679dbbc881896a1314f283d16922d80ec3a", "changes": ["Fix: a re-registered recipe returns to its trade bench; hide the craft strip over the campaign menu"]}
+{"build": "9c5fb32700f0", "commit": "88956f3423eaa7214a6bff38e1b71cb4dd339b7c", "changes": ["Terrain: drop single-pixel dirt grit so only the splotches remain", "Lighting: shared open-air footprints off by default (measured slower)", "Lighting2 footprints: rebuild only for edits inside the light's reach, share open-air footprints, cap build ti"]}
