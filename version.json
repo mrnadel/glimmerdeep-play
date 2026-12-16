@@ -1,1 +1,1 @@
-{"build": "79f98ed5e125", "commit": "4e43007622f99f27fae03b41edcf32268df28a8c", "changes": ["Torch throw uses the spear's hold-to-aim wind-up: hold right click for the arc and power gauge, release to thr"]}
+{"build": "f69acfe9352b", "commit": "c107f0c96cb6a70e9147489d0986d7dd619a623f", "changes": ["Map: each rock layer gets its own hue (dirt, stone, deep, cavern, hollow, ember, ancient), claimed before othe"]}
