@@ -1,1 +1,1 @@
-{"build": "88acfc786a6a", "commit": "8ed9770229192b7559ed3443777972e0569d9266", "changes": ["Cave workings: 400-540 px mine galleries carved beside caverns, 3-5 story sections each", "Mining: damaged rock glows like heated metal, hotter near breaking, cooling as it heals (replaces outline and "]}
+{"build": "32246d54a59d", "commit": "b5015ce8b843211a535c0670e3f30dfe7cb5e229", "changes": ["Building: one roof per material, coloured from the material; the menu shows only what the held material can be"]}
