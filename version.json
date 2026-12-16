@@ -1,1 +1,1 @@
-{"build": "119e7b59627f", "commit": "d1ee2322db9ccb8427f5f094e2d44e28a60a3428", "changes": ["Fix slope props being deleted: sunk foot rows no longer count as buried; a hanging generated piece tries spots"]}
+{"build": "3fe83b8c16c1", "commit": "05debf3fc3816367fcf2a2fe25d6a4f1de8f8630", "changes": ["Build bar: one small top-centre menu with dropdowns replaces the rail panel and the castle picker"]}
