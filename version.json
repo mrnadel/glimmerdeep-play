@@ -1,1 +1,1 @@
-{"build": "b3f355f54422", "commit": "0705cf2ae8d1c3ca6e495f76129e2a878b8dc6b0", "changes": ["Actor edge: own hue is tinted by the light on the body (grey wolf/rat no longer pale in torch light), strongly"]}
+{"build": "8eeb8ace718e", "commit": "bb9b2b3eedda886f970e8fc56b70c43c1542da43", "changes": ["Colour discipline underground: muted base ramps, one accent hue per layer (?mutedpal=0 restores)"]}
