@@ -1,1 +1,1 @@
-{"build": "e22a3a639f73", "commit": "a3597d43dd3f911726e1b8094e9b72e2a7d9bc80", "changes": ["Perf: world-map put deferred until the map opens; GPU upload table and findings in docs/perf.md"]}
+{"build": "1909952120d4", "commit": "2ff1f2f2638f79c7145994c05ea0c86aa5d82046", "changes": ["Hole moss round 2: lumpy lobe masses, per-lobe light dabs and shadow, vines, contact shadow", "Hole moss: seeded masses (hang from top edges, mound on ledges) in dark olive instead of a lime ribbon"]}
