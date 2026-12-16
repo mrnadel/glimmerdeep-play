@@ -1,1 +1,1 @@
-{"build": "dc5c5feac9f9", "commit": "a62533d08a7b4296fd9f35dcd2a4f11911393d6f", "changes": ["Terrain volume pass 2: thickness-scaled height, 3 crumple octaves, lit lip, material grit, chips; outline regr"]}
+{"build": "79f98ed5e125", "commit": "4e43007622f99f27fae03b41edcf32268df28a8c", "changes": ["Torch throw uses the spear's hold-to-aim wind-up: hold right click for the arc and power gauge, release to thr"]}
