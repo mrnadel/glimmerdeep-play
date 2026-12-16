@@ -1,1 +1,1 @@
-{"build": "59d344395517", "commit": "e3f7a5157adae9fb2b2569f4a119225978b6afa8", "changes": ["World screen: cool dusk fog of war, held old look until the new is painted, torn papyrus sheet, satellite open"]}
+{"build": "01b35f08c370", "commit": "dbf8f459624b66882a0e1f7521622ee5f21c3d5b", "changes": ["Place screen: fit view on seen content, smooth hand-drawn stages 0-1, relief/satellite sheets, road names only", "Perf: guard against GL2D being switched off (lint rule + bootcheck gl2dcheck); water pre-pass measured, droppe"]}
