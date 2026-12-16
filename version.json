@@ -1,1 +1,1 @@
-{"build": "8eeb8ace718e", "commit": "bb9b2b3eedda886f970e8fc56b70c43c1542da43", "changes": ["Colour discipline underground: muted base ramps, one accent hue per layer (?mutedpal=0 restores)"]}
+{"build": "bdc6f616a1a6", "commit": "422aa31bd2da7b6f02f71db6878a4d90c4ac5510", "changes": ["Perf: road-map land painter runs in a worker, exact and cheaper slices as the fallback"]}
