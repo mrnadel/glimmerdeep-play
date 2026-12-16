@@ -1,1 +1,1 @@
-{"build": "26bbc5b309e3", "commit": "b3d5796aab046f7814457d616c16619512bfa9e2", "changes": ["Brushes go down to 1 px: eraser, creator brush, block brush (size 1 = one pixel)", "Big openings: more grand caverns, shallow roofed halls, big back-wall sky windows, more sky gaps (?bigopen=0 f"]}
+{"build": "1727ad9b78d9", "commit": "be07c96574ccb3ec30c42062bc9a80e9688ee119", "changes": ["Aim: one shared aim module (aimFrom/aimAng/aimSpeed); thrown torch, spear, axe, arrow, stone fly as far as the"]}
