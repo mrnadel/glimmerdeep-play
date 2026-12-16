@@ -1,1 +1,1 @@
-{"build": "49e3ab1062be", "commit": "b297624b0785b2d8b94439573e1245fd8ef8f6da", "changes": ["Sky shafts draw over the hero and every body (deferred to after the actor layers), and are smooth: blurred fie"]}
+{"build": "759e608dd0b0", "commit": "eebcbf65f430798833732f6a3613db875c7f93fb", "changes": ["Terrain: Kyora-style rim, warm lit scalloped band round a near-black smooth body (replaces splotches)"]}
