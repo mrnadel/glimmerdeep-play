@@ -1,1 +1,1 @@
-{"build": "78c7da44dac9", "commit": "6c20b3125e1747811cae949eb792def0908637b7", "changes": ["Perf: craft lookups ask nearby chests once per task, map image drains every 4th frame"]}
+{"build": "5b9ec91f1212", "commit": "bd0a36d7246339e76b616948fec7aeccf95535f2", "changes": ["Trade stations (carpenter, mason, toolsmith, tailor, alchemy) and craft strip polish: likely-next group, bench", "Terrain clods: bolder, smaller, added after the smooth light so lit faces keep their steps"]}
