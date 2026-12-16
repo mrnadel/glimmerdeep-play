@@ -1,1 +1,1 @@
-{"build": "afa25ee478de", "commit": "e62075e914080f1aa6d7ef43cd7a88515965ced8", "changes": ["Sky artifacts round 2: no fog strips or skylight beams under floating islands"]}
+{"build": "fbf1f9b0332e", "commit": "e17b75577e0044aff47bb8fc597076250bdd2310", "changes": ["Regenerate docs after build", "Torches: clear thrown torches and pools on a new map, look up the off-hand torch once a frame"]}
