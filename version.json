@@ -1,1 +1,1 @@
-{"build": "e73b7343839e", "commit": "9cde127289a3a9b2d6068bffa70e30f86905386a", "changes": ["Terrain outline: 1 px, pixel-perfect (no doubles, diagonals connect); clean line-art rule in CLAUDE.md and art"]}
+{"build": "8916d0ad43a1", "commit": "f10ec09442b2038c9adbde9f386a1ae5e06e0ab1", "changes": ["Rock volume: crumple height field lit from top left, soft at outline; remove edge bevel; remove hero body glow"]}
