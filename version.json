@@ -1,1 +1,1 @@
-{"build": "63f6e3735725", "commit": "c45680b74c7fe70369f614a3371c05f3cec01fa1", "changes": ["Visible wall damage: per-brick chips, cracks and empty sockets baked into the dynamic texture, Damage API, sav"]}
+{"build": "d2ffd6e05029", "commit": "5083137ce3e189e7f26af5574d49bab56ee26243", "changes": ["Clean pixels: foliage hook opt-in (none on), cave decor cleaned lazily on first draw, cost tool, paired scene ", "Clean pixels: shared PixClean pass (orphans, nubs, notches, curve slips, speck noise) on cave decor and plant "]}
