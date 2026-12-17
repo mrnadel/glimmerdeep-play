@@ -1,1 +1,1 @@
-{"build": "5279250f7871", "commit": "1fd208561b0e11a9fbe0523bc00bcf5ac6186366", "changes": ["Gas giants: procedural turning storms, four kinds of giant", "Aliens at real size, actors spawn on whole pixels"]}
+{"build": "c994a6f9b52a", "commit": "a31081990d3a7f415f1fff7978ae4d3aa9e4cd7f", "changes": ["Storm: seen from 3 screens, layered parallax, three looks, gust wave, whole-land flashes, sun break and rainbo", "Bounce v2: cheaper half-res indirect light with temporal feedback, sleep and facing weight (?bounce=1; v1 at ?"]}
