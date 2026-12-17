@@ -1,1 +1,1 @@
-{"build": "6d72f7f04359", "commit": "607fdb7af56ab37b37450e971484f175d57be5d9", "changes": ["Map: open air under floating islands is sky, not a cave column (fb 20261217-081031)"]}
+{"build": "c5bcee45aca8", "commit": "be24c10b39b09aed594232bab26ca010abdf206f", "changes": ["settleGround ease no longer carves a slit through walls and rock masses (fb 20261217-080901)"]}
