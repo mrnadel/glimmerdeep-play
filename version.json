@@ -1,1 +1,1 @@
-{"build": "73117d39918f", "commit": "2315931ff7da6621e2b01f16ea02a6019c610874", "changes": ["Terrain look: thick drooping grass cap, three-zone dirt face, baked form shading, brush-dab texture (?terrlook", "bench: places=N ground-line roughness survey; notes on where the jitter comes from"]}
+{"build": "c336bd28f291", "commit": "8b8cc734d35a52feda391c4b0f8903966d9eafdd", "changes": ["Building: ghost tints only the part out of reach (no more whole-ghost colour flip / rebuild), roofs get a lit "]}
