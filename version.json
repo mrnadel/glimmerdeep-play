@@ -1,1 +1,1 @@
-{"build": "d979ccef281a", "commit": "89a3e5bce82818ecf77512b06f2172128d802f29", "changes": ["Crystal Hollows back wall: clean 1px cracks instead of jagged 1-3px bands"]}
+{"build": "e92cad9cf549", "commit": "35126a1198b71c46778f1f30b24bb2d9e146ef2c", "changes": ["Cave holes show the graded outside sky on every quality tier, not only High (fb 20261217-070534)", "Perf: player-page harness, slow-mode trap on 144 Hz displays decided on work time, portal button layout once a"]}
