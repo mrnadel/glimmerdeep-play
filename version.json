@@ -1,1 +1,1 @@
-{"build": "fb207772d9e0", "commit": "75716b37b418546c467ee76a8c729c58e34bb7b3", "changes": ["Climbing: bent-arm hang pose, no attack/dig/place while on a wall"]}
+{"build": "69cc1161e5f8", "commit": "604139eed0e93ecc87b645f40100c444e8add0a9", "changes": ["Restore two include lines dropped by the performance commit: depth layers and the ivy line", "Map debug view modes: made-by step, ground line, material, open height, rock thickness, back wall, caves and r"]}
