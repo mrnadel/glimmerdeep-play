@@ -1,1 +1,1 @@
-{"build": "fcc7d569d3ce", "commit": "b69ee068e9b23cd6469175ca0955db5ebd79fc5f", "changes": ["Rules: the 'never black outline' rule is removed (user 2026-12-17)", "regenerate item meta"]}
+{"build": "677a27c54531", "commit": "c613f05cec126567d73aac30b94203100eba4afc", "changes": ["Cave holes simply expose the backdrop at the real camera: no second sky, no duplicate moon (holeraw)"]}
