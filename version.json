@@ -1,1 +1,1 @@
-{"build": "1667f517ae6e", "commit": "c9fda7f817631d648eaa318ffedde76a7c51e46a", "changes": ["New world: section depth slider runs from 1 screen to 20 screens (tall: .14 to 3)"]}
+{"build": "d0e3b2ad99ff", "commit": "d3dd6d647ec21c2215ce1a0fe5f6c213b07a1f6c", "changes": ["Restore furniture_game.js (my previous commit reverted another agent's change by committing against a stale ba"]}
