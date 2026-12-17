@@ -1,1 +1,1 @@
-{"build": "c1bb6c167252", "commit": "36b5617231dc1786c6d97e9f65bdfc86cdef6a60", "changes": ["Golden hour beams (strength, length, warm tint, ~10 min dark gap) and dust motes inside beams"]}
+{"build": "1d1621bb2c65", "commit": "bf74d4f22ad50a8856c24f505824686ef9ca2ca0", "changes": ["Rim light: cached light rings, beam-light direction, cost cuts; wall shadow follows beams; art-style rules", "Rim light on rock facing the light, wall relief, wall shadow from all lights and beams (?rimlight=0, ?relief=0"]}
