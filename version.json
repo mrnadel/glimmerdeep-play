@@ -1,1 +1,1 @@
-{"build": "5c6779a441c4", "commit": "e2d52858124435b3932146d3e6833258884dc3b9", "changes": ["regenerate item meta", "Tab map: while the world map is still being drawn show a loading sheet, not a half landmass; zoom still works"]}
+{"build": "31c22ed78509", "commit": "f3262524cb67385485f28b3d8ca177cc69b1da9f", "changes": ["Faster generation on big worlds: word-at-a-time scans for the thin-ground fix, back-wall clean, floating ore a"]}
