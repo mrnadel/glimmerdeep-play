@@ -1,1 +1,1 @@
-{"build": "e62aabbf2ae4", "commit": "cccd37c5ac81ddda2e072c14c165cd9481bcdbe6", "changes": ["Building: fill treats anything standing there (tree, plant, furniture, door) as a wall; filled roofs get level"]}
+{"build": "b315afb2a57b", "commit": "e829930c97a92ea0855275e6e4daaa59a2fa7e16", "changes": ["regenerate item meta", "regenerate item meta", "World map: no wind arrows at any stage (owner: no arrows); Weather Cord tooltip matches"]}
