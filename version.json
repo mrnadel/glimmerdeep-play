@@ -1,1 +1,1 @@
-{"build": "4db06bcd0607", "commit": "d7fdba64978adb1fa8c7cfd67efbcdba5cb8f6aa", "changes": ["Rock light is smooth again: stepped light off by default (?crisprim=1 shows it); black terrain stroke stays", "Tab map always opens centred on the player (also deep underground)", "Title menu: the generation worker no longer boots at page load while the menu waits for a pick (it re-ran ever"]}
+{"build": "98b29aeb11b1", "commit": "1ed044437c83557d69b8ae4fde994266aad8fab9", "changes": ["Tab map: holes in the background (open caves) show as holes"]}
