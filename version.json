@@ -1,1 +1,1 @@
-{"build": "080cb6e347df", "commit": "3f44e8f347d43f918e197234ee18fe501b26b418", "changes": ["keep main's item meta (regeneration here dropped entries)", "regenerate item meta after merge", "World screen is a globe at every stage: paper globes for stages 0-3 with the known land drawn on them, satelli"]}
+{"build": "fcc7d569d3ce", "commit": "b69ee068e9b23cd6469175ca0955db5ebd79fc5f", "changes": ["Rules: the 'never black outline' rule is removed (user 2026-12-17)", "regenerate item meta"]}
