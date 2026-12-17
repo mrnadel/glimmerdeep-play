@@ -1,1 +1,1 @@
-{"build": "c22b25dfee78", "commit": "3a5ca94724fc99ebb0fbebe22e48151539878166", "changes": ["Perf: vine chains reuse their arrays (no allocation per frame), waterfall edge profile cached 8x a second", "Play bot run: pacing and analytics refresh", "Hero slides down any steep natural slope: staged sit-and-slide, body tilts about the feet along the ground, pl"]}
+{"build": "16fd5d950c51", "commit": "f812f13c51861f405b63bcd1452b9bd2482352b6", "changes": ["Volumetric directional god rays from cave back-wall holes, driven by sun/moon position"]}
