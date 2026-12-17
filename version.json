@@ -1,1 +1,1 @@
-{"build": "a0623cffb0ef", "commit": "a801fa5861b31dbdaacb6499ff3f229a8add1682", "changes": ["Slide: arms free of the tool and flung out, no on/off flicker at the slope's start, wider crouch", "Rules from the special-plants work: living-things table+engine, warn before it explodes, hand-drawn frames not"]}
+{"build": "5638e39d5675", "commit": "20c88c199c5d104d2f82979349097ab2bd58c0ed", "changes": ["Gas giant storms: no jitter, fewer and larger, each eye turns slowly", "Play bot run: pacing and analytics refresh"]}
