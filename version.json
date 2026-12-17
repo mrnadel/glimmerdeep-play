@@ -1,1 +1,1 @@
-{"build": "2958a22c8d26", "commit": "a20bf3895f2ffed074bb4d9ce549ded962a0b607", "changes": ["Play bot run: pacing and analytics refresh", "Fix: debug ledge hang no longer NaNs on kick-off, a hang times out to a pull-up after 6 s, an attack or death "]}
+{"build": "8f2838fcc6db", "commit": "d7683fc95fe8125adf3ccbdaabcc74671fb4a772", "changes": ["Special plants: a grown plant with no light colour no longer throws in collectLights (intermittent boot check ", "One owner for Spark Antler and Knot Cord; magic test gets a flat arena; waterskin pour clears the whole spot"]}
