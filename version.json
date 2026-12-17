@@ -1,1 +1,1 @@
-{"build": "e34ece385103", "commit": "fa5a077edf56f90a777ff8b38fe57eb4ef217d39", "changes": ["Debug menu: copy world code; loose back wall is cleaned at the very end of generation"]}
+{"build": "2f39c2f64f6b", "commit": "c63079fa3cb92c97f1af7de3afebeaa96dce8298", "changes": ["Terrain: scarps climb over 16-36 px instead of 2-5 (no sheer cut steps in natural ground)"]}
