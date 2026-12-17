@@ -1,1 +1,1 @@
-{"build": "0a0ec62e5b96", "commit": "992775cec15f2b303864b9865d8440bad4a83a8a", "changes": ["Refresh generated analytics and pacing docs (rewritten by build/lint)", "Ivy as a drawn line: 1 px wavy stem, small leaves, outline; swings with the climber who stays on its middle"]}
+{"build": "9fad9b1634df", "commit": "16a31c40d4111131f27409060def87aaa41b7b01", "changes": ["Performance: black terrain line no longer switches the GPU canvas off; GPU world picture survives rect clips; "]}
