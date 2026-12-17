@@ -1,1 +1,1 @@
-{"build": "f6ae2c84392d", "commit": "e3807021621a9373b97348883da41eaa25aff8c5", "changes": ["regenerate item meta for the new items (trip rebuilt first)", "regenerate item meta", "Tab map keeps one teal-fog look at every stage; debug stage dropdown on the breadcrumb chips"]}
+{"build": "cf19a842631a", "commit": "3c1712c1f495ba70fc1abb07018d36ffe3fd4e8c", "changes": ["Unexplored rock is absolute black again: dim rock off by default (?dimrock=1 shows it)"]}
