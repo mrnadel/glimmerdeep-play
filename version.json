@@ -1,1 +1,1 @@
-{"build": "b903e8cac601", "commit": "c1f6a76ac186637ddf5a6005ce3f8be608dc1791", "changes": ["God rays light what they hit (rayland) and sun/moon beams never snap"]}
+{"build": "e096a1b9e6bc", "commit": "5e8ae44b432354d39d39c5bbd3218baf4183e436", "changes": ["Bounce: prototype one-bounce indirect light for caves (off by default, ?bounce=1)"]}
