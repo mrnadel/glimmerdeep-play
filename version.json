@@ -1,1 +1,1 @@
-{"build": "f552494d4b97", "commit": "8af31290589a5f62eec701f75b68b6be044b58a7", "changes": ["Deep holes round 3: reserve 2 small holes per tenth, size cap 1.15x curve; map roof test ignores thin floating", "Deep holes round 2: size curve by median, cheaper rims, per-screen budget"]}
+{"build": "a94773e7c04d", "commit": "12e183649f6e70f8b8cf7117132837e205224446", "changes": ["Ground has a minimum thickness (8 px over open air, GEN 23) and loose back wall in the air is removed", "docs/flora.md: Special plants system"]}
