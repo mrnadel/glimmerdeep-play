@@ -1,1 +1,1 @@
-{"build": "eedb2dc038ae", "commit": "ac6d6aa19897bd6c4c4c7f5c0bf398e943c4a049", "changes": ["Wall separation: per-layer cool grade of the cave back wall (?wallsep=0 = old)"]}
+{"build": "014e4abf5ef8", "commit": "3c86800f9731ea2e1f0b5577f0af706f5fb5ea47", "changes": ["Burst plants: crossfade between frames and ease the glow (smooth movement), plants at least 90 px apart"]}
