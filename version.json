@@ -1,1 +1,1 @@
-{"build": "60e0943c6f25", "commit": "443f580ac232f4b4a53a35b177949cd678fca1ae", "changes": ["Dark base band reaches real ground under floating slabs (no flat grey rects behind trees), fb 20261217-125623"]}
+{"build": "542aabf0ffea", "commit": "2c9c833cfa2fe52dbb61b5a2948f26d04eb5dbf1", "changes": ["Give bare cave slits a back wall (grey-blue block under tree roots)", "One guiding spirit per find: skip goals another wisp already leads to"]}
