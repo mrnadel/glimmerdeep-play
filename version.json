@@ -1,1 +1,1 @@
-{"build": "8644559ae76f", "commit": "aa8d5f5a9fe6ca7ea1968458b8f2631c5db94861", "changes": ["Stroke: line only where nothing is drawn over it (moss, drapes, vines, water, rain, props hide it), thresholde"]}
+{"build": "178f5f059dc8", "commit": "04d19b992fb7a87fec55e1cfeaa0ce355a4f612e", "changes": ["Special plants as a system: one table of plant rows (specials_defs), one engine (specials), shared flesh physi", "Cave holes: draw the near backdrop layer at screen scale (was Sd times too big: huge pixelated smoke)"]}
