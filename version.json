@@ -1,1 +1,1 @@
-{"build": "2f39c2f64f6b", "commit": "c63079fa3cb92c97f1af7de3afebeaa96dce8298", "changes": ["Terrain: scarps climb over 16-36 px instead of 2-5 (no sheer cut steps in natural ground)"]}
+{"build": "3c4de19c3bad", "commit": "831a8eebae31562c6d85575e0ca8691784644d82", "changes": ["Special plants: 36 more hand-drawn frames per plant (idle loop, 9-step swell, burst and regrow sequences) so e"]}
