@@ -1,1 +1,1 @@
-{"build": "a2689cb428ab", "commit": "8672dd8f553ee3142258c12c4e4794257beac85d", "changes": ["Storm wall: leading edge eases from slow to the front's speed, no sudden speed-up on arrival"]}
+{"build": "a0623cffb0ef", "commit": "a801fa5861b31dbdaacb6499ff3f229a8add1682", "changes": ["Slide: arms free of the tool and flung out, no on/off flicker at the slope's start, wider crouch", "Rules from the special-plants work: living-things table+engine, warn before it explodes, hand-drawn frames not"]}
