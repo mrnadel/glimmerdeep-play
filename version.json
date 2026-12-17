@@ -1,1 +1,1 @@
-{"build": "9412cadd86a2", "commit": "2b92b0bbd1a2cca9420f394dec1913696ab672ea", "changes": ["Tab map: no scroll-out to the world map; the breadcrumb chips are the way"]}
+{"build": "4db06bcd0607", "commit": "d7fdba64978adb1fa8c7cfd67efbcdba5cb8f6aa", "changes": ["Rock light is smooth again: stepped light off by default (?crisprim=1 shows it); black terrain stroke stays", "Tab map always opens centred on the player (also deep underground)", "Title menu: the generation worker no longer boots at page load while the menu waits for a pick (it re-ran ever"]}
