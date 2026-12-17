@@ -1,1 +1,1 @@
-{"build": "c336bd28f291", "commit": "8b8cc734d35a52feda391c4b0f8903966d9eafdd", "changes": ["Building: ghost tints only the part out of reach (no more whole-ghost colour flip / rebuild), roofs get a lit "]}
+{"build": "eedb2dc038ae", "commit": "ac6d6aa19897bd6c4c4c7f5c0bf398e943c4a049", "changes": ["Wall separation: per-layer cool grade of the cave back wall (?wallsep=0 = old)"]}
