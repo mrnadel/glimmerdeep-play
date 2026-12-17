@@ -1,1 +1,1 @@
-{"build": "606cb002a157", "commit": "dd936fd83dd202ed9df5915233760cf50eaf00db", "changes": ["New world: Width and Height sliders (world code wide: tall:) replace the size picks; Height sets layer depth a"]}
+{"build": "1a7ef9e77ddc", "commit": "6c686cd49fed586ea02f636b1da8854d448f1783", "changes": ["Depth layers round 2: deep holes only, per-hole scale and offset, exact coverage, zone hues, brighter haze", "Depth layers behind underground back-wall holes: 3 parallax rock silhouette layers, depth tint, ?depthlayers=0"]}
