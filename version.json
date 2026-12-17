@@ -1,1 +1,1 @@
-{"build": "014e4abf5ef8", "commit": "3c86800f9731ea2e1f0b5577f0af706f5fb5ea47", "changes": ["Burst plants: crossfade between frames and ease the glow (smooth movement), plants at least 90 px apart"]}
+{"build": "8644559ae76f", "commit": "aa8d5f5a9fe6ca7ea1968458b8f2631c5db94861", "changes": ["Stroke: line only where nothing is drawn over it (moss, drapes, vines, water, rain, props hide it), thresholde"]}
