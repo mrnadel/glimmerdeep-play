@@ -1,1 +1,1 @@
-{"build": "98b29aeb11b1", "commit": "1ed044437c83557d69b8ae4fde994266aad8fab9", "changes": ["Tab map: holes in the background (open caves) show as holes"]}
+{"build": "2e1169742cfb", "commit": "fe6f9e0dc0e9af68f8a51220a449e5d195a05771", "changes": ["Place map: always one zoom step out from the opening zoom (new worlds could not zoom out)"]}
