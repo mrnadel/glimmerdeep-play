@@ -1,1 +1,1 @@
-{"build": "a10f73a42eba", "commit": "51171aa1d103a18945d26bc9ea91739e2954e337", "changes": ["Road view: colour the road's places by land, wonder, feature, depth, size, steps and alike neighbours; copyabl"]}
+{"build": "915a4d608bf5", "commit": "60d9efe2971aa8934eb174d4d167296bf4960dff", "changes": ["Special plants: gas as glowing dithered haze with tendrils (no more square puffs), fuse blink flashes the whol", "Ivy: no dark edge line left at a swinging vine's old place (decor edge, shade field, stroke mask)"]}
