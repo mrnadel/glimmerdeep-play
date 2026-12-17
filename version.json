@@ -1,1 +1,1 @@
-{"build": "af1b1eb87dae", "commit": "ab053b82666fc4dcf5a85be92107c795f0bd5834", "changes": ["Layers 5x taller instead of 10x (phones 3x)"]}
+{"build": "d98090e327bf", "commit": "10f99a2b3ebd8daffe3d386281719f5c333db323", "changes": ["Burst plants play hand-redrawn animation frames (18 per plant from /pixel sheets), nothing scaled; gpt_icons -"]}
