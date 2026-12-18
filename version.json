@@ -1,1 +1,1 @@
-{"build": "7a4e75cf1ed7", "commit": "34deacb761e0a25032ff05befa04803d93ca94fc", "changes": ["Set piece workshop: draw areas in the game, keep them as files with git backups (step 1)"]}
+{"build": "78dca67d7880", "commit": "136b1f45062513e3ce200a5624ccd622bd8f245e", "changes": ["Rays: a hole lights the floor and hero far below it (reach channel in the ray sweep), plus a Light reach slide", "Debug: God rays group with live sliders (strength, shaft haze, rock glow, softness, length, hole halo, ground "]}
