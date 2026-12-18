@@ -1,1 +1,1 @@
-{"build": "66bcf75839ea", "commit": "5ffdf7b843e483c406efdda47857851c655228bb", "changes": ["Outfits: rename the 'self' parameter (self is window, lint rule: window.X never a top-level let)", "Back walls: one WallMat table, placed dirt/stone/deep paint the natural cave wall", "Spirits are rare: a rest after each spawn scaled by the find, guides only where there is one"]}
+{"build": "d55d28f03ad2", "commit": "19bfd4112e324c415053a365f3a8f134cc50812a", "changes": ["Vines: shoots, clusters, twining, woody and young growth, depth colour, moss, icicles, ground coils, dew glint"]}
