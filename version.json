@@ -1,1 +1,1 @@
-{"build": "664a24bfec6f", "commit": "cfc18a3b342c5d8420cdd167712ca35ba2eb1015", "changes": ["Workshop: the Things browser lives in the left menu (no modal)", "Snow heap veil: paint only the real snow rows, not down to the ground as first made (grey slabs under the grou"]}
+{"build": "513e264e79d4", "commit": "9150b2f630edec5882012a130012027e210c3b3d", "changes": ["Snow line outline at every cover level, opaque white, measured check in outlinecheck.js", "Snow line on the ground gets the 1 px black terrain outline on its outside"]}
