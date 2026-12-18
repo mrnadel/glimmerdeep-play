@@ -1,1 +1,1 @@
-{"build": "8e6525f5aa81", "commit": "4a470c9c9e7cf5e879c8b3a05aba748c28c72c1d", "changes": ["Swing trail aged by the game clock after a gap in drawing: stale points of old swings no longer draw as one hu"]}
+{"build": "2c38f9f45422", "commit": "8652c0e22381b6cd2d0789b0fae6d9539b8aabd7", "changes": ["Waterfall fx stay pixel art: dithered haze instead of soft mist, dashes with tails instead of dots, wash follo"]}
