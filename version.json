@@ -1,1 +1,1 @@
-{"build": "0595e8021d44", "commit": "a7a932f4e47682de24c73124ea0e7255de66226c", "changes": ["Plants rooted: feet aligned across frames and bases filled solid, stand on the lowest ground (no floating colu", "Map debug: straight cut walls view and border list in the hover"]}
+{"build": "1f218dad0ac2", "commit": "25eb9661533047b3cd78451ef9bb12bc08059c1e", "changes": ["itemmeta regenerated (finished_painting)", "remove shelf props: shelves are timber_platform planks (fuShelf) everywhere; rule in CLAUDE.md and docs"]}
