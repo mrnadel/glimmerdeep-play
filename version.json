@@ -1,1 +1,1 @@
-{"build": "f23a04a098b3", "commit": "3a8377b81d4f53c5f5ba392a501d243385f3c10b", "changes": ["Creature and spirit halos: flat pixel bands instead of a smooth gradient"]}
+{"build": "bc6ec99ac190", "commit": "e0ede076c453be018a5c8ac6712127c78e64c9c7", "changes": ["Play bot round: bugs.md findings, card-stone fallback, hero washed-out/dark check on every shot, repeated hunt", "Play bot: key resync (travel and every start stuck), card stone for the spear, repeated hunt carry, hotbar and"]}
