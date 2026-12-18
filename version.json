@@ -1,1 +1,1 @@
-{"build": "29325f6c8aca", "commit": "78d02113e8aa51dd6423f5aaf4232f8552c5bfee", "changes": ["Ray haze: floating islands no longer count as ground (grey fog boxes); light-bar detector"]}
+{"build": "8e6525f5aa81", "commit": "4a470c9c9e7cf5e879c8b3a05aba748c28c72c1d", "changes": ["Swing trail aged by the game clock after a gap in drawing: stale points of old swings no longer draw as one hu"]}
