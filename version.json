@@ -1,1 +1,1 @@
-{"build": "1d2b843568d3", "commit": "04d7e7ac82beec867e3c9cb5b32754d451c7fc92", "changes": ["All window kinds go in a wall (one derived in-wall twin per kind) and wall up round them so a sloped wall hold"]}
+{"build": "7a4e75cf1ed7", "commit": "34deacb761e0a25032ff05befa04803d93ca94fc", "changes": ["Set piece workshop: draw areas in the game, keep them as files with git backups (step 1)"]}
