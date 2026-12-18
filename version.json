@@ -1,1 +1,1 @@
-{"build": "075fb7c49d28", "commit": "90c9ba6491f1190c44c521ce61fb8a5d32b3d83b", "changes": ["Window in a wall no longer breaks off as a pickup (not buried, held by half its box)", "Docs: regenerated analytics and pacing tables from the latest play-bot run"]}
+{"build": "aff700fa0762", "commit": "075719a78c4535f8976822605b830916f6d56aab", "changes": ["Particle bloom: flat pixel bands instead of a smooth blur", "gpt relay: spirit loop jobs", "gpt relay: spirit loop jobs"]}
