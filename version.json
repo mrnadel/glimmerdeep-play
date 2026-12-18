@@ -1,1 +1,1 @@
-{"build": "e28be8abf133", "commit": "d625d90e6b7fe83d4c1e186367179d0030a52f9c", "changes": ["Biome ground is its own item: digging tundra/bog/amber/dune/jungle earth gives Frozen soil, Bog soil, ...; pla", "Loading view waits for the lighting before it lifts"]}
+{"build": "c1d900ad6f51", "commit": "cf4610ce6858641f644514f40f85c9a3d037e78a", "changes": ["Regenerate item meta and registry items (copper_claws station drift)"]}
