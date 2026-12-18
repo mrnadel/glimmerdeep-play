@@ -1,1 +1,1 @@
-{"build": "3816496eb49e", "commit": "c77d0338f1c45b221878e755c8df95f0b37dc0eb", "changes": ["Gas giants: soft feathered storms, bolt lightning in bursts, earthy palettes"]}
+{"build": "8903881835f1", "commit": "5ed5766fe1b4e91df4c5a69f8c193e9748083f0a", "changes": ["Light fixes: keep the wall relief as it was (the facet version read blocky and cost 2 ms)", "Light fixes: hero shadow in beams, wall relief facets, caps/moss respond to sun, moon beam softened, small-hol"]}
