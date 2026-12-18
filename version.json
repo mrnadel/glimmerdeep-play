@@ -1,1 +1,1 @@
-{"build": "b331efc97f01", "commit": "e26228269c235f5def17cd2f8ad9355c3fdd2697", "changes": ["Creature arena is a custom map: title screen > Custom map > Creature arena", "landmarks: formations take the rock they grow from and are dropped if floating; lava hollow retries; live in-g"]}
+{"build": "ad01143ce3a5", "commit": "3b97caf0443eef8bb138fe68cb656c7ee25c4b66", "changes": ["Weather snow cover no longer frosts over the terrain's black outline row"]}
