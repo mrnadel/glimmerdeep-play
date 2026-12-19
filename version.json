@@ -1,1 +1,1 @@
-{"build": "d72c5c84de41", "commit": "f95a201ed411a16ab80c6765b57fc72512f4a0f8", "changes": ["Hollows glass interior fades to black with distance from air"]}
+{"build": "4bb98c56f73f", "commit": "44f2b67c482aeed90c14c108cf053681ce70c7ae", "changes": ["Hollows glass: see the blurred scene through it (lens + parallax + edge bend), specular moves with the camera"]}
