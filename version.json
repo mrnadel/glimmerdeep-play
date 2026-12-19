@@ -1,1 +1,1 @@
-{"build": "3641c1889541", "commit": "717ba1a74ed41962b3b13cb9709aef1c66ca6d22", "changes": ["Hollows glass: refractive blurry-interior pass (parallax light, edge bend, fringe)", "Snow: near snow banks behind the ground, deeper and taller in very snowy places, dimmed with the hour"]}
+{"build": "d72c5c84de41", "commit": "f95a201ed411a16ab80c6765b57fc72512f4a0f8", "changes": ["Hollows glass interior fades to black with distance from air"]}
