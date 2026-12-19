@@ -1,1 +1,1 @@
-{"build": "6f48e7c9ebe5", "commit": "1705798d6b4457149e9627638ebcef3e20508b5c", "changes": ["The hero is in front of every world object: props' post-light colour/rim/shadow/edge, Tok's body and ambient m", "Night attackers readable: one moon-rim pass per body (own shading lifted two tones, rim on top rows), hit box "]}
+{"build": "28b1de134d27", "commit": "e71f1c1de564890705c7e7169c1ac8b9dd1e6e56", "changes": ["Spider silk is a real debuff: Webbed tile in the HUD row, its slow and jump come through Buffs.mod, it wears o"]}
