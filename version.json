@@ -1,1 +1,1 @@
-{"build": "3e7004e6b9fa", "commit": "ecf772268490588b3927bd3970afc093c25b7fbd", "changes": ["Calm rolling ground (GEN 26): multi-octave hills up to ~165 px, plateaus and dips, no 8 px ripple, soft soil l"]}
+{"build": "3641c1889541", "commit": "717ba1a74ed41962b3b13cb9709aef1c66ca6d22", "changes": ["Hollows glass: refractive blurry-interior pass (parallax light, edge bend, fringe)", "Snow: near snow banks behind the ground, deeper and taller in very snowy places, dimmed with the hour"]}
