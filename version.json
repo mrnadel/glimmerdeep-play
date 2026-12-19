@@ -1,1 +1,1 @@
-{"build": "cae0f44f2144", "commit": "29c781370fd91e2e9e4f719308e9d6a5c96110a7", "changes": ["Nest round 2: one flowing cavern (smooth ellipse-union ceiling, no dividers or spikes), dark violet rock frame"]}
+{"build": "66034c13683a", "commit": "3e216d7fe5ffa82d91d46051ebf425a9e8ce6b57", "changes": ["Birds: takeoff and wing animation for crow, jungle bird and village bird; flyOff flies away from the hero", "Map: pan limits follow debug mode turned on while the map is open (fb 20261219-200146)"]}
