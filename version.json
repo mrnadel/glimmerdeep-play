@@ -1,1 +1,1 @@
-{"build": "183b1e018fb1", "commit": "36c6a8260398b091682532043211f878475990a3", "changes": ["Canvas: the wheel no longer zooms; it sets the eraser or brush size", "stormglass.js: the second event dig is checked on its own pickups (the first is already collected by then)"]}
+{"build": "542e716b621d", "commit": "18621a79defe95d6c5477d3f35e2e46d0fb27bf6", "changes": ["Canvas: Preview toggle replaces See in a world (throw-away world, no save slot, back to the canvas as it was);"]}
