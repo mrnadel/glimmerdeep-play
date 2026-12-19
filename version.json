@@ -1,1 +1,1 @@
-{"build": "698cbd58e680", "commit": "dbbe8f3272dde520e299ad68f649f19cbf2756db", "changes": ["Revert Hollows glass refraction pass (back to the baked glass with fade to black)"]}
+{"build": "fde04be6b1b0", "commit": "a4fd8c0104cd6d188362a71343352550858e5815", "changes": ["Hollows glass: tuning build with ~35 debug sliders (World > Hollows glass)", "Balance: fire stones 12% -> 3% of stone dug, sink stone 8% -> 3% of sand (each has one one-time use)", "Snow: screen-tall hills in very snowy land; falling snow can pile as deep there"]}
