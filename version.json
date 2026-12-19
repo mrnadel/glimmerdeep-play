@@ -1,1 +1,1 @@
-{"build": "81ebf603fbcb", "commit": "e8b8e5f359d166d84d2cbd6011cd1279df52c408", "changes": ["Fix props turning into a block mosaic beside the hero (gbCutDraw read Sd-scaled sources 1:1)"]}
+{"build": "e20449719761", "commit": "0a3205ee13fd1b0a574c05663042da80adc747b8", "changes": ["Hollows glass: behaviour-only sliders (refraction, blur, specular slide-with-camera, parallax ...); remove mat", "Each depth layer's rock breaks into its own item (cavern, hollow, cinder, ancient stone); deep ground drops de"]}
