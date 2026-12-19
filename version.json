@@ -1,1 +1,1 @@
-{"build": "4f5114074d82", "commit": "a091de48f4b6b68e5d27136b782a89b993b26aa3", "changes": ["Hills a full screen tall (GEN 28): surface window opens into the sky rows, tall swells with a minority at 175 "]}
+{"build": "698cbd58e680", "commit": "dbbe8f3272dde520e299ad68f649f19cbf2756db", "changes": ["Revert Hollows glass refraction pass (back to the baked glass with fade to black)"]}
