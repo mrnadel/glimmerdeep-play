@@ -1,1 +1,1 @@
-{"build": "542e716b621d", "commit": "18621a79defe95d6c5477d3f35e2e46d0fb27bf6", "changes": ["Canvas: Preview toggle replaces See in a world (throw-away world, no save slot, back to the canvas as it was);"]}
+{"build": "59e3217852a7", "commit": "7f5c1ed4058234ef2d49248640928b88ba866210", "changes": ["trees_loop: old saves with material trees on by default", "Material trees: on by default; every tree a front tree, one-pixel ring, wider trunks, overlapping crowns"]}
