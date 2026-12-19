@@ -1,1 +1,1 @@
-{"build": "fbfb5eaa4547", "commit": "d1f6a33c9c023ba77a89294c2e81dc00cc3564a4", "changes": ["Spider webs round 2: gossamer cells (translucent dithered silk with holes where cut), thread hierarchy (2 px p"]}
+{"build": "718c3c00430a", "commit": "8eb928a77e8decb454ca8d0466b99e0c845b17e0", "changes": ["Hollows glass: fix flicker (no stale-frame skipping, half-res every frame, eased scene copy)"]}
