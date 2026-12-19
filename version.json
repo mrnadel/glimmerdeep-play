@@ -1,1 +1,1 @@
-{"build": "456624d16b29", "commit": "3f3f872c420c0b3d14568282d671e76387537fbb", "changes": ["Mounts ride the wild animal's own rig: the great elk is the stag rig drawn bigger (K.greatelk: deep chest, hea"]}
+{"build": "183b1e018fb1", "commit": "36c6a8260398b091682532043211f878475990a3", "changes": ["Canvas: the wheel no longer zooms; it sets the eraser or brush size", "stormglass.js: the second event dig is checked on its own pickups (the first is already collected by then)"]}
