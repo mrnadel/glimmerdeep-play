@@ -1,1 +1,1 @@
-{"build": "86dca7f76802", "commit": "3559aca3eb581c37abc9d70657c75cbc4b7162ec", "changes": ["Canvas: hotbar is brush + eraser only, side panel can be reopened, hover popovers under their buttons, tooltip"]}
+{"build": "690a96425bd5", "commit": "be6b779ef347912d119ffba6593fbcf84c564a9f", "changes": ["Ground architecture: Items.kin (countsAs) replaces the Inventory wrapper, regDig for dig-only materials, groun", "Canvas browser: keep the kit's placeable vines, bridges and railings (only materials are hidden)"]}
