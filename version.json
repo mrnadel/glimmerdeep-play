@@ -1,1 +1,1 @@
-{"build": "428b7fcfa7f4", "commit": "c4147d2e2459785bcc746e31514fda3846137275", "changes": ["Stamps: concept is shape only, all material is real game material (kinds per cell, no baked colours); art 1 MB"]}
+{"build": "d9d157414724", "commit": "cbedab933c9e5ca01d67c776ccba83186bbf1ac6", "changes": ["Soils in the Create brush; one regGround helper replaces five copies of the ground registration"]}
