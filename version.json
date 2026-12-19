@@ -1,1 +1,1 @@
-{"build": "59e3217852a7", "commit": "7f5c1ed4058234ef2d49248640928b88ba866210", "changes": ["trees_loop: old saves with material trees on by default", "Material trees: on by default; every tree a front tree, one-pixel ring, wider trunks, overlapping crowns"]}
+{"build": "31e618664d20", "commit": "06618c8ce3183dce71975092d2e333c3bcb12a5d", "changes": ["Canvas: platform brush at least 3px thick, eraser right-drag erases back wall instead of panning, Shift reache", "Canvas: one click opens a generated scene centred; Save updates gen_<key>; frame resize handles"]}
