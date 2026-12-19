@@ -1,1 +1,1 @@
-{"build": "511f2acb09b2", "commit": "93f83ab214c13c717c125a6a74c3d5b70cbbcdd4", "changes": ["Scene registry + generated scenes in Canvas: browse, open the real generated landmark, save as your version, n"]}
+{"build": "0d2c69fc22f2", "commit": "75a460b77afb5cb1df12a5ddf2453e3d141363a9", "changes": ["webtest: ignite a node with a live thread", "Silk: a burning web always stays in the active set (dense dens dropped it past the cap)", "Spider nest den: infested layered webs and the silk-cling system"]}
